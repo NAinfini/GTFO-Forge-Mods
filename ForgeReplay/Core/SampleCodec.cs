@@ -198,7 +198,11 @@ internal sealed class SampleDecoder
 
     /// <summary>Reports only the events of a block body and steps over its samples without any entity's state, so a block reads on its own
     /// in any order and no decoder is disturbed.</summary>
-    internal static void Events(byte[] body, int length, uint startMs, Action<Record> visit)
+    internal static void Events(byte[] body, int length, uint startMs, Action<Record> visit) =>
+        EventSpans(body, length, startMs, (_, _, record) => visit(record));
+
+    // lengthAt is the start of the payload's length field and end is the first byte after the payload.
+    internal static void EventSpans(byte[] body, int length, uint startMs, Action<int, int, Record> visit)
     {
         if (body.Length != length) body = body.AsSpan(0, length).ToArray();
         var p = 0; var ms = startMs;
@@ -216,7 +220,13 @@ internal sealed class SampleDecoder
                 if (kind == BlockRecord.FullTurn) p += Compact.QuaternionBytes;
                 if (p > length) throw new FormatException("A rotation runs past the end of the block.");
             }
-            else if (kind == BlockRecord.Event) visit(ReadEvent(body, length, ref p, ms));
+            else if (kind == BlockRecord.Event)
+            {
+                var type = Compact.ReadUInt16(body, ref p);
+                var lengthAt = p;
+                var record = ReadEventPayload(body, length, ref p, ms, type);
+                visit(lengthAt, p, record);
+            }
             else throw new FormatException("Unknown record kind " + kind + ".");
         }
     }
@@ -224,6 +234,11 @@ internal sealed class SampleDecoder
     private static Record ReadEvent(byte[] body, int length, ref int p, uint ms)
     {
         var type = Compact.ReadUInt16(body, ref p);
+        return ReadEventPayload(body, length, ref p, ms, type);
+    }
+
+    private static Record ReadEventPayload(byte[] body, int length, ref int p, uint ms, ushort type)
+    {
         var size = Compact.ReadVar(body, ref p);
         if (size > (ulong)(length - p)) throw new FormatException("An event payload runs past the end.");
         var payload = new byte[size];

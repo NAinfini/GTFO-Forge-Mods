@@ -156,6 +156,33 @@ public static class Program
             Console.WriteLine($"{keys.Count} textures of game revision {revision} -> {list}");
             return;
         }
+        if (Array.IndexOf(args, "--inspect-fingers") is var fingersAt and >= 0 && fingersAt + 2 < args.Length) { InspectTrace.PrintFingersJson(args[fingersAt + 1], args[fingersAt + 2]); return; }
+        // Tracing tool: an inspect motion played offline on a gun read back in game (InspectTrace), for tools/inspect_trace.py.
+        if (Array.IndexOf(args, "--trace-inspect") is var trace and >= 0 && trace + 5 < args.Length && Array.IndexOf(args, "--times") is var timesAt and >= 0 && timesAt + 1 < args.Length
+            || Array.IndexOf(args, "--inspect-hold") >= 0 || Array.IndexOf(args, "--inspect-at") >= 0 || Array.IndexOf(args, "--inspect-hold-part") >= 0)
+        {
+            try
+            {
+                // (A part a hand carries, marked as held by that hand: InspectTrace.HoldPart.)
+                if (Array.IndexOf(args, "--inspect-hold-part") is var carried and >= 0 && carried + 6 < args.Length)
+                    Console.WriteLine(InspectTrace.HoldPart(args[carried + 1], args[carried + 2], args[carried + 3], args[carried + 4], args[carried + 5], args[carried + 6]));
+                else if (Array.IndexOf(args, "--inspect-at") is var now and >= 0 && now + 4 < args.Length) InspectTrace.PrintAt(args[now + 1], args[now + 2], args[now + 3], float.Parse(args[now + 4], System.Globalization.CultureInfo.InvariantCulture));
+                else if (Array.IndexOf(args, "--inspect-hold") is var held and >= 0 && held + 2 < args.Length) InspectTrace.PrintHold(args[held + 1], args[held + 2], held + 3 < args.Length && !args[held + 3].StartsWith("--") ? args[held + 3] : null, Array.IndexOf(args, "--arms") is var arms and >= 0 && arms + 1 < args.Length ? args[arms + 1] : null);
+                else
+                {
+                    var (first, list) = (Array.IndexOf(args, "--trace-inspect"), args[Array.IndexOf(args, "--times") + 1]);
+                    string? Option(string name) => Array.IndexOf(args, name) is var ix and >= 0 && ix + 1 < args.Length ? args[ix + 1] : null;
+                    var samples = Option("--holder-samples") is { } holderFile
+                        ? JsonSerializer.Deserialize<ForgeSkin.Format.InspectReplaySample[]>(File.ReadAllText(holderFile),
+                            new JsonSerializerOptions { IncludeFields = true, PropertyNameCaseInsensitive = true }) : null;
+                    InspectTrace.Run(args[first + 1], args[first + 2], args[first + 3], args[first + 4], args[first + 5],
+                        [.. list.Split(',').Select(t => float.Parse(t, System.Globalization.CultureInfo.InvariantCulture))], Array.IndexOf(args, "--base") >= 0,
+                        null, samples, Option("--inspect-audit"), Array.IndexOf(args, "--frames") >= 0);
+                }
+            }
+            catch (BackendException e) { Console.Error.WriteLine(e.Message); Environment.ExitCode = 1; }
+            return;
+        }
         Directory.CreateDirectory(Paths.Data);
         Paths.MovePreRenameData();
         PackBuilder.PruneCache();

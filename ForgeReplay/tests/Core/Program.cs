@@ -53,6 +53,7 @@ var huge = new byte[] { 0x01, 0x31, 0x02, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F };
 var rejectedHuge = false; try { ReplayHeader.Decode(huge); } catch (FormatException) { rejectedHuge = true; }
 Check(rejectedHuge, "header: a list claiming a billion items is refused before anything is allocated");
 RecordingChecks.Run(Check);
+ForgeReplay.Tests.PoseRecordingChecks.Run(Check);
 Console.WriteLine(passed + " passed, " + failed + " failed");
 return failed == 0 ? 0 : 1;
 

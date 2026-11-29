@@ -79,7 +79,7 @@ function StatusBar({ onLog }: { onLog: () => void }) {
         </Button>
       )}
       {updateReady && (
-        <Tooltip label={t('app.updateReady')}>
+        <Tooltip label={t('app.updateReady', { v0: updateReady })}>
           <Button size="compact-xs" color="flare" onClick={() => void window.forge.restartToUpdate()}>
             {t('app.restartUpdate')}
           </Button>

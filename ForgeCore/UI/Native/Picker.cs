@@ -68,6 +68,15 @@ internal sealed class Picker
     private Rect _tile;
     private CM_Item? _columnHitArea;
     private IntPtr _columnRoute;
+    /// <summary>The slot column in window units, and its scroll: more slots than fit show <see cref="_slotRows"/> at a time from
+    /// <see cref="_slotFirst"/>, a whole tile per step like the game's list hides what leaves its clip, with an arrow strip above and below
+    /// that scrolls on a press (the gamepad's way, as the cursor's press) and the wheel over the column. <see cref="_revealed"/> is the slot
+    /// last scrolled into view, so a chosen slot is brought into view once and the wheel can then move away from it.</summary>
+    private Rect _columnBox, _upStrip, _downStrip;
+    private float _tilesTop;
+    private int _slotFirst, _slotRows = int.MaxValue, _revealed = -1;
+    private CM_Item? _scrollUp, _scrollDown;
+    private IntPtr _scrollUpRoute, _scrollDownRoute;
     private readonly Vector3 _windowScale, _windowPosition;
     private Vector2 _pinned;
     private bool _opening, _disposed;
@@ -203,6 +212,7 @@ internal sealed class Picker
         var shown = _window.gameObject.activeInHierarchy;
         if (!shown) { Close(); return; }
         if (_controls != null || _view.Drag >= 0) Adjust();
+        WheelSlots();
         Cull();
     }
 
@@ -411,7 +421,8 @@ internal sealed class Picker
     }
 
     /// <summary>Places the slot column against the left edge of the window's frame: as tall as the frame, a heading inside its top,
-    /// then one tile per slot, as tall as the room allows (between the APPAREL button's height and <see cref="MaxTile"/>). Each tile is
+    /// then one tile per slot, as tall as the room allows (between the APPAREL button's height and <see cref="MaxTile"/>); slots that do
+    /// not fit at the button's height scroll (<see cref="PlaceSlots"/>). Each tile is
     /// its APPAREL copy with the clickable box made the tile's size. The column sits at the depth of the window's list, where the game's
     /// cards are in front of the window's background collider. Returns the column's left edge in window units.</summary>
     private void LayOutColumn(out float columnLeft)
@@ -424,12 +435,21 @@ internal sealed class Picker
         var button = _slots.Count > 0 ? ItemRect(_slots[0].Item) : new Rect(-225f, -27.5f, 450f, 55f);
         var count = Math.Max(1, _slots.Count);
         var room = height - TitleHeight - ColumnPadding;
-        var tileHeight = Math.Clamp((room - (count - 1) * TileGap) / count, Math.Min(button.height, room / count), MaxTile);
+        // A tile is never shorter than the APPAREL button; slots that do not fit scroll, with an arrow strip above and below.
+        var tileHeight = Math.Clamp((room - (count - 1) * TileGap) / count, button.height, MaxTile);
+        var fits = count * tileHeight + (count - 1) * TileGap <= room;
+        var tilesRoom = fits ? room : room - 2f * ScrollStrip;
+        _slotRows = fits ? count : Math.Max(1, (int)((tilesRoom + TileGap) / (tileHeight + TileGap)));
         _tile = new Rect(button.center.x - TileWidth / 2f, button.center.y - tileHeight / 2f, TileWidth, tileHeight);
         var width = TileWidth + 2f * ColumnPadding;
         var right = frameLeft - Gap;
         var left = right - width;
         columnLeft = left;
+        _columnBox = Rect.MinMaxRect(left, bottom, right, top);
+        _tilesTop = top - TitleHeight - (fits ? 0f : ScrollStrip);
+        _upStrip = fits ? default : Rect.MinMaxRect(left + ColumnPadding, _tilesTop, right - ColumnPadding, _tilesTop + ScrollStrip);
+        var tilesBottom = _tilesTop - _slotRows * tileHeight - (_slotRows - 1) * TileGap;
+        _downStrip = fits ? default : Rect.MinMaxRect(left + ColumnPadding, tilesBottom - ScrollStrip, right - ColumnPadding, tilesBottom);
 
         var listTransform = _window.m_contentContainer != null ? _window.m_contentContainer.transform : windowTransform;
         var depth = windowTransform.InverseTransformPoint(listTransform.position).z;
@@ -451,21 +471,83 @@ internal sealed class Picker
             _columnSkin = new PickerColumnSkin(_decoration.transform, background, label);
             _frame = new PickerFrameSkin(_decoration.transform, background, label);
         }
-        _columnSkin.Draw(Rect.MinMaxRect(left, bottom, right, top), Source.SlotsHeader);
-        var y = top - TitleHeight;
         foreach (var (item, _, _) in _slots)
         {
             item.transform.localRotation = Quaternion.identity;
             item.transform.localScale = Vector3.one;
             var box = item.m_collider ?? item.GetComponent<BoxCollider2D>();
-            if (box != null)
-            {
-                box.offset = _tile.center;
-                box.size = new Vector2(_tile.width, _tile.height);
-            }
-            item.transform.localPosition = new Vector3((left + right) / 2f - _tile.center.x, y - tileHeight / 2f - _tile.center.y, 0f);
-            y -= tileHeight + TileGap;
+            if (box == null) continue;
+            box.offset = _tile.center;
+            box.size = new Vector2(_tile.width, _tile.height);
         }
+        _scrollUp ??= HitArea(_column.transform, "ForgeUI.SlotsUp", () => ScrollSlots(-1), out _scrollUpRoute);
+        _scrollDown ??= HitArea(_column.transform, "ForgeUI.SlotsDown", () => ScrollSlots(1), out _scrollDownRoute);
+        NativeUi.SetActive(_scrollUp, !fits);
+        NativeUi.SetActive(_scrollDown, !fits);
+        if (!fits)
+        {
+            Place(_scrollUp, _upStrip, 0f);
+            Place(_scrollDown, _downStrip, 0f);
+        }
+        _revealed = -1;
+        PlaceSlots();
+    }
+
+    /// <summary>Window units: the height of the arrow strip above and below the slot tiles while the column scrolls.</summary>
+    private const float ScrollStrip = 24f;
+
+    /// <summary>Moves the slot column <paramref name="steps"/> tiles down (negative: up), within its slots.</summary>
+    private void ScrollSlots(int steps)
+    {
+        if (_disposed) return;
+        var first = Math.Clamp(_slotFirst + steps, 0, Math.Max(0, _slots.Count - _slotRows));
+        if (first == _slotFirst) return;
+        _slotFirst = first;
+        PlaceSlots();
+    }
+
+    /// <summary>Shows the slots from <see cref="_slotFirst"/> that fit, one under another below the heading, hides the rest (their press with
+    /// them), and draws the column with its arrows lit toward hidden slots.</summary>
+    private void PlaceSlots()
+    {
+        _slotFirst = Math.Clamp(_slotFirst, 0, Math.Max(0, _slots.Count - _slotRows));
+        var x = _columnBox.center.x - _tile.center.x;
+        for (var i = 0; i < _slots.Count; i++)
+        {
+            var item = _slots[i].Item;
+            if (item == null || item.WasCollected) continue;
+            var row = i - _slotFirst;
+            var shown = row >= 0 && row < _slotRows;
+            NativeUi.SetActive(item, shown);
+            if (!shown) continue;
+            var y = _tilesTop - row * (_tile.height + TileGap) - _tile.height / 2f;
+            item.transform.localPosition = new Vector3(x, y - _tile.center.y, 0f);
+        }
+        _columnSkin?.Draw(_columnBox, Source.SlotsHeader, _upStrip, _downStrip, _slotFirst > 0, _slotFirst + _slotRows < _slots.Count);
+    }
+
+    /// <summary>Per frame: the mouse wheel over the slot column scrolls it a tile per notch.</summary>
+    private void WheelSlots()
+    {
+        if (_slotRows >= _slots.Count) return;
+        var wheel = UnityEngine.Input.mouseScrollDelta.y;
+        if (wheel == 0f) return;
+        var page = CM_PageLoadout.Current;
+        var cursor = page == null ? null : page.m_cursor;
+        if (cursor == null) return;
+        var at = _window.transform.InverseTransformPoint(cursor.transform.position);
+        if (_columnBox.Contains(new Vector2(at.x, at.y))) ScrollSlots(wheel > 0f ? -1 : 1);
+    }
+
+    /// <summary>Scrolls the chosen slot into view when it changed since it was last brought there.</summary>
+    private void RevealSlot()
+    {
+        if (_slot == _revealed || _slot < 0) return;
+        _revealed = _slot;
+        if (_slot < _slotFirst) _slotFirst = _slot;
+        else if (_slot >= _slotFirst + _slotRows) _slotFirst = _slot - _slotRows + 1;
+        else return;
+        PlaceSlots();
     }
 
     /// <summary>An invisible press target under <paramref name="parent"/>: a plain item with a box collider, on the pop-up layer and registered
@@ -504,6 +586,7 @@ internal sealed class Picker
     private void DrawSlots()
     {
         if (_tile.width <= 0f) return;
+        RevealSlot();
         var numbers = Source.NumberSlots;
         for (var i = 0; i < _slots.Count; i++)
             _slots[i].Skin?.Draw(_tile, Source.SlotCard(i, i == _slot), numbers ? i + 1 : 0, i == _slot);
@@ -1034,6 +1117,8 @@ internal sealed class Picker
                     foreach (var (item, _, _) in _slots)
                         if (item != null && !item.WasCollected) others.Remove(item);
                     if (_columnHitArea != null && !_columnHitArea.WasCollected) others.Remove(_columnHitArea);
+                    if (_scrollUp != null && !_scrollUp.WasCollected) others.Remove(_scrollUp);
+                    if (_scrollDown != null && !_scrollDown.WasCollected) others.Remove(_scrollDown);
                     // The press targets live in the slot column and go with it.
                     foreach (var (item, _) in _hitAreas)
                         if (item != null && !item.WasCollected) others.Remove(item);
@@ -1063,6 +1148,8 @@ internal sealed class Picker
         _slots.Clear();
         _entryCards.Clear();
         Input.Unroute(_columnRoute);
+        Input.Unroute(_scrollUpRoute);
+        Input.Unroute(_scrollDownRoute);
         Input.Unroute(_gearRoute);
         Input.Unroute(_barRoute);
         foreach (var (_, route) in _hitAreas) Input.Unroute(route);

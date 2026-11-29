@@ -11,7 +11,8 @@ namespace ForgeSkin.Plugin;
 
 // Character models (PLAN §4.10): a player's person swapped for a character skin's model, which has its own humanoid skeleton and copies
 // the game's body pose every frame. Everything is ForgeCore's: the model is built by ImportedModels (format 2), the pose copy with its
-// fingers and the arms reaching the grip is Models.CopyPose over HumanRig's links, hair and skirts are Chains bound after the copy, and the
+// fingers, the arms reaching the grip and the held and put-away items carried onto the model is Models.CopyPose over HumanRig's links,
+// hair and skirts are Chains bound after the copy, and the
 // original person is hidden by Persons.Hide (counted, so an exosuit hiding the same pilot does not show them again). The model hangs on
 // the body through PlayerLooks.Hang (this look's own hold keeps it, a hold that is not a look, an exosuit worn over the person, hides it with
 // the person until it lets go; the own-body view draws it, a copy of the body leaves it out). The local
@@ -294,6 +295,9 @@ static class Characters
     static Worn? Wear(Skin skin, Animator body, PlayerAgent? agent, string where)
     {
         var character = skin.Doc.Character!;
+        // A character's colour motions (PLAN §4.17) have no per-frame path yet: said once, the character keeps its colours.
+        if (skin.Doc.Motions is { Count: > 0 })
+            ForgeSkinPlugin.Fail("skin-motion-colour-skipped", $"skin {skin.Doc.Id}: a character skin's colour motions are not played yet; it keeps its colours");
         var worn = new Worn { Skin = skin, Root = new GameObject(Label + " " + skin.Doc.Id) };
         try
         {

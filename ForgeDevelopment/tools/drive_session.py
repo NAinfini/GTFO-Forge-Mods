@@ -651,11 +651,25 @@ def return_to_lobby(client, wait=None):
         client.trace("lifecycle-counts-skipped", reason="forge-engine-not-installed")
 
 
-def enter_level(client, rundown, tier, ordinal, timeout, bot_slots="[]"):
+# Game states from the drop request to the landed level: a game in one of them with the requested expedition selected has left the lobby.
+DROPPED_STATES = ("Generating", "ReadyToStopElevatorRide", "StopElevatorRide", "ReadyToStartLevel", "InLevel")
+
+
+class AlreadyDropped(Exception):
+    """The game left the lobby for the requested expedition without this flow's drop request (a player pressed ready and drop in the
+    window while the flow waited, for instance); enter_level goes on to the landing readbacks instead of waiting for a lobby."""
+
+
+def dropped_into(client, rundown, tier, ordinal):
+    return (client.status()["gameState"] in DROPPED_STATES and client.call(MENU, "ActiveMatches", [rundown, tier, ordinal]) == "true")
+
+
+def enter_level(client, rundown, tier, ordinal, timeout, bot_slots="[]", adopt=False):
     """Drives the private lobby to a landed level with the auto test's lobby gates (MenuDrive.LobbyPending
     is the same roster check, including the level's declared bot slots, passed as the JSON array of its bot-slots.forge
     rows). tier is the native eRundownTier value, 1 for A. timeout bounds the whole entry, and every lobby step is
-    additionally bounded by STEP_SECONDS."""
+    additionally bounded by STEP_SECONDS. A game that left the lobby for this expedition while the flow waited is taken as landed; with
+    adopt, one already in the level when the flow starts is too (a fresh process, whose level a player started), otherwise it is left and entered again."""
     started = time.monotonic()
     total = started + timeout
     client.deadline = total
@@ -667,16 +681,21 @@ def enter_level(client, rundown, tier, ordinal, timeout, bot_slots="[]"):
             raise TimeoutError("进关总超时（" + format(timeout, ".0f") + " 秒）：尚未完成「" + label + "」；游戏读回 " + native_lobby_state(client))
         return left
 
-    def step(predicate, label, describe=None, bounded=True):
+    def step(predicate, label, describe=None, bounded=True, watch=True):
         left = remaining(label)
-        wait_until(client, predicate, min(STEP_SECONDS, left) if bounded else left, label,
+        def or_dropped():
+            if watch and dropped_into(client, rundown, tier, ordinal): raise AlreadyDropped()
+            return predicate()
+        wait_until(client, or_dropped, min(STEP_SECONDS, left) if bounded else left, label,
                    describe or (lambda: native_lobby_state(client)))
 
     try:
+        if adopt and dropped_into(client, rundown, tier, ordinal):
+            raise AlreadyDropped()
         state = client.status()["gameState"]
         # The result screen quits through the same native return as the level (the expedition stays active until the quit).
         if state in ("InLevel", "ExpeditionSuccess", "ExpeditionFail"):
-            return_to_lobby(client, lambda predicate, label: step(predicate, label, bounded=False))
+            return_to_lobby(client, lambda predicate, label: step(predicate, label, bounded=False, watch=False))
             state = "Lobby"
         # A lobby keeps the rundown it was created with; another rundown's level needs a new lobby.
         if state == "Lobby" and client.call(MENU, "LobbyRundownIs", [rundown]) == "false":
@@ -731,6 +750,9 @@ def enter_level(client, rundown, tier, ordinal, timeout, bot_slots="[]"):
         landing(client, rundown, tier, ordinal, remaining("关卡落地"))
         client.trace("player-ready", elapsedMs=round((time.monotonic() - requested) * 1000, 3),
                      totalElapsedMs=round((time.monotonic() - started) * 1000, 3))
+    except AlreadyDropped:
+        client.trace("already-dropped", elapsedMs=round((time.monotonic() - started) * 1000, 3), state=client.status()["gameState"])
+        landing(client, rundown, tier, ordinal, remaining("关卡落地"))
     finally:
         client.deadline = None
 

@@ -55,6 +55,9 @@ public static class Methods
         catch (JsonException e) { throw new BackendException("bad-request", $"{name}: {e.Message}"); }
     }
 
+    // pack.build's `rdo`: the lambdas for the encoder the program ships.
+    internal sealed record RdoRequest(float Colour, float Normal);
+
     static T Get<T>(JsonObject p, string name) => Opt<T>(p, name) ?? throw new BackendException("bad-request", $"{name} missing");
 
     static string Str(JsonObject p, string name) => Get<string>(p, name);
@@ -100,7 +103,7 @@ public static class Methods
         "project.list" => Projects.List(Str(p, "dir")),
         "project.listAll" => Projects.ListAll(Str(p, "root")),
         "skins.import" => SkinsFormat.Import(Str(p, "manifest"), Str(p, "root"), Opt<string>(p, "weapon"), Opt<string>(p, "lang") ?? "en",
-            WithGame(Catalog.Get), GameMaterials),
+            WithGame(Catalog.Get), GameMaterials, item => WithGame(g => SkinsFormat.Models(g, item))),
         "project.delete" => Projects.Delete(Str(p, "path")),
         "project.copy" => Projects.Copy(Doc(p), Str(p, "from"), Str(p, "to")),
         "project.missing" => Projects.Missing(Doc(p)),
@@ -109,22 +112,26 @@ public static class Methods
         "gun.seat" => GunSwap.Seat(Get<GunSwap.Native>(p, "native"), Get<GunSwap.Model>(p, "model"), Opt<float?>(p, "scale")),
         "charm.simulate" => CharmPreview.Simulate(Get<Charm>(p, "charm"), Get<double>(p, "arm"), Opt<double[]>(p, "gear"),
             Opt<List<CharmPreview.Box>>(p, "boxes"), Get<List<CharmPreview.Frame>>(p, "frames")),
+        "motion.check" => MotionPreview.Check(Doc(p)),
+        "motion.sample" => MotionPreview.Sample(Get<List<Motion>>(p, "motions"), Opt<float?>(p, "from") ?? 0, Opt<MotionPreview.Preview>(p, "preview")),
         "springs.presets" => CharacterPreview.Presets(),
         "springs.simulate" => CharacterPreview.Simulate(Get<SpringChain>(p, "chain"), Get<List<CharacterPreview.Node>>(p, "nodes"),
             Opt<List<int[]>>(p, "strands"), Get<List<CharacterPreview.Frame>>(p, "frames")),
         "character.check" => CharacterPreview.Check(Get<Dictionary<string, double[]>>(p, "joints")),
         "character.links" => CharacterPreview.Links(Str(p, "descriptor"), Get<Dictionary<string, string>>(p, "bones"), Get<bool>(p, "fingers")),
         "character.arms" => CharacterPreview.Arms(Str(p, "descriptor"), Str(p, "mesh"), Get<Dictionary<string, string>>(p, "bones"), Opt<List<int>>(p, "hide")),
-        "pack.build" => Build(Doc(p), Str(p, "projectPath"), Str(p, "out"), id),
+        "pack.build" => Build(Doc(p), Str(p, "projectPath"), Str(p, "out"), Opt<int?>(p, "maxSide"), Opt<RdoRequest>(p, "rdo") is { } r ? Precompress.Rdo.Shipped(r.Colour, r.Normal) : null, id),
+        "pack.encoders" => new { rdo = Precompress.Rdo.Find() != null },
         "pack.install" => Install.Pack(Str(p, "pack"), Str(p, "profile"), Opt<bool?>(p, "activate") ?? true, Opt<bool?>(p, "pick") ?? false),
         "pack.list" => Install.List(Str(p, "profile"), Opt<bool?>(p, "tidy") ?? false),
         "pack.remove" => Install.Remove(Str(p, "profile"), Str(p, "skinId")),
         "pack.picture" => Install.Picture(Str(p, "pack"), Str(p, "cache")),
         "pack.adopt" => Projects.Adopt(Str(p, "pack"), Str(p, "dir"), Opt<List<string>>(p, "taken") ?? [], (weapon, material, channel) => weapon == null ? null
-            : PackBuilder.BaselineSize(WithGame(g => Preview.Weapon(g, weapon, id).Textures), material, channel)),
+            : PackBuilder.BaselineSize(WithGame(g => Preview.Weapon(g, weapon, id).Textures), material, channel),
+            weapon => weapon == null ? new Dictionary<string, string>() : Kinds(WithGame(g => Preview.Weapon(g, weapon, id)))),
         "pack.activate" => Install.Activate(Str(p, "profile"), Str(p, "skinId")),
         "pack.exportMod" => ModExport.Export(Get<string[]>(p, "packs"), Str(p, "out"), Str(p, "name"), Str(p, "version"), Opt<string>(p, "description") ?? "", Str(p, "icon"),
-            Opt<string>(p, "format") ?? "forgeskin", Opt<bool?>(p, "gunPack") ?? false, () => WithGame(Catalog.Get), GameMaterials),
+            Opt<string>(p, "format") ?? "forgeskin", Opt<bool?>(p, "gunPack") ?? false, () => WithGame(Catalog.Get), GameMaterials, Opt<string>(p, "readme")),
         "plugin.install" => Install.Plugin(Str(p, "profile")),
         "plugin.uninstall" => Install.PluginUninstall(Str(p, "profile")),
         "plugin.loadCheck" => LoadLog.Check(Str(p, "profile")),
@@ -151,21 +158,25 @@ public static class Methods
         return Matching.Match(Catalog.Item(items, weaponId), items, textures, files);
     }
 
-    static object Build(SkinDocument project, string projectPath, string outPath, long id)
+    // How the game draws each of a weapon's materials (PreviewMaterial.Kind), for the albedo ceiling (Precompress.CapsAlbedo).
+    static Dictionary<string, string> Kinds(PreviewResult preview) => preview.Params.ToDictionary(m => m.Key, m => m.Value.Kind);
+
+    static object Build(SkinDocument project, string projectPath, string outPath, int? maxSide, Precompress.Rdo? rdo, long id)
     {
         // Each step's time goes to backend.log (not the log panel), so a slow apply on another machine shows where it waits.
         var clock = System.Diagnostics.Stopwatch.StartNew();
         // A character skin reads nothing of the game.
-        if (project.Character != null) return PackBuilder.Build(project, projectPath, outPath, [], [], id);
-        var (catalog, baseline, lenses) = WithGame(g =>
+        if (project.Character != null) return PackBuilder.Build(project, projectPath, outPath, [], [], id, maxSide: maxSide, rdo: rdo);
+        var (catalog, baseline, lenses, kinds) = WithGame(g =>
         {
             var items = Catalog.Get(g);
-            if (project.Target.Weapon is not { } w) return (items, new Dictionary<string, Dictionary<TextureChannel, string>>(), new HashSet<string>());
+            if (project.Target.Weapon is not { } w) return (items, new Dictionary<string, Dictionary<TextureChannel, string>>(), new HashSet<string>(), new Dictionary<string, string>());
             var lensMaterials = SkinsFormat.Materials(g, Catalog.Item(items, w)).Where(m => MaterialOverride.IsLensShader(m.Value.Shader)).Select(m => m.Key).ToHashSet();
-            return (items, Preview.Weapon(g, w, id).Textures, lensMaterials);
+            var preview = Preview.Weapon(g, w, id);
+            return (items, preview.Textures, lensMaterials, Kinds(preview));
         });
         long game = clock.ElapsedMilliseconds;
-        var result = PackBuilder.Build(project, projectPath, outPath, catalog, baseline, id, lenses);
+        var result = PackBuilder.Build(project, projectPath, outPath, catalog, baseline, id, lenses, maxSide, rdo, kinds);
         Log.Write($"pack.build {project.Target.Weapon}: game files {game} ms, pack {clock.ElapsedMilliseconds - game} ms", echo: false);
         return result;
     }

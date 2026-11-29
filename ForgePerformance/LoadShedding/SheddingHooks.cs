@@ -85,7 +85,7 @@ internal sealed partial class SheddingHooks : IDisposable
             Field("Modules-ASM.dll", "IRF", "InstancedRenderFeatureRenderer", "m_updatedTransformsOnce", IrfCulling.RendererUpdatedOnce);
             Field("Modules-ASM.dll", "IRF", "InstancedRenderFeatureRenderer", "m_gameObjectIsStatic", IrfCulling.RendererGameObjectIsStatic);
         }
-        if (settings.IrfPhysicsHalfRate)
+        if (settings.IrfPhysicsHz > 0)
         {
             Field("Modules-ASM.dll", "IRF", "InstancedRenderFeature", "m_descriptor", IrfCulling.FeatureDescriptor);
             Field("Modules-ASM.dll", "IRF", "InstancedRenderFeature", "m_dynamicTransforms", IrfCulling.FeatureDynamicTransforms);
@@ -148,9 +148,11 @@ internal sealed partial class SheddingHooks : IDisposable
         private static void Postfix(ES_Dead __instance)
         {
             if (LoadSheddingController.Current is not { } current) return;
+            var started = ForgePerformance.Crowd.Probe.Begin();
             var enemy = __instance.m_enemyAgent;
             current.CrowdWork?.Died(enemy);
             if (current.Settings.FastCorpseHide || current.Settings.CorpseShadows) current.EnemyDied(enemy);
+            ForgePerformance.Crowd.Probe.End(ForgePerformance.Crowd.ProbePoint.OwnDeath, started);
         }
     }
     [HarmonyPatch(typeof(ES_Dead._DecayDelayed_d__20), nameof(ES_Dead._DecayDelayed_d__20.MoveNext))]

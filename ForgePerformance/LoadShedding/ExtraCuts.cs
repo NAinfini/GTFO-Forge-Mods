@@ -264,10 +264,11 @@ internal sealed class ExtraCuts
                 "cap_s=" + F(_settings.CorpseRecycleSeconds) + "\tdespawn=native");
             if (_settings.IrfOffscreenSkip) _owner.LogItem("irf-offscreen-skip", irfConsidered, irfSkipped, 0, "bounds=static_main_camera_frustum");
             if (_settings.IrfWorldCameraOnly) _owner.LogItem("irf-world-camera-only", irfRedirected, irfRedirected, 0, "camera=main");
-            if (_settings.IrfPhysicsHalfRate)
+            if (_settings.IrfPhysicsHz > 0)
             {
                 var (updates, skipped) = IrfCulling.PhysicsCounts;
-                _owner.LogItem("irf-physics-half-rate", updates + skipped, skipped, 0, "rate=every_other_frame\tskipped_time=added_to_next_update");
+                _owner.LogItem("irf-physics-rate", updates + skipped, skipped, 0,
+                    "rate=" + IrfCulling.PhysicsHz.ToString(CultureInfo.InvariantCulture) + "hz\tskipped_time=added_to_next_update");
             }
             if (_settings.MeleePacketReuse)
             {

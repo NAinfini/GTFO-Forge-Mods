@@ -32,11 +32,11 @@ internal static class Rec
 
     /// <summary>Sends the built payload and keeps it as the latest state of object <paramref name="key"/> of this kind, until a payload that ends the object retires it.
     /// A payload equal to the state already held is not written again.</summary>
-    internal static void EmitState(ushort kind, ulong key)
+    internal static void EmitState(ushort kind, ulong key, int track = 0, byte anchor = 0)
     {
-        if (States.Holds(kind, key, Writer.Span)) return;
+        if (States.Holds(kind, key, Writer.Span, track, anchor)) return;
         Emit(kind);
-        States.Set(kind, key, Writer.Span);
+        States.Set(kind, key, Writer.Span, track, anchor);
     }
 
     internal static void Reset() { States.Clear(); Hooks.ResetRecordingState(); HookFailures = 0; }

@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.0.4
+
+Requires ForgeCore 1.0.5. Skin packs exported by editor 1.1.8 need this plugin version.
+
+- Changed: every weapon inspect is made again: the hands and elbows drive the game's own arm IK (nothing writes the bones directly), every gun type and melee weapon has a new motion.
+- Fixed: a character model's thin fingers now close part of the way onto the gun, so they float less far from it, also in inspects (with ForgeCore 1.0.5).
+- Changed: a skin pack's own inspect motions are now `inspect/<id>.json`; an old `inspect.json` is not played any more.
+- Changed: attachments and colours follow an event's motion, the sprint trigger included.
+- Fixed: the ammo screen's backing plate follows an irregular frame instead of a rectangle.
+- Changed: several skin packs of one mod share one texture library.
+- Logs: a field the plugin does not know in a skin pack is named once (`skin-field-unknown`) instead of being ignored silently.
+- Fixed: another mod's materials on a gun are left to that mod instead of being overwritten by the skin.
+
+## Editor 1.1.8
+
+Not a plugin version: the editor's own release on GitHub. Comes with the ForgeSkin plugin 1.0.4 and ForgeCore 1.0.5 (the same files as on Thunderstore) and installs them into your profile.
+
+- Fixed: building a pack softens the brightest range of a gear's base colour to what the game's own gear can show, so a gun no longer washes out white when inspected; the preview shows the same. Lenses, light cones, decals, glass, glowing parts and holographic attachments keep their brightness.
+- New: several skin packs of one mod can share one texture library; identical files are stored once when you export the mod.
+- New: exporting a mod can limit every texture's longest side (as is, 2048, 1024 or 512; the game's own gear textures are at most 2048) and can use a smaller texture encoding (slower to export); both choices are remembered.
+- New: an exported mod can carry your own README file; credits are still added, and each skin is listed once.
+- Changed: the preview matches the game for aiming (the aimed view), holographic lenses, mount point markers and material blend modes; the reticle layers show as the game draws them, and swapping a reticle image shows the image in its own colours.
+- Changed: the ammo screen's backing plate follows the frame's outline instead of a rectangle.
+- New: attachment animations: built-in movements, and colours that change with game events; several always-on movements on one attachment run together, and a movement that cannot be played is reported instead of skipped.
+- New: the skin warnings list the fields the plugin does not know in a pack.
+- New: importing a Skins group converts a swapped gun mesh into the matching part's model; what cannot be converted is listed in the import report.
+- Changed: the tutorial and its screenshots match the current screens.
+- Changed: a ForgeSkin or ForgeCore your mod manager installed is kept when it is the same version as the editor's or newer; the editor no longer asks to replace it, so you can apply skins in your usual profile.
+- Changed: updates ask twice: the editor asks whether to download a new version, and once it is downloaded, whether to install it (which restarts the editor). Nothing is installed until you choose to.
+
 ## 1.0.3
 
 Needs ForgeCore 1.0.4.

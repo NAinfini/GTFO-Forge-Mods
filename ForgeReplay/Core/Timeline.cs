@@ -16,6 +16,14 @@ internal readonly record struct ItemSpawned(uint TimeMs, uint ItemId, float X, f
     internal bool IsGroundPickup => Mode == PickupMode;
 }
 
+// All persistent events share the same table so keyframe restoration retains the recorded application order.
+internal readonly record struct StateKey(ushort Kind, ulong Key, int Track = 0, byte Anchor = 0)
+{
+    public static implicit operator StateKey((ushort Kind, ulong Key) key) => new(key.Kind, key.Key);
+
+    internal void Deconstruct(out ushort kind, out ulong key) { kind = Kind; key = Key; }
+}
+
 /// <summary>The latest sample of one entity and the sample after it, enough to place it between them. No next sample means none comes
 /// within <see cref="Timeline.MaxStepMs"/>: an unchanged sample is not written, so the entity stands still.</summary>
 internal struct Pose
@@ -34,9 +42,9 @@ internal sealed class WorldState
     internal const int MaxEntities = 4096;
     internal readonly Pose[] Poses = new Pose[MaxEntities];
     internal readonly Dictionary<int, (ulong DataId, ulong Dimension, float FullHealth)> Enemies = new();
-    internal readonly Dictionary<(ushort Kind, ulong Key), byte[]> Objects = new();
+    internal readonly Dictionary<StateKey, byte[]> Objects = new();
     /// <summary>The latest payload of each event of <see cref="EventKind.IsExtraState"/>; read through <see cref="ReplayExtras"/>.</summary>
-    internal readonly Dictionary<(ushort Kind, ulong Key), byte[]> Extras = new();
+    internal readonly Dictionary<StateKey, byte[]> Extras = new();
     internal readonly byte[]?[] PlayerStatus = new byte[]?[4];
     /// <summary>What each player carries as last recorded (pack, consumable, carried item, flashlight, pockets).</summary>
     internal readonly PlayerKit[] PlayerKits = new PlayerKit[4];
@@ -146,6 +154,7 @@ internal sealed class WorldState
 internal sealed class Timeline
 {
     private readonly ChunkReader _reader;
+    private readonly Func<ChunkInfo, byte[]> _read;
     private readonly List<int> _data = new();
     private readonly SampleDecoder _decoder = new();
     private int _next;               // index into _data of the first block not yet decoded
@@ -178,9 +187,10 @@ internal sealed class Timeline
     /// <summary>The time everything in <see cref="State"/> is applied up to.</summary>
     internal uint PositionMs { get; private set; }
 
-    internal Timeline(ChunkReader reader)
+    internal Timeline(ChunkReader reader, Func<ChunkInfo, byte[]>? read = null)
     {
         _reader = reader;
+        _read = read ?? reader.Read;
         for (var i = 0; i < reader.Chunks.Count; i++)
         {
             var chunk = reader.Chunks[i];
@@ -211,7 +221,8 @@ internal sealed class Timeline
         for (; _scanned < start; _scanned++)
         {
             var chunk = _reader.Chunks[_data[_scanned]];
-            SampleDecoder.Events(_reader.Read(chunk), chunk.RawLength, chunk.StartMs, record => { if (Lasting(record.EventType)) _lasting.Add((_scanned, record)); });
+            var body = _read(chunk);
+            SampleDecoder.Events(body, body.Length, chunk.StartMs, record => { if (Lasting(record.EventType)) _lasting.Add((_scanned, record)); });
         }
         foreach (var (block, record) in _lasting)
         {
@@ -223,10 +234,9 @@ internal sealed class Timeline
     }
 
     // The latest payload per object; an object whose payload ends it is dropped, as the recorder drops it from the keyframes (the record itself still reaches onEvent).
-    private static void Keep(Dictionary<(ushort Kind, ulong Key), byte[]> table, ushort kind, byte[] payload)
+    private static void Keep(Dictionary<StateKey, byte[]> table, StateKey id, byte[] payload)
     {
-        var id = (kind, PayloadReader.Over(payload).U());
-        if (EventKind.Ends(kind, payload)) table.Remove(id); else table[id] = payload;
+        if (EventKind.Ends(id.Kind, payload)) table.Remove(id); else table[id] = payload;
     }
 
     private static bool Lasting(ushort kind) => kind is EventKind.EnemyLimb or EventKind.EnemyGone or EventKind.ItemSpawn;
@@ -268,7 +278,8 @@ internal sealed class Timeline
     {
         var chunk = _reader.Chunks[_data[index]];
         var records = _spare.Count > 0 ? _spare.Pop() : new List<Record>();
-        _decoder.Decode(_reader.Read(chunk), chunk.RawLength, chunk.StartMs, chunk.Type == DataChunks.Keyframe, records.Add);
+        var body = _read(chunk);
+        _decoder.Decode(body, body.Length, chunk.StartMs, chunk.Type == DataChunks.Keyframe, records.Add);
         _decodedTo = index;
         return records;
     }
@@ -374,6 +385,11 @@ internal sealed class Timeline
         var payload = r.Payload!;
         switch (r.EventType)
         {
+            case EventKind.ShownPose:
+                var track = ShownCodec.ReadPoseIdentity(PayloadReader.Over(payload));
+                Keep(State.Extras, track.State, payload);
+                onEvent?.Invoke(r);
+                return;
             case EventKind.EnemySpawn:
                 {
                     var read = PayloadReader.Over(payload);
@@ -459,8 +475,8 @@ internal sealed class Timeline
                     goto default;
                 }
             default:
-                if (IsStateEvent(r.EventType)) Keep(State.Objects, r.EventType, payload);
-                else if (EventKind.IsExtraState(r.EventType)) Keep(State.Extras, r.EventType, payload);
+                if (IsStateEvent(r.EventType)) Keep(State.Objects, (r.EventType, PayloadReader.Over(payload).U()), payload);
+                else if (EventKind.IsExtraState(r.EventType)) Keep(State.Extras, (r.EventType, PayloadReader.Over(payload).U()), payload);
                 onEvent?.Invoke(r);
                 return;
         }

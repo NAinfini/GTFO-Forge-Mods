@@ -140,8 +140,9 @@ public static class Projects
     // materials and height; "source": the model file it was made from is not in a pack, so the model itself cannot be imported again.
     // `picture`: the pack's card picture as unpacked, null without one. A name among `taken` (the author's works of that gear) gets " 2",
     // " 3", ... as a new work's does. `baseline`: the game texture size of a weapon's material channel, for a layer over a texture the
-    // pack does not replace.
-    public static object Adopt(string pack, string dir, IReadOnlyCollection<string> taken, Func<string?, string, TextureChannel, (int W, int H)?> baseline)
+    // pack does not replace. `kindsOf`: how the game draws a weapon's materials (PreviewMaterial.Kind), for the albedo ceiling.
+    public static object Adopt(string pack, string dir, IReadOnlyCollection<string> taken, Func<string?, string, TextureChannel, (int W, int H)?> baseline,
+        Func<string?, IReadOnlyDictionary<string, string>> kindsOf)
     {
         using var p = SkinPack.Open(pack);
         var doc = SkinJson.Read(SkinJson.Write(p.Manifest));
@@ -164,9 +165,21 @@ public static class Projects
         var holograms = doc.Attachments.Where(a => a.Hologram != null).SelectMany(a => new[] { a.Id + "~scan", a.Id + "~edge" }).ToHashSet();
         doc.CodeEffects?.RemoveAll(e => holograms.Contains(e.Id));
         Unpack(p, doc, files, lost);
+        // The build put the albedo under the ceiling (Precompress.CapAlbedo); the work takes it back from before, so building it again
+        // gives the pack's pixels, not a second cap.
+        var kinds = kindsOf(doc.Target.Weapon);
+        var capped = doc.Materials.Where(m => Precompress.CapsAlbedo(doc, m.Material, kinds)).SelectMany(m => (m.Wear ?? []).Select(w => w.Textures).Prepend(m.Textures))
+            .Concat(doc.Attachments.Where(a => a.Material != null && Precompress.CapsAlbedo(doc, MaterialOverride.ForAttachment(a.Id), kinds)).Select(a => a.Material!.Textures))
+            .Select(t => t.GetValueOrDefault(TextureChannel.Albedo)).OfType<string>().Where(File.Exists).Distinct();
+        foreach (var file in capped)
+        {
+            using var bmp = Images.Load(file);
+            Images.SavePng(Precompress.UncapAlbedo(bmp), file);
+        }
         foreach (var m in doc.Materials)
             foreach (var l in m.Layers.ToList())
-                if (RestoreLayer(l, m.Textures.TryGetValue(l.Channel, out var own) && File.Exists(own) ? Images.Size(own) : baseline(doc.Target.Weapon, m.Material, l.Channel), path))
+                if (RestoreLayer(l, m.Textures.TryGetValue(l.Channel, out var own) && File.Exists(own) ? Images.Size(own) : baseline(doc.Target.Weapon, m.Material, l.Channel), path,
+                        l.Channel == TextureChannel.Albedo && Precompress.CapsAlbedo(doc, m.Material, kinds)))
                     lost.Add("frames");
                 else
                 {
@@ -207,13 +220,14 @@ public static class Projects
     // that become the layer's sources, placed to cover exactly that region unrotated and uncropped, so the editor's bake
     // gives back the same pixels; the frames also go to `.frames/<id>` (the bake contract in frames.ts) so the work builds
     // before the editor bakes it. `texture`: the target texture's size (the pack's own texture, else the game's). False when
-    // the atlas or that size is missing: the layer cannot come back.
-    static bool RestoreLayer(DynamicLayer l, (int W, int H)? texture, string projectPath)
+    // the atlas or that size is missing: the layer cannot come back. `capped`: the frames were put under the albedo ceiling and
+    // come back from before, as the work's albedo does.
+    static bool RestoreLayer(DynamicLayer l, (int W, int H)? texture, string projectPath, bool capped)
     {
         if (l.Atlas is not { } a || !File.Exists(a.Path) || texture is not var (tw, th) || a.TargetRect is not [var x, var y, var w, var h]) return false;
         var sources = Path.Combine(Path.GetDirectoryName(a.Path)!, Preview.Safe(l.Id));
         var baked = Path.Combine(Path.GetDirectoryName(projectPath)!, ".frames", l.Id);
-        using (var atlas = Images.Load(a.Path))
+        using (var atlas = capped ? Precompress.UncapAlbedo(Images.Load(a.Path)) : Images.Load(a.Path))
             for (int i = 0; i < a.FrameCount; i++)
             {
                 using var frame = new SKBitmap();

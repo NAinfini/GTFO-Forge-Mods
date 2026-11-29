@@ -24,8 +24,8 @@ internal readonly record struct NamedHash(string Name, string Hash);
 internal sealed class ReplayHeader
 {
     /// <summary>The recording format version: bumped when the layout of the header or of any chunk changes, or what a recorded hash is taken over.
-    /// A file that does not read in this layout is refused (it shows among the unreadable files); nothing reads an older shape.</summary>
-    internal const uint FormatVersion = 12;
+    /// Recording and playback use this layout. Older layouts are read only by the file converter.</summary>
+    internal const uint FormatVersion = 13;
 
     internal string ReplayVersion { get; set; } = "";
     internal int GameRevision { get; set; }

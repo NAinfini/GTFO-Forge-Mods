@@ -17,7 +17,7 @@ import { ModalTransform, modalState, newGesture, placeOnSurface, selectedTarget,
 import { useFinger } from './gameHands';
 import { HoldPointMarks } from './HoldPointMarks';
 import { AimCamera, SightLens } from './SightLens';
-import { ATTACHMENT_EVENT, gearSurfaceAt, Loading, outlinedMeshes, pathChain, pickAt, quiet, SCENE_EVENT, selectedObjects, useSceneVersion, viewRefs, type Pick } from './refs';
+import { AID_LAYER, ATTACHMENT_EVENT, gearSurfaceAt, Loading, outlinedMeshes, pathChain, pickAt, quiet, SCENE_EVENT, selectedObjects, useSceneVersion, viewRefs, type Pick } from './refs';
 import { liveryLayer, placed } from '../livery';
 import { useSightView } from '../sight';
 import type { CatalogItem, SkinDocument } from '../protocol';
@@ -205,10 +205,11 @@ function CameraRig() {
 
   return (
     <>
+      {/* The editing camera is the one camera that shows the editor aids. */}
       {view.ortho ? (
-        <OrthographicCamera makeDefault position={[0.4, 0.3, -0.4]} near={-10} far={50} zoom={600} />
+        <OrthographicCamera makeDefault position={[0.4, 0.3, -0.4]} near={-10} far={50} zoom={600} onUpdate={(c) => c.layers.enable(AID_LAYER)} />
       ) : (
-        <PerspectiveCamera makeDefault position={[0.4, 0.3, -0.4]} fov={35} near={0.005} far={50} />
+        <PerspectiveCamera makeDefault position={[0.4, 0.3, -0.4]} fov={35} near={0.005} far={50} onUpdate={(c) => c.layers.enable(AID_LAYER)} />
       )}
       <CameraControls key={view.ortho ? 'o' : 'p'} makeDefault ref={(c) => void (viewRefs.controls = c)} smoothTime={0.15} minDistance={0.02} maxDistance={10} dollyToCursor />
       <GizmoHelper alignment="top-right" margin={[64, 64]} renderPriority={2}>

@@ -78,7 +78,8 @@ internal static class BodyConvert
 
 /// <summary>
 /// A model worn on the local player's first-person body (<c>Models.WearFirstPerson</c>), which the game animates as always
-/// (holding, aiming, swinging, reloading, throwing, walking). Nothing animates or offsets anything frame by frame: every worn model bone
+/// (holding, aiming, swinging, reloading, throwing, walking). Nothing offsets anything frame by frame (only a model whose fingers are thinner
+/// or thicker than the game glove's has its finger joints bent on the posed bend, <see cref="FitsFingers"/>): every worn model bone
 /// is parented once onto its game bone with a fixed rotation (both rest poses matched, see <see cref="WearBone"/>), its joint on the
 /// game's joint and scaled to the game's lengths, so in every pose the game plays the model's joints coincide with the game's. A copy of
 /// the model's mesh keeps only the triangles skinned to the worn bones. The model hangs on the first-person body (not in the clothing the
@@ -108,8 +109,23 @@ public sealed class FirstPersonWear
     private bool _active, _shown, _held;
     private float _retry; // the body had no arms: when to look again
 
-    private FirstPersonWear(GameObject root, Transform[] worn, Transform?[] on, PlayerFPSBody body, SkinnedMeshRenderer renderer, Mesh mesh, BodyParts hide)
+    // The fit of the model's fingers (FingerFit): the game's finger bones, which the model's hang on and nothing else draws while it is
+    // worn, turned so the model's pads are where the glove's are, after every other pose of the frame. Null: nothing to fit.
+    private readonly FingerSkin.Hand? _fitLeft, _fitRight;
+
+    private FirstPersonWear(GameObject root, Transform[] worn, Transform?[] on, PlayerFPSBody body, SkinnedMeshRenderer renderer, Mesh mesh, BodyParts hide,
+        (float[] Gap, float[] Tip)? fit)
     {
+        if (fit is { } f && body.m_anim != null && body.m_anim.isHuman)
+        {
+            FingerSkin.Hand Hand(int first)
+            {
+                var bones = new Transform?[15];
+                for (var j = 0; j < 15; j++) bones[j] = body.m_anim.GetBoneTransform((HumanBodyBones)((int)HumanBodyBones.LeftThumbProximal + first + j));
+                return new FingerSkin.Hand(bones, f.Gap[first..(first + 15)], f.Tip[first..(first + 15)]);
+            }
+            (_fitLeft, _fitRight) = (Hand(0), Hand(15));
+        }
         _root = root;
         _worn = worn;
         _on = on;
@@ -163,6 +179,28 @@ public sealed class FirstPersonWear
 
     /// <summary>How many game renderers <see cref="Activate"/> holds off.</summary>
     public int Hidden => _hidden.Count;
+
+    /// <summary>Whether the model's fingers have anything to fit (some joint thinner or thicker than the glove's, <see cref="FingerFit"/>):
+    /// then every frame, whatever posed them (the game's grip, a skin's finger turns, a weapon inspect's shapes), their pads are put where
+    /// the glove's pads are in that pose.</summary>
+    public bool FitsFingers => _fitLeft != null;
+
+    /// <summary>Subscribes the fit at ForgeCore's load. A bracket runs its after-subscribers last-subscribed first, so subscribing before
+    /// every package that depends on ForgeCore puts the fit after what they pose on the fingers in the first-person holder's late update
+    /// (a skin's finger turns, an inspect's hand shapes), before the frame is skinned. The game's animator writes the fingers again every
+    /// frame, so nothing is put back when the fit stops.</summary>
+    internal static void SubscribeFit() => ForgeCore.GameHooks.FirstPersonHolderLateUpdate.After(static (_, _) => FitAll());
+
+    private static void FitAll()
+    {
+        if (FingerSkin.Off) return;
+        for (var i = Worn.Count - 1; i >= 0; i--)
+            if (Worn[i].Alive && Worn[i]._shown && Worn[i]._fitLeft != null)
+            {
+                Worn[i]._fitLeft!.Fit();
+                Worn[i]._fitRight!.Fit();
+            }
+    }
 
     internal static FirstPersonWear? Build(PlayerAgent agent, ModelHandle look, FirstPersonWearOptions options)
     {
@@ -222,6 +260,8 @@ public sealed class FirstPersonWear
             on[i] = Resolve(body, bones[i].Body);
             if (on[i] == null) unresolved += (unresolved.Length > 0 ? ", " : "") + bones[i].Body;
         }
+        if (unresolved.Length > 0 && options.Descendants)
+            Plugin.Notice("visual-first-person-wear-left-out " + label + ": the game's first-person body has no " + unresolved + " bone, so those parts are left out (expected with Descendants: the model has more bones than the body)");
         if (unresolved.Length > 0 && !options.Descendants)
             Error(label, "the game's first-person body has no " + unresolved + " bone (its animator " + (body.m_anim != null && body.m_anim.isHuman ? "is humanoid" : "has no humanoid avatar") + "); those parts are left out", fatal: false);
 
@@ -236,12 +276,14 @@ public sealed class FirstPersonWear
         if (binds == null || binds.Length != skin.Length) { Error(label, "the model has no bind poses for its bones"); return null; }
         var toRoot = root.transform.worldToLocalMatrix * renderer.transform.localToWorldMatrix;
         var modelRest = new RestPose[n];
+        var skinIndex = new int[n];
         for (var i = 0; i < n; i++)
         {
             var index = -1;
             for (var b = 0; b < skin.Length; b++)
                 if (skin[b] != null && skin[b].Pointer == model[i].Pointer) { index = b; break; }
             if (index < 0) { Error(label, "the model's bone " + bones[i].Model + " skins nothing"); return null; }
+            skinIndex[i] = index;
             var m = toRoot * binds[index].inverse;
             modelRest[i] = new RestPose(BodyConvert.N(m.GetColumn(3)), BodyConvert.N(m.rotation), m.lossyScale.x);
         }
@@ -254,8 +296,11 @@ public sealed class FirstPersonWear
             if (!bindRest.TryGetValue(on[i]!.Pointer, out var m)) { noPose += (noPose.Length > 0 ? ", " : "") + bones[i].Body; on[i] = null; continue; }
             gameRest[i] = new RestPose(BodyConvert.N(m.GetColumn(3)), BodyConvert.N(m.rotation));
         }
+        if (noPose.Length > 0 && options.Descendants)
+            Plugin.Notice("visual-first-person-wear-left-out " + label + ": the game's first-person body has no bind pose for " + noPose + ", so those parts are left out (expected with Descendants)");
         if (noPose.Length > 0 && !options.Descendants) Error(label, "the game's first-person body has no bind pose for " + noPose + "; those parts are left out", fatal: false);
         if (WearSolver.Solve(bones, parents, modelRest, gameRest, out var offset, out var scale) is { } why) { Error(label, why); return null; }
+        var fit = FitFingers(bones, parents, modelRest, scale, skinIndex, on, source, toRoot, label);
 
         var wornBone = new bool[n];
         for (var i = 0; i < n; i++) wornBone[i] = on[i] != null && bones[i].Worn;
@@ -297,10 +342,63 @@ public sealed class FirstPersonWear
             worn.Add(model[i]);
             wornOn.Add(on[i]);
         }
-        var wear = new FirstPersonWear(root, worn.ToArray(), wornOn.ToArray(), body, renderer, mesh, options.Hide);
+        var wear = new FirstPersonWear(root, worn.ToArray(), wornOn.ToArray(), body, renderer, mesh, options.Hide, fit);
         wear.DrawOnce(label);
         return wear;
     }
+
+    // The fit of the model's fingers onto what the game's glove holds (FingerFit): per hand joint (FingerSkin.Joint) the glove pad's gap
+    // beyond the model's skin at the size it is worn and a last joint's length, in the first-person body's metres. Null for a
+    // model with no finger worn on the game's, or none to fit.
+    private static (float[] Gap, float[] Tip)? FitFingers(IReadOnlyList<WearBone> bones, int[] parents, RestPose[] modelRest, float[] scale,
+        int[] skinIndex, Transform?[] on, Mesh source, Matrix4x4 toRoot, string label)
+    {
+        var joints = new List<int>();
+        for (var i = 0; i < bones.Count; i++)
+            if (bones[i].Worn && on[i] != null && FingerSkin.Joint(bones[i].Body) >= 0) joints.Add(i);
+        if (joints.Count == 0) return null;
+        if (FingerSkin.Read(source, toRoot, label) is not { } skin) return null;
+        var child = WearSolver.Children(parents);
+        var m = joints.Count;
+        var (jointBone, at, next, along) = (new int[m], new System.Numerics.Vector3[m], new System.Numerics.Vector3[m], new System.Numerics.Vector3[m]);
+        for (var a = 0; a < m; a++)
+        {
+            var i = joints[a];
+            jointBone[a] = skinIndex[i];
+            at[a] = modelRest[i].Position;
+            next[a] = child[i] >= 0 && FingerSkin.Joint(bones[child[i]].Body) >= 0 ? modelRest[child[i]].Position : FingerSkin.None;
+            along[a] = parents[i] >= 0 ? modelRest[i].Position - modelRest[parents[i]].Position : System.Numerics.Vector3.Zero;
+        }
+        var (radius, length) = (new float[m], new float[m]);
+        FingerFit.Measure(skin.Vertices, skin.Bones, jointBone, at, next, along, radius, length);
+        var (ratio, present) = (new float[FingerSkin.Joints], new bool[FingerSkin.Joints]);
+        var (worn, gap, tip) = (new float[FingerSkin.Joints], new float[FingerSkin.Joints], new float[FingerSkin.Joints]);
+        for (var a = 0; a < m; a++)
+        {
+            var i = joints[a];
+            var k = FingerSkin.Joint(bones[i].Body);
+            present[k] = true;
+            (worn[k], tip[k]) = (radius[a] * scale[i], length[a] * scale[i]);
+            ratio[k] = FingerFit.GloveRatio(k % 15, worn[k]);
+        }
+        if (!FingerSkin.Say(ratio, present, label)) return null;
+        for (var k = 0; k < FingerSkin.Joints; k++) gap[k] = FingerFit.Gap(k % 15, worn[k], ratio[k]);
+        return (gap, tip);
+    }
+
+    /// <summary>The arm wear currently drawn on this first-person body, if it replaced the game's arms.</summary>
+    public static FirstPersonWear? VisibleArms(PlayerFPSBody body)
+    {
+        for (var i = Worn.Count - 1; i >= 0; i--)
+        {
+            var wear = Worn[i];
+            if (wear.Alive && wear._shown && (wear._hide & BodyParts.Arms) != 0 && wear._body.Pointer == body.Pointer) return wear;
+        }
+        return null;
+    }
+
+    /// <summary>The renderer of the model's drawn arms.</summary>
+    public SkinnedMeshRenderer Renderer => _renderer;
 
     private void Collect(Il2CppReferenceArray<GameObject>? group)
     {

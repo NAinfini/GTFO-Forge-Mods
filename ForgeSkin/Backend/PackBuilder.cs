@@ -41,10 +41,14 @@ public static class PackBuilder
     }
 
     // `baseline`: the game's texture per material and channel (preview.weapon), for layer targets on game textures.
-    // `lenses`: the gear's materials that are a sight's lens (MaterialOverride.IsLensShader).
+    // `lenses`: the gear's materials that are a sight's lens (MaterialOverride.IsLensShader). `kinds`: how the game draws each of
+    // its materials (PreviewMaterial.Kind), for the albedo ceiling (Precompress.CapsAlbedo).
     public static object Build(SkinDocument project, string projectPath, string outPath, List<CatalogItem> catalog,
-        Dictionary<string, Dictionary<TextureChannel, string>> baseline, long requestId, IReadOnlySet<string>? lenses = null)
+        Dictionary<string, Dictionary<TextureChannel, string>> baseline, long requestId, IReadOnlySet<string>? lenses = null, int? maxSide = null, Precompress.Rdo? rdo = null,
+        IReadOnlyDictionary<string, string>? kinds = null)
     {
+        kinds ??= new Dictionary<string, string>();
+        if (maxSide is < 4 or > Dds.MaxSide) throw new BackendException("bad-request", $"maxSide {maxSide} is outside 4–{Dds.MaxSide}");
         using var cacheUse = new CacheUse();
         var laps = new Laps();
         var doc = SkinJson.Read(SkinJson.Write(project));
@@ -96,11 +100,16 @@ public static class PackBuilder
         bool MayShrink(MaterialOverride m, TextureChannel c) =>
             !c.IsReticle() && !m.Layers.Any(l => l.Channel == c) && !(doc.CodeEffects ?? []).Any(e => e.Material == m.Material && e.Channel == c);
         var jobs = doc.Materials.SelectMany(m => new[] { m.Textures }.Concat((m.Wear ?? []).Select(w => w.Textures))
-                .SelectMany(t => t.Select(c => MaterialTexture(c.Value, m.TextureSize, c.Key, MayShrink(m, c.Key)))))
-            .Concat(doc.Attachments.Where(a => a.Material != null).SelectMany(a => a.Material!.Textures.Select(c => AttachmentTexture(c.Value, c.Key))))
+                .SelectMany(t => t.Select(c => MaterialTexture(c.Value, m.TextureSize, c.Key, MayShrink(m, c.Key), maxSide, Precompress.CapsAlbedo(doc, m.Material, kinds)))))
+            .Concat(doc.Attachments.Where(a => a.Material != null).SelectMany(a => a.Material!.Textures.Select(c => AttachmentTexture(c.Value, c.Key, maxSide, Precompress.CapsAlbedo(doc, MaterialOverride.ForAttachment(a.Id), kinds)))))
             .DistinctBy(j => (j.Key, j.Channel)).ToList();
+        var unread = doc.Materials.Where(m => m.Attached() == null && !kinds.ContainsKey(m.Material)
+            && ((m.Wear ?? []).Select(w => w.Textures).Prepend(m.Textures).Any(t => t.ContainsKey(TextureChannel.Albedo)) || m.Layers.Any(l => l.Channel == TextureChannel.Albedo)))
+            .Select(m => m.Material).ToList();
+        if (unread.Count > 0)
+            Log.Write($"pack.build {doc.Id}: albedo capped where the game's shader is unknown (no such material read from the game): {string.Join(", ", unread)}");
         var made = new System.Collections.Concurrent.ConcurrentDictionary<(string, TextureChannel), (string Png, string Dds)>();
-        laps.Time("textures", () => Parallel.ForEach(jobs, Workers, j => made[(j.Key, j.Channel)] = CachedTexture(j)));
+        laps.Time("textures", () => Parallel.ForEach(jobs, Workers, j => made[(j.Key, j.Channel)] = CachedTexture(j, rdo)));
 
         using (var zip = ZipFile.Open(temp.Temp, ZipArchiveMode.Create))
         {
@@ -144,10 +153,16 @@ public static class PackBuilder
             void Copy(string name, string file)
             {
                 if (!File.Exists(file)) throw new SkinFormatException("missing-file", $"{file} missing");
-                // Pictures and sounds are compressed already: deflating them again costs time and saves nothing.
-                var level = Path.GetExtension(file).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".ogg" ? CompressionLevel.NoCompression : CompressionLevel.Optimal;
-                laps.Time("copy", () => zip.CreateEntryFromFile(file, Name(name), level));
+                laps.Time("copy", () => zip.CreateEntryFromFile(file, Name(name), EntryLevel(file)));
             }
+            // The author's own inspect motions (no editor page): each inspect/<id>.json beside the project goes in as it is, once it reads.
+            if (Directory.Exists(Path.Combine(projectDir, SkinPack.InspectFolder)))
+                foreach (var file in Directory.EnumerateFiles(Path.Combine(projectDir, SkinPack.InspectFolder), "*.json").OrderBy(f => f, StringComparer.Ordinal))
+                {
+                    try { InspectClip.Parse(Path.GetFileNameWithoutExtension(file), File.ReadAllText(file)); }
+                    catch (FormatException e) { throw new SkinFormatException("bad-inspect", e.Message); }
+                    Copy($"{SkinPack.InspectFolder}/{Path.GetFileName(file)}", file);
+                }
             // A .forgeskinmesh is copied; a GLB is converted. The entry name.
             string Mesh(string name, string file)
             {
@@ -155,8 +170,6 @@ public static class PackBuilder
                 return Bytes(name, file.EndsWith(".forgeskinmesh", StringComparison.OrdinalIgnoreCase) ? File.ReadAllBytes(file) : MeshImport.ToForgeSkinMesh(GlbReader.Read(file)).Write());
             }
 
-            // The author's own inspect motions (no editor page): an inspect.json beside the project goes in as it is.
-            if (File.Exists(Path.Combine(projectDir, SkinPack.InspectName))) Copy(SkinPack.InspectName, Path.Combine(projectDir, SkinPack.InspectName));
             if (doc.Picture != null)
             {
                 Copy("picture.png", doc.Picture);
@@ -200,7 +213,7 @@ public static class PackBuilder
                     foreach (var channel in textures.Keys.ToList())
                     {
                         Program.Progress(requestId, done++, total, $"{m.Material} {stage}{channel}");
-                        var job = MaterialTexture(textures[channel], longest, channel, MayShrink(m, channel));
+                        var job = MaterialTexture(textures[channel], longest, channel, MayShrink(m, channel), maxSide, Precompress.CapsAlbedo(doc, m.Material, kinds));
                         textures[channel] = Texture($"textures/{Preview.Safe(m.Material)}_{stage}{channel}", job, out var again);
                         var size = Images.Size(made[(job.Key, job.Channel)].Png); // one of a single colour is 4 x 4
                         sizes[channel] = size;
@@ -233,7 +246,9 @@ public static class PackBuilder
                     int rows = (frames.Count + columns - 1) / columns;
                     if (fw < w) warnings.Add($"{layer.Name}: {frames.Count} frames of {w}x{h} scaled to {fw}x{fh} to fit a {MaxAtlas}x{MaxAtlas} atlas");
                     var name = $"layers/{Preview.Safe(layer.Id)}.png";
-                    CachedPng(name, $"atlas|{fw}x{fh}x{columns}x{rows}|{layer.Channel == TextureChannel.Normal}|{string.Join("|", frames.Select(Stamp))}", () =>
+                    // An albedo layer's frames are the albedo the plugin plays: under the albedo ceiling as a texture is.
+                    bool capped = layer.Channel == TextureChannel.Albedo && Precompress.CapsAlbedo(doc, m.Material, kinds);
+                    CachedPng(name, $"atlas|{fw}x{fh}x{columns}x{rows}|{layer.Channel == TextureChannel.Normal}|{string.Join("|", frames.Select(Stamp))}{(capped ? "|" + Precompress.AlbedoCap : "")}", () =>
                     {
                         // Frames decode and scale on several threads (nearly all of an atlas's time), then are drawn in order.
                         var scaled = new SKBitmap[frames.Count];
@@ -253,7 +268,7 @@ public static class PackBuilder
                             }
                         }
                         if (layer.Channel == TextureChannel.Normal) OpaqueAlpha(atlas);
-                        return atlas;
+                        return capped ? Precompress.CapAlbedo(atlas) : atlas;
                     });
                     memory += Rgba(columns * fw, rows * fh) + Rgba(w, h);
                     layer.Atlas = new LayerAtlas { Path = name, FrameCount = frames.Count, Columns = columns, FrameWidth = fw, FrameHeight = fh, TargetRect = [x, y, w, h] };
@@ -277,7 +292,7 @@ public static class PackBuilder
                 if (a.Material != null)
                     foreach (var channel in a.Material.Textures.Keys.ToList())
                     {
-                        var job = AttachmentTexture(a.Material.Textures[channel], channel);
+                        var job = AttachmentTexture(a.Material.Textures[channel], channel, maxSide, Precompress.CapsAlbedo(doc, MaterialOverride.ForAttachment(a.Id), kinds));
                         a.Material.Textures[channel] = Texture($"textures/{Preview.Safe(a.Id)}_{channel}", job, out var again);
                         if (!again) memory += Dxt(job.Size.W, job.Size.H);
                     }
@@ -347,6 +362,10 @@ public static class PackBuilder
         Program.Progress(requestId, total, total, "done");
         return new { pack = Path.GetFullPath(outPath), warnings, memory };
     }
+
+    /// <summary>How a pack entry is stored: pictures and sounds are compressed already (deflating them again costs time and saves nothing).</summary>
+    public static CompressionLevel EntryLevel(string name) =>
+        Path.GetExtension(name).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".ogg" ? CompressionLevel.NoCompression : CompressionLevel.Optimal;
 
     /// <summary>The pack entry holding the credit a character model's licence asks for; a skin mod's README repeats it.</summary>
     public const string CreditsName = "CREDITS.txt";
@@ -431,13 +450,14 @@ public static class PackBuilder
 
     // A reticle is added onto the view by colour, so it goes in with its colour multiplied by its alpha: a picture drawn on
     // a transparent background shows only its lines, whether the shader reads the alpha or not (the editor previews it so).
-    // `shrink`: one of a single colour comes out 4 x 4.
-    static TextureJob MaterialTexture(string file, int? longest, TextureChannel channel, bool shrink)
+    // `shrink`: one of a single colour comes out 4 x 4. `cap`: the build's longest side (pack.build maxSide); a texture is made
+    // no larger, and never larger for it. `lit`: an albedo goes in under the albedo ceiling (AlbedoJob).
+    static TextureJob MaterialTexture(string file, int? longest, TextureChannel channel, bool shrink, int? cap, bool lit)
     {
         var (sw, sh) = Images.Size(file);
-        var size = TargetSize(longest, sw, sh);
+        var size = Capped(TargetSize(longest, sw, sh), cap);
         bool reticle = channel.IsReticle();
-        return new($"texture|{Stamp(file)}|{size}{(reticle ? "|premultiplied" : "")}{(shrink ? "|one-colour-4" : "")}", () =>
+        return AlbedoJob(lit, new($"texture|{Stamp(file)}|{size}{(reticle ? "|premultiplied" : "")}{(shrink ? "|one-colour-4" : "")}", () =>
         {
             using var src = Images.Load(file);
             var bmp = Images.Resize(src, size.W, size.H);
@@ -460,8 +480,14 @@ public static class PackBuilder
                 return Images.FromRgba(bmp.Width, bmp.Height, rgba);
             }
             static byte Times(byte v, byte a) => (byte)((v * a + 127) / 255);
-        }, channel, size, file);
+        }, channel, size, file));
     }
+
+    // A lit albedo's job made under the albedo ceiling (Precompress.CapAlbedo) before its PNG is cached, so the PNG, its Dds
+    // and everything read from the pack (game-file patches, Skins exports) carry it; every other job as it is.
+    static TextureJob AlbedoJob(bool lit, TextureJob job) => lit && job.Channel == TextureChannel.Albedo
+        ? job with { Key = $"{job.Key}|{Precompress.AlbedoCap}", Make = () => Precompress.CapAlbedo(job.Make()) }
+        : job;
 
     // The colour of every pixel of `bmp`, or null when they differ.
     static SKColor? OneColour(SKBitmap bmp)
@@ -471,18 +497,31 @@ public static class PackBuilder
         return px.Length > 0 ? px[0] : null;
     }
 
-    static TextureJob AttachmentTexture(string file, TextureChannel channel) =>
-        new($"attachment|{Stamp(file)}", () => Images.Load(file), channel, Images.Size(file), file);
+    static TextureJob AttachmentTexture(string file, TextureChannel channel, int? cap, bool lit)
+    {
+        var own = Images.Size(file);
+        var size = Capped(own, cap);
+        if (size == own) return AlbedoJob(lit, new($"attachment|{Stamp(file)}", () => Images.Load(file), channel, size, file));
+        return AlbedoJob(lit, new($"attachment|{Stamp(file)}|{size}", () =>
+        {
+            using var src = Images.Load(file);
+            return Images.Resize(src, size.W, size.H);
+        }, channel, size, file));
+    }
 
-    // A texture's resized PNG and its Core Dds (compressed once per PNG content, channel kind and encoder version; an empty
+    // `size` with its longest side at most `cap`, aspect kept.
+    static (int W, int H) Capped((int W, int H) size, int? cap) =>
+        cap is { } c && Math.Max(size.W, size.H) > c ? TargetSize(c, size.W, size.H) : size;
+
+    // A texture's resized PNG and its Core Dds (compressed once per PNG content, channel kind, encoder version and RDO settings; an empty
     // file where the plugin leaves the PNG uncompressed), made when not cached.
-    static (string Png, string Dds) CachedTexture(TextureJob job)
+    static (string Png, string Dds) CachedTexture(TextureJob job, Precompress.Rdo? rdo)
     {
         var png = PngCache(job.Key, job.Make);
         var bytes = File.ReadAllBytes(png);
         var kind = job.Channel == TextureChannel.Normal ? "normal" : Dds.Linear(job.Channel) ? "linear" : "srgb";
-        var dds = Cache($"{Convert.ToHexString(SHA256.HashData(bytes))}|{kind}|{Precompress.Version}", ".dds",
-            file => File.WriteAllBytes(file, Precompress.Encode(bytes, job.Channel, job.File) ?? []));
+        var dds = Cache($"{Convert.ToHexString(SHA256.HashData(bytes))}|{kind}|{Precompress.Version}{(rdo == null ? "" : "|" + rdo.Key)}", ".dds",
+            file => File.WriteAllBytes(file, Precompress.Encode(bytes, job.Channel, job.File, rdo) ?? []));
         return (png, dds);
     }
 

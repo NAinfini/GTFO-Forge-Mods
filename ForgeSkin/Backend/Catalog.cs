@@ -8,6 +8,8 @@ namespace ForgeSkin.Backend;
 
 public sealed record CatalogPart(string Id, string Role, string Label, List<string> Materials, bool DefaultEnabled);
 
+public sealed record GunAim(float Z, int Fov);
+
 public sealed record CatalogItem(string Id, string Name, string? NameZh, string Category, string Slot, uint? GearId,
     string? Calibre, List<CatalogPart> Parts)
 {
@@ -21,6 +23,9 @@ public sealed record CatalogItem(string Id, string Name, string? NameZh, string 
     // Guns: magazine size and the most bullets the reserve holds (the screen's automatic digit count); null otherwise.
     public int? ClipSize { get; init; }
     public int? MaxReserve { get; init; }
+    // Guns: the aim-down-sights view (ItemFPSSettings of gear component 4): the item camera's depth behind the gun's origin
+    // (localPosZoom.z) and its field of view (the sight part's SightProperties.GearFovZoom, else ItemCameraFOVZoom); null otherwise.
+    public GunAim? Aim { get; init; }
     [JsonIgnore] public Recipe Source { get; init; } = null!;
     [JsonIgnore] public int Order { get; init; }
 
@@ -51,7 +56,7 @@ public static class Catalog
     {
         if (_items == null || _build != g.BuildId)
         {
-            var file = Path.Combine(g.Cache, "catalog-2.json");
+            var file = Path.Combine(g.Cache, "catalog-3.json");
             List<CatalogItem> items;
             try
             {
@@ -239,6 +244,14 @@ public static class Catalog
         return (clip, cost > 0 ? (int)(cap / cost) : null);
     }
 
+    // A gun's aim view as ItemEquippable.GetItemPosZoom and GetItemFovZoom read it (CatalogItem.Aim).
+    static GunAim? Aim(GameAssets g, Dictionary<int, uint> comps, string slot)
+    {
+        if (slot is not ("main" or "special") || !comps.TryGetValue(4, out var fpsId) || !g.Blocks("ItemFPSSettings").TryGetValue(fpsId, out var fps)) return null;
+        int gear = comps.TryGetValue(21, out var sightId) && g.Blocks("GearSightPart").TryGetValue(sightId, out var sight) ? (int?)sight["SightProperties"]?["GearFovZoom"] ?? 0 : 0;
+        return new GunAim((float)fps["localPosZoom"]!["z"]!, gear > 0 ? gear : (int)(float)fps["ItemCameraFOVZoom"]!);
+    }
+
     static List<CatalogItem> Load(GameAssets g)
     {
         var items = new List<CatalogItem>();
@@ -276,7 +289,7 @@ public static class Catalog
             }
             items.Add(new CatalogItem((string?)naming?["id"] ?? Slug((string)gear["name"]!), english, (string?)naming?["nameZh"], catName,
                 slotName, (uint)gear["persistentID"]!, (string?)calibre?["label"], parts)
-            { Source = recipe, Order = (int?)naming?["order"] ?? 500, CategoryZh = (string?)naming?["categoryZh"], ClipSize = clip, MaxReserve = reserve, HandLeft = handLeft, HandRight = handRight });
+            { Source = recipe, Order = (int?)naming?["order"] ?? 500, CategoryZh = (string?)naming?["categoryZh"], ClipSize = clip, MaxReserve = reserve, HandLeft = handLeft, HandRight = handRight, Aim = Aim(g, comps, slotName) });
 
             int ammoParts = parts.Count(p => p.Role == "ammo");
             if (calibre != null && (!calibres.TryGetValue((string)calibre["id"]!, out var had) || had.AmmoParts < ammoParts))

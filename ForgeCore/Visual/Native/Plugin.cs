@@ -12,6 +12,8 @@ internal static class Plugin
     internal const string Id = ForgeCore.Plugin.Id;
 
     internal static ModLog Logger { get; private set; } = null!;
+    /// <summary>An information line for developers; ForgeCore's plugin sets it to write only while <see cref="ForgeCore.Log.Developer"/> is on.</summary>
+    internal static Action<string> Notice { get; set; } = static _ => { };
     internal static ConfigEntry<bool> FlashLights { get; private set; } = null!;
     internal static ConfigEntry<float> ShakeStrength { get; private set; } = null!;
     internal static ConfigEntry<bool> Outlines { get; private set; } = null!;
@@ -34,6 +36,7 @@ internal static class Plugin
         culling.SettingChanged += (_, _) => FxCulling.Enabled = culling.Value;
         distance.SettingChanged += (_, _) => FxCulling.Distance = Math.Clamp(float.IsFinite(distance.Value) ? distance.Value : 70f, 10f, 1000f);
         Scene.Subscribe();
+        FirstPersonWear.SubscribeFit();
         ShaderWarm.Queue();
     }
 }

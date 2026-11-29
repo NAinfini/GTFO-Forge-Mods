@@ -1,0 +1,31 @@
+# Enemies cross a start room's door-less exit inside its zone, both ways, and a weak door after it. Levels A2 (room-workshop start room,
+# connector on Automatic) and A3 (the same with another complex's connector pinned) of the PlugNav test Rundown, which
+# Mods/ForgeDevelopment/tests/PlugNav/build-plug-nav-pack.ts builds (world points from its points.json):
+#   python -B Mods/ForgeDevelopment/tools/run-drive-session.py start --package PlugNav-Rundown --level A2 --work-dir artifacts/work/drivesession/start-exit-a2
+#   python -B Mods/ForgeDevelopment/tools/drive_cli.py --session artifacts/work/drivesession/start-exit-a2/session.forge run Mods/ForgeDevelopment/scripts/start-exit-nav.test
+# A door-less passage marked as a zone source is a progression-locked portal enemy navigation never takes (EnemyCourseNavigation).
+stop-on-fail
+god on
+
+nav course {"points":[[1.33,0.02,-1.33],[-1.33,0.02,33.33],[-1.33,0.02,65.33]],"sample":2} as=course
+expect $course.result contains "\"gateType\":\"FreePassage\",\"zonePortal\":false,\"progressionLocked\":false,\"traversable\":true"
+expect $course.result !contains "\"enemyRoute\":null"
+
+# Out of the start room: a striker beside the player, the player one room on; 30 s later it stands within 6 m of the player.
+teleport 1.33 0.2 -1.33
+spawn Striker 1 at=front:3 mode=aggressive
+wait 2s
+teleport -1.33 0.2 33.33
+wait 30s
+enemies 6 as=out
+expect $out.list !contains "0 enemies"
+clear enemies
+
+# Back into it.
+spawn Striker 1 at=front:3 mode=aggressive
+wait 2s
+teleport 1.33 0.2 -1.33
+wait 30s
+enemies 6 as=back
+expect $back.list !contains "0 enemies"
+clear enemies

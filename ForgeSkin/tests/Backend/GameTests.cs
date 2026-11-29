@@ -189,11 +189,13 @@ public class GameTests
     }
 
     // A shipped plugin folder of stand-in DLLs (a copy of the backend's own assembly: it has a file version, no BepInPlugin).
-    static string Shipped(params (string Folder, string Dll)[] packages)
+    static string Shipped(params (string Folder, string Dll)[] packages) => Shipped(typeof(Methods).Assembly.Location, packages);
+
+    static string Shipped(string from, params (string Folder, string Dll)[] packages)
     {
         var root = Directory.CreateTempSubdirectory("sf-shipped-").FullName;
         foreach (var (folder, dll) in packages)
-            File.Copy(typeof(Methods).Assembly.Location, Path.Combine(Directory.CreateDirectory(Path.Combine(root, folder)).FullName, dll));
+            File.Copy(from,Path.Combine(Directory.CreateDirectory(Path.Combine(root, folder)).FullName, dll));
         return root;
     }
 
@@ -248,6 +250,61 @@ public class GameTests
             Assert.Equal((true, true), ((bool)beta["current"]!, (bool)beta["belowMinimum"]!));
             Assert.False((bool)info["dependencies"]!.AsArray().Single()!["ok"]!);
         });
+    }
+
+    // A store copy at its home: the stand-in DLL (`differs`: one byte more, so the content is not the shipped one) and the package
+    // folder's Thunderstore manifest.json naming the DLL's own version.
+    static void StoreCopies(string profile, string from, bool differs)
+    {
+        foreach (var (name, dll) in new[] { ("ForgeCore", "ForgeCore.dll"), ("ForgeSkin", "ForgeSkin.Plugin.dll") })
+        {
+            var home = Directory.CreateDirectory(Install.Home(profile, name)).FullName;
+            var to = Path.Combine(home, dll);
+            File.Copy(from, to);
+            if (differs) using (var f = File.Open(to, FileMode.Append)) f.WriteByte(0);
+            var v = System.Diagnostics.FileVersionInfo.GetVersionInfo(to);
+            File.WriteAllText(Path.Combine(Path.GetDirectoryName(home)!, "manifest.json"), $$"""{"version_number":"{{v.FileMajorPart}}.{{v.FileMinorPart}}.{{v.FileBuildPart}}"}""");
+        }
+    }
+
+    // plugin.install, store copies: a release editor leaves one of the shipped version or higher alone even when its bytes differ
+    // (a player's store copy and the editor's plugin are one release), and replaces one older than the shipped; a checkout's
+    // shipped plugin is a development build, so there an equal version still follows the shipped files by content.
+    [Fact]
+    public void StoreCopyStays()
+    {
+        var probe = Install.PackagedProbe;
+        try
+        {
+            var shipped = ProgramManifest.ForgeSkin with { PluginRoot = Shipped(("ForgeCore", "ForgeCore.dll"), ("ForgeSkin", "ForgeSkin.Plugin.dll")) };
+            With(shipped, false, () =>
+            {
+                var profile = Profile();
+                StoreCopies(profile, typeof(Methods).Assembly.Location, differs: true);
+                var kept = File.ReadAllBytes(Path.Combine(Install.Home(profile, "ForgeSkin"), "ForgeSkin.Plugin.dll"));
+                Install.PackagedProbe = () => true;
+                Assert.True(Install.PluginCurrent(profile));
+                Assert.Equal(2, Call("plugin.install", new { profile })["newer"]!.AsArray().Count);
+                Assert.Equal(kept, File.ReadAllBytes(Path.Combine(Install.Home(profile, "ForgeSkin"), "ForgeSkin.Plugin.dll")));
+                Install.PackagedProbe = () => false;
+                Assert.False(Install.PluginCurrent(profile));
+                Call("plugin.install", new { profile });
+                Assert.NotEqual(kept, File.ReadAllBytes(Path.Combine(Install.Home(profile, "ForgeSkin"), "ForgeSkin.Plugin.dll")));
+            });
+
+            // Shipped higher than the store copy (System.Text.Json's file version is the host's, above the backend's).
+            var newer = ProgramManifest.ForgeSkin with { PluginRoot = Shipped(typeof(JsonNode).Assembly.Location, ("ForgeCore", "ForgeCore.dll"), ("ForgeSkin", "ForgeSkin.Plugin.dll")) };
+            With(newer, false, () =>
+            {
+                var profile = Profile();
+                StoreCopies(profile, typeof(Methods).Assembly.Location, differs: false);
+                Install.PackagedProbe = () => true;
+                Assert.False(Install.PluginCurrent(profile));
+                Assert.Empty(Call("plugin.install", new { profile })["newer"]!.AsArray());
+                Assert.True(Install.PluginCurrent(profile));
+            });
+        }
+        finally { Install.PackagedProbe = probe; }
     }
 
     // content.install: the exported zip becomes BepInEx/plugins/<Team-Name>/ (tables beside in GameData/<Team-Name>/) with the install
@@ -384,7 +441,7 @@ public class GameTests
         var skins = result["skins"]!.AsArray();
         Assert.Equal(["auto_pistol", "sledgehammer"], skins.Select(s => (string)s!["weapon"]!).Order());
         var notes = Notes(result["notes"]!);
-        foreach (var kind in new[] { "desc", "rundown", "meshTarget", "vector", "noGear" }) Assert.Contains(notes, n => n.Kind == kind);
+        foreach (var kind in new[] { "desc", "rundown", "meshNoPath", "vector", "noGear" }) Assert.Contains(notes, n => n.Kind == kind);
 
         SkinDocument Load(string weapon) => Call("project.load", new { path = (string)skins.Single(s => (string)s!["weapon"]! == weapon)!["path"]! }).Deserialize<SkinDocument>(Program.Json)!;
         var helSkin = Load("auto_pistol");

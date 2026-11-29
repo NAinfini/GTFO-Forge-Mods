@@ -82,7 +82,7 @@ internal static class ReplayList
 
     private static string Files()
     {
-        var text = new StringBuilder();
+        var text = new StringBuilder().AppendLine(ReplayLibrary.ConversionRevision.ToString());
         foreach (var folder in new[] { Plugin.ReplayFolder, System.IO.Path.Combine(Plugin.ReplayFolder, ReplayLibrary.StarredFolder) })
         {
             if (!System.IO.Directory.Exists(folder)) continue;
@@ -133,7 +133,7 @@ internal static class ReplayList
             Plugin.UnusableFolder = null;
             screen.Toast(UIText.Key("list.folderunusable", unusable, Plugin.ReplayFolder), NoticeTone.Warn, ProblemSeconds, UIText.Key("list.viewlog"), ViewLog);
         }
-        var all = ReplayLibrary.List(Plugin.ReplayFolder);
+        var all = ReplayLibrary.List(Plugin.ReplayFolder, waitForConversion: false);
         RundownNames.Learn(all);
         // The recordings the member rating has not counted yet are read in the background, one at a time, like the rows that wait for a read.
         if (RatingStore.Table != null) foreach (var e in all) if (e.Header != null && e.Complete && e.Summary != null && !IsReading(e.Path) && !RatingStore.Has(e.Path) && Wanted.TryAdd(e.Path, e.Header)) RatingOnly.Add(e.Path);
@@ -330,7 +330,7 @@ internal static class ReplayList
     }
 
     // Why a file cannot be read: another recording format, or damaged.
-    private static string ShortKey(ReplayEntry e) => e.OtherFormat ? "short.format" : "short.damaged";
+    private static string ShortKey(ReplayEntry e) => e.Converting ? "short.converting" : e.ConversionError != null ? "short.conversionfailed" : "short.damaged";
 
     private static string When(ReplayEntry e) => e.Start == default ? Dim("—") : Day(e.Start);
 
@@ -767,7 +767,7 @@ internal static class ReplayList
     internal static void Show(int section, string rundown, string file, int page)
     {
         _section = section; _rundown = rundown.Length > 0 ? rundown : null; _page = page;
-        if (file.Length > 0) _chosen = ReplayLibrary.List(Plugin.ReplayFolder).FirstOrDefault(e => System.IO.Path.GetFileName(e.Path) == file)?.Path ?? _chosen;
+        if (file.Length > 0) _chosen = ReplayLibrary.List(Plugin.ReplayFolder, waitForConversion: false).FirstOrDefault(e => System.IO.Path.GetFileName(e.Path) == file)?.Path ?? _chosen;
         _built?.Rebuild();
     }
 
@@ -790,7 +790,12 @@ internal static class ReplayList
     /// read (another version, damaged), its rundown or level is not installed, or this game is not where a replay starts (in a level, one starting).</summary>
     private static string? Unplayable(ReplayEntry e)
     {
-        if (e.Header == null) return _ui.Text(e.OtherFormat ? "refuse.format" : "refuse.damaged");
+        if (e.Header == null)
+        {
+            if (e.Converting) return _ui.Text("short.converting");
+            if (e.ConversionError is { } reason) return _ui.Text("refuse.conversionfailed", reason);
+            return _ui.Text("refuse.damaged");
+        }
         if (RundownNames.Refusal(e) is { } refusal) return refusal;
         return CanStart() ? null : _ui.Text(Replayer.Starting ? "list.starting" : "list.inlevel");
     }
@@ -813,8 +818,9 @@ internal static class ReplayList
     /// <summary>Plays the recording: at once from the menu, or after leaving the lobby (the solo drop starts only with no lobby open).</summary>
     internal static void Play(string path)
     {
-        // A level this game does not have fails here, before the lobby is left for it.
-        if (ReplayLibrary.List(Plugin.ReplayFolder).FirstOrDefault(e => e.Path == path) is { Header: not null } entry && RundownNames.Refusal(entry) != null) { Replayer.Start(path); return; }
+        // An unreadable recording or a missing level is reported before leaving the lobby.
+        var entry = ReplayLibrary.Find(Plugin.ReplayFolder, path);
+        if (entry?.Header == null || RundownNames.Refusal(entry) != null) { Replayer.Start(path); return; }
         if (!SNet.IsInLobby && SNet.LocalPlayer?.IsInSessionHub != true) { Replayer.Start(path); return; }
         _waitingFor = path;
         try { SNet.SessionHub.LeaveHub(); }

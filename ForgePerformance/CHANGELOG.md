@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `IrfPhysicsHalfRate` 改为 `IrfPhysicsHz`（数值，默认 24，0 为关）：植物弹动与摆动按真实时间每秒更新固定次数，不再隔帧，换帧率也是同样频率；跳过的时间加到下一次更新里，摆动速度不变。代价：植物摆动和被碰到时的反应会一顿一顿的。设置项改名，旧的 `IrfPhysicsHalfRate` 不再生效，之前关过的需要把 `IrfPhysicsHz` 重新设为 0；旧项可以删掉。控制台 `Set "IrfPhysicsHz" true|false`、`Value "IrfPhysicsHz" <n>`；关卡结束日志项改名 `irf-physics-rate`（`rate=24hz`）。
+
 ## 1.0.3
 
 - 新增 `VoiceFrameSkipFilter`（默认开，`VoiceFrameSkipSeconds` 默认 0.5）：Dissonance 在任何超过其很短限值的帧之后重启麦克风（100 到 180 ms），等于一次卡顿后立刻再来一次；短于该秒数的帧不再触发重启，更长的帧照旧。代价是 0.2 到 0.5 秒的卡顿后语音可能有短暂杂音而不是被重置；未在多人语音中测试。探针新增 `VoiceFrameSkipIgnored`，诊断码 `perf.voice-frame-skip-ignored`。

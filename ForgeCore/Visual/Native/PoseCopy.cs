@@ -92,10 +92,12 @@ public sealed class PoseTarget
         var found = new Transform[links.Count];
         var position = new NVector3[links.Count];
         var rotation = new NQuaternion[links.Count];
+        var skinOf = new int[links.Count];
         var missing = "";
         var absent = new bool[links.Count];
         for (var i = 0; i < links.Count; i++)
         {
+            skinOf[i] = -1;
             if (!index.TryGetValue(links[i].Model, out var b))
             {
                 if (links[i].Optional) absent[i] = true;
@@ -103,6 +105,7 @@ public sealed class PoseTarget
                 continue;
             }
             var rest = toRoot * binds[b].inverse;
+            skinOf[i] = b;
             found[i] = bones[b];
             position[i] = BodyConvert.N(rest.GetColumn(3));
             rotation[i] = BodyConvert.N(rest.rotation);
@@ -110,7 +113,57 @@ public sealed class PoseTarget
         if (missing.Length > 0) { Error(label, "the model lacks the bones " + missing); return null; }
         var head = 0f;
         for (var i = 0; i < links.Count; i++) if (links[i].Body == BodyBone.Head) head = position[i].Y;
-        return new PoseTarget(root, skin, links, reach ?? Array.Empty<PoseReach>(), found, PoseSolver.Skipped(links, absent), PoseSolver.Unframe(links, position, rotation), position, head);
+        return new PoseTarget(root, skin, links, reach ?? Array.Empty<PoseReach>(), found, PoseSolver.Skipped(links, absent), PoseSolver.Unframe(links, position, rotation), position, head)
+        {
+            Fingers = FingerSkins(links, skinOf, position, mesh!, toRoot, label),
+        };
+    }
+
+    /// <summary>The fit of the model's fingers onto what the body's hand holds, at the model's own proportions (<see cref="FingerFit.OwnRatio"/>):
+    /// per hand joint (<see cref="FingerSkin.Joint"/>) the glove pad's gap beyond the model's skin and a last joint's length in the
+    /// model root's units, and the joint's link (-1: none); null for a model with no finger to fit.</summary>
+    internal (float[] Gap, float[] Tip, int[] Link)? Fingers { get; private init; }
+
+    private static (float[] Gap, float[] Tip, int[] Link)? FingerSkins(IReadOnlyList<PoseLink> links, int[] skinOf, NVector3[] position, Mesh mesh, Matrix4x4 toRoot, string label)
+    {
+        var joints = new List<int>();
+        for (var i = 0; i < links.Count; i++) if (skinOf[i] >= 0 && FingerSkin.Joint(links[i].Body) >= 0) joints.Add(i);
+        if (joints.Count == 0) return null;
+        if (FingerSkin.Read(mesh, toRoot, label) is not { } skin) return null;
+        // The next joint of a finger is the link of the next one in it; the way a last bone runs is from the joint before it.
+        int LinkOf(int joint)
+        {
+            foreach (var i in joints) if (FingerSkin.Joint(links[i].Body) == joint) return i;
+            return -1;
+        }
+        var m = joints.Count;
+        var (jointBone, at, next, along) = (new int[m], new NVector3[m], new NVector3[m], new NVector3[m]);
+        for (var a = 0; a < m; a++)
+        {
+            var i = joints[a];
+            var k = FingerSkin.Joint(links[i].Body);
+            jointBone[a] = skinOf[i];
+            at[a] = position[i];
+            var after = k % 3 < 2 ? LinkOf(k + 1) : -1;
+            var before = k % 3 > 0 ? LinkOf(k - 1) : -1;
+            next[a] = after >= 0 ? position[after] : FingerSkin.None;
+            along[a] = before >= 0 ? position[i] - position[before] : NVector3.Zero;
+        }
+        var (radius, length) = (new float[m], new float[m]);
+        FingerFit.Measure(skin.Vertices, skin.Bones, jointBone, at, next, along, radius, length);
+        var (ratio, present) = (new float[FingerSkin.Joints], new bool[FingerSkin.Joints]);
+        var (skinRadius, gap, tip, link) = (new float[FingerSkin.Joints], new float[FingerSkin.Joints], new float[FingerSkin.Joints], new int[FingerSkin.Joints]);
+        Array.Fill(link, -1);
+        for (var a = 0; a < m; a++)
+        {
+            var k = FingerSkin.Joint(links[joints[a]].Body);
+            present[k] = true;
+            (skinRadius[k], tip[k], link[k]) = (radius[a], length[a], joints[a]);
+            ratio[k] = FingerFit.OwnRatio(k % 15, radius[a], length[a]);
+        }
+        if (!FingerSkin.Say(ratio, present, label)) return null;
+        for (var k = 0; k < FingerSkin.Joints; k++) gap[k] = FingerFit.Gap(k % 15, skinRadius[k], ratio[k]);
+        return (gap, tip, link);
     }
 
     internal static void Error(string label, string why)
@@ -124,7 +177,8 @@ public sealed class PoseTarget
 /// body bone and the root its height and sway, scaled by root height over root height, then each <see cref="PoseReach"/> limb bends as
 /// the body's does at the limb's own proportions (turns alone put a limb of other proportions elsewhere). A player's body carries what it
 /// holds in its hand socket to the model's hand, and the other hand grips it where the body's does, as much as the body's IK holds it
-/// there; the socket is back where the game keeps it before the game's next frame. While bound the body's animator always animates
+/// there; the slots a player's put-away items hang in go with the bones they hang under the same way; the socket and the slots are
+/// back where the game keeps them before the game's next frame. While bound the body's animator always animates
 /// (a body hidden inside a model would otherwise stop); <see cref="Release"/> hands it back as it was. A copy from bones the caller found
 /// (an enemy's) that follows (<see cref="Follow"/>) animates the body and copies its pose only while the model's own renderer is drawn or
 /// in view; otherwise the animator culls as the game set it and the model keeps its last pose. Applying looks nothing up and
@@ -145,12 +199,27 @@ public sealed class PoseCopy
     private readonly Quaternion[] _turned; // per link: the turn this frame's copy gave its model bone
     // The item the body holds (a player's hand socket, PlayerSyncModelData.ItemAlign): carried to the model's hand each frame and put back
     // where the game keeps it before the game's next frame. _holding is the reach whose hand holds it, _other the other hand's (-1: none).
-    private Transform? _socket;
     private int _holding = -1, _other = -1;
     private IKSolver? _otherSolver; // the body's IK that puts the other hand on the item: its weight says how much it is there
     private bool _moved;
     private Vector3 _socketPosition;
     private Quaternion _socketRotation;
+    // The slots the body's put-away items hang in (whatever the player's backpack items hang under on this body, whichever inventory placed
+    // them: back, hips and thigh, a vanity backpack's own once worn), each carried with the linked body bone it hangs under (_slotLink; -1:
+    // none, left where it is) at the model's size, and put back with the hand socket. Re-read every SlotCheck seconds: items move between
+    // the hands and their slots, and the game resolves the slots anew when it places them.
+    private Player.PlayerAgent? _agent;
+    private IntPtr _socketAt;
+    private readonly List<Transform> _read = new();
+    private readonly List<IntPtr> _readAt = new();
+    private static readonly Player.InventorySlot[] Kinds = (Player.InventorySlot[])Enum.GetValues(typeof(Player.InventorySlot));
+    private IntPtr[] _slotAt = Array.Empty<IntPtr>();
+    private int[] _slotLink = Array.Empty<int>();
+    private Vector3[] _slotPosition = Array.Empty<Vector3>();
+    private Quaternion[] _slotRotation = Array.Empty<Quaternion>();
+    private bool _slotsMoved;
+    private float _nextSlots;
+    private string _label = "";
     // What the body holds, copied into the model's holding bone (PoseTarget.HoldsIn), re-read every HeldCheck seconds.
     private HeldMirror? _held;
     private float _nextHeld;
@@ -164,6 +233,8 @@ public sealed class PoseCopy
     // An enemy's copy runs by sight (Wake): _shown is whether the model was drawn or in view at this frame's check.
     private readonly bool _bySight;
     private bool _shown = true;
+    // The model's fingers fitted onto the glove's pads (FingerFit); null: nothing to fit.
+    private readonly FingerSkin.Hand? _fitLeft, _fitRight;
 
     private PoseCopy(Transform body, Animator? animator, PoseTarget target, Transform[] source, int[] active, Quaternion[] correction, NVector3 rootRest, float ratio, float scale, PoseReach[] reach, float[] limb, bool bySight)
     {
@@ -191,6 +262,19 @@ public sealed class PoseCopy
         _ratio = ratio;
         _reach = reach;
         Scale = scale;
+        // Only the finger joints this copy turns are fitted (one it does not keeps its rest).
+        if (target.Fingers is { } fit)
+        {
+            var copied = new bool[source.Length];
+            foreach (var i in active) copied[i] = true;
+            FingerSkin.Hand Hand(int first)
+            {
+                var bones = new Transform?[15];
+                for (var j = 0; j < 15; j++) bones[j] = fit.Link[first + j] is var link && link >= 0 && copied[link] ? target.Bones[link] : null;
+                return new FingerSkin.Hand(bones, fit.Gap[first..(first + 15)], fit.Tip[first..(first + 15)]);
+            }
+            (_fitLeft, _fitRight) = (Hand(0), Hand(15));
+        }
         if (animator == null) return;
         _culling = animator.cullingMode;
         animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
@@ -247,8 +331,12 @@ public sealed class PoseCopy
     private void FindHeld(Animator animator, string label)
     {
         var model = animator.GetComponentInParent<PlayerSyncModelData>();
+        _label = label;
+        // The agent the body belongs to (a remote player, a bot, the local player's third-person body); none for a stand-in or a lobby figure.
+        _agent = animator.GetComponentInParent<Player.PlayerAgent>();
         var socket = model != null ? model.ItemAlign : null;
         if (socket == null) return;
+        _socketAt = socket.Pointer;
         if (_target.HoldsIn >= 0 && _target.Bone(_target.HoldsIn) != null)
         {
             var owner = model!.Owner;
@@ -260,7 +348,6 @@ public sealed class PoseCopy
             if (socket.IsChildOf(hand)) _holding = i;
         }
         if (_holding < 0) return;
-        _socket = socket;
         for (var i = 0; i < _reach.Length; i++)
             if (i != _holding && _target.Links[_reach[i].End].Body is BodyBone.LeftHand or BodyBone.RightHand) _other = i;
         if (_other < 0) return;
@@ -382,10 +469,19 @@ public sealed class PoseCopy
             var turned = _turned[i] = BodyConvert.U(turnN * BodyConvert.N(ForgeCore.EngineCalls.Rotation(from)) * _correctionN[i]);
             ForgeCore.EngineCalls.SetRotation(to, turned);
         }
+        // Fingers thinner (or thicker) than the game glove: their pads put where the glove's would be at the model's proportions
+        // (FingerFit), from the pose just copied (the arm's reach below turns the hand, not the fingers under it). It depends only on the
+        // model and the pose, so it is the same on every machine.
+        if (_fitLeft != null && !FingerSkin.Off)
+        {
+            var size = _target.Root.lossyScale.x;
+            _fitLeft.Fit(size);
+            _fitRight!.Fit(size);
+        }
         // The holding hand first: the item goes with it, and the other hand reaches the item there.
         var carried = false;
         Vector3 hand = default, bodyHand = default;
-        if (_holding >= 0 && !ForgeCore.NativeObjects.Gone(_socket))
+        if (_holding >= 0 && !ForgeCore.NativeObjects.GoneAt(_socketAt))
         {
             var end = _reach[_holding].End;
             Reach(_holding, turnN, default, 0f);
@@ -402,6 +498,7 @@ public sealed class PoseCopy
                 Reach(i, turnN, BodyConvert.N(hand) + NVector3.Transform(BodyConvert.Position(_sourceAt[_reach[i].End]) - BodyConvert.N(bodyHand), turnN), Math.Clamp(_otherSolver.GetIKPositionWeight(), 0f, 1f));
             else Reach(i, turnN, default, 0f);
         }
+        CarrySlots(turnN);
         PlaceHeld();
         if (_target.Reported != this && ForgeCore.Recording.Watched) Report();
         return true;
@@ -450,17 +547,105 @@ public sealed class PoseCopy
     // it is put back before the game's next frame (RestoreHeld), so the game's own aim and hand IK never see the move.
     private void Carry(Vector3 hand, Vector3 bodyHand, Quaternion turn)
     {
-        var socket = _socket!;
+        // The socket's own native calls (EngineCalls, by the pointer read once): no wrapper and no managed call per read or write. Apply has just
+        // found the socket alive this frame.
+        var socket = _socketAt;
         // Applied twice in one frame (one more solver solved): from where the game keeps it again, never from last time's move.
-        if (_moved) { socket.localPosition = _socketPosition; socket.localRotation = _socketRotation; }
+        if (_moved) ForgeCore.EngineCalls.SetLocal(socket, _socketPosition, _socketRotation);
+        else ForgeCore.EngineCalls.Local(socket, out _socketPosition, out _socketRotation);
+        var at = ForgeCore.EngineCalls.Position(socket);
+        var rotation = ForgeCore.EngineCalls.Rotation(socket);
+        ForgeCore.EngineCalls.SetPosition(socket, hand + turn * (at - bodyHand));
+        ForgeCore.EngineCalls.SetRotation(socket, turn * rotation);
+        if (!_moved && !_slotsMoved) Carried.Add(this);
+        _moved = true;
+    }
+
+    // The put-away items moved with the model: each slot keeps its place and turn against the bone it hangs under as on the body, that
+    // offset scaled to the model's size (the item keeps its own), and goes back with the hand socket (RestoreHeld).
+    private void CarrySlots(NQuaternion turn)
+    {
+        // Applied twice in one frame: from where the game keeps them again; the slots are re-read only before a frame's first carry.
+        if (_slotsMoved) PutSlotsBack();
         else
         {
-            _socketPosition = socket.localPosition;
-            _socketRotation = socket.localRotation;
+            if (_agent != null && ForgeCore.Frame.UnscaledTime >= _nextSlots) ReadSlots();
+            if (_slotAt.Length == 0) return;
+            for (var i = 0; i < _slotAt.Length; i++)
+                if (_slotLink[i] >= 0 && !ForgeCore.NativeObjects.GoneAt(_slotAt[i])) ForgeCore.EngineCalls.Local(_slotAt[i], out _slotPosition[i], out _slotRotation[i]);
         }
-        socket.SetPositionAndRotation(hand + turn * (socket.position - bodyHand), turn * socket.rotation);
-        if (!_moved) Carried.Add(this);
-        _moved = true;
+        var scale = Scale;
+        for (var i = 0; i < _slotAt.Length; i++)
+        {
+            var link = _slotLink[i];
+            var at = _slotAt[i];
+            if (link < 0 || ForgeCore.NativeObjects.GoneAt(at)) continue;
+            var offset = NVector3.Transform(BodyConvert.Position(at) - BodyConvert.Position(_sourceAt[link]), turn) * scale;
+            ForgeCore.EngineCalls.SetPosition(at, BodyConvert.U(BodyConvert.Position(_boneAt[link]) + offset));
+            ForgeCore.EngineCalls.SetRotation(at, BodyConvert.U(turn * BodyConvert.N(ForgeCore.EngineCalls.Rotation(at))));
+        }
+        if (!_moved && !_slotsMoved) Carried.Add(this);
+        _slotsMoved = true;
+    }
+
+    private void PutSlotsBack()
+    {
+        for (var i = 0; i < _slotAt.Length; i++)
+            if (_slotLink[i] >= 0 && !ForgeCore.NativeObjects.GoneAt(_slotAt[i])) ForgeCore.EngineCalls.SetLocal(_slotAt[i], _slotPosition[i], _slotRotation[i]);
+    }
+
+    private const float SlotCheck = 1f;
+
+    // The slots the player's backpack items hang in now (each item's parent, the hand socket left out: that one is carried with the hand),
+    // read from the player's backpack whatever inventory placed them; anchors are found again only when the slots changed.
+    private void ReadSlots()
+    {
+        _nextSlots = ForgeCore.Frame.UnscaledTime + SlotCheck;
+        _read.Clear();
+        _readAt.Clear();
+        if (ForgeCore.NativeObjects.Gone(_agent)) _agent = null;
+        else if (_agent!.Owner is { } owner && Player.PlayerBackpackManager.TryGetBackpack(owner, out var backpack) && backpack != null)
+            foreach (var kind in Kinds)
+            {
+                if (!backpack.TryGetBackpackItem(kind, out var item) || item?.Instance is not { } instance || instance.transform.parent is not { } slot) continue;
+                if (slot.Pointer == _socketAt || _readAt.Contains(slot.Pointer)) continue;
+                // Local first-person gear deliberately stays on the first-person body, outside this third-person copy.
+                if (_agent.FPItemHolder is { WasCollected: false } holder && holder != null &&
+                    (slot.Pointer == holder.transform.Pointer || slot.IsChildOf(holder.transform))) continue;
+                _read.Add(slot);
+                _readAt.Add(slot.Pointer);
+            }
+        var same = _readAt.Count == _slotAt.Length;
+        for (var i = 0; same && i < _readAt.Count; i++) same = _readAt[i] == _slotAt[i];
+        if (same) return;
+        var count = _readAt.Count;
+        _slotAt = _readAt.ToArray();
+        _slotLink = new int[count];
+        _slotPosition = new Vector3[count];
+        _slotRotation = new Quaternion[count];
+        var loose = "";
+        for (var i = 0; i < count; i++)
+        {
+            // -2: not on this body. Off the agent (an item the game keeps elsewhere, the local player's first-person ones) it is not this
+            // copy's to carry; on the agent but outside its animated body it is said once with the rest.
+            var link = Anchor(_read[i]);
+            _slotLink[i] = link < 0 ? -1 : link;
+            if (link == -1 || link == -2 && _agent != null && _read[i].IsChildOf(_agent.transform)) loose += (loose.Length > 0 ? ", " : "") + _read[i].name;
+        }
+        if (loose.Length > 0)
+            Plugin.Logger.ErrorOnce("visual-pose-copy-slot-not-carried", "ForgeVisual pose copy " + _label + ": the put-away item slots " + loose + " hang on the player under no bone the copy follows, so what is put away there stays where the body carries it.");
+    }
+
+    // The link whose body bone the slot hangs under, nearest first; -1 on the body under none, -2 not on the body.
+    private int Anchor(Transform slot)
+    {
+        for (var at = slot.parent; at != null; at = at.parent)
+        {
+            if (at.Pointer == _bodyAt) return -1;
+            foreach (var i in _active)
+                if (_sourceAt[i] == at.Pointer) return i;
+        }
+        return -2;
     }
 
     private static readonly List<PoseCopy> Carried = new();
@@ -475,11 +660,11 @@ public sealed class PoseCopy
 
     private void PutBack()
     {
+        if (_slotsMoved) { _slotsMoved = false; PutSlotsBack(); }
         if (!_moved) return;
         _moved = false;
-        if (ForgeCore.NativeObjects.Gone(_socket)) return;
-        _socket.localPosition = _socketPosition;
-        _socket.localRotation = _socketRotation;
+        if (ForgeCore.NativeObjects.GoneAt(_socketAt)) return;
+        ForgeCore.EngineCalls.SetLocal(_socketAt, _socketPosition, _socketRotation);
     }
 
     private static readonly List<PoseCopy> Following = new();

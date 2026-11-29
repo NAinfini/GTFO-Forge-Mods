@@ -38,7 +38,7 @@ internal static class CrowdSwitches
         Add("FarSkinQuality", FarSkinQuality); Add("ClientHiddenSyncThrottle", ClientHiddenSyncThrottle);
         Add("UpdateBudgets", UpdateBudgets); Add("AvoidanceQuality=" + AvoidanceType, AvoidanceQuality);
         Add("PathfindingIterations=" + PathfindingIterationsPerFrame, PathfindingIterations);
-        Add("IrfPhysicsHalfRate", IrfCulling.PhysicsHalfRate); Add("ShadowProxyHold", ShadowProxyHold.Enabled); Add("VoiceFrameSkipFilter", VoiceRestartGuard.FrameSkipFilter); Add("TentacleLimitErrorFold", TentacleErrorFold.Enabled);
+        Add("IrfPhysicsHz=" + IrfCulling.PhysicsHz, IrfCulling.PhysicsRateOn); Add("ShadowProxyHold", ShadowProxyHold.Enabled); Add("VoiceFrameSkipFilter", VoiceRestartGuard.FrameSkipFilter); Add("TentacleLimitErrorFold", TentacleErrorFold.Enabled);
         return text.Length == 0 ? "none" : text.ToString();
     }
 
@@ -48,9 +48,9 @@ internal static class CrowdSwitches
         // The render options switch only where their hook was installed at start (configured on).
         switch (name)
         {
-            case nameof(SheddingSettings.IrfPhysicsHalfRate):
-                if (_settings?.IrfPhysicsHalfRate != true) return "refused: IrfPhysicsHalfRate was off at start";
-                IrfCulling.PhysicsHalfRate = on; return Switched(name, on);
+            case nameof(SheddingSettings.IrfPhysicsHz):
+                if (_settings is not { IrfPhysicsHz: > 0 }) return "refused: IrfPhysicsHz was 0 at start";
+                IrfCulling.PhysicsRateOn = on; return Switched(name, on);
             case nameof(SheddingSettings.IrfOffscreenSkip):
                 if (_settings?.IrfOffscreenSkip != true) return "refused: IrfOffscreenSkip was off at start";
                 IrfCulling.OffscreenSkip = on; return Switched(name, on);
@@ -88,9 +88,18 @@ internal static class CrowdSwitches
         return name + "=" + (on ? "true" : "false");
     }
     /// <summary>Sets the value AvoidanceQuality or PathfindingIterations applies; an option that is on applies the new value at
-    /// the next crowd tick.</summary>
+    /// the next crowd tick. <c>IrfPhysicsHz</c> sets the plant update rate at once (its hook must be installed at start).</summary>
     internal static string Value(string name, int value)
     {
+        if (name == nameof(SheddingSettings.IrfPhysicsHz))
+        {
+            if (_settings is not { IrfPhysicsHz: > 0 }) return "refused: IrfPhysicsHz was 0 at start";
+            if (value < 1) return "refused: " + name + " cannot be " + value;
+            Probe.Cut();
+            IrfCulling.PhysicsHz = value;
+            Probe.Line("type=perf_probe_switch\toption=" + name + "\tvalue=" + value);
+            return name + "=" + value;
+        }
         if (_settings == null || !_crowd) return "refused: crowd options are not installed in this session";
         switch (name)
         {

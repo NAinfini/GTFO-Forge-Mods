@@ -294,6 +294,16 @@ Each step lists the control and what tells you it worked.
   lacks, a value out of range or a wrong target fails the pack with `bad-fx-program`, `bad-fx-value`, `bad-fx-target`,
   `bad-fx-tweak` or `bad-trigger`. The pack needs no file for a code effect. What players change is stored
   on their computer, never in the pack; the Skins formats cannot carry code effects (the export report lists them).
+- **Motions** (`motions` on an attachment and on the document, rows in table order, `Mods/ForgeSkin/Core/Motion.cs`): each
+  row has `trigger`, `hold` (true: runs while the state holds, for `always`, `aim`, `reloadStart`, `sprint`, `lowAmmo`),
+  `play` `once`/`loop`/`pingPong`, `speed`, `fadeIn`, `fadeOut` (seconds), `lowAmmoFraction`. All `always` rows run together and
+  combine (offsets add, turns compose, scales multiply); on top of them one event or held-state row runs (an event first,
+  else the uppermost held state). An attachment's rows are
+  built-in motions, `action` `spin`/`orbit`/`bob`/`pulse`/`push` with `axis` (its own frame), `rate` (degrees per second),
+  `radius`, `startAngle`, `amplitude`, `frequency`, `distance`, `out`, `in`; the document's rows are `action` `colour` with
+  `of` `player`/`emissive`/`attachment`, `target` (a player colour id, an overridden material, an attachment id), `length`
+  and `keys` `[{at, color (sRGB, a glow may exceed 1), ease linear|in|out|inOut}]`. Set them with `patch` (for example
+  `{op: 'set', path: 'attachments/0/motions', value: [...]}`); a value the game cannot play fails the pack with `bad-motion`.
 - **Sight** (`sight` in the document): a game lens on the skin's own model. `lens` is `{attachment}` (an attachment with a
   model), `{part, path}` (that node's meshes) or a pane `{part, path, size: [w, h], position, rotation}` (metres, Unity
   space, under that node); `style` and `zoom` are game sight part ids (the backend method `sights.list` lists them with their

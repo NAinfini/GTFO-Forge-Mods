@@ -58,6 +58,42 @@ internal static class WeaponFireProbe
         return "equip " + name + ": " + reading.Status;
     }
 
+    private static readonly InventorySlot[] GearSlots = { InventorySlot.GearStandard, InventorySlot.GearSpecial, InventorySlot.GearMelee, InventorySlot.GearClass };
+
+    private static string OfflineKey(uint id) => "OfflineGear_ID_" + id;
+
+    private static IEnumerable<GearIDRange> Offered(InventorySlot slot) => (IEnumerable<GearIDRange>?)GearManager.GetAllGearForSlot(slot) ?? Array.Empty<GearIDRange>();
+
+    /// <summary>Equips offline gear <paramref name="id"/> the way the lobby picker does: the very gear the game offers for its slot here
+    /// (<c>GearManager.GetAllGearForSlot</c>, keyed <c>OfflineGear_ID_&lt;id&gt;</c>), through ForgeCore. Says the slot to wield next, the
+    /// gear's public name and the equip status (Loading: ask again); <c>slot=none</c> when no slot of this level offers it.</summary>
+    internal static string EquipOffered(string id)
+    {
+        var key = OfflineKey(uint.Parse(id));
+        foreach (var slot in GearSlots)
+            foreach (var gear in Offered(slot))
+                if (gear != null && gear.PlayfabItemInstanceId == key)
+                    return "slot=" + slot + "; status=" + ForgeCore.Gear.EquipLocal(gear).Status + "; name=" + gear.PublicGearName;
+        return "slot=none; no slot of this level offers " + key;
+    }
+
+    /// <summary>The offline gear id in each gear slot of the local backpack (0: none the game offers here matches): the readback of
+    /// <see cref="EquipOffered"/>, and what a caller puts back afterwards.</summary>
+    internal static string Loadout()
+    {
+        var backpack = PlayerBackpackManager.LocalBackpack ?? throw new InvalidOperationException("no local backpack");
+        var text = new StringBuilder();
+        foreach (var slot in GearSlots)
+        {
+            uint held = 0;
+            foreach (var gear in Offered(slot))
+                if (gear != null && gear.PlayfabItemInstanceId is { } key && key.StartsWith("OfflineGear_ID_", StringComparison.Ordinal)
+                    && backpack.HasGear(gear, slot) && uint.TryParse(key.Substring("OfflineGear_ID_".Length), out var id)) { held = id; break; }
+            text.Append(text.Length == 0 ? "" : "; ").Append(slot).Append('=').Append(held);
+        }
+        return text.ToString();
+    }
+
     /// <summary>The game's own wield request for a backpack slot (<c>GearStandard</c>, <c>GearSpecial</c>, <c>GearMelee</c>).</summary>
     internal static string Wield(string slot)
     {

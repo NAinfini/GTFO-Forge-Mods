@@ -1,0 +1,22 @@
+level 35 1 0
+# R8A1 ("Order") zone 7, the heaviest garden zone, for r7d1_ab.py session --test: 60 s standing among the plants
+# (phase 1), then 48 aggressive Strikers in front of the player for 60 s (phase 2). Compares plant update rates
+# (IrfPhysicsHz, set per run with --run-prefix and PerformanceControl Value/Set); run with Probe=true for the
+# OwnIrfLateUpdate and IrfRendererUpdate points. A fixed spot and view: the area teleport lands somewhere else each time.
+god on
+teleport -79.5 5.07 318.5 as=zone7
+look -79.5 5 330
+wait 20s
+call static:ForgeCore.Enemies get_LiveCount as=phase1_start
+wait 60s
+player as=phase1_end
+spawn Striker 12 at=front:6 as=load1
+spawn Striker 12 at=front:9 as=load2
+spawn Striker 12 at=front:12 as=load3
+spawn Striker 12 at=front:15 as=load4
+call static:ForgeCore.Enemies get_LiveCount as=phase2_start
+wait 30s
+call static:ForgeCore.Enemies get_LiveCount
+wait 30s
+call static:ForgeCore.Enemies get_LiveCount as=phase2_end
+clear enemies

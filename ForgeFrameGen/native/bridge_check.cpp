@@ -1684,6 +1684,17 @@ int wmain(int argc, wchar_t **argv)
     GameThreads(native, context.Get(), chain.Get(), window, 600, true);
     Check(SetLatency(chain2.Get(), 2), "the game raises the maximum frame latency back to 2");
     Drain();
+    // GTFO's 最大渲染队列帧数 above 2 (3, and 10, the highest it offers): the latency goes above 2 while frame generation is off, as in
+    // the menus, and the game's threads with frame generation inputs must run, then the latency goes back to 2.
+    for (UINT queued : {3u, 10u})
+    {
+        trace::Scenario(queued == 3 ? "game-threads-latency-3" : "game-threads-latency-10", false);
+        Check(SetLatency(chain2.Get(), queued), queued == 3 ? "the game raises the maximum frame latency to 3" : "the game raises the maximum frame latency to 10");
+        GameThreads(native, context.Get(), chain.Get(), window, 600);
+        GameThreads(native, context.Get(), chain.Get(), window, 600, true);
+        Check(SetLatency(chain2.Get(), 2), "the game lowers the maximum frame latency back to 2");
+        Drain();
+    }
     std::printf("  waits on the waitable object: %d, timed out (1 s each): %d\n", g_waits, g_waitTimeouts);
     Check(g_waitTimeouts == offTimeouts, "frame generation on, off and on again: every wait on the game's waitable object returns within a second");
     trace::Scenario("upscalers", true);

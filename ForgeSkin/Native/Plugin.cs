@@ -12,8 +12,8 @@ namespace ForgeSkin.Plugin;
 // The toon setting's three choices, in the picker's order.
 enum ToonMode { Forward, Deferred, Off }
 
-[BepInPlugin(Guid, "ForgeSkin", "1.0.3")] // package-version: NAinfini-ForgeSkin
-[BepInDependency("NAinfini.ForgeCore", ">=1.0.4")] // package-version: NAinfini-ForgeCore
+[BepInPlugin(Guid, "ForgeSkin", "1.0.4")] // package-version: NAinfini-ForgeSkin
+[BepInDependency("NAinfini.ForgeCore", ">=1.0.5")] // package-version: NAinfini-ForgeCore
 [BepInProcess("GTFO.exe")]
 public sealed class ForgeSkinPlugin : BasePlugin
 {
@@ -68,7 +68,7 @@ public sealed class ForgeSkinPlugin : BasePlugin
     // of rows, a material or sight part with no place for the skin's addition) and a teammate's skin that is not installed here: nothing failed. These codes
     // are a Warning in BepInEx, once per text, like the warn forgeskin.log gives them; every other code is an error and stays one.
     static readonly HashSet<string> ContentNotices = new(StringComparer.Ordinal)
-        { "skin-character-part-skipped", "skin-hand-fingers-skipped", "skin-reticle-skipped", "skin-sight-skipped", "skin-look-missing" };
+        { "skin-character-part-skipped", "skin-hand-fingers-skipped", "skin-reticle-skipped", "skin-sight-skipped", "skin-look-missing", "skin-material-yielded", "skin-motion-colour-skipped", "skin-inspect-reach-short", "skin-field-unknown" };
     static readonly HashSet<string> Warned = new(StringComparer.Ordinal);
     static BepInEx.Logging.ManualLogSource _bepInEx = null!;
 

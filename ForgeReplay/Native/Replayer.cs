@@ -53,9 +53,15 @@ internal static class Replayer
     internal static void Start(string path)
     {
         if (Starting) return;
-        var entry = ReplayLibrary.List(Plugin.ReplayFolder).FirstOrDefault(e => e.Path == path);
+        var entry = ReplayLibrary.Find(Plugin.ReplayFolder, path);
         if (entry == null) { Fail("the recording " + Path.GetFileName(path) + " is not in the replay folder."); return; }
-        if (entry.Header == null) { Fail(entry.Refusal ?? "the recording cannot be read."); return; }
+        if (entry.Header == null)
+        {
+            if (entry.Converting) Failure = ForgeUI.UIText.Key("short.converting");
+            else if (entry.ConversionError is { } reason) Failure = ForgeUI.UIText.Key("refuse.conversionfailed", reason);
+            else Fail(entry.Refusal ?? "the recording cannot be read.");
+            return;
+        }
         var h = entry.Header;
         if (RundownNames.Refusal(entry) is { } refusal) { Fail("the recording's level is not installed: " + entry.Level, ForgeUI.UIText.Plain(refusal)); return; }
         Pending = entry;

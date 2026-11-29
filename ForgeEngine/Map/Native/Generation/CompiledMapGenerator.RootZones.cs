@@ -128,16 +128,27 @@ internal static partial class CompiledMapGenerator
     // mark that native Done wrote is released before the batch runs: the exit is then an ordinary free exit,
     // which PrepZone and the plug jobs handle. This is any zone whose first room has no door attached: ExpandZone
     // grows it from the parent's free plug the game picked, and nothing pairs with that plug.
+    // The mark is released as well on a zone grown from its own start room (HasPlanEntry false): PlaceZone stores the start room's first
+    // free exit as m_sourceExpander, which Done needs non-null, but that exit is a passage inside the zone, no entry. LG_BuildPlugJob.Build
+    // (0x1278736, 0x1278C85) copies the mark onto the gate it binds, and AIG_CoursePortal.IsProgressionLocked is that mark with the gate never
+    // opened, so a door-less exit of a Forge start room (an ordinary socket, not the shaft's custom plug the native custom job builds without
+    // the copy) became a portal enemy course navigation never takes (game run: zonePortal and progressionLocked true, no enemy route).
+    // The release runs when PrepareZones starts, before PrepZone and the plug jobs (batch Plugs) read the mark.
     private static void ReleaseUnpairedRootSources(Run run)
     {
         foreach (int zoneIndex in run.LevelProgram.Zones)
         {
             var zone = run.Program.Zones[zoneIndex];
-            if (run.Zones[zoneIndex]?.m_sourceExpander is not { } source || !source.m_isZoneSource || IsCompletePair(source)) continue;
+            if (run.Zones[zoneIndex]?.m_sourceExpander is not { } source || !source.m_isZoneSource) continue;
+            bool paired = IsCompletePair(source);
+            // An elevator shaft's custom plug keeps its mark as in the game: the native custom job never copies it to the gate.
+            if (paired && (HasPlanEntry(run, zoneIndex) || source is LG_Plug { m_isCustom: true })) continue;
             source.m_isZoneSource = false;
             run.Record("root-source-released", zone.Id, new
             {
                 room = run.Program.Rooms[zone.RootRoom].Id,
+                completePair = paired,
+                zoneEntry = HasPlanEntry(run, zoneIndex),
                 source = source.Pointer.ToInt64(),
                 sourceType = source.GetType().Name,
                 paired = source is LG_Plug { m_pariedWith: not null },

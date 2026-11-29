@@ -2,6 +2,8 @@
 // names, one editable material per game material, and each material's textures, parameters and blend mode.
 import {
   AdditiveBlending,
+  MultiplyBlending,
+  NormalBlending,
   Color,
   DataTexture,
   Mesh,
@@ -21,7 +23,7 @@ import { liveryParams } from '../livery';
 import { CHANNELS, RETICLES, type DynamicLayer, type MaterialOverride, type SkinDocument, type TextureChannel, type WeaponPreview } from '../protocol';
 import { glowOf, materialOf, reticleOf } from '../store';
 import { walkGear } from './refs';
-import { loadTexture, textureKey } from './textures';
+import { capAlbedo, capsAlbedo, loadTexture, textureKey } from './textures';
 
 const SLOT: Partial<Record<TextureChannel, 'map' | 'normalMap' | 'metalnessMap' | 'emissiveMap'>> = {
   albedo: 'map',
@@ -172,19 +174,60 @@ export function paintMaterial(
   const glow = glowOf(info, own);
   mat.emissive = new Color().setRGB(glow.color[0], glow.color[1], glow.color[2], SRGBColorSpace);
   mat.emissiveIntensity = on ? glow.intensity : 0;
-  // Blend mode as the game draws it: lenses see-through with a slight reflection, cutouts alpha-tested.
-  const glass = info?.kind === 'glass';
-  // Transparency is part of the shader (alphaTest rebuilds it by itself).
-  if (mat.transparent !== glass) mat.needsUpdate = true;
-  mat.transparent = glass;
-  mat.opacity = glass ? (tint[3] ?? 0.2) : 1;
-  mat.depthWrite = !glass;
-  mat.alphaTest = info?.kind === 'cutout' ? 0.5 : 0;
+  // Blend mode as the game's shader draws it (the backend's PreviewMaterial kind): lenses see-through with a slight reflection;
+  // blended surfaces (decals) by their picture's alpha times the tint's; additive ones (light cones, holograms) unlit and added
+  // onto what is behind; multiplying ones (darkening decals) unlit, what is behind times their colour; cutouts alpha-tested;
+  // everything else opaque, its picture's alpha unused, as the gear shader has it.
+  const kind = info?.kind;
+  const glass = kind === 'glass';
+  const additive = kind === 'additive';
+  const multiply = kind === 'multiply';
+  const seeThrough = glass || additive || multiply || kind === 'blend';
+  // The skin's albedo (its picture, its albedo layers, its livery) on a deferred material goes into the pack under the albedo ceiling;
+  // the game's stays as it is.
+  const capped = capsAlbedo(kind) && (!!override?.textures?.albedo || layers.some((l) => (l.channel ?? 'albedo') === 'albedo') || !!livery?.('albedo'));
+  // Transparency, blending, the unlit program and the albedo ceiling are part of the shader (alphaTest rebuilds it by itself).
+  if (mat.transparent !== seeThrough || mat.premultipliedAlpha !== multiply || (mat.userData.unlit === true) !== (additive || multiply) || (mat.userData.albedoCap === true) !== capped)
+    mat.needsUpdate = true;
+  mat.transparent = seeThrough;
+  mat.opacity = glass ? (tint[3] ?? 0.2) : seeThrough ? (tint[3] ?? 1) : 1;
+  mat.depthWrite = !seeThrough;
+  mat.blending = additive ? AdditiveBlending : multiply ? MultiplyBlending : NormalBlending;
+  mat.premultipliedAlpha = multiply; // three's multiply blend takes a premultiplied colour
+  mat.alphaTest = kind === 'cutout' ? 0.5 : 0;
+  shade(mat, additive ? UNLIT_SURFACE : multiply ? UNLIT_MULTIPLY : null, capped);
   if (glass) {
     mat.metalness = 0;
     mat.roughness = 0.05;
   }
   return loads;
+}
+
+/** An unlit surface: its colour (picture x tint) and glow, with nothing of the stage's lights or room reflection. */
+const UNLIT_SURFACE = 'outgoingLight = diffuseColor.rgb + totalEmissiveRadiance;';
+/** A darkening decal: its colour (picture x tint) multiplies what is behind; its alpha is not read (the game's DstColor x source). */
+const UNLIT_MULTIPLY = 'outgoingLight = diffuseColor.rgb;\ndiffuseColor.a = 1.0;';
+
+/**
+ * Makes `mat` draw only `outgoing` (GLSL setting outgoingLight), unlit, or lit with null; `capped`: its picture under the albedo
+ * ceiling (textures.ts capAlbedo). A standard material cannot leave the stage out by its numbers: without its own envMap it takes
+ * the scene's environment at scene.environmentIntensity whatever its envMapIntensity, which drew the room's reflection on the
+ * game's unlit glass as a grey pane.
+ */
+function shade(mat: MeshStandardMaterial, outgoing: string | null, capped: boolean, extend?: (s: { fragmentShader: string; uniforms: Record<string, unknown> }) => void) {
+  mat.userData.unlit = outgoing != null;
+  mat.userData.albedoCap = capped;
+  if (outgoing == null && !capped) {
+    mat.onBeforeCompile = () => undefined;
+    mat.customProgramCacheKey = () => '';
+    return;
+  }
+  mat.onBeforeCompile = (s) => {
+    extend?.(s);
+    if (capped) s.fragmentShader = capAlbedo(s.fragmentShader);
+    if (outgoing != null) s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', `${outgoing}\n#include <opaque_fragment>`);
+  };
+  mat.customProgramCacheKey = () => `forgeskin|${outgoing ?? 'lit'}|${capped ? 'albedo-cap' : ''}|${extend ? 'reticle' : ''}`;
 }
 
 /** A layer without a picture adds nothing. */
@@ -219,13 +262,13 @@ function reticleUniforms(mat: MeshStandardMaterial): ReticleUniforms {
     reticleScale: { value: [1, 1, 1] },
   };
   u = mat.userData.reticle = made;
-  mat.onBeforeCompile = (s) => {
+  // The game's lens shader is unlit: only the layers show.
+  shade(mat, 'outgoingLight = totalEmissiveRadiance;', false, (s) => {
     Object.assign(s.uniforms, made);
     s.fragmentShader = s.fragmentShader
       .replace('#include <emissivemap_pars_fragment>', `#include <emissivemap_pars_fragment>\n${RETICLE_PARS}`)
       .replace('#include <emissivemap_fragment>', RETICLE_SUM);
-  };
-  mat.customProgramCacheKey = () => 'forgeskin-reticle';
+  });
   // The emission map only switches on the UVs the layers are read at.
   mat.emissiveMap = NO_RETICLE;
   mat.needsUpdate = true;
@@ -247,14 +290,10 @@ function showReticle(
 ): Promise<unknown>[] {
   Object.assign(mat, {
     map: null,
-    metalness: 0,
-    roughness: 1,
-    envMapIntensity: 0,
     transparent: true,
     depthWrite: false,
     blending: AdditiveBlending,
   });
-  mat.color.setRGB(0, 0, 0);
   mat.emissive.setRGB(1, 1, 1);
   mat.emissiveIntensity = 1;
   const u = reticleUniforms(mat);

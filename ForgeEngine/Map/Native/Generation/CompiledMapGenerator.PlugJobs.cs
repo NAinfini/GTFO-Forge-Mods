@@ -262,6 +262,22 @@ internal static partial class CompiledMapGenerator
         });
     }
 
+    /// <summary>Whether the plan connection is a door or connector the author named: a door kind other than native or none, or a fixed connector.</summary>
+    private static bool NamesDoor(GenerationProgram.ConnectionProgram row)
+        => row.Resource != null || row.Door is DoorKind.Weak or DoorKind.Security or DoorKind.Apex or DoorKind.Bulkhead;
+
+    /// <summary>Whether the plan connection the source plug belongs to names a door (see <see cref="NamesDoor"/>).</summary>
+    private static bool SourceNamesDoor(Run run, LG_Plug source)
+    {
+        foreach (int index in run.LevelProgram.Connections)
+        {
+            var row = run.Program.Connections[index];
+            if (run.Rooms[row.FromRoom] == null || run.Rooms[row.ToRoom] == null) continue;
+            if (Plug(run, row.FromRoom, row.FromExit).Pointer == source.Pointer || Plug(run, row.ToRoom, row.ToExit).Pointer == source.Pointer) return NamesDoor(row);
+        }
+        return false;
+    }
+
     /// <summary>A connection with a custom plug at one end (LG_PlugCustom.Awake, RVA 0x1363CD0, sets m_isCustom) is built by the native
     /// LG_BuildCustomPlugJob (0x14816F0), not by LG_BuildPlugJob: it marks both plugs processed and puts the plug's own built-in gate into
     /// both areas' gate lists; no connector is spawned and the plan's connector or door choice has nothing to apply to. The other end's
@@ -275,6 +291,9 @@ internal static partial class CompiledMapGenerator
             var from = Plug(run, row.FromRoom, row.FromExit); var to = Plug(run, row.ToRoom, row.ToExit);
             var custom = from.m_isCustom ? from : to.m_isCustom ? to : null;
             if (custom == null) continue; // An ordinary connection left unbuilt is refused at the AIGraph check.
+            // Only the zone source's custom plug is built by the plain plug job when the plan names a door (PlaceZone); any other custom
+            // plug is built by the native custom job, which has no connector to spawn, so a named door cannot be honored: refuse, never drop it.
+            if (NamesDoor(row)) throw new GenerationRefusal("gen-custom-plug-door", row.Id);
             var gate = custom.GetComponentInChildren<LG_Gate>();
             var fromArea = custom.m_linksFrom; var toArea = custom.m_linksTo;
             bool linked = gate != null && fromArea != null && toArea != null && fromArea.m_gates.Contains(gate) && toArea.m_gates.Contains(gate);

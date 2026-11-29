@@ -43,9 +43,10 @@ export const shellBridge = () => ({
   /** Absolute path of a dropped File (Electron removed File.path). */
   pathOf: (file: File): string => webUtils.getPathForFile(file),
   /** Which version the update feed holds; downloads nothing. `available`: an installed copy can download `version`
-   *  (downloadUpdate); `portable`: a newer `version` exists, fetched by hand. */
-  checkUpdate: (): Promise<{ state: 'dev' | 'latest' | 'error' } | { state: 'available' | 'portable'; version: string }> => ipcRenderer.invoke('update:check'),
-  /** Downloads the update the check found (onUpdateProgress, then onUpdateReady). */
+   *  (downloadUpdate); `staged`: it is downloaded already and waits for restartToUpdate; `portable`: a newer `version` exists,
+   *  fetched by hand. */
+  checkUpdate: (): Promise<{ state: 'dev' | 'latest' | 'error' } | { state: 'available' | 'staged' | 'portable'; version: string }> => ipcRenderer.invoke('update:check'),
+  /** Downloads the update the check found into a staging folder (onUpdateProgress, then onUpdateReady); installs nothing. */
   downloadUpdate: (): Promise<void> => ipcRenderer.invoke('update:download'),
   version: (): Promise<string> => ipcRenderer.invoke('app:version'),
   /** What BepInEx said about the program's packages in `profile`'s game log, and with `lines` the Forge lines that failed, refused or
@@ -53,8 +54,12 @@ export const shellBridge = () => ({
   loadCheck: (profile: string, options?: { lines?: boolean }): Promise<LoadCheck> => ipcRenderer.invoke('game:loadCheck', profile, options),
   /** A found update downloading: bytes so far and in all (0 when unknown); received -1 means it failed, = total done. */
   onUpdateProgress: (cb: (received: number, total: number) => void) => subscribe('update:progress', cb),
-  onUpdateReady: (cb: () => void) => subscribe('update:ready', cb),
+  /** The download finished: the version now waiting for the user's install. */
+  onUpdateReady: (cb: (version: string) => void) => subscribe('update:ready', cb),
+  /** The user's install of the staged update: the program restarts into it. */
   restartToUpdate: (): Promise<void> => ipcRenderer.invoke('update:restart'),
+  /** The install failed (Squirrel's error); the staged update stays. */
+  onUpdateFailed: (cb: (message: string) => void) => subscribe('update:failed', cb),
 });
 
 /**

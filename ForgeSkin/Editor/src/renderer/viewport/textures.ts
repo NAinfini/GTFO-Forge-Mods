@@ -1,7 +1,45 @@
 // Texture loading for the preview: downscaled for display, MetallicSmoothness repacked for three.js, and freed when no
 // material uses them any more (replacing large textures over and over otherwise fills GPU memory until the page dies).
-import { CanvasTexture, LinearSRGBColorSpace, NoColorSpace, SRGBColorSpace, Texture } from 'three';
+import { CanvasTexture, LinearSRGBColorSpace, NoColorSpace, ShaderChunk, SRGBColorSpace, Texture } from 'three';
 import { fileUrl, type TextureChannel } from '../protocol';
+
+/**
+ * The albedo ceiling the pack build puts every lit albedo under (Backend Precompress.CapAlbedo, the same numbers): a gear albedo
+ * brighter than the game's own blows out when the gun fills the screen, so in linear light the brightest channel above the knee
+ * is eased toward the ceiling and the hue kept.
+ */
+export const ALBEDO_CEILING = 0.46;
+const KNEE = 0.6 * ALBEDO_CEILING;
+const CAP_ALBEDO = /* glsl */ `
+vec3 capAlbedo(vec3 c) {
+  float m = max(c.r, max(c.g, c.b));
+  if (m <= ${KNEE.toFixed(4)}) return c;
+  float span = ${(ALBEDO_CEILING - KNEE).toFixed(4)};
+  return c * ((${KNEE.toFixed(4)} + span * tanh((m - ${KNEE.toFixed(4)}) / span)) / m);
+}`;
+
+/**
+ * Whether a game material of this kind (WeaponPreview params `kind`) takes the albedo ceiling, as Backend Precompress.CapsAlbedo
+ * decides it: the deferred gear shaders (the opaque queue, opaque or cutout) do; forward ones (light cones, decals, glass, lenses)
+ * keep their albedo; an unknown one is capped. An attachment is drawn on the gear's material, so its lit look always does.
+ */
+export function capsAlbedo(kind: string | undefined): boolean {
+  return kind == null || kind === 'opaque' || kind === 'cutout';
+}
+
+/**
+ * A standard or basic material's fragment shader with its picture (not its tint) under the albedo ceiling, as the game shows a
+ * skin's albedo. The picture is sampled in linear light (sRGB textures), so the curve is the build's; it is applied after
+ * filtering, where the build applies it per pixel before the mips.
+ */
+export function capAlbedo(fragmentShader: string): string {
+  return fragmentShader
+    .replace('#include <map_pars_fragment>', `#include <map_pars_fragment>\n${CAP_ALBEDO}`)
+    .replace(
+      '#include <map_fragment>',
+      ShaderChunk.map_fragment.replace('diffuseColor *= sampledDiffuseColor;', 'sampledDiffuseColor.rgb = capAlbedo(sampledDiffuseColor.rgb);\n\tdiffuseColor *= sampledDiffuseColor;'),
+    );
+}
 
 const cache = new Map<string, Promise<Texture>>();
 

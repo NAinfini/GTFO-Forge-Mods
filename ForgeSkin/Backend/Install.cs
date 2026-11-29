@@ -68,6 +68,9 @@ public static class Install
     // as a one-shot `<ticks>.pick` file beside active.json ({"target", "skin"}); the plugin applies it to its own choices at
     // its next reload (at once in a running game, else at the next launch) and deletes it. Only the
     // plugin writes ForgeSkin.choices.json, so a choice the player makes meanwhile is never written over.
+    /// <summary>A pack of a mod that keeps files in the mod's shared store: a copy of the pack file alone would miss them.</summary>
+    public const string SplitPack = "split-pack";
+
     public static object Pack(string pack, string profile, bool activate, bool pick = false)
     {
         RequireProfile(profile);
@@ -76,6 +79,7 @@ public static class Install
         {
             PackBuilder.CheckSounds(p);
             doc = p.Manifest;
+            if (p.UsesStore) throw new BackendException(SplitPack, $"{Path.GetFileName(pack)} keeps files in its mod's shared store; install the mod itself, or the pack the editor built");
         }
         OldSkinMove.Run(profile);
         var dir = Skins(profile);
@@ -292,7 +296,7 @@ public static class Install
     }
 
     // The packages the program ships and keeps in step (PLAN §4.5) are ProgramManifest.Packages, in install order (ForgeSkin's: ForgeCore
-    // first, since whether a newer ForgeSkin may stay depends on the ForgeCore the profile ends with).
+    // first, since whether a store ForgeSkin may stay depends on the ForgeCore the profile ends with).
 
     /// <summary>Where a mod manager installs a package, BepInEx/plugins/&lt;team&gt;-&lt;name&gt;/&lt;name&gt;/: the one copy of it a profile keeps.</summary>
     public static string Home(string profile, string name) =>
@@ -336,16 +340,34 @@ public static class Install
         return File.Exists(home) ? home : Folders(profile, package.Dll).Select(f => Path.Combine(f, package.Dll)).MaxBy(DllVersion);
     }
 
-    // A copy the editor leaves alone: one a mod manager installed from the store, newer than the shipped one. From the store means
-    // its package folder (the first folder under BepInEx/plugins) holds the Thunderstore manifest.json whose version_number is the
-    // DLL's own version, so nothing wrote over it since. Store versions only go up, so a higher number there is a newer build. Any
-    // other copy (one unpacked by hand, one an editor already wrote over, the pre-store 1.1.x ForgeSkin and 1.0.2 ForgeCore of the
-    // GitHub editors) follows the shipped one by content, whatever its number.
-    static bool NewerFromStore(string profile, string dll, string shippedDll)
+    /// <summary>Whether the editor is an installed or portable build rather than a development run: the shell's edition (dataDir.ts
+    /// detectEdition), passed to the backend as FORGE_EDITION. Missing counts as a development run, with one log line.</summary>
+    public static Func<bool> PackagedProbe { get; set; } = () =>
+    {
+        var edition = Environment.GetEnvironmentVariable("FORGE_EDITION");
+        if (edition == null && !editionLogged)
+        {
+            editionLogged = true;
+            Log.Write("FORGE_EDITION is not set by the shell; treating this run as a development run (an equal-version store plugin is compared by content)");
+        }
+        return edition is "installed" or "portable";
+    };
+    static bool editionLogged;
+
+    // A copy the editor leaves alone: one a mod manager installed from the store whose version is the shipped one's or higher. From
+    // the store means its package folder (the first folder under BepInEx/plugins) holds the Thunderstore manifest.json whose
+    // version_number is the DLL's own version, so nothing wrote over it since. Store versions only go up, so a higher number there
+    // is a newer build, and a release editor ships the very bytes of the store's package of its version, so an equal number is
+    // the same plugin even when a file differs (the editor must not then ask to replace it). A checkout's shipped plugin
+    // is a development build that often has the store's number with newer code: only a higher number keeps the store copy there.
+    // Any other copy (one unpacked by hand, one an editor already wrote over, the pre-store 1.1.x ForgeSkin and 1.0.2 ForgeCore of
+    // the GitHub editors) follows the shipped one by content, whatever its number.
+    static bool KeepStoreCopy(string profile, string dll, string shippedDll)
     {
         if (!File.Exists(dll)) return false;
         var version = DllVersion(dll);
-        if (version <= DllVersion(shippedDll)) return false;
+        var shipped = DllVersion(shippedDll);
+        if (version < shipped || version == shipped && !PackagedProbe()) return false;
         var plugins = Path.GetFullPath(Plugins(profile));
         var top = Path.GetRelativePath(plugins, Path.GetFullPath(dll)).Split(Path.DirectorySeparatorChar);
         if (top.Length < 2 || top[0] == "..") return false;
@@ -357,12 +379,12 @@ public static class Install
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { return false; }
     }
 
-    // What one package of the profile ends as. `Keep`: the newer store copy at its home stays, else the shipped files go there.
+    // What one package of the profile ends as. `Keep`: the store copy at its home stays, else the shipped files go there.
     // `Others`: every other folder BepInEx would load it from, all of which go. `Why`: what a keep or a refused keep rests on.
     sealed record Step(string Name, string Source, string Home, string Dll, bool Keep, List<string> Others, string Why);
 
-    // The rule (PLAN §4.5): each package ends as one loadable copy, at its home. A newer copy straight from the store at its home
-    // stays, but only while every package of the manifest decided before it ends at least at the minimum its [BepInDependency]
+    // The rule (PLAN §4.5): each package ends as one loadable copy, at its home. A copy straight from the store at its home, at
+    // least as new as the shipped one (KeepStoreCopy), stays, but only while every package of the manifest decided before it ends at least at the minimum its [BepInDependency]
     // declares (read from its DLL), else the shipped copy replaces it. Any other home copy takes the shipped files.
     static List<Step> Plan(string profile, string source)
     {
@@ -375,14 +397,15 @@ public static class Install
             var home = Home(profile, name);
             var at = Path.Combine(home, dll);
             var shipped = DllVersion(Path.Combine(from, dll));
-            var keep = NewerFromStore(profile, at, Path.Combine(from, dll));
-            var why = keep ? $"{at} {DllVersion(at)} came from the store and is newer than the shipped {shipped}, so it stays" : "";
+            var keep = KeepStoreCopy(profile, at, Path.Combine(from, dll));
+            var rel = keep && DllVersion(at) == shipped ? "the same version as" : "newer than";
+            var why = keep ? $"{at} {DllVersion(at)} came from the store and is {rel} the shipped {shipped}, so it stays" : "";
             if (keep && PluginMeta.Read(at) is { } meta)
                 foreach (var (guid, (need, have)) in ends)
                     if (meta.Minimum(guid) is { } min && min > have)
                     {
                         keep = false;
-                        why = $"{at} {DllVersion(at)} came from the store and is newer than the shipped {shipped}, but it needs {need} >={min} and the profile ends with {need} {have}, so the shipped {name} replaces it";
+                        why = $"{at} {DllVersion(at)} came from the store and is {rel} the shipped {shipped}, but it needs {need} >={min} and the profile ends with {need} {have}, so the shipped {name} replaces it";
                         break;
                     }
             if (PluginMeta.Read(Path.Combine(from, dll))?.Guid is { } own) ends[own] = (name, keep ? DllVersion(at) : shipped);
@@ -395,7 +418,7 @@ public static class Install
     static bool StepCurrent(Step s, bool cached = true) => s.Others.Count == 0 && (s.Keep || Same(s.Source, s.Home, cached));
 
     /// <summary>What a profile holds of each package of the manifest and of each plugin it only checks. Package: `Version` installed (null: none),
-    /// `Shipped` this program's, `Current` (one copy at its home, same content as the shipped files by hash or a newer store copy that stays),
+    /// `Shipped` this program's, `Current` (one copy at its home, same content as the shipped files by hash or a store copy that stays),
     /// `BelowMinimum` (installed, under the manifest's MinVersion). Dependency: `Ok` = found at least at its MinVersion.</summary>
     public static (List<PackageStatus> Packages, List<DependencyStatus> Dependencies) Status(string profile)
     {
@@ -433,7 +456,7 @@ public static class Install
         return found;
     }
 
-    /// <summary>The profile's store copies newer than the shipped ones, which the editor leaves alone ("ForgeCore 1.0.3"), for the editor to say so.</summary>
+    /// <summary>The profile's store copies at least as new as the shipped ones, which the editor leaves alone ("ForgeCore 1.0.3"), for the editor to say so.</summary>
     public static string[] Newer(string profile)
     {
         string source;
@@ -441,7 +464,7 @@ public static class Install
         return [.. Plan(profile, source).Where(s => s.Keep).Select(s => $"{s.Name} {DllVersion(Path.Combine(s.Home, s.Dll)).ToString(3)}")];
     }
 
-    // Current: each package is one copy at its home (Plan), the shipped files or a newer store copy that stays, and nothing an
+    // Current: each package is one copy at its home (Plan), the shipped files or a store copy that stays, and nothing an
     // older version left in the editor's former folder.
     public static bool PluginCurrent(string profile)
     {

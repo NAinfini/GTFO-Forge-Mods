@@ -277,5 +277,6 @@ static class ItemLayerHook
 [HarmonyPatch(typeof(PlayerBackpackManager), nameof(PlayerBackpackManager.SetFPSRendering))]
 static class FpsRenderingHook
 {
+    static void Prefix(GameObject go) { if (NativeObjects.Is<GameObject>(go)) SkinnedGear.FpsRenderingBefore(go); }
     static void Postfix(GameObject go, bool enable) { if (NativeObjects.Is<GameObject>(go)) SkinnedGear.FpsRenderingSet(go, enable); }
 }

@@ -15,11 +15,12 @@ namespace ForgeSkin.Backend;
 public static class ModExport
 {
     // Thunderstore ids of the libraries the skin mods depend on; the base library is this release of the ForgeSkin plugin.
-    const string BaseVersion = "1.0.3"; // package-version: NAinfini-ForgeSkin
+    const string BaseVersion = "1.0.4"; // package-version: NAinfini-ForgeSkin
     const string BaseLibrary = "NAinfini-ForgeSkin-" + BaseVersion, SkinsLibrary = "food-Skins-0.12.0";
 
     public static object Export(string[] packs, string output, string name, string version, string description, string icon,
-        string format, bool gunPack, Func<List<CatalogItem>> catalog, Func<CatalogItem, Dictionary<string, GameMaterial>> materials)
+        string format, bool gunPack, Func<List<CatalogItem>> catalog, Func<CatalogItem, Dictionary<string, GameMaterial>> materials,
+        string? readme = null)
     {
         if (!Regex.IsMatch(name, "^[A-Za-z0-9_]+$")) throw new BackendException("bad-request", "Mod name: letters, digits and _ only");
         if (!Regex.IsMatch(version, @"^\d+\.\d+\.\d+$")) throw new BackendException("bad-request", "Version must look like 1.0.0");
@@ -54,7 +55,9 @@ public static class ModExport
                 // Beside the marker: a mod manager flattens every folder that is not one of its routes into the mod folder.
                 var files = packs.Select(p => Path.GetFileName(p)).ToList();
                 Text(zip, SkinFolders.ModMarker, "# ForgeSkin skin packs in this mod, one per line\n" + string.Join("\n", files) + "\n");
-                for (int i = 0; i < packs.Length; i++) zip.CreateEntryFromFile(packs[i], files[i], CompressionLevel.NoCompression);
+                using var split = Share(packs, name);
+                for (int i = 0; i < packs.Length; i++) zip.CreateEntryFromFile(split.Packs[i], files[i], CompressionLevel.NoCompression);
+                if (split.Store != null) zip.CreateEntryFromFile(split.Store, Path.GetFileName(split.Store), CompressionLevel.NoCompression);
             }
             // The credits character models' licences ask for (each pack's CREDITS.txt).
             var credits = packs.Select(p =>
@@ -64,12 +67,98 @@ public static class ModExport
                 using var r = new StreamReader(entry.Open());
                 return r.ReadToEnd().Trim();
             }).Where(c => !string.IsNullOrEmpty(c)).Distinct().ToList();
-            Text(zip, "README.md", $"# {name.Replace('_', ' ')}\n\n{(string.IsNullOrWhiteSpace(description) ? "" : description.Trim() + "\n\n")}Skins for GTFO, applied by {(skins ? "the Skins library" : "ForgeSkin")} (installed automatically as a dependency).\n\n"
-                + string.Join("\n", docs.Select(d => $"- {d.Name}")) + "\n"
-                + (credits.Count > 0 ? "\n## Credits\n\n" + string.Join("\n", credits.Select(c => $"- {c}")) + "\n" : ""));
+            // The author's own README (a Markdown file) replaces the generated one; the credits are added to either. The generated one
+            // names each distinct skin once (a set of 38 skins of one name is one line).
+            var body = !string.IsNullOrEmpty(readme)
+                ? File.ReadAllText(File.Exists(readme) ? readme : throw new BackendException("bad-request", $"README {readme} not found")).TrimEnd() + "\n"
+                : $"# {name.Replace('_', ' ')}\n\n{(string.IsNullOrWhiteSpace(description) ? "" : description.Trim() + "\n\n")}Skins for GTFO, applied by {(skins ? "the Skins library" : "ForgeSkin")} (installed automatically as a dependency).\n\n"
+                    + string.Join("\n", docs.Select(d => $"- {d.Name}").Distinct()) + "\n";
+            Text(zip, "README.md", body + (credits.Count > 0 ? "\n## Credits\n\n" + string.Join("\n", credits.Select(c => $"- {c}")) + "\n" : ""));
         }
         temp.Commit();
         return new { mod = output, dropped };
+    }
+
+    // The packs as a ForgeSkin mod ships them: a file two or more of them hold byte for byte (one magazine's textures on several guns,
+    // a casing, a mesh) goes once into <name>.forgeskinshared beside them, under its SHA-256, and each pack that held it names it in
+    // its shared.json (SkinPack.SharedIndex): the mod carries it once and the plugin uploads it once for every skin that wears it. The
+    // rest of each pack is copied as it is; packs that share nothing go unchanged. Written in a folder beside the output, removed after.
+    sealed class Split(string[] packs, string? store, string? dir) : IDisposable
+    {
+        public string[] Packs { get; } = packs;
+        public string? Store { get; } = store;
+        public void Dispose() { if (dir != null && Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    static Split Share(string[] packs, string name)
+    {
+        var sha = new Dictionary<(int Pack, string Entry), string>();
+        var holders = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
+        for (int i = 0; i < packs.Length; i++)
+        {
+            using var zip = ZipFile.OpenRead(packs[i]);
+            if (zip.GetEntry(SkinPack.SharedName) != null)
+                throw new BackendException("bad-request", $"{Path.GetFileName(packs[i])} already names a shared store; export the packs the editor built");
+            foreach (var e in zip.Entries)
+            {
+                if (e.Name.Length == 0 || e.FullName == SkinPack.ManifestName) continue;
+                using var s = e.Open();
+                var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(s)).ToLowerInvariant();
+                sha[(i, e.FullName)] = hash;
+                (holders.TryGetValue(hash, out var set) ? set : holders[hash] = new()).Add(i);
+            }
+        }
+        var shared = holders.Where(h => h.Value.Count > 1).Select(h => h.Key).ToHashSet(StringComparer.Ordinal);
+        if (shared.Count == 0) return new Split(packs, null, null);
+
+        var dir = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(packs[0]))!, ".export-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var store = Path.Combine(dir, name + SkinPack.StoreExtension);
+            var keys = new Dictionary<string, string>(StringComparer.Ordinal); // sha -> store entry
+            using (var to = ZipFile.Open(store, ZipArchiveMode.Create))
+                foreach (var ((pack, entry), hash) in sha.OrderBy(x => x.Key.Pack))
+                {
+                    if (!shared.Contains(hash) || keys.ContainsKey(hash)) continue;
+                    keys[hash] = hash + Path.GetExtension(entry).ToLowerInvariant();
+                    using var from = ZipFile.OpenRead(packs[pack]);
+                    Copy(from.GetEntry(entry)!, to, keys[hash]);
+                }
+            var made = new string[packs.Length];
+            for (int i = 0; i < packs.Length; i++)
+            {
+                made[i] = Path.Combine(dir, Path.GetFileName(packs[i]));
+                var index = new SkinPack.SharedIndex { Store = Path.GetFileName(store) };
+                using (var from = ZipFile.OpenRead(packs[i]))
+                using (var to = ZipFile.Open(made[i], ZipArchiveMode.Create))
+                {
+                    foreach (var e in from.Entries)
+                    {
+                        if (e.Name.Length == 0) continue;
+                        if (sha.TryGetValue((i, e.FullName), out var hash) && shared.Contains(hash)) index.Entries[e.FullName] = keys[hash];
+                        else Copy(e, to, e.FullName);
+                    }
+                    using var w = new StreamWriter(to.CreateEntry(SkinPack.SharedName).Open());
+                    w.Write(JsonSerializer.Serialize(index, SkinPack.SharedIndex.Json));
+                }
+                using (SkinPack.Open(made[i])) { } // read back as the plugin reads it, its store beside it
+            }
+            Log.Write($"mod export {name}: {shared.Count} files shared by two or more of {packs.Length} packs go once into {Path.GetFileName(store)}", echo: false);
+            return new Split(made, store, dir);
+        }
+        catch
+        {
+            Directory.Delete(dir, true);
+            throw;
+        }
+    }
+
+    static void Copy(ZipArchiveEntry from, ZipArchive to, string name)
+    {
+        using var s = from.Open();
+        using var d = to.CreateEntry(name, PackBuilder.EntryLevel(name)).Open();
+        s.CopyTo(d);
     }
 
     static void Text(ZipArchive zip, string entry, string text)

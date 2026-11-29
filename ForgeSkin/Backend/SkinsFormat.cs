@@ -24,11 +24,16 @@ public sealed record SkinsImport(List<SkinsImported> Skins, List<SkinsNote> Note
 // Hdr: the shader's [HDR] colour properties (ForgeVisual.ColourSpace).
 public sealed record GameMaterial(string Shader, Dictionary<string, string> Textures, HashSet<string> Hdr);
 
+// A model of a gear as a part layout names it (PartTransform Part and Path), with its mesh's name and its renderer's first material
+// (what a Skins mesh target matches) and whether a SkinnedMeshRenderer draws it (neither Skins nor the plugin swaps those).
+public sealed record GameModel(string Part, string? Path, string Mesh, string Material, bool Skinned);
+
 // The skin group format of the Skins library (food-Skins on Thunderstore, source git.takina.io/gtfo/skins): a folder
 // with manifest.skingroup.json (name, author, desc, guid, filterGroups: OR of AND-ed filters on the offline gear id, the
 // item id or the rundown) and *.mattarget.json files, one per game material, each setting shader properties (Texture2D
 // from a file beside it or a texture macro, Float, Color, Vector), an optional shader swap and texture-name variant
-// conditions; Skins uses the first target whose material name and variant match. Import turns a group into one ForgeSkin
+// conditions; Skins uses the first target whose material name and variant match. *.meshtarget.json files put a mesh from a
+// Unity AssetBundle in place of a game mesh of that name (import only: a part layout model). Import turns a group into one ForgeSkin
 // project per gear; export writes built packs as one group (a gun pack) or one group per skin. Inside the editor a skin is
 // always a ForgeSkin project.
 public static class SkinsFormat
@@ -36,11 +41,24 @@ public static class SkinsFormat
     public const string Manifest = "manifest.skingroup.json";
     const string MatTarget = ".mattarget.json";
     const string GearShader = "Cell/Player/CustomGearShader";
-    static readonly (string Extension, string Kind)[] OtherTargets = [(".meshtarget.json", "meshTarget"), (".transformtarget.json", "transformTarget"), (".fpstarget.json", "fpsTarget")];
+    const string MeshTarget = ".meshtarget.json";
+    static readonly (string Extension, string Kind)[] OtherTargets = [(".transformtarget.json", "transformTarget"), (".fpstarget.json", "fpsTarget")];
 
     public static bool IsGroup(string path) => Path.GetFileName(path).Equals(Manifest, StringComparison.OrdinalIgnoreCase);
 
     static readonly ConcurrentDictionary<(string Build, string Item), Dictionary<string, GameMaterial>> MaterialCache = new();
+    static readonly ConcurrentDictionary<(string Build, string Item), List<GameModel>> ModelCache = new();
+
+    /// <summary>Every model of a gear's parts a part layout can name (the first node of each path, as the plugin finds it); cached per game build.</summary>
+    public static List<GameModel> Models(GameAssets g, CatalogItem item) => ModelCache.GetOrAdd((g.BuildId, item.Id), _ =>
+    {
+        var seen = new HashSet<(string, string?)>();
+        var result = new List<GameModel>();
+        foreach (var (part, path, n) in Assembly.PartNodes(item.Build(g), activeOnly: true))
+            if (seen.Add((part, path)) && n.Mesh != null && n.Materials.Count > 0)
+                result.Add(new GameModel(part, path, n.Mesh.Name, n.Materials[0].Name, n.Skinned));
+        return result;
+    });
 
     /// <summary>Every material of a gear with its shader and texture names, first renderer of each name; cached per game build.</summary>
     public static Dictionary<string, GameMaterial> Materials(GameAssets g, CatalogItem item) => MaterialCache.GetOrAdd((g.BuildId, item.Id), _ =>
@@ -72,7 +90,7 @@ public static class SkinsFormat
     /// that names no gear on that gear. Names are read in `lang` ("zh" or "en"), else the first one given.
     /// </summary>
     public static SkinsImport Import(string manifestPath, string root, string? weapon, string lang, List<CatalogItem> catalog,
-        Func<CatalogItem, Dictionary<string, GameMaterial>> materials)
+        Func<CatalogItem, Dictionary<string, GameMaterial>> materials, Func<CatalogItem, List<GameModel>> models)
     {
         var dir = Path.GetDirectoryName(Path.GetFullPath(manifestPath))!;
         JsonObject group;
@@ -87,14 +105,25 @@ public static class SkinsFormat
         if (gears.Count == 0) return new([], notes, true);
 
         var targets = new List<Target>();
+        var meshTargets = new List<MeshSwap>();
         foreach (var file in Directory.EnumerateFiles(dir, "*.json", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
         {
             var rel = Path.GetRelativePath(dir, file).Replace('\\', '/');
             if (file.EndsWith(MatTarget, StringComparison.OrdinalIgnoreCase)) targets.Add(ReadTarget(file, rel, name, notes));
+            else if (file.EndsWith(MeshTarget, StringComparison.OrdinalIgnoreCase)) { if (ReadMeshTarget(file, rel, name, notes) is { } m) meshTargets.Add(m); }
             else if (OtherTargets.FirstOrDefault(o => file.EndsWith(o.Extension, StringComparison.OrdinalIgnoreCase)) is { Kind: { } kind }) notes.Add(new(kind, name, rel));
         }
 
         var docs = new Dictionary<CatalogItem, SkinDocument>();
+        SkinDocument Doc(CatalogItem gear)
+        {
+            if (!docs.TryGetValue(gear, out var doc))
+            {
+                docs[gear] = doc = Projects.New(gear.Id, catalog);
+                (doc.Name, doc.Author) = (name, Text(group["author"], lang));
+            }
+            return doc;
+        }
         foreach (var t in targets.Where(t => t.Material != ""))
         {
             var on = gears.Where(g => materials(g).TryGetValue(t.Material, out var gm)
@@ -102,11 +131,7 @@ public static class SkinsFormat
             if (on.Count == 0) { notes.Add(new("noGear", name, $"{t.File} ({t.Material})")); continue; }
             foreach (var gear in on)
             {
-                if (!docs.TryGetValue(gear, out var doc))
-                {
-                    docs[gear] = doc = Projects.New(gear.Id, catalog);
-                    (doc.Name, doc.Author) = (name, Text(group["author"], lang));
-                }
+                var doc = Doc(gear);
                 // Skins uses the first target that matches; a later one for the same material never shows.
                 if (doc.Materials.Any(m => m.Material == t.Material)) { notes.Add(new("conflict", name, $"{t.File} ({t.Material}, {gear.Name})")); continue; }
                 var shader = materials(gear)[t.Material].Shader;
@@ -133,6 +158,7 @@ public static class SkinsFormat
                 doc.Materials.Add(o);
             }
         }
+        ImportMeshes(meshTargets, gears, models, Doc, root, name, notes);
         foreach (var gear in gears.Where(g => !docs.ContainsKey(g))) notes.Add(new("emptyGear", name, gear.Name));
 
         var skins = new List<SkinsImported>();
@@ -143,6 +169,82 @@ public static class SkinsFormat
             skins.Add(new(path, gear.Id, doc.Id, doc.Name));
         }
         return new(skins, notes, false);
+    }
+
+    // One parsed *.meshtarget.json (Skins Manifest/MeshTarget.cs): every MeshRenderer whose mesh is named Mesh, and whose first material
+    // is one of Variants when it lists any, shows the mesh at Asset in the AssetBundle Bundle instead.
+    sealed record MeshSwap(string File, string Mesh, List<string> Variants, string Bundle, string Asset);
+
+    static MeshSwap? ReadMeshTarget(string file, string rel, string skin, List<SkinsNote> notes)
+    {
+        static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+        JsonObject j;
+        try { j = JsonNode.Parse(File.ReadAllText(file))!.AsObject(); }
+        catch (Exception e) when (e is JsonException or InvalidOperationException) { notes.Add(new("meshUnreadable", skin, $"{rel}: {e.Message}")); return null; }
+        var mesh = Str(j["mesh_name"]) ?? "";
+        if (mesh == "") { notes.Add(new("meshNoName", skin, rel)); return null; }
+        // Skins' only reference type is AssetBundle (0); .obj is still a plan there.
+        if (j["type"] is { } type && !(Str(type) is { } t ? t.Equals("AssetBundle", StringComparison.OrdinalIgnoreCase) || t == "0" : type is JsonValue v && v.TryGetValue<int>(out var i) && i == 0))
+        {
+            notes.Add(new("meshType", skin, $"{rel}: {type.ToJsonString()}"));
+            return null;
+        }
+        var path = Str(j["path"]) ?? "";
+        if (path.Trim() == "") { notes.Add(new("meshNoPath", skin, $"{rel} ({mesh})")); return null; }
+        var variants = (j["material_variants"] as JsonArray ?? []).Select(Str).OfType<string>().ToList();
+        return new MeshSwap(rel, mesh, variants, Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, path)), Str(j["asset_path"]) ?? "");
+    }
+
+    // Mesh targets as part layout models (PartTransform.Mesh replaces a node's own model in its local space and keeps its materials,
+    // as Skins does): on every gear of the group, each model of that name that a MeshRenderer draws; the first target of a model wins,
+    // as in Skins. The mesh is read from the bundle once and saved as `<skin id>.textures/meshes/<target>.forgeskinmesh`.
+    static void ImportMeshes(List<MeshSwap> swaps, List<CatalogItem> gears, Func<CatalogItem, List<GameModel>> models,
+        Func<CatalogItem, SkinDocument> doc, string root, string skin, List<SkinsNote> notes)
+    {
+        var read = new Dictionary<(string, string), (ForgeSkinMesh? Mesh, int Parts)>();
+        foreach (var s in swaps)
+        {
+            var hits = gears.SelectMany(g => models(g).Where(m => m.Mesh == s.Mesh && (s.Variants.Count == 0 || s.Variants.Contains(m.Material))).Select(m => (Gear: g, Model: m))).ToList();
+            if (hits.Count == 0) { notes.Add(new("meshNoGear", skin, $"{s.File} ({s.Mesh})")); continue; }
+            foreach (var (gear, _) in hits.Where(h => h.Model.Skinned)) notes.Add(new("meshSkinned", skin, $"{s.File} ({s.Mesh}, {gear.Name})"));
+            hits.RemoveAll(h => h.Model.Skinned);
+            if (hits.Count == 0) continue;
+            if (!read.TryGetValue((s.Bundle, s.Asset), out var mesh)) read[(s.Bundle, s.Asset)] = mesh = ReadBundle(s, skin, notes);
+            if (mesh.Mesh == null) continue;
+            // ForgeSkin's model is one piece drawn with each of the node's materials; Skins' bundle mesh gives each material its own piece.
+            if (mesh.Parts > 1) notes.Add(new("meshSubmeshes", skin, $"{s.File} ({s.Mesh})", mesh.Parts));
+            var bytes = mesh.Mesh.Write();
+            foreach (var (gear, m) in hits)
+            {
+                var d = doc(gear);
+                if (d.Parts.Any(p => p.Part == m.Part && p.Path == m.Path)) { notes.Add(new("meshConflict", skin, $"{s.File} ({s.Mesh}, {gear.Name})")); continue; }
+                var file = Path.Combine(root, gear.Id, d.Id + ".textures", "meshes", Preview.Safe(s.File[..^MeshTarget.Length]) + ".forgeskinmesh");
+                if (!File.Exists(file))
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                    File.WriteAllBytes(file, bytes);
+                }
+                d.Parts.Add(new PartTransform { Part = m.Part, Path = m.Path, Mesh = file });
+            }
+        }
+    }
+
+    // The target's mesh from its bundle, with its submesh count; null (noted) when the bundle is missing, unreadable or has no such mesh.
+    static (ForgeSkinMesh? Mesh, int Parts) ReadBundle(MeshSwap s, string skin, List<SkinsNote> notes)
+    {
+        if (!File.Exists(s.Bundle)) { notes.Add(new("meshMissingFile", skin, $"{s.File}: {s.Bundle}")); return (null, 0); }
+        MeshData? data;
+        // A bundle is someone else's file in any state: whatever stops the read is said for this target, the import goes on.
+        try { data = Unity.ReadBundleMesh(s.Bundle, s.Asset); }
+        catch (Exception e)
+        {
+            Log.Write($"skins.import {s.File}: {s.Bundle} not read: {e}");
+            notes.Add(new("meshUnreadable", skin, $"{s.File}: {e.Message}"));
+            return (null, 0);
+        }
+        if (data == null) { notes.Add(new("meshNotInBundle", skin, $"{s.File}: {s.Asset} ({Path.GetFileName(s.Bundle)})")); return (null, 0); }
+        if (data.Positions.Length == 0 || data.SubMeshes.All(t => t.Length == 0)) { notes.Add(new("meshUnreadable", skin, $"{s.File}: {data.Name} has no triangles")); return (null, 0); }
+        return (MeshImport.ToForgeSkinMesh(data), data.SubMeshes.Count);
     }
 
     // The gears a group names: per filter group (filters AND-ed), its one gear or item id; rundown conditions and inverted
@@ -345,7 +447,6 @@ public static class SkinsFormat
                     entries.Add((gear, pack, group.Last()));
                 }
                 Notes(doc, dropped);
-                if (pack.Inspect != null) dropped.Add(new("inspect", doc.Name, null, pack.Inspect.Motions.Count()));
             }
             if (gears.Count == 0) return false;
 
@@ -458,6 +559,7 @@ public static class SkinsFormat
         if (doc.Sounds.Count > 0) dropped.Add(new("sounds", doc.Name, null, doc.Sounds.Count));
         if (doc.PlayerColors?.Count > 0) dropped.Add(new("playerColors", doc.Name, null, doc.PlayerColors.Count));
         if (doc.CodeEffects?.Count > 0) dropped.Add(new("codeEffects", doc.Name, null, doc.CodeEffects.Count));
+        if (doc.Motions?.Count > 0) dropped.Add(new("motions", doc.Name, null, doc.Motions.Count));
     }
 
     static JsonObject Property(string type, JsonObject data) => new() { ["type"] = type, ["data"] = data };

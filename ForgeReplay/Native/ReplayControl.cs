@@ -19,7 +19,7 @@ public static class ReplayControl
         {
             if (text.Length > 0) text.Append('\n');
             text.Append(Path.GetFileName(e.Path)).Append(e.Starred ? " starred" : "").Append(" rundown='").Append(ReplayList.RundownLabel(e)).Append("' level=").Append(RundownNames.Code(e)).Append(" missing='").Append(e.Header == null ? "" : RundownNames.Refusal(e)).Append("'")
-                .Append(e.Header != null ? " playable" : e.OtherFormat ? " unplayable=format" : " unplayable=damaged")
+                .Append(e.Header != null ? " playable" : e.ConversionError != null ? " unplayable=conversion" : " unplayable=damaged")
                 .Append(" build=").Append(e.Header?.GameRevision).Append('/').Append(Version.Revision)
                 .Append(e.Complete ? " complete" : " cut-off").Append(" duration=").Append(e.DurationMs).Append("ms outcome=").Append(e.Outcome);
         }
@@ -40,9 +40,13 @@ public static class ReplayControl
     /// leaving a lobby first.</summary>
     public static string Play(string file = "latest")
     {
-        var entries = ReplayLibrary.List(Plugin.ReplayFolder);
-        var entry = entries.FirstOrDefault(e => e.Refusal == null && (file == "latest" || Path.GetFileName(e.Path) == file));
-        if (entry == null) return "no playable recording matches " + file + " (" + entries.Count + " listed)";
+        var folder = Plugin.ReplayFolder;
+        var entry = file == "latest" ? ReplayLibrary.List(folder).FirstOrDefault(e => e.Header != null)
+            : Path.GetFileName(file) == file
+                ? ReplayLibrary.Find(folder, Path.Combine(folder, file))
+                    ?? ReplayLibrary.Find(folder, Path.Combine(folder, ReplayLibrary.StarredFolder, file))
+                : null;
+        if (entry?.Header == null) return entry?.Refusal ?? (entry?.Converting == true ? file + " is still converting, try again shortly" : "no playable recording matches " + file);
         ReplayList.Play(entry.Path);
         return "playing " + Path.GetFileName(entry.Path);
     }

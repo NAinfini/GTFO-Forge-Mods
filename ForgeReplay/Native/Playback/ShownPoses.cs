@@ -20,20 +20,20 @@ internal static class ShownPoses
         internal long StartMs;
     }
 
-    private static readonly Dictionary<ulong, Playing> Tracks = new();
+    private static readonly Dictionary<PoseTrackId, Playing> Tracks = new();
     private static readonly Dictionary<IntPtr, JointPlayer?> Players = new();
     private static readonly Dictionary<int, JointClip?> Clips = new();
-    private static readonly List<ulong> Done = new();
+    private static readonly List<PoseTrackId> Done = new();
     private static WorldState? _restore;
     // A pose whose body is not there yet (its enemy's puppet or player's stand-in is made a frame later, or comes into range later): tried again every frame while the recording still has it playing.
-    private static readonly Dictionary<ulong, ShownPoseRecord> Waiting = new();
-    private static readonly List<ulong> Retrying = new();
+    private static readonly Dictionary<PoseTrackId, ShownPoseRecord> Waiting = new();
+    private static readonly List<PoseTrackId> Retrying = new();
 
     /// <summary>One pose event of the recording, at the moment it happened.</summary>
     internal static void Present(PayloadReader r, WorldState state, uint timeMs)
     {
         var p = ShownCodec.ReadPose(r);
-        if (p.Stopped) Stop(ShownCodec.PoseKey(p.Anchor, p.Id, p.Track), p.StopFade);
+        if (p.Stopped) Stop(p.Key, p.StopFade);
         else Begin(p, state, timeMs);
     }
 
@@ -44,7 +44,8 @@ internal static class ShownPoses
         {
             var state = _restore;
             _restore = null;
-            foreach (var (_, payload) in StatesOf(state)) Begin(ShownCodec.ReadPose(new PayloadReader(payload)), state, positionMs);
+            foreach (var (id, payload) in state.Extras)
+                if (id.Kind == EventKind.ShownPose) Begin(ShownCodec.ReadPose(new PayloadReader(payload)), state, positionMs);
         }
         if (Waiting.Count > 0) Retry(positionMs);
         if (Tracks.Count == 0) return;
@@ -68,11 +69,6 @@ internal static class ShownPoses
         Players.Clear(); Clips.Clear(); _state = null;
     }
 
-    private static IEnumerable<(ulong Key, byte[] Payload)> StatesOf(WorldState state)
-    {
-        foreach (var ((kind, key), payload) in state.Extras) if (kind == EventKind.ShownPose) yield return (key, payload);
-    }
-
     private static WorldState? _state;
 
     private static void Retry(uint nowMs)
@@ -82,7 +78,7 @@ internal static class ShownPoses
         {
             var p = Waiting[key];
             Waiting.Remove(key);
-            if (_state == null || !_state.Extras.ContainsKey((EventKind.ShownPose, key)))
+            if (_state == null || !_state.Extras.ContainsKey(key.State))
             {
                 // An enemy puppet exists only near the followed player (Puppeteer SpawnRadius), so a clip of a far enemy never finds its body: not a fault, and a spawn the game refused is noted there.
                 if (p.Anchor == 1) Skipped.Note("a clip's puppet was never there while it played", "pose " + key);
@@ -100,7 +96,7 @@ internal static class ShownPoses
         Tracks.Clear();
     }
 
-    private static void Stop(ulong key, float fade)
+    private static void Stop(PoseTrackId key, float fade)
     {
         Waiting.Remove(key);
         if (!Tracks.Remove(key, out var playing)) return;
@@ -109,7 +105,7 @@ internal static class ShownPoses
 
     private static void Begin(in ShownPoseRecord p, WorldState state, uint nowMs)
     {
-        var key = ShownCodec.PoseKey(p.Anchor, p.Id, p.Track);
+        var key = p.Key;
         Stop(key, 0f);
         _state = state;
         var name = ShownPlayback.Name(state, p.Name);

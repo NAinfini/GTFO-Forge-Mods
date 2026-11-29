@@ -7,11 +7,11 @@ import { applyToGame, buildPack, checkSkins, importMesh, problems } from './acti
 import { importWholeGun, removeWholeGun, reseatWholeGun, wholeGunOf } from './gunSwap';
 import { loadImage } from './frames';
 import { addLivery, isProjected, liveryLayer, moveLivery, removeLivery, setFinish, updateLivery } from './livery';
-import { attachedOf, call, type DynamicLayer, type Methods, type LiveryKind, type SkinDocument, type TextureChannel } from './protocol';
+import { attachedOf, call, CHANNELS, RETICLES, type DynamicLayer, type Methods, type LiveryKind, type PackRdo, type SkinDocument, type TextureChannel } from './protocol';
 import { allFinite, currentItem, isSkinTarget, materialOf, uid, useStore, type Selection } from './store';
 import { wake } from './viewport/DrawLoop';
 import { decalPose, meshesOf } from './viewport/liveryGpu';
-import { drawnMeshes, gearSurfaceAt, viewRefs } from './viewport/refs';
+import { AID_LAYER, drawnMeshes, gearSurfaceAt, viewRefs } from './viewport/refs';
 import { setView, type ViewName } from './viewport/Viewport';
 import { addImageHologram, addShape, MENU_SHAPES, PICTURE_TYPES, SHAPES, type ShapeKind } from './shapes';
 import { addHoloSet, HOLO_SETS, type HoloSet } from './holoSets';
@@ -31,6 +31,8 @@ const fail = (code: string, message: string): never => {
   throw new AiError(code, message);
 };
 const st = () => useStore.getState();
+/** Every texture slot of a material, a sight lens's reticle layers included. */
+const TEXTURE_CHANNELS: TextureChannel[] = [...CHANNELS, ...RETICLES];
 type Args = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const need = <T>(args: Args, key: string, check: (v: unknown) => boolean = (v) => v !== undefined && v !== null): T => {
   if (!check(args[key])) fail('bad-args', `argument "${key}" is missing or has the wrong type`);
@@ -490,8 +492,16 @@ const COMMANDS: Record<string, { args: string; run: Handler }> = {
   },
   removeAttachment: { args: '{id}', run: (a) => (st().removeAttachment(need(a, 'id', isStr)), {}) },
   setTexture: {
-    args: '{material, part?, channel: albedo|normal|metalSmooth|emissive, path (absolute)|null}',
-    run: (a) => (st().setTexture(need(a, 'material', isStr), a.part, need<TextureChannel>(a, 'channel', isStr), a.path == null ? null : file(a.path)), {}),
+    args: `{material, part?, channel: ${TEXTURE_CHANNELS.join('|')}, path (absolute)|null}`,
+    run: (a) => (
+      st().setTexture(
+        need(a, 'material', isStr),
+        a.part,
+        need<TextureChannel>(a, 'channel', (v) => TEXTURE_CHANNELS.includes(v as TextureChannel)),
+        a.path == null ? null : file(a.path),
+      ),
+      {}
+    ),
   },
   setPartEnabled: { args: '{part, on}', run: (a) => (st().setPartEnabled(need(a, 'part', isStr), !!a.on), {}) },
   setPartTransform: {
@@ -583,11 +593,16 @@ const COMMANDS: Record<string, { args: string; run: Handler }> = {
       const three = isNum(a.width) && isNum(a.height) ? viewRefs.three?.() : undefined;
       const was = three && { ...three.size };
       if (three) three.setSize(width / three.viewport.dpr, height / three.viewport.dpr, was!.top, was!.left);
+      // The picture shows the work, not the editor aids (refs AID_LAYER).
+      const cam = viewRefs.camera;
+      const aids = !!cam?.layers.isEnabled(AID_LAYER);
+      cam?.layers.disable(AID_LAYER);
       try {
         await frames(3);
         out.getContext('2d')!.drawImage(src, 0, 0, width, height);
       } finally {
         if (was) three!.setSize(was.width, was.height, was.top, was.left);
+        if (aids) cam!.layers.enable(AID_LAYER);
       }
       const dataUrl = out.toDataURL('image/png');
       if (a.path)
@@ -600,7 +615,12 @@ const COMMANDS: Record<string, { args: string; run: Handler }> = {
   },
   call: { args: '{method, params?}: a backend method (see protocol.ts)', run: async (a) => ({ result: await call(need<keyof Methods>(a, 'method', isStr), a.params ?? {}) }) },
   check: { args: '{}: what must be fixed before a build', run: async () => ({ skins: await checkSkins() }) },
-  buildPack: { args: '{out}: builds the open skin into a .forgeskin at an absolute path', run: async (a) => ({ built: await buildPack(need(a, 'out', isStr)) }) },
+  buildPack: {
+    args: "{out, maxSide?, rdo?}: builds the open skin into a .forgeskin at an absolute path; maxSide caps every texture's longest side; rdo {colour, normal}: the smaller texture encoding (the shipped bc7enc_rdo, with its lambdas)",
+    run: async (a) => ({
+      built: await buildPack(need(a, 'out', isStr), typeof a.maxSide === 'number' ? a.maxSide : undefined, a.rdo as PackRdo | undefined),
+    }),
+  },
   applyToGame: { args: '{}: builds and installs into the chosen test profile', run: async () => (await applyToGame(), { busy: st().busy }) },
   state: { args: '{}: open item, skin, selection, parts, problems, camera and the whole skin document', run: () => snapshot() },
   help: { args: '{}', run: () => ({ commands: Object.fromEntries(Object.entries(COMMANDS).map(([k, v]) => [k, v.args])) }) },

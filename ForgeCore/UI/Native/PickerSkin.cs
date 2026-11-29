@@ -275,7 +275,8 @@ internal sealed class PickerSlotSkin
     }
 }
 
-/// <summary>The slot column's own panel: an opaque chamfered plate with a faint frame and the heading.</summary>
+/// <summary>The slot column's own panel: an opaque chamfered plate with a faint frame and the heading. When the column scrolls, an arrow
+/// in each scroll strip (zero-sized for none) is bright while tiles lie that way.</summary>
 internal sealed class PickerColumnSkin
 {
     private readonly MenuCanvas _canvas;
@@ -283,7 +284,7 @@ internal sealed class PickerColumnSkin
     internal PickerColumnSkin(Transform parent, SpriteRenderer like, TextMeshPro? text) =>
         _canvas = new MenuCanvas(parent, "ForgeUI.ColumnPanel", like, text, like.sortingOrder + 1);
 
-    internal void Draw(Rect box, string heading)
+    internal void Draw(Rect box, string heading, Rect up, Rect down, bool above, bool below)
     {
         var c = _canvas;
         c.Begin();
@@ -291,7 +292,15 @@ internal sealed class PickerColumnSkin
         c.Frame(box, 16f, MenuLook.LineMid);
         c.Text(heading, box.xMin + 18f, box.yMax - 22f, 16f, MenuLook.Dim, HudAlign.Left, box.width - 36f);
         c.Rect(Rect.MinMaxRect(box.xMin + 18f, box.yMax - 41f, box.xMax - 18f, box.yMax - 39.5f), MenuLook.LineDim);
+        Arrow(c, up, ArrowDirection.Up, above);
+        Arrow(c, down, ArrowDirection.Down, below);
         c.End();
+    }
+
+    private static void Arrow(MenuCanvas c, Rect strip, ArrowDirection direction, bool lit)
+    {
+        if (strip.height <= 0f) return;
+        c.Picture(UIKitSprites.Arrow(direction), new Rect(strip.center.x - 9f, strip.center.y - 6f, 18f, 12f), lit ? MenuLook.Line : MenuLook.LineDim);
     }
 }
 

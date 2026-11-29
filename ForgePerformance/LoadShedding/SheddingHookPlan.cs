@@ -126,7 +126,7 @@ internal sealed class SheddingHookPlan
         Add(settings.MeleePacketReuse, SheddingHookId.MeleePacket);
         Add(settings.IrfWorldCameraOnly, SheddingHookId.IrfDraw);
         Add(settings.IrfOffscreenSkip, SheddingHookId.IrfLateUpdate);
-        Add(settings.IrfPhysicsHalfRate, SheddingHookId.IrfPhysics);
+        Add(settings.IrfPhysicsHz > 0, SheddingHookId.IrfPhysics);
         Add(settings.TentacleLimitErrorFold, SheddingHookId.TentacleError);
         Add(settings.DroppedMagazineCleanup, SheddingHookId.MagazineDrop);
         Add(settings.SpentFogRepellerCleanup, SheddingHookId.RepellerState);

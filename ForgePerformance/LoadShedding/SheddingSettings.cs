@@ -49,7 +49,7 @@ internal sealed record SheddingSettings
     internal bool MeleePacketReuse { get; init; }
     internal bool IrfWorldCameraOnly { get; init; }
     internal bool IrfOffscreenSkip { get; init; }
-    internal bool IrfPhysicsHalfRate { get; init; }
+    internal int IrfPhysicsHz { get; init; }
     internal bool TentacleLimitErrorFold { get; init; }
     internal bool RagdollNodeRefresh { get; init; }
     internal bool ClosedDoorDepthLimit { get; init; }

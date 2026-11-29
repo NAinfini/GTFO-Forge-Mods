@@ -207,7 +207,10 @@ def session_start(args):
             if plugin and game_profile.installed_drift(plugin, selected["packageFiles"])["changed"]:
                 raise ValueError("启动前安装包字节已变更")
             launched_wall = time.time()
-            subprocess.Popen(host.launch_command(steam, profile))
+            command = host.launch_command(steam, profile)
+            if args.no_replay_recording:
+                command.append("--forge-replay-no-recording")
+            subprocess.Popen(command)
             launched = True
             deadline = time.monotonic() + min(120, args.startup_timeout)
             while time.monotonic() < deadline:
@@ -246,8 +249,14 @@ def session_start(args):
                 time.sleep(.5)
             else:
                 raise TimeoutError("本进程的原生实验入口未就绪")
+            if args.no_replay_recording:
+                marker = f"ForgeReplay recording suppressed for this process (pid {owned.pid})"
+                log = bep / "LogOutput.log"
+                if not log.is_file() or log.stat().st_mtime < launched_wall or marker not in log.read_text(encoding="utf-8", errors="replace"):
+                    raise RuntimeError("ForgeReplay 没有确认本进程关闭自动录像，停止进关")
+                state["replayRecordingSuppressed"] = True
             enable_observations(client, owned, deadline)
-            enter_level(client, selected["rundown"], selected["tier"], selected["ordinal"], args.startup_timeout, selected["botSlots"])
+            enter_level(client, selected["rundown"], selected["tier"], selected["ordinal"], args.startup_timeout, selected["botSlots"], adopt=True)
             native = client.status()
             state.update({"phase": "ready", "worldEpoch": native["worldEpoch"], "recorderSession": native["recorderSession"],
                           "commandTool": str(Path(__file__).with_name("run-experiment.py")),
@@ -366,6 +375,7 @@ def main(argv=None):
     start.add_argument("--session-timeout", type=float, default=7200)
     start.add_argument("--command-timeout", type=float, default=180)
     start.add_argument("--perf", action="store_true", help="开 ForgeDevelopment 性能日志（BepInEx/PerformanceLogs，帧时间分位与主线程分配；用 analyze_performance.py 读）")
+    start.add_argument("--no-replay-recording", action="store_true", help="只关本次进程里的 ForgeReplay 自动录像，进关前核对日志确认")
     for name in ("inspect", "command", "stop"):
         mode = modes.add_parser(name)
         mode.add_argument("--session", required=True, type=Path)

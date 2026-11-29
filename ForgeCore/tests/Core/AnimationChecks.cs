@@ -154,7 +154,18 @@ internal static class AnimationChecks
             var curled = Enumerable.Range(1, 4).All(f => Vector3.Distance(closed[first + f * 3 + 2], closed[wrist]) < 0.8f * Vector3.Distance(open[first + f * 3 + 2], open[wrist]));
             var across = Vector3.Distance(closed[first + 2], closed[first + 6]) < Vector3.Distance(open[first + 2], open[first + 6]);
             check(curled && across, $"fingers: the {(right ? "right" : "left")} fist closes every finger toward the wrist and the thumb toward the middle knuckle");
+            // A finger turned sideways at its knuckle: the index tip goes toward the thumb's side (away from the little finger's knuckle) or back.
+            float Apart(float splay) => Vector3.Distance(Points(right, Quaternion.Identity, FingerBend.ByJoints(new float[15], splay: [splay, 0f, 0f, 0f]))[first + 5], open[first + 12]);
+            check(Apart(1f) > Apart(0f) + 0.02f && Apart(-1f) < Apart(0f) - 0.02f, $"fingers: the {(right ? "right" : "left")} index finger turns sideways toward the thumb and toward the little finger");
         }
+        // A shape read back from its own turns (ClipFingers.Read) is the shape.
+        var given = new[] { 0.2f, 0.5f, 0.3f, 0.4f, 0.9f, 1f, 0f, 0.6f, 0.2f, 0.7f, 0.1f, 0.5f, 0.3f, 0.3f, 0.8f };
+        float[] givenSplay = [0.6f, -0.4f, 0f, 1f], back = new float[15], backSplay = new float[4];
+        var shaped = new Quaternion[15];
+        ClipFingers.Turns(true, Quaternion.Identity, FingerBend.ByJoints(given, 0.7f, 0.3f, givenSplay), shaped);
+        var outside = ClipFingers.Read(true, shaped, back, backSplay, out var spreadBack, out var opposeBack);
+        check(outside < 0.05f && MathF.Abs(spreadBack - 0.7f) < 1e-3f && MathF.Abs(opposeBack - 0.3f) < 1e-3f && given.Zip(back).All(p => MathF.Abs(p.First - p.Second) < 1e-3f)
+            && givenSplay.Zip(backSplay).All(p => MathF.Abs(p.First - p.Second) < 1e-3f), "fingers: a shape read back from its turns is the shape");
         var left = Points(false, Quaternion.Identity, fist)[ClipRig.BodyCount + 5];
         var rightTip = Points(true, Quaternion.Identity, fist)[ClipRig.BodyCount + 20];
         check(Vector3.Distance(left, new Vector3(-rightTip.X, rightTip.Y, rightTip.Z)) < 1e-3f, "fingers: the two hands bend alike, mirrored");

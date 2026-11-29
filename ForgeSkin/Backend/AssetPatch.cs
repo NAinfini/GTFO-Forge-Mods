@@ -45,7 +45,8 @@ public static class AssetPatch
         NotRunning();
         using var pack = SkinPack.Open(packPath);
         var doc = pack.Manifest;
-        var warnings = Unsupported(doc);
+        if (pack.UsesStore) throw new BackendException(Install.SplitPack, $"{Path.GetFileName(packPath)} keeps files in its mod's shared store; apply the pack the editor built");
+        var warnings = Unsupported(doc, pack);
         var (buildId, targets) = Read(gameDir, g => (g.BuildId, Resolve(g, doc, warnings)));
         if (targets.Count == 0) throw new BackendException("nothing-to-apply", $"{doc.Id}: no material texture or parameter that game files can hold");
 
@@ -191,7 +192,7 @@ public static class AssetPatch
         var dir = GameDir(gameDir);
         using var pack = SkinPack.Open(packPath);
         var doc = pack.Manifest;
-        var warnings = Unsupported(doc);
+        var warnings = Unsupported(doc, pack);
         var (buildId, targets) = Read(gameDir, g => (g.BuildId, Resolve(g, doc, warnings)));
         if (targets.Count == 0) throw new BackendException("nothing-to-apply", $"{doc.Id}: no material texture or parameter that game files can hold");
         var stateDir = StateDir(buildId, dir);
@@ -246,9 +247,10 @@ public static class AssetPatch
     static MaterialOverride Override(SkinDocument doc, Target t) => doc.Materials.Last(m => m.Material == t.Material && Writable(m));
 
     // What a game file cannot hold; reported, never silently dropped.
-    static List<string> Unsupported(SkinDocument doc)
+    static List<string> Unsupported(SkinDocument doc, SkinPack pack)
     {
         var w = new List<string>();
+        foreach (var path in pack.UnknownFields) w.Add($"field {path} is not read by this version; ignored");
         foreach (var a in doc.Attachments)
             w.Add($"attachment {Label(a.Name, a.Id)}: {(a.Screen != null ? "screens" : "attached models")} need the plugin; not written to game files");
         foreach (var m in doc.Materials)

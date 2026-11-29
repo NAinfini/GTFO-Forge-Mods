@@ -111,7 +111,7 @@ public class AssetPatchTests : IDisposable
             Assert.Null(g.Load(file).file.GetAssetInfo(added));
             Assert.False(g.IsVanilla(addedKey));
             var (w, h, rgba, _) = decoded;
-            using var expected = Images.Load(Path.Combine(dir, "front.png"));
+            using var expected = Precompress.CapAlbedo(Images.Load(Path.Combine(dir, "front.png"))); // as the pack holds it
             Assert.Equal((expected.Width, expected.Height), (w, h));
             var want = expected.Bytes;
             double error = 0;

@@ -27,6 +27,9 @@ const MESSAGES: Record<string, string> = {
   get 'no-atlas'() {
     return t('errors.noAtlas');
   },
+  get 'bad-motion'() {
+    return t('errors.badMotion');
+  },
   get 'empty-attachment'() {
     return t('errors.k10');
   },

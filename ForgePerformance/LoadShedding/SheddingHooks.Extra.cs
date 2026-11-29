@@ -60,7 +60,7 @@ internal sealed partial class SheddingHooks
         private static bool Prefix(InstancedRenderFeatureRenderer __instance, ref float deltaTime, out long __state)
         {
             __state = ForgePerformance.Crowd.Probe.Begin();
-            return !IrfCulling.PhysicsHalfRate || LoadSheddingController.Current is not { Active: true } || IrfCulling.PhysicsUpdate(__instance.Pointer, ref deltaTime);
+            return !IrfCulling.PhysicsRateOn || LoadSheddingController.Current is not { Active: true } || IrfCulling.PhysicsUpdate(__instance.Pointer, ref deltaTime);
         }
         [HarmonyPostfix]
         private static void Postfix(long __state) => ForgePerformance.Crowd.Probe.End(ForgePerformance.Crowd.ProbePoint.IrfRendererUpdate, __state);

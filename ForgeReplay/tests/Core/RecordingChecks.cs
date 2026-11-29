@@ -369,16 +369,16 @@ internal static class RecordingChecks
             && EventKind.IsExtraState(EventKind.ShownLoop) && !EventKind.Ends(EventKind.ShownLoop, loopBytes) && EventKind.Ends(EventKind.ShownLoop, endBytes),
             "shown sounds: a loop's play and its end, and a name table entry, come back as written; the table entries and a running loop are kept states");
         // A named clip on a body: start and stop survive a write and a read, the key tells the body and track apart, and a stop retires the kept state.
-        var poseStart = new ShownPoseRecord(false, 2, 17, 3, 5, -1250, true, 0.8f, 0.1f, 0.3f, 0b1010_0000_0001UL, new byte[] { 100, 50, 25 }, 0);
+        var poseStart = new ShownPoseRecord(false, 2, 17, 65537, 5, -1250, true, 0.8f, 0.1f, 0.3f, 0b1010_0000_0001UL, new byte[] { 100, 50, 25 }, 0);
         var poseBytes = ShownCodec.Write(shownWriter.Reset(), poseStart).Span.ToArray();
         var poseBack = ShownCodec.ReadPose(new PayloadReader(poseBytes));
-        var poseStopBytes = ShownCodec.Write(shownWriter.Reset(), new ShownPoseRecord(true, 2, 17, 3, 0, 0, false, 0, 0, 0, 0, null, 0.15f)).Span.ToArray();
+        var poseStopBytes = ShownCodec.Write(shownWriter.Reset(), new ShownPoseRecord(true, 2, 17, 65537, 0, 0, false, 0, 0, 0, 0, null, 0.15f)).Span.ToArray();
         var poseStop = ShownCodec.ReadPose(new PayloadReader(poseStopBytes));
-        check(!poseBack.Stopped && poseBack.Anchor == 2 && poseBack.Id == 17 && poseBack.Track == 3 && poseBack.Name == 5 && poseBack.StartMs == -1250 && poseBack.Loop
+        check(!poseBack.Stopped && poseBack.Anchor == 2 && poseBack.Id == 17 && poseBack.Track == 65537 && poseBack.Name == 5 && poseBack.StartMs == -1250 && poseBack.Loop
             && MathF.Abs(poseBack.Weight - 0.8f) < 0.001f && MathF.Abs(poseBack.FadeOut - 0.3f) < 0.001f && poseBack.Joints == poseStart.Joints && poseBack.Weights!.SequenceEqual(poseStart.Weights!)
-            && poseStop.Stopped && poseStop.Id == 17 && poseStop.Track == 3 && MathF.Abs(poseStop.StopFade - 0.15f) < 0.001f
-            && ShownCodec.PoseKey(1, 3, 0) != ShownCodec.PoseKey(2, 3, 0) && ShownCodec.PoseKey(1, 3, 0) != ShownCodec.PoseKey(1, 3, 1)
-            && EventKind.IsExtraState(EventKind.ShownPose) && !EventKind.Ends(EventKind.ShownPose, poseBytes) && EventKind.Ends(EventKind.ShownPose, poseStopBytes),
+            && poseStop.Stopped && poseStop.Id == 17 && poseStop.Track == 65537 && MathF.Abs(poseStop.StopFade - 0.15f) < 0.001f
+            && new PoseTrackId(1, 3, 0) != new PoseTrackId(2, 3, 0) && new PoseTrackId(1, 3, 0) != new PoseTrackId(1, 3, 4)
+            && !EventKind.Ends(EventKind.ShownPose, poseBytes) && EventKind.Ends(EventKind.ShownPose, poseStopBytes),
             "shown poses: a clip start with its mask weights and its stop come back as written, bodies and tracks have their own keys, and a stop retires the kept state");
         // A model and the renderers hidden under a thing: each a whole state kept per key (a model and a hidden list never share one), a world-rooted hide carries its place, an end retires the state.
         var modelKey = ShownCodec.ModelKey(900, false);

@@ -33,6 +33,9 @@ public sealed class SkinDocument
     // Live code effects (CodeEffect.cs); null: none.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<CodeEffect>? CodeEffects { get; set; }
+    // Colour changes on game events (Motion.cs, PLAN §4.16); null: none.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<Motion>? Motions { get; set; }
 
     // Colours the player may change in game (the skin picker's colour controls); null: none. Packs and plugins from
     // before this field neither write nor read it.
@@ -543,6 +546,7 @@ public enum Trigger
     Miss, // a gun's shot that hit no enemy
     Downed,  // the local player went down while holding this item (the item held last when going down stowed it)
     Revived, // the local player's revive completed while this item was theirs to hold
+    Sprint, SprintEnd, // the local player started and stopped sprinting while holding this item
 }
 public enum PlayMode { Loop, Once, LoopFor }
 
@@ -596,6 +600,9 @@ public sealed class Attachment
     // Set: a charm. The attachment's origin is where a rope or chain hangs from (its -Y the rest direction); the model and
     // screen hang on the rope's end as the pendant (their origin on the rope, their -Y down). CharmRope moves it.
     public Charm? Charm { get; set; }
+    // Built-in motions on game events (Motion.cs, PLAN §4.16), relative to the pose above; null: none.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<Motion>? Motions { get; set; }
 }
 
 public enum CharmStyle { Cord, Chain, Beads }

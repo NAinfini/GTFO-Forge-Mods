@@ -8,6 +8,7 @@ import {
   IconPaperclip,
   IconPlus,
   IconRotate,
+  IconRotate360,
   IconRun,
   IconSparkles,
   IconSphere,
@@ -32,6 +33,7 @@ import { SelectionLayout } from './SelectionLayout';
 import { useSoundsTab } from './SkinInspector';
 import { Empty, FEATURE, Info, InspHead, KindGrid, Section } from './Features';
 import { ShapeSection } from './ShapePanel';
+import { AttachmentMotions } from './MotionRows';
 import { partLabel, t } from '../i18n';
 import { pieceLabel } from '../pieces';
 
@@ -611,6 +613,7 @@ function AttachmentPanel({ a }: { a: Attachment }) {
               ]
             : []),
           { id: 'effects', label: t('tabs.effects'), icon: IconSparkles, count: (a.effects ?? []).filter(Boolean).length, content: <Effects a={a} /> },
+          { id: 'motions', label: t('tabs.motions'), icon: IconRotate360, count: (a.motions ?? []).filter(Boolean).length, content: <AttachmentMotions a={a} /> },
           sounds,
         ]}
       />

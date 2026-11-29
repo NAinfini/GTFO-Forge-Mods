@@ -4,6 +4,10 @@
 
 `tools/capture_finger_poses.py --session <session.forge> --output <文件>` 在已落地的会话上（手里要有一把枪）把游戏每种握持动画下左右手 15 个指关节的姿势量出来写成 JSON，经 `Native/Experiments/FingerPoseCapture.cs`（`Names`、`Joints`、`Play`、`Read`）：一次换一种动画，用游戏自己的做法换（改手里枪的部件持有者上的动画名，再让背包重播持握动画），之后的调用里读，连续两次读数相同才记；自己会动的动画列在 `moving` 下。ForgeSkin 后端的 `hand-shapes.json` 就是它量的。
 
+## 量手指离手里的东西有多远
+
+`drive_cli.py --session S call static:ForgeDevelopment.Native.GripContactCapture First "<file.json>"` 把这一帧第一人称看到的手臂（穿着角色时是角色的，`FirstPersonWear`）、它下面隐藏的原版手臂和手里的物品写成 JSON（世界坐标米：顶点、三角形、每个顶点权重最大的骨头和它的父骨）；`Third "<file.json>" "<图.png>"` 写本人第三人称身体（`Models.ShowOwnBody` 临时显示）穿的和拿的，并从自己的相机拍一张右手。`tools/grip_contact.py <file.json>... [--map 骨名表.json] [--meshes 网格.json] [--json 输出]` 量每节手指最近的顶点到物品表面的带符号距离（正为缝，负为陷进去的深度），原版手臂和角色手臂各一列；手里多数部件的网格游戏里读不了，JSON 只记它的放置和包围盒，`--meshes` 给这些部件的几何（按网格名，顶点与三角形，可从 ForgeSkin 编辑器预览缓存导出），按包围盒对上放置。修前修后对比用 `call static:ForgeVisual.FingerSkin Unfit true`（本次会话关掉 ForgeCore 的手指贴合）和 `Unfit false`。
+
 ## 实时接管运行中的游戏
 
 `tools/drive_cli.py` 让 AI 或人在一个已落地的常驻会话上逐条下指令。每个子命令立即返回一行 JSON；同一套指令也可写成 `*.test` 测试脚本整份执行。它与 `run-drive-session.py` 共用 `drive_session.Client`（status、call、command）和 `MenuDrive` 读回，不另有传输。

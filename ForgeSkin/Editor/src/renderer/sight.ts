@@ -16,9 +16,6 @@ export const LENS = 'sight:lens';
 /** A new pane: 3 by 2 cm, 10 cm in front of the aim point. 对准镜片 puts the aim point 10 cm behind the lens centre. */
 const NEW_PANE: [number, number] = [0.03, 0.02];
 const EYE_GAP = 0.1;
-/** The aim preview's world field of view without a chosen zoom: the median of the game's open sights (ForgeCore gun-hold.json
- *  sight.openLookFov), only a stand-in for the gun's own. */
-export const AIM_FALLBACK_FOV = 45;
 
 /** Picking a mesh for the lens in the 3D view, and the aim preview (the 3D view looks through the aim point). */
 export const sightView = {

@@ -51,7 +51,7 @@ public sealed class GameAssets : IDisposable
     // Cache folder of this game build (PreviewCache deletes the folders no running copy uses once this one is ready).
     public readonly string Cache;
     // Bump when the catalog or preview output changes, so caches written by older backends are rebuilt.
-    const int CacheVersion = 19;
+    const int CacheVersion = 20;
     public static string CacheDir(string buildId) => Path.Combine(Paths.GameCache, $"{buildId}-v{CacheVersion}");
 
     // The game's own textures per game revision a release was made against (tools/build-editor-release.ps1 writes the list
@@ -75,9 +75,7 @@ public sealed class GameAssets : IDisposable
         {
             // Type trees are stripped: engine classes come from the class database, loaded on the first asset read.
             _classDb = true;
-            using var tpk = typeof(GameAssets).Assembly.GetManifestResourceStream("classdata.tpk")!;
-            _am.LoadClassPackage(tpk);
-            _am.LoadClassDatabaseFromPackage(Load("globalgamemanagers").file.Metadata.UnityVersion);
+            UseClassDatabase(_am, Load("globalgamemanagers").file.Metadata.UnityVersion);
         }
         if (!_files.TryGetValue(name, out var inst))
         {
@@ -86,6 +84,14 @@ public sealed class GameAssets : IDisposable
             _files[name] = inst = _am.LoadAssetsFile(path, false);
         }
         return inst;
+    }
+
+    // Engine classes of `unityVersion` from the embedded class database, for files whose type trees are stripped.
+    public static void UseClassDatabase(AssetsManager am, string unityVersion)
+    {
+        using var tpk = typeof(GameAssets).Assembly.GetManifestResourceStream("classdata.tpk")!;
+        am.LoadClassPackage(tpk);
+        am.LoadClassDatabaseFromPackage(unityVersion);
     }
 
     public AssetTypeValueField Field(AssetsFileInstance inst, long pathId) => _am.GetBaseField(inst, Info(inst, pathId));

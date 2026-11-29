@@ -9,14 +9,16 @@ using GTFO.API;
 namespace ForgeReplay;
 
 [BepInPlugin(Id, "Forge Replay", Version)]
-[BepInDependency("NAinfini.ForgeCore", ">=1.0.4")] // package-version: NAinfini-ForgeCore
+[BepInDependency("NAinfini.ForgeCore", ">=1.0.5")] // package-version: NAinfini-ForgeCore
 [BepInDependency("dev.gtfomodding.gtfo-api", ">=0.6.1")]
 internal sealed class Plugin : BasePlugin
 {
-    internal const string Id = "NAinfini.ForgeReplay", Version = "1.0.3"; // package-version: NAinfini-ForgeReplay
+    internal const string Id = "NAinfini.ForgeReplay", Version = "1.0.4"; // package-version: NAinfini-ForgeReplay
 
     internal static ModLog Logger { get; private set; } = null!;
     internal static ConfigEntry<bool> RecordingEnabled = null!;
+    private static bool _sessionRecordingOff;
+    internal static bool RecordingAllowed => !_sessionRecordingOff && RecordingEnabled.Value;
     internal static ConfigEntry<int> DiskLimitMb = null!;
     /// <summary>Where recordings are kept, the one place recording, the list, the disk limit and the statistics export take it from:
     /// the folder the player set in <c>Recording.Folder</c>, else <c>replay/</c> beside the game (one place for every mod manager profile).</summary>
@@ -27,11 +29,15 @@ internal sealed class Plugin : BasePlugin
     public override void Load()
     {
         Logger = ForgeCore.Log.For(Id);
+        ReplayLibrary.ConversionFailed = Logger.ErrorOnce;
         var chosen = Config.Bind("Recording", "Folder", "", "Where recordings are kept, as a full path. Empty: the replay folder beside the game, which every mod manager profile shares. A folder that does not exist is created; one that cannot be created or written is not used, the replay folder beside the game is, and the replays list says so. Changing it does not move the recordings already in the old place: move them yourself. Takes effect when the game starts.").Value;
-        ReplayFolder = ChooseFolder(chosen, Path.Combine(Paths.GameRootPath, "replay"));
+        _sessionRecordingOff = Array.IndexOf(Environment.GetCommandLineArgs(), "--forge-replay-no-recording") >= 0;
+        ReplayFolder = ChooseFolder(chosen, Path.Combine(Paths.GameRootPath, "replay"), probe: !_sessionRecordingOff);
         RecordingEnabled = Config.Bind("Recording", "Enabled", true, "Record every level into the replay folder (Recording.Folder).");
+        if (_sessionRecordingOff)
+            base.Log.LogWarning("ForgeReplay recording suppressed for this process (pid " + Environment.ProcessId + ") by --forge-replay-no-recording");
         // The content fingerprint is for the header of a recording; with recording off it is read only when a list or a replay asks for it.
-        if (RecordingEnabled.Value)
+        if (RecordingAllowed)
         {
             Session.PrepareContent();
             IL2CPPChainloader.Instance.Finished += Session.PreparePlugins;
@@ -66,17 +72,18 @@ internal sealed class Plugin : BasePlugin
     }
 
     /// <summary>The player's folder when it is a full path that exists or can be made and takes a file; otherwise <paramref name="standard"/>.</summary>
-    private static string ChooseFolder(string chosen, string standard)
+    private static string ChooseFolder(string chosen, string standard, bool probe)
     {
         if (string.IsNullOrWhiteSpace(chosen)) return standard;
         try
         {
             var folder = chosen.Trim();
             if (!Path.IsPathRooted(folder)) throw new ArgumentException("not a full path");
+            if (!probe) return folder;
             Directory.CreateDirectory(folder);
-            var probe = Path.Combine(folder, ".forge-replay-write-test");
-            File.WriteAllBytes(probe, Array.Empty<byte>());
-            File.Delete(probe);
+            var testFile = Path.Combine(folder, ".forge-replay-write-test");
+            File.WriteAllBytes(testFile, Array.Empty<byte>());
+            File.Delete(testFile);
             return Path.GetFullPath(folder);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException)

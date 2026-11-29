@@ -73,6 +73,8 @@ public sealed class MaterialData
     public Dictionary<string, float[]> Colors = new();
     public List<string> Keywords = new();
     public int RenderQueue = -1; // m_CustomRenderQueue; -1 = the shader's own queue
+    public int? ShaderQueue; // the shader's own queue (its first subshader's "Queue" tag), null when it sets none
+    public (int Src, int Dst)? Blend; // the colour blend of the shader's first drawing pass (UnityEngine.Rendering.BlendMode), the material's value where the shader names a property
 }
 
 public sealed record TexRef(AssetsFileInstance File, long PathId, float[] Scale, float[] Offset);
@@ -201,7 +203,33 @@ public static class Unity
         foreach (var e in props["m_Floats.Array"].Children) data.Floats[e["first"].AsString] = e["second"].AsFloat;
         foreach (var e in props["m_Colors.Array"].Children)
             data.Colors[e["first"].AsString] = [e["second.r"].AsFloat, e["second.g"].AsFloat, e["second.b"].AsFloat, e["second.a"].AsFloat];
+        if (shader.PathId != 0) ShaderState(g.Field(shader), data);
         return data;
+    }
+
+    static readonly Dictionary<string, int> Queues = new() { ["Background"] = 1000, ["Geometry"] = 2000, ["AlphaTest"] = 2450, ["Transparent"] = 3000, ["Overlay"] = 4000 };
+
+    // How the shader itself draws, for a material that leaves it to the shader (no keyword, _Mode or custom queue says so): the
+    // "Queue" tag of its first subshader ("Transparent+1" is 3001) and the blend of that subshader's first pass that draws colour
+    // (a shader's own pass, not a shadow caster or meta pass) into its first target (the colour, or a deferred decal's albedo),
+    // each factor the material's float where the shader names a property (GTFO/MeshDecal: _SrcBlend0, _DstBlend0).
+    static void ShaderState(AssetTypeValueField shader, MaterialData d)
+    {
+        static string? Tag(AssetTypeValueField tags, string key) => tags["tags.Array"].Children.FirstOrDefault(t => t["first"].AsString == key)?["second"].AsString;
+        var sub = shader["m_ParsedForm.m_SubShaders.Array"].Children.FirstOrDefault();
+        if (sub == null) return;
+        if (Tag(sub["m_Tags"], "Queue") is { } q)
+        {
+            var at = q.IndexOfAny(['+', '-']);
+            int offset = 0;
+            if (Queues.TryGetValue(at < 0 ? q : q[..at], out var b) && (at < 0 || int.TryParse(q[at..], out offset)))
+                d.ShaderQueue = b + offset;
+            else Log.Write($"material {d.Name}: shader queue tag \"{q}\" not understood, taken as the shader's default");
+        }
+        var pass = sub["m_Passes.Array"].Children.FirstOrDefault(p => p["m_Type"].AsInt == 0 && Tag(p["m_State.m_Tags"], "LightMode") is not ("ShadowCaster" or "Meta"));
+        if (pass == null) return;
+        int Factor(AssetTypeValueField v) => (int)(v["name"].AsString is { Length: > 0 } n && d.Floats.TryGetValue(n, out var f) ? f : v["val"].AsFloat);
+        d.Blend = (Factor(pass["m_State.rtBlend0.srcBlend"]), Factor(pass["m_State.rtBlend0.destBlend"]));
     }
 
     // The colour properties a shader marks [HDR], which Unity passes to it as they are set (ForgeVisual.ColourSpace).
@@ -230,22 +258,25 @@ public static class Unity
     }
 
     // Unity 2019.4 Mesh: vertex channels across up to 4 streams (each stream 16-byte aligned), 16/32-bit index buffer.
-    public static MeshData ReadMesh(GameAssets g, MeshRef m)
+    public static MeshData ReadMesh(GameAssets g, MeshRef m) => ReadMesh(g.Field(m.File, m.PathId), (name, offset, size) =>
     {
-        var f = g.Field(m.File, m.PathId);
+        using var fs = File.OpenRead(Path.Combine(g.DataDir, name));
+        fs.Position = offset;
+        var data = new byte[size];
+        fs.ReadExactly(data);
+        return data;
+    });
+
+    // `stream` reads vertex data kept outside the object: the stream file's name (no folder), offset and size.
+    public static MeshData ReadMesh(AssetTypeValueField f, Func<string, long, int, byte[]> stream)
+    {
         var mesh = new MeshData { Name = f["m_Name"].AsString };
         var vd = f["m_VertexData"];
         int count = (int)vd["m_VertexCount"].AsUInt;
         byte[] data = vd["m_DataSize"].AsByteArray;
-        var stream = f["m_StreamData"];
-        if (data.Length == 0 && stream["size"].AsUInt > 0)
-        {
-            var path = Path.Combine(g.DataDir, Path.GetFileName(stream["path"].AsString));
-            using var fs = File.OpenRead(path);
-            fs.Position = (long)stream["offset"].AsULong;
-            data = new byte[stream["size"].AsUInt];
-            fs.ReadExactly(data);
-        }
+        var streamed = f["m_StreamData"];
+        if (data.Length == 0 && streamed["size"].AsUInt > 0)
+            data = stream(Path.GetFileName(streamed["path"].AsString), (long)streamed["offset"].AsULong, (int)streamed["size"].AsUInt);
         if (f["m_CompressedMesh.m_Vertices.m_NumItems"].AsUInt > 0)
             throw new BackendException("bad-mesh", $"{mesh.Name}: compressed meshes are not supported");
 
@@ -306,6 +337,60 @@ public static class Unity
             mesh.SubMeshes.Add(idx);
         }
         return mesh;
+    }
+
+    /// <summary>
+    /// The mesh a Unity AssetBundle gives for AssetBundle.LoadAsset&lt;Mesh&gt;(`asset`) (a Skins mesh target): the first Mesh among the
+    /// bundle's entries whose path is `asset`, or whose file name is `asset` with or without its extension, ignoring case. Null when
+    /// the bundle has none; a file that is not a bundle throws.
+    /// </summary>
+    public static MeshData? ReadBundleMesh(string bundlePath, string asset)
+    {
+        var am = new AssetsManager();
+        try
+        {
+            var bundle = am.LoadBundleFile(bundlePath, true);
+            var dirs = bundle.file.BlockAndDirInfo.DirectoryInfos;
+            byte[] Stream(string name, long offset, int size)
+            {
+                var dir = dirs.FirstOrDefault(d => d.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+                    ?? throw new BackendException("bad-mesh", $"{Path.GetFileName(bundlePath)}: vertex data {name} is not in the bundle");
+                var r = bundle.file.DataReader;
+                r.Position = dir.Offset + offset;
+                return r.ReadBytes(size);
+            }
+            bool Named(string path)
+            {
+                var file = path.Replace('\\', '/');
+                file = file[(file.LastIndexOf('/') + 1)..];
+                return asset.Equals(path, StringComparison.OrdinalIgnoreCase) || asset.Equals(file, StringComparison.OrdinalIgnoreCase)
+                    || asset.Equals(Path.GetFileNameWithoutExtension(file), StringComparison.OrdinalIgnoreCase);
+            }
+            for (int i = 0; i < dirs.Count; i++)
+            {
+                if (!bundle.file.IsAssetsFile(i)) continue;
+                var inst = am.LoadAssetsFileFromBundle(bundle, i, false);
+                if (!inst.file.Metadata.TypeTreeEnabled)
+                {
+                    var version = inst.file.Metadata.UnityVersion;
+                    GameAssets.UseClassDatabase(am, version is { Length: > 0 } && !version.StartsWith("0.") ? version : bundle.file.Header.EngineVersion);
+                }
+                foreach (var info in inst.file.GetAssetsOfType(AssetClassID.AssetBundle))
+                    foreach (var entry in am.GetBaseField(inst, info)["m_Container.Array"].Children)
+                    {
+                        if (!Named(entry["first"].AsString) || entry["second.asset.m_FileID"].AsInt != 0) continue;
+                        var target = inst.file.GetAssetInfo(entry["second.asset.m_PathID"].AsLong);
+                        if (target == null) continue;
+                        var field = am.GetBaseField(inst, target);
+                        if (field.TypeName == "Mesh") return ReadMesh(field, Stream);
+                    }
+            }
+            return null;
+        }
+        finally
+        {
+            am.UnloadAll(true);
+        }
     }
 
     // Unity 2019 VertexFormat.

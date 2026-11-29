@@ -76,7 +76,7 @@
         "BepInEx-BepInExPack_GTFO-3.2.4",
         "GTFOModding-GTFO_API-0.6.1",
         "dakkhuza-MTFO-4.6.3",
-        "NAinfini-ForgeCore-1.0.4"
+        "NAinfini-ForgeCore-1.0.5"
       ],
       "identity": {
         "csprojs": [
@@ -106,7 +106,7 @@
       "audience": "author",
       "dependencies": [
         "GTFOModding-GTFO_API-0.6.1",
-        "NAinfini-ForgeCore-1.0.4"
+        "NAinfini-ForgeCore-1.0.5"
       ],
       "identity": {
         "csprojs": [
@@ -177,7 +177,7 @@
       "pluginGuid": "NAinfini.ForgeCore",
       "providerId": null,
       "providerIds": [],
-      "version": "1.0.4",
+      "version": "1.0.5",
       "audience": "player",
       "dependencies": [
         "BepInEx-BepInExPack_GTFO-3.2.4",
@@ -207,7 +207,7 @@
         "packager": "tools/package_release.py",
       "dependencies": [
         "BepInEx-BepInExPack_GTFO-3.2.4",
-        "NAinfini-ForgeCore-1.0.4"
+        "NAinfini-ForgeCore-1.0.5"
       ],
       "identity": {
         "csprojs": [
@@ -222,12 +222,12 @@
       "pluginGuid": "ForgeSkin",
       "providerId": null,
       "providerIds": [],
-      "version": "1.0.3",
+      "version": "1.0.4",
       "audience": "player",
       "packager": "tools/package_release.py",
       "dependencies": [
         "BepInEx-BepInExPack_GTFO-3.2.4",
-        "NAinfini-ForgeCore-1.0.4"
+        "NAinfini-ForgeCore-1.0.5"
       ],
       "identity": {
         "csprojs": [
@@ -247,7 +247,7 @@
       "packager": "tools/package_release.py",
       "dependencies": [
         "BepInEx-BepInExPack_GTFO-3.2.4",
-        "NAinfini-ForgeCore-1.0.4"
+        "NAinfini-ForgeCore-1.0.5"
       ],
       "identity": {
         "csprojs": [
@@ -270,7 +270,7 @@
         "BepInEx-BepInExPack_GTFO-3.2.4",
         "GTFOModding-GTFO_API-0.6.1",
         "dakkhuza-MTFO-4.6.3",
-        "NAinfini-ForgeCore-1.0.4"
+        "NAinfini-ForgeCore-1.0.5"
       ],
       "identity": {
         "csprojs": [
@@ -305,13 +305,13 @@
       "pluginGuid": "NAinfini.ForgeReplay",
       "providerId": null,
       "providerIds": [],
-      "version": "1.0.3",
+      "version": "1.0.4",
       "audience": "player",
         "packager": "tools/package_release.py",
       "dependencies": [
         "BepInEx-BepInExPack_GTFO-3.2.4",
         "GTFOModding-GTFO_API-0.6.1",
-        "NAinfini-ForgeCore-1.0.4"
+        "NAinfini-ForgeCore-1.0.5"
       ],
       "identity": {
         "csprojs": [
@@ -333,7 +333,7 @@
         "BepInEx-BepInExPack_GTFO-3.2.4",
         "GTFOModding-GTFO_API-0.6.1",
         "dakkhuza-MTFO-4.6.3",
-        "NAinfini-ForgeCore-1.0.4"
+        "NAinfini-ForgeCore-1.0.5"
       ],
       "identity": {
         "csprojs": [

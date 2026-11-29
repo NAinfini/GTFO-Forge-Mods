@@ -25,8 +25,10 @@
     <None Update="lang/*.forge" CopyToOutputDirectory="PreserveNewest" />
     <!-- The picker's CHARACTER slot icon, rendered from its SVG by the icons step of Tools/Brand/make-logo.ts. -->
     <EmbeddedResource Include="Native/character-slot.png" LogicalName="ForgeSkin.character-slot.png" />
-    <!-- The weapon inspect motions (PLAN §4.14); BepInEx/config/ForgeSkin.inspect.json, when there, replaces entries of it. -->
-    <EmbeddedResource Include="Core/inspect-motions.json" LogicalName="ForgeSkin.inspect-motions.json" />
+    <!-- The weapon inspect motions (PLAN §4.14): which gun is of which kind and the sounds, and one file per motion. -->
+    <EmbeddedResource Include="Core/inspect-table.json" LogicalName="ForgeSkin.inspect-table.json" />
+    <!-- -p:ForgeSkinInspectBuiltin=false leaves them out (development: every motion comes from one hot-reloaded pack, tools/inspect_dev_pack.py). -->
+    <EmbeddedResource Include="Core/inspect/*.json" LogicalName="ForgeSkin.inspect/%(Filename).json" Condition="'$(ForgeSkinInspectBuiltin)' != 'false'" />
     <ProjectReference Include="../ForgeCore/ForgeCore.csproj" Private="false" />
     <Reference Include="$(GTFOBepInExPath)/core/0Harmony.dll" Private="false" />
     <Reference Include="$(GTFOBepInExPath)/core/BepInEx.Core.dll" Private="false" />

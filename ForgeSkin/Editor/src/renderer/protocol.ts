@@ -35,6 +35,8 @@ export type ColorSlot = NonNullable<NonNullable<PlayerColor['slots']>[number]>;
 export type CodeEffect = NonNullable<NonNullable<SkinDocument['codeEffects']>[number]>;
 export type Sight = NonNullable<SkinDocument['sight']>;
 export type SightLens = NonNullable<Sight['lens']>;
+export type Motion = NonNullable<NonNullable<SkinDocument['motions']>[number]>;
+export type ColourKey = NonNullable<NonNullable<Motion['keys']>[number]>;
 
 /** Game events in the order the UI lists them; `simulate` ones get a preview button in the 3D view. */
 export const TRIGGERS: { value: Trigger; label: string; simulate?: boolean }[] = [
@@ -160,10 +162,22 @@ export const TRIGGERS: { value: Trigger; label: string; simulate?: boolean }[] =
       return t('trigger.revived');
     },
   },
+  {
+    value: 'sprint',
+    get label() {
+      return t('trigger.sprint');
+    },
+  },
+  {
+    value: 'sprintEnd',
+    get label() {
+      return t('trigger.sprintEnd');
+    },
+  },
 ];
 
 /** Events a melee weapon raises in the game. */
-const MELEE_TRIGGERS = new Set<Trigger>(['always', 'kill', 'hit', 'fire', 'equip', 'unequip', 'downed', 'revived']);
+const MELEE_TRIGGERS = new Set<Trigger>(['always', 'kill', 'hit', 'fire', 'equip', 'unequip', 'downed', 'revived', 'sprint', 'sprintEnd']);
 /** The bio tracker never fires or reloads. */
 const NO_SHOT = new Set<Trigger>(['fire', 'dryFire', 'reloadStart', 'reloadEnd', 'miss']);
 
@@ -209,6 +223,12 @@ const ITEM_TRIGGERS: { value: Trigger; label: string; simulate?: boolean }[] = [
     },
   },
 ];
+
+/** Rate-distortion optimised texture blocks for pack.build (Backend Precompress.Rdo, the encoder the program ships): the lambda for colour textures and normal maps. */
+export interface PackRdo {
+  colour: number;
+  normal: number;
+}
 
 /** One enemy of the installed game, for kill sounds that play only for it: `id` its data block's persistent id (what the
  *  skin stores), `block` the block's own name, `name` / `nameZh` what players call it (the block name when the game ships no
@@ -297,6 +317,9 @@ export interface CatalogItem {
   /** Guns: magazine size and the most bullets the reserve holds (from the game data); null otherwise. */
   clipSize?: number | null;
   maxReserve?: number | null;
+  /** Guns: the aim-down-sights view from the game data: the item camera's depth behind the gun's origin (ItemFPSSettings
+   *  localPosZoom.z, metres) and its field of view (the sight part's GearFovZoom, else ItemCameraFOVZoom); null otherwise. */
+  aim?: { z: number; fov: number } | null;
   /** Guns: the grip animation the game gives each hand on this gun (a skin's `hands` names another gun's); null where it has none. */
   handLeft?: string | null;
   handRight?: string | null;
@@ -329,8 +352,10 @@ export interface VerifyResult {
 export interface PreviewMaterial extends MaterialParams {
   shader: string;
   renderQueue: number;
-  /** opaque; cutout (alpha test); glass (blended lens, tint alpha = opacity); reticle (holo sight: only its reticle layers, additive). */
-  kind: 'opaque' | 'cutout' | 'glass' | 'reticle';
+  /** As the game's shader draws it: opaque (picture alpha unused); cutout (alpha test); glass (blended lens, tint alpha = opacity);
+   *  blend (by the picture's alpha, a decal); additive (unlit, added on, a light cone or hologram); multiply (what is behind times
+   *  its colour, a darkening decal); reticle (holo sight: only its reticle layers, additive). */
+  kind: 'opaque' | 'cutout' | 'glass' | 'blend' | 'additive' | 'multiply' | 'reticle';
   /* `reticles`: a sight's reticle layers as the game has them, every value set (their pictures are in `textures`). */
 }
 
@@ -430,7 +455,16 @@ export interface ProjectEntry {
 export type SkinsNoteKind =
   // import
   | 'desc'
-  | 'meshTarget'
+  | 'meshNoName'
+  | 'meshType'
+  | 'meshNoPath'
+  | 'meshNoGear'
+  | 'meshSkinned'
+  | 'meshSubmeshes'
+  | 'meshConflict'
+  | 'meshMissingFile'
+  | 'meshUnreadable'
+  | 'meshNotInBundle'
   | 'transformTarget'
   | 'fpsTarget'
   | 'noGear'
@@ -462,6 +496,7 @@ export type SkinsNoteKind =
   | 'sounds'
   | 'playerColors'
   | 'codeEffects'
+  | 'motions'
   | 'inspect'
   | 'variants';
 export interface SkinsNote {
@@ -586,6 +621,16 @@ export interface Methods {
     },
     { triangles: number[]; metallic: number; smoothness: number; frames: { pendant: number[]; vertices: string; normals: string }[] },
   ];
+  /** One motion table played by the plugin's own code (Core MotionTable), 60 frames a second: the idle loop (from the start until it
+   * repeats every `period` seconds after `warm`), or with `preview` a trigger happening 0.05 s after `from` seconds of the idle clock (a
+   * held state let go 2.5 s later). Colour rows come back as one table per thing they change. A frame: offset xyz, turn xyzw (the
+   * attachment's own frame, Unity space), scale xyz, keep, add rgb (colour = base x keep + add, sRGB). */
+  /** Why the pack would refuse the skin's motions (bad-motion, as Motions.Validate says it), or null. */
+  'motion.check': [{ project: SkinDocument }, { problem: string | null }];
+  'motion.sample': [
+    { motions: Motion[]; from?: number; preview?: { trigger: Trigger; hold: boolean } },
+    { tables: { of: Motion['of'] | null; target: string; warm: number; period: number; from: number; frames: number[][] }[] },
+  ];
   /** The values each spring-bone preset starts from (ForgeCore ChainSpec). */
   'springs.presets': [Record<string, never>, Record<'longHair' | 'shortHair' | 'skirt' | 'tail', { stiffness: number; damping: number; weight: number; gravity: number; radius: number }>];
   /** One spring-bone set moved by ForgeCore's chain physics along the anchor bone's path: nodes at rest in the anchor's frame (roots
@@ -639,10 +684,12 @@ export interface Methods {
     { descriptor: string; mesh: string; bones: Record<string, string>; hide: number[] },
     { vertices: number; bones: string[]; positions: string; normals: string; uvs: string; index: string; weight: string; submeshes: { material: number; triangles: string }[] },
   ];
-  'pack.build': [{ project: SkinDocument; projectPath: string; out: string }, { pack: string; warnings: string[]; memory: number }];
+  'pack.build': [{ project: SkinDocument; projectPath: string; out: string; maxSide?: number; rdo?: PackRdo }, { pack: string; warnings: string[]; memory: number }];
   /** `pick`: 应用到游戏 — the skin also goes before the player's in-game picker choice for its gear. */
   'pack.install': [{ pack: string; profile: string; activate: boolean; pick?: boolean }, { installed: string; active: boolean; dropped: string[] }];
   /** `tidy`: the installed-skins window — extra copies of one skin are moved to the Recycle Bin first (each row's `dropped`). */
+  /** Which optional encoders this program carries. */
+  'pack.encoders': [Record<string, never>, { rdo: boolean }];
   'pack.list': [{ profile: string; tidy?: boolean }, InstalledPack[]];
   'assembly.verify': [{ profile: string }, VerifyResult[]];
   'pack.remove': [{ profile: string; skinId: string }, unknown];
@@ -663,7 +710,7 @@ export interface Methods {
   ];
   'pack.activate': [{ profile: string; skinId: string }, unknown];
   'pack.exportMod': [
-    { packs: string[]; out: string; name: string; version: string; description: string; icon: string; format: 'forgeskin' | 'skins'; gunPack: boolean },
+    { packs: string[]; out: string; name: string; version: string; description: string; icon: string; format: 'forgeskin' | 'skins'; gunPack: boolean; readme?: string },
     { mod: string; dropped: SkinsNote[] },
   ];
   'assets.apply': [{ pack: string }, { skin: string; buildId: string; files: string[]; materials: string[]; warnings: string[] }];

@@ -342,7 +342,7 @@ internal sealed partial class LoadSheddingController
         if (!Active) return;
         var frame = Time.frameCount;
         var now = Time.time;
-        IrfCulling.NewFrame(frame, Time.deltaTime);
+        IrfCulling.NewFrame();
         CrowdWork?.Tick(frame, now);
         // SpawnFrameDefer: an enemy already spawned this frame (its Setup ran before this Update); this mod's own periodic work
         // waits one frame, never two in a row, so a wave that spawns every frame still lets it run every other frame.

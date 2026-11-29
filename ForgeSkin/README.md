@@ -18,12 +18,11 @@ own hands), and replace the reticle in a holographic sight (up to three layers, 
 one part, or the whole gun, for an imported model, move where the gun light's beam comes out with the model, and set a sight's lens, reticle and zoom.
 
 Inspect your weapon: press the inspect key (I by default, under Forge mods on the game's key settings page) once, standing or
-crouching, with any gun in your hands to turn it over and look at it. Each kind of gun has several motions and every press plays
-one at random, never the same one twice in a row: pistols are turned over or tossed up and caught, show their sights or their muzzle, or slap their magazine home; the
-Shelling Arid 5 and S-49 also bring the magazine up to your eyes or pull the slide; revolvers spin on the finger (the Mastaba R66 swings its cylinder
-out, the Bataldo 3RB breaks open); rifles, shotguns, machine guns and snipers are turned in both hands or
-tossed over by the stock; compact guns also show their sights or slap their magazine home. Firing, aiming, reloading, sprinting, a menu or a hit ends it. Known issue: rifles, shotguns,
-machine guns and snipers are held badly while their right side is shown; a later version fixes it.
+crouching, with any gun or melee weapon in your hands to look it over. Each kind of weapon has several motions and every press plays
+one at random, never the same one twice in a row: the gun is turned to show both sides, the magazine or drum is pulled out, shown and
+put back, a round is worked out of the chamber, caught and pushed back in, shotgun shells are ejected and loaded again, the slide or bolt
+is pulled, revolvers spin and open their cylinder, and melee weapons are turned and swung in the hand. The hands and elbows move
+through the game's own arm motion, so they stay on the weapon. Firing, aiming, reloading, sprinting, a menu or a hit ends it.
 
 Character skins replace your whole character with an imported humanoid model. It moves with the game's own animations
 (walking, running, crouching, jumping, holding the gun, going down, being revived), its hair, skirt and ribbons swing as you
@@ -36,7 +35,7 @@ for that player's slot, else the original; only you see it, and nothing is sent.
 You normally don't install this by hand: skin mods made with the ForgeSkin editor list it as a dependency, so your mod
 manager installs it with them.
 
-Please also update ForgeCore to 1.0.3 (请同时更新 ForgeCore 到 1.0.3). In multiplayer the host and every client need it:
+This version needs ForgeCore 1.0.5 (本版本需要 ForgeCore 1.0.5). In multiplayer the host and every client need it:
 a client's kill counts, kill sounds and damage screens come from the host's ForgeCore.
 联机时房主和每个客机都要更新：客机的击杀数、击杀音效和伤害屏来自房主的 ForgeCore。
 

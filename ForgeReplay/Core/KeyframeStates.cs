@@ -7,13 +7,13 @@ namespace ForgeReplay;
 /// An object whose payload <see cref="EventKind.Ends"/> leaves the table: its end stays in the delta record, and the keyframes after it no longer carry it.</summary>
 internal sealed class KeyframeStates
 {
-    private readonly Dictionary<(ushort Kind, ulong Key), byte[]> _live = new();
+    private readonly Dictionary<StateKey, byte[]> _live = new();
 
     internal int Count => _live.Count;
 
-    internal void Set(ushort kind, ulong key, ReadOnlySpan<byte> payload)
+    internal void Set(ushort kind, ulong key, ReadOnlySpan<byte> payload, int track = 0, byte anchor = 0)
     {
-        var id = (kind, key);
+        var id = new StateKey(kind, key, track, anchor);
         if (EventKind.Ends(kind, payload)) _live.Remove(id);
         // The same size is the usual update (a state repeats with new numbers): the held bytes are written over, nothing is made.
         else if (_live.TryGetValue(id, out var held) && held.Length == payload.Length) payload.CopyTo(held);
@@ -21,7 +21,7 @@ internal sealed class KeyframeStates
     }
 
     /// <summary>Whether the object's held state is exactly <paramref name="payload"/>: writing it again would say nothing.</summary>
-    internal bool Holds(ushort kind, ulong key, ReadOnlySpan<byte> payload) => _live.TryGetValue((kind, key), out var held) && payload.SequenceEqual(held);
+    internal bool Holds(ushort kind, ulong key, ReadOnlySpan<byte> payload, int track = 0, byte anchor = 0) => _live.TryGetValue(new StateKey(kind, key, track, anchor), out var held) && payload.SequenceEqual(held);
 
     internal void Write(BlockPipeline pipeline, uint nowMs)
     {

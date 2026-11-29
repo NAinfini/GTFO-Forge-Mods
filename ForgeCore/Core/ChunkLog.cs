@@ -12,6 +12,10 @@ public readonly record struct ChunkInfo(ushort Type, uint StartMs, uint EndMs, l
 public sealed class ChunkLogFormatException : Exception
 {
     public ChunkLogFormatException(string message) : base(message) { }
+    internal ChunkLogFormatException(string message, uint foundVersion) : this(message) => FoundVersion = foundVersion;
+
+    /// <summary>The advertised format on a valid container whose format number differed.</summary>
+    public uint? FoundVersion { get; }
 }
 
 /// <summary>An append-only file of independently compressed and checksummed chunks, for logs that must survive a crash:
@@ -175,7 +179,7 @@ public sealed class ChunkReader
             throw new ChunkLogFormatException("The chunk container version is " + container + ", this library reads " + ChunkLog.ContainerVersion + ".");
         FormatVersion = ChunkLog.GetU32(start, 8);
         if (FormatVersion != expectedFormatVersion)
-            throw new ChunkLogFormatException("The format version is " + FormatVersion + ", expected " + expectedFormatVersion + ".");
+            throw new ChunkLogFormatException("The format version is " + FormatVersion + ", expected " + expectedFormatVersion + ".", FormatVersion);
         if (!TryReadIndex()) Scan();
     }
 
@@ -185,6 +189,12 @@ public sealed class ChunkReader
     /// <summary>True when the writer finished cleanly (the trailer and index were intact). False when the chunks were found by
     /// scanning, which is what a crash leaves.</summary>
     public bool IsComplete { get; private set; }
+
+    /// <summary>The end of the verified prefix of an unfinished log, or the file length for an indexed log.</summary>
+    public long ReadableBytes { get; private set; }
+
+    /// <summary>A complete chunk found by scanning failed its checksum.</summary>
+    public bool HasInvalidChunk { get; private set; }
 
     public IReadOnlyList<ChunkInfo> Chunks => _chunks;
 
@@ -252,6 +262,7 @@ public sealed class ChunkReader
                 (long)ChunkLog.GetU64(body, at), (int)ChunkLog.GetU32(body, at + 20)));
         }
         IsComplete = true;
+        ReadableBytes = length;
         return true;
     }
 
@@ -276,9 +287,11 @@ public sealed class ChunkReader
                 if (n == 0) cut = true;
                 else { crc = ChunkLog.Crc32(block.AsSpan(0, n), crc); left -= n; }
             }
-            if (cut || ChunkLog.GetU32(header, 24) != crc) break;
+            if (cut) break;
+            if (ChunkLog.GetU32(header, 24) != crc) { HasInvalidChunk = true; break; }
             _chunks.Add(new ChunkInfo(ChunkLog.GetU16(header, 4), ChunkLog.GetU32(header, 8), ChunkLog.GetU32(header, 12), offset, (int)ChunkLog.GetU32(header, 16)));
             offset += ChunkLog.ChunkHeaderBytes + stored;
         }
+        ReadableBytes = offset;
     }
 }

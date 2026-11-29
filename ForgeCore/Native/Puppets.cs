@@ -67,11 +67,18 @@ public sealed class EnemyPuppet : IDisposable
     private readonly NavMeshAgent? _nav;
     private readonly bool _navEnabled;
     private readonly IntPtr _pointer;
+    private readonly EnemyAI _ai;
+    private readonly Animator _anim;
+    private readonly Dam_EnemyDamageBase _damage;
+    private readonly Transform _transform;
     private bool _disposed;
 
     internal EnemyPuppet(EnemyAgent enemy, string owner)
     {
         Agent = enemy; _owner = owner;
+        // The enemy's AI, animator, damage and transform are set when the game builds the agent and never replaced while it exists;
+        // Drive uses these (Held ends every use once the agent is gone), so a frame costs no native read and no new wrapper for them.
+        _ai = enemy.AI; _anim = enemy.Anim; _damage = enemy.Damage; _transform = enemy.transform;
         _mode = enemy.AI.Mode; _rootMotion = enemy.Anim.applyRootMotion; _immortal = enemy.Damage.IsImortal;
         _noCulling = enemy.ForceNoAnimationCulling; _speed = enemy.Anim.speed; _keepState = enemy.Anim.keepAnimatorControllerStateOnDisable;
         _nav = enemy.GetComponent<NavMeshAgent>(); _navEnabled = _nav != null && _nav.enabled;
@@ -132,11 +139,11 @@ public sealed class EnemyPuppet : IDisposable
     public void Drive(Vector3 position, Quaternion rotation, Vector3 velocity)
     {
         if (!Held) return;
-        // Every frame per puppet: the AI and animator are read once (each read is a native call and a new wrapper).
+        // Every frame per puppet: the AI, animator, damage and transform were read once, when the puppet was made.
         var enemy = Agent;
-        var ai = enemy.AI;
-        var anim = enemy.Anim;
-        var damage = enemy.Damage;
+        var ai = _ai;
+        var anim = _anim;
+        var damage = _damage;
         // The game's hit reaction, attack and scream states send the enemy back to walking themselves when their own timer ends, and walking's
         // entry turns the nav mesh agent on again: the action is over, it is not the game taking the enemy back.
         if (_acting && enemy.Locomotion.CurrentStateEnum == _walkState) { _acting = false; Rehold(false); }
@@ -156,7 +163,7 @@ public sealed class EnemyPuppet : IDisposable
             Retaken++;
             Sleep();
         }
-        enemy.transform.SetPositionAndRotation(position, rotation);
+        _transform.SetPositionAndRotation(position, rotation);
         // The game's own movement writes the agent's position and its moving culler (EnemyAgent.set_Position, C_MovingCuller.UpdatePosition):
         // the attack and hit reaction states start from that position, and the culler decides which lights see the body and cast its
         // shadow. A puppet left both at its spawn place.

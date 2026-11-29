@@ -1,0 +1,27 @@
+# Enemies cross an original elevator shaft's door-less exit inside its zone (the shaft's built-in doorway, built by the native custom plug
+# job), both ways. Level A1 of the PlugNav test Rundown (Mods/ForgeDevelopment/tests/PlugNav/build-plug-nav-pack.ts, world points from its points.json):
+#   python -B Mods/ForgeDevelopment/tools/run-drive-session.py start --package PlugNav-Rundown --level A1 --work-dir artifacts/work/drivesession/start-exit-a1
+#   python -B Mods/ForgeDevelopment/tools/drive_cli.py --session artifacts/work/drivesession/start-exit-a1/session.forge run Mods/ForgeDevelopment/scripts/start-exit-nav-elevator.test
+stop-on-fail
+god on
+
+nav course {"points":[[0.01,0.1,15.92],[-1.33,0.02,49.33],[-1.33,0.02,81.33]],"sample":2} as=course
+expect $course.result contains "\"gateType\":\"FreePassage\",\"zonePortal\":false,\"progressionLocked\":false,\"traversable\":true"
+expect $course.result !contains "\"enemyRoute\":null"
+
+teleport 0.01 0.2 15.92
+spawn Striker 1 at=front:3 mode=aggressive
+wait 2s
+teleport -1.33 0.2 49.33
+wait 30s
+enemies 6 as=out
+expect $out.list !contains "0 enemies"
+clear enemies
+
+spawn Striker 1 at=front:3 mode=aggressive
+wait 2s
+teleport 0.01 0.2 15.92
+wait 30s
+enemies 6 as=back
+expect $back.list !contains "0 enemies"
+clear enemies

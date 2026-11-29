@@ -46,7 +46,7 @@ public static class Preview
     {
         var item = Catalog.Item(Catalog.Get(g), id);
         var dir = PreviewCache.Dir(g, id);
-        var cached = Path.Combine(dir, "preview.json");
+        var cached = Path.Combine(dir, "preview-2.json");
         if (File.Exists(cached))
             return MapPaths(JsonSerializer.Deserialize<PreviewResult>(File.ReadAllText(cached), Program.Json)!, p => Path.GetFullPath(Path.Combine(dir, p)));
 
@@ -221,12 +221,20 @@ public static class Preview
         float? F(string k) => d.Floats.TryGetValue(k, out var v) ? v : null;
         float[]? C(string k, int n) => d.Colors.TryGetValue(k, out var v) ? v[..n] : null;
         bool Has(string k) => d.Keywords.Contains(k);
-        // Standard-style blend setup: _Mode 1 cutout, 2 fade, 3 transparent; a custom queue overrides the shader's.
+        // Standard-style blend setup: _Mode 1 cutout, 2 fade, 3 transparent; a custom queue overrides the shader's, and a material
+        // that sets none of them draws as its shader does (its queue tag and blend: decals blend or darken, light cones and holograms add).
+        int? queue = d.RenderQueue >= 0 ? d.RenderQueue : d.ShaderQueue;
+        bool additive = d.Blend is { Dst: 1 }; // BlendMode.One: added onto what is behind
+        bool multiply = d.Blend is { Src: 2, Dst: 0 } or { Src: 0, Dst: 3 }; // DstColor x source: darkens what is behind by its colour
+        bool blended = d.Blend is { Dst: 10 } || Has("_ALPHABLEND_ON") || Has("_ALPHAPREMULTIPLY_ON") || F("_Mode") >= 2 || queue >= 2500; // OneMinusSrcAlpha
         var kind = MaterialOverride.IsLensShader(d.Shader) ? "reticle"
-            : d.Shader.Contains("Glass") || Has("_ALPHABLEND_ON") || Has("_ALPHAPREMULTIPLY_ON") || F("_Mode") >= 2 || d.RenderQueue >= 2500 ? "glass"
-            : Has("_ALPHATEST_ON") || F("_Mode") == 1 || d.RenderQueue >= 2450 ? "cutout"
+            : d.Shader.Contains("Glass") ? "glass"
+            : additive ? "additive"
+            : multiply ? "multiply"
+            : blended ? "blend"
+            : Has("_ALPHATEST_ON") || F("_Mode") == 1 || queue >= 2450 ? "cutout"
             : "opaque";
-        int queue = d.RenderQueue >= 0 ? d.RenderQueue : kind switch { "opaque" => 2000, "cutout" => 2450, _ => 3000 };
+        queue ??= kind switch { "opaque" => 2000, "cutout" => 2450, _ => 3000 };
         var glowName = d.Colors.ContainsKey("_EmissiveColor") ? "_EmissiveColor" : "_EmissionColor";
         var (glow, intensity) = C(glowName, 3) is { } g ? MaterialParams.GlowFromGame(g[0], g[1], g[2], d.Hdr.Contains(glowName)) : default;
         Dictionary<TextureChannel, Reticle>? reticles = null;
@@ -236,17 +244,20 @@ public static class Preview
                 // A layer the material holds a picture or a colour for.
                 var l = channel.Layer();
                 if (!d.Textures.ContainsKey(channel.Property()) && C("_ReticuleColor" + l, 3) == null) continue;
-                var (colour, gain) = C("_ReticuleColor" + l, 3) is { } c ? ForgeVisual.ColourSpace.FromGlow(c[0], c[1], c[2], d.Hdr.Contains("_ReticuleColor" + l)) : (new float[] { 1, 1, 1 }, 1f);
+                var raw = C("_ReticuleColor" + l, 3);
+                var (colour, gain) = raw is { } c ? ForgeVisual.ColourSpace.FromGlow(c[0], c[1], c[2], d.Hdr.Contains("_ReticuleColor" + l)) : (new float[] { 1, 1, 1 }, 1f);
                 (reticles ??= new())[channel] = new Reticle
                 {
                     Color = colour,
                     Intensity = gain,
                     Scale = F("_ReticuleScale" + l) ?? 1,
                     Offset = F("_ReticuleOffset" + l) ?? 0,
-                    Visible = !(F("_Fade" + l) <= 0),
+                    // The game draws a layer by its colour (an off layer is black, as a skin writes it); the shader's _Fade is not used,
+                    // and the game's own B and C layers carry _Fade 0 yet draw.
+                    Visible = raw == null || raw[0] + raw[1] + raw[2] > 0,
                 };
             }
-        return new PreviewMaterial(d.Shader, queue, kind, F("_EnableEmissive") is { } e ? e > 0.5f : null,
+        return new PreviewMaterial(d.Shader, queue.Value, kind, F("_EnableEmissive") is { } e ? e > 0.5f : null,
             glow, glow != null ? intensity : null, F("_Metallic"), F("_Glossiness"), C("_Color", 4), reticles);
     }
 

@@ -1,5 +1,6 @@
 using ForgeCore;
 using ForgeSkin.Format;
+using ForgeVisual;
 using Player;
 using UnityEngine;
 
@@ -17,20 +18,15 @@ namespace ForgeSkin.Plugin;
 static class FingerPose
 {
     const float FadePerSecond = 6f;
-    // HumanBodyBones: 24..38 the left hand's finger joints in HandShapes order, 39..53 the right's.
-    const int LeftFirst = 24, RightFirst = 39, Count = HandShapes.Joints * 2;
-    static readonly Quaternion Unturned = new(0f, 0f, 0f, 1f); // the identity, without the interop getter each frame
 
-    // One body's finger joints, with the pose each was turned from and what was written to it.
+    // One body's finger joints, driven over the game's pose by ForgeCore (ArmDrive: a joint the game wrote is turned from what it
+    // wrote, one it left alone from the pose before the first turn, and a joint no longer turned is put back once).
     sealed class Fingers
     {
         IntPtr _animator;
-        readonly Transform?[] _joints = new Transform?[Count];
-        readonly Quaternion[] _from = new Quaternion[Count], _written = new Quaternion[Count];
-        readonly bool[] _turned = new bool[Count];
-        int _turnedCount; // how many joints are turned: none, and a hand with no turns has nothing to read
+        ArmDrive? _left, _right;
         public Transform? RightHand;
-        public bool Turned => _turnedCount > 0;
+        public bool Turned => (_left?.Driven ?? false) || (_right?.Driven ?? false);
 
         public bool On(Animator? animator)
         {
@@ -38,46 +34,26 @@ static class FingerPose
             if (animator.Pointer == _animator) return true; // a body taken earlier was human
             if (!animator.isHuman) return false;
             _animator = animator.Pointer;
+            (_left, _right) = (ArmDrive.Bind(animator, false, out _), ArmDrive.Bind(animator, true, out var why));
             RightHand = animator.GetBoneTransform(HumanBodyBones.RightHand);
-            for (var i = 0; i < HandShapes.Joints; i++)
-            {
-                _joints[i] = animator.GetBoneTransform((HumanBodyBones)(LeftFirst + i));
-                _joints[HandShapes.Joints + i] = animator.GetBoneTransform((HumanBodyBones)(RightFirst + i));
-            }
-            Array.Clear(_turned);
-            _turnedCount = 0;
+            if (_left == null || _right == null) ForgeSkinPlugin.Note($"skin finger turns: {animator.name} lacks an arm ({why ?? "its left arm"}); that hand keeps its shape");
             return true;
         }
 
         public void Turn(Quaternion[]? left, Quaternion[]? right, float weight)
         {
-            for (var i = 0; i < Count; i++)
-            {
-                var turns = i < HandShapes.Joints ? left : right;
-                // A joint with no turn now that was not turned before has nothing to put back or turn: its pose is not read.
-                var none = turns == null || weight <= 0f;
-                var turn = none ? Unturned : turns![i % HandShapes.Joints];
-                if (!_turned[i] && (none || turn.x == 0f && turn.y == 0f && turn.z == 0f)) continue;
-                var joint = _joints[i];
-                if (joint == null || joint.WasCollected) continue;
-                var now = joint.localRotation;
-                var untouched = _turned[i] && now == _written[i];
-                if (none)
-                {
-                    // The last turned frame is put back once, then the joint is not read again.
-                    if (untouched) joint.localRotation = _from[i];
-                    _turned[i] = false;
-                    _turnedCount--;
-                    continue;
-                }
-                if (!untouched) _from[i] = now;
-                _written[i] = _from[i] * (weight >= 1f ? turn : Quaternion.Slerp(Unturned, turn, weight));
-                joint.localRotation = _written[i];
-                if (!_turned[i]) { _turned[i] = true; _turnedCount++; }
-            }
+            One(_left, left, weight);
+            One(_right, right, weight);
+        }
+
+        static void One(ArmDrive? arm, Quaternion[]? turns, float weight)
+        {
+            if (arm == null) return;
+            if (turns == null || weight <= 0f) { if (!arm.Driven) return; arm.Clear(); }
+            else for (var i = 0; i < HandShapes.Joints; i++) arm.Set(ArmJoint.Finger(i / 3, i % 3), turns[i], default, weight);
+            arm.Apply();
         }
     }
-
     sealed class Worn
     {
         public Quaternion[]? Left, Right;
@@ -104,12 +80,12 @@ static class FingerPose
         Hook();
     }
 
-    // The first-person and third-person passes, once, when a skin first turns fingers or a look first shapes them.
+    // The first-person and third-person passes, once, when a skin first turns fingers.
     public static void Hook()
     {
         if (_hooked) return;
         _hooked = true;
-        GameHooks.FirstPersonHolderLateUpdate.After(static (holder, _) => { FirstPerson(holder); InspectFingers.PoseArms(); });
+        GameHooks.FirstPersonHolderLateUpdate.After(static (holder, _) => FirstPerson(holder));
         Frame.OnLateUpdate(ForgeSkinPlugin.Guid, ThirdPerson);
     }
 

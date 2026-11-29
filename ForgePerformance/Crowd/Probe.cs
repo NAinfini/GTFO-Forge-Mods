@@ -26,12 +26,15 @@ internal enum ProbePoint
     LocalPlayerLate, CurvyLate, ShadowAtlasLate, FrameLimiterLate, IndirectBatcherLate, ControlRigLate, AudioLate,
     MapDetailsLate,
     // This mod's own per-frame hooks on instanced decoration and wind, and the game's instanced-render compute update
-    // (timed only while IrfPhysicsHalfRate's hook is installed).
+    // (timed only while IrfPhysicsHz's hook is installed).
     OwnIrfLateUpdate, OwnIrfDraw, OwnWind, IrfRendererUpdate,
     // Dissonance's microphone restart: calls that ran (with their time) and calls VoiceRestartGuard held back or VoiceFrameSkipFilter ignored.
     VoiceRestart, VoiceRestartHeldBack, VoiceFrameSkipIgnored,
     // ShadowUtility.InjectDrawCommands (with the material), the call ShadowProxyHold hooks.
-    ShadowInject, Count
+    ShadowInject,
+    // This mod's own work on enemy events: the crowd tick (four times a second), its far-skin changes (one per enemy that crosses
+    // FarSkinDistance), and the death hook (registry release, corpse shadows and stealth body).
+    OwnCrowdTick, OwnSkinFlip, OwnDeath, Count
 }
 
 /// <summary>Developer measurement (the <c>Probe</c> option): per-call time and count of the probed game methods, frame time, and

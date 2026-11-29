@@ -54,6 +54,7 @@ import { Color, Field, Slider } from './fields';
 import { SelectionLayout } from './SelectionLayout';
 import { Variants } from './Variants';
 import { PlayerColors } from './PlayerColors';
+import { ColourMotions } from './MotionRows';
 import { ColorSchemes } from './ColorSchemes';
 import { Palettes } from './Palettes';
 import { localName, partLabel, t } from '../i18n';
@@ -879,6 +880,7 @@ function GunLook({ liveries }: { liveries: number }) {
       )}
       <ColorSchemes />
       <PlayerColors />
+      <ColourMotions />
       {liveries > 0 && <Variants />}
       <Palettes />
     </>

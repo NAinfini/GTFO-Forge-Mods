@@ -1,12 +1,12 @@
 # ForgePerformance A/B in R8A1 ("Order") zone 7, the heaviest garden zone. Needs Probe=true. Every option alternates off (A)
 # and on (B) in equal segments, A B A B A B A B A; read with tools/analyze_probe.py. Sections: the 40 s after the teleport
-# into zone 7 (spike), the empty zone with IrfPhysicsHalfRate, 48 aggressive Strikers around a god-mode player with
+# into zone 7 (spike), the empty zone with IrfPhysicsHz, 48 aggressive Strikers around a god-mode player with
 # TentacleLimitErrorFold, then chases between two areas of the zone for PathfindingIterations: each chase starts
 # when the player teleports away and ends when 40 enemies stand within 6 m (ChaseState answers done, or done-timeout after 45 s).
 # Options that are not under test stay off.
 level 35 1 0
 god on
-call static:ForgePerformance.Crowd.PerformanceControl Set "IrfPhysicsHalfRate" false
+call static:ForgePerformance.Crowd.PerformanceControl Set "IrfPhysicsHz" false
 call static:ForgePerformance.Crowd.PerformanceControl Set "TentacleLimitErrorFold" false
 call static:ForgePerformance.Crowd.PerformanceControl Set "PathfindingIterations" false
 call static:ForgePerformance.Crowd.PerformanceControl Read as=before
@@ -25,28 +25,28 @@ wait 16s
 call static:ForgePerformance.Crowd.PerformanceControl Mark "irf-A-1"
 wait 8s
 call static:ForgePerformance.Crowd.PerformanceControl Mark "irf-B-1"
-call static:ForgePerformance.Crowd.PerformanceControl Set "IrfPhysicsHalfRate" true
+call static:ForgePerformance.Crowd.PerformanceControl Set "IrfPhysicsHz" true
 wait 8s
 call static:ForgePerformance.Crowd.PerformanceControl Mark "irf-A-2"
-call static:ForgePerformance.Crowd.PerformanceControl Set "IrfPhysicsHalfRate" false
+call static:ForgePerformance.Crowd.PerformanceControl Set "IrfPhysicsHz" false
 wait 8s
 call static:ForgePerformance.Crowd.PerformanceControl Mark "irf-B-2"
-call static:ForgePerformance.Crowd.PerformanceControl Set "IrfPhysicsHalfRate" true
+call static:ForgePerformance.Crowd.PerformanceControl Set "IrfPhysicsHz" true
 wait 8s
 call static:ForgePerformance.Crowd.PerformanceControl Mark "irf-A-3"
-call static:ForgePerformance.Crowd.PerformanceControl Set "IrfPhysicsHalfRate" false
+call static:ForgePerformance.Crowd.PerformanceControl Set "IrfPhysicsHz" false
 wait 8s
 call static:ForgePerformance.Crowd.PerformanceControl Mark "irf-B-3"
-call static:ForgePerformance.Crowd.PerformanceControl Set "IrfPhysicsHalfRate" true
+call static:ForgePerformance.Crowd.PerformanceControl Set "IrfPhysicsHz" true
 wait 8s
 call static:ForgePerformance.Crowd.PerformanceControl Mark "irf-A-4"
-call static:ForgePerformance.Crowd.PerformanceControl Set "IrfPhysicsHalfRate" false
+call static:ForgePerformance.Crowd.PerformanceControl Set "IrfPhysicsHz" false
 wait 8s
 call static:ForgePerformance.Crowd.PerformanceControl Mark "irf-B-4"
-call static:ForgePerformance.Crowd.PerformanceControl Set "IrfPhysicsHalfRate" true
+call static:ForgePerformance.Crowd.PerformanceControl Set "IrfPhysicsHz" true
 wait 8s
 call static:ForgePerformance.Crowd.PerformanceControl Mark "irf-A-5"
-call static:ForgePerformance.Crowd.PerformanceControl Set "IrfPhysicsHalfRate" false
+call static:ForgePerformance.Crowd.PerformanceControl Set "IrfPhysicsHz" false
 wait 8s
 spawn Striker 12 at=front:6 mode=aggressive as=load1
 spawn Striker 12 at=front:9 mode=aggressive as=load2

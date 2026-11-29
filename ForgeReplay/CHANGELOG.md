@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.4
+
+Requires ForgeCore 1.0.5.
+
+- Recordings are stored in a newer format (13): a body can carry any number of joint tracks instead of at most 4. Recordings of formats 9 to 12 are converted to it automatically, one by one in the background; the list shows "Converting…" meanwhile and playing one then asks you to try again shortly. The conversion cannot be undone: the file is replaced only after every event and frame read back identical, and a file that cannot be converted stays as it was and is reported (`replay-conversion-failed`). Older formats than 9 are still unreadable.
+- New: the game start option `--forge-replay-no-recording` turns off the automatic recording for that run.
+
 ## 1.0.3
 
 Needs ForgeCore 1.0.4.

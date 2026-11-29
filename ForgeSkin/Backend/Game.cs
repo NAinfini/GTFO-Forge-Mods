@@ -10,7 +10,7 @@ namespace ForgeSkin.Backend;
 public sealed record GameInfo(string? GameDir, string? DataDir, bool Found, bool Running);
 // Reason: why HasBepInEx is false. Modified: last time the profile changed or the game ran from it (BepInEx log).
 // PluginCurrent: Install.PluginCurrent (the shipped plugin and ForgeCore files, nothing retired beside them).
-// PluginShipped: the plugin version the editor ships. PluginNewer: store copies newer than the shipped ones, left alone (Install.Newer).
+// PluginShipped: the plugin version the editor ships. PluginNewer: store copies at least as new as the shipped ones, left alone (Install.Newer).
 // PluginVersion, PluginCurrent, PluginShipped and PluginNewer speak for the manifest's primary package; Packages and Dependencies
 // report every package and every checked plugin of the manifest (Install.Status).
 public sealed record ProfileInfo(string Name, string Path, bool HasBepInEx, string? PluginVersion, bool PluginCurrent, string? Reason, bool Custom, DateTime Modified, string? PluginShipped, int Packs = 0, string[]? PluginNewer = null,

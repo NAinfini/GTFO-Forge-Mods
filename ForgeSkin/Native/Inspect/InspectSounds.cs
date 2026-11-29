@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace ForgeSkin.Plugin;
 
-// The sounds of a weapon inspect (InspectMotion.Cues, the table's "sounds"): each cue plays its roles, each role one of the game's own
+// The sounds of a weapon inspect (InspectClip.Cues, the "sounds" of Core/inspect-table.json): each cue plays its roles, each role one of the game's own
 // sound events for the gun in hand. A role is found in the gun's own reload and fire sequences (ReloadSounds: the sound items of its
 // front part's reload sequence, else its stock part's, then both parts' fire sequences, by trigger time, names trimmed and lower case),
 // else by its kind's default, else (sightIn, sightOut) as the gun's own aim sound. The local player hears the event's 2D form in their
@@ -23,16 +23,13 @@ static class InspectSounds
     static readonly HashSet<string> Told = new(StringComparer.Ordinal);
 
     // The sounds of `look`'s cues for the gun `item` (offline gear `gear`, of `kind`), as the local player (`self`) or a teammate hears them.
-    public static Sound[] For(InspectTable table, InspectMotion motion, float slow, ItemEquippable item, uint gear, string kind, bool self)
+    public static Sound[] For(InspectSet table, InspectClip motion, ItemEquippable item, uint gear, string kind, bool self)
     {
         var list = new List<Sound>();
-        foreach (var (time, cue) in motion.Cues(slow))
+        foreach (var (time, cue) in motion.Cues)
         {
-            if (!table.CueRoles.TryGetValue(cue, out var roles))
-            {
-                if (Told.Add("cue/" + cue)) ForgeSkinPlugin.Note($"inspect {motion.Id}: cue {cue} is not in the table's sounds; it plays nothing");
-                continue;
-            }
+            // (A motion's cues are the table's: InspectSet.Add refuses one that is not.)
+            var roles = table.CueRoles[cue];
             foreach (var (role, after) in roles)
             {
                 var name = Event(table, role, item, gear, kind);
@@ -58,7 +55,7 @@ static class InspectSounds
     }
 
     // The event a role plays for this gun, or null.
-    static string? Event(InspectTable table, string role, ItemEquippable item, uint gear, string kind)
+    static string? Event(InspectSet table, string role, ItemEquippable item, uint gear, string kind)
     {
         if (!table.Roles.TryGetValue(role, out var rule)) return null;
         if (rule.Zoom != 0) return Zoom(item, rule.Zoom > 0);

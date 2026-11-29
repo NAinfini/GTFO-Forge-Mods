@@ -10,6 +10,8 @@ export interface BackendError {
 }
 
 export interface BackendOptions {
+  /** The program's edition (dataDir.ts detectEdition: dev, installed or portable), handed to the backend as FORGE_EDITION. */
+  edition: string;
   /** The command-line arguments, asked at each start (the data folder can have moved). */
   args: () => string[];
   /** The executable of an installed or portable copy. */
@@ -51,7 +53,7 @@ export class Backend {
   start(onSpawn: () => void): void {
     const { file, args, cwd } = this.command();
     this.onLog(`starting backend: ${file} ${args.join(' ')}`);
-    const child = spawn(file, args, { windowsHide: true, cwd });
+    const child = spawn(file, args, { windowsHide: true, cwd, env: { ...process.env, FORGE_EDITION: this.options.edition } });
     this.child = child;
     child.once('spawn', onSpawn);
     // Once per process, whether it exits or never starts: every call still waiting fails, so the UI shows the backend

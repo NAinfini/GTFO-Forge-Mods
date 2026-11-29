@@ -218,10 +218,14 @@ sealed partial class SkinnedGear
     {
         if (Skins.Poll(now))
         {
-            Looks.ResolveAll(refresh: false); // every gear is put on again just below
+            // A pick or colour puts on again only the local gear of the targets it changed (teammates' gear follows their looks,
+            // refreshed where those moved); a reload or setting puts every gear on again.
+            var changed = Skins.Changed;
+            Looks.ResolveAll(refresh: changed != null);
             Icons.SkinsChanged();
             Picker.Changed();
-            foreach (var gear in Live) gear.Refresh(now);
+            foreach (var gear in Live)
+                if (changed == null || !gear.Remote && (gear._waiting || gear._key.Length == 0 || changed.Contains(gear._key))) gear.Refresh(now);
             PickupsChanged();
             Characters.Dirty();
         }
@@ -667,8 +671,9 @@ sealed partial class SkinnedGear
             if (_item != null) FingerPose.Set(_item, hands, _label);
         }
         int codeEffects = weapon != null ? AddCodeEffects(weapon, doc!) : 0;
+        int colourMotions = weapon != null ? AddColourMotions(doc!) : 0;
         ForgeSkinPlugin.Note($"{_label}: {key}, skin {weapon?.Doc.Id ?? "-"}, {_swaps.Count} renderers, " +
-                             $"{attachments} attachments, {_screens.Count} screens, {sounds} sounds, {_layerCount} layers, {_poses.Count} part poses ({hidden} hidden), {codeEffects} code effects");
+                             $"{attachments} attachments, {_screens.Count} screens, {sounds} sounds, {_layerCount} layers, {_poses.Count} part poses ({hidden} hidden), {codeEffects} code effects, {_motions.Count - colourMotions} attachment motions, {colourMotions} colour motions");
         foreach (var screen in _screens) ForgeSkinPlugin.Info($"{_label}: screen after creation: {screen.Describe()}");
         LogAttachments();
     }
@@ -725,6 +730,7 @@ sealed partial class SkinnedGear
         TakeOffZoom();
         _lensStyle = 0;
         ReleaseCodeEffects();
+        ReleaseMotions();
         // Last first: of two entries on one node, the first one saw the vanilla pose.
         for (int i = _poses.Count - 1; i >= 0; i--) _poses[i].Revert();
         _poses.Clear();
@@ -801,6 +807,13 @@ sealed partial class SkinnedGear
         // The whole item, not only the part holder: the item's own setup may move parts (light, sight, rounds) out of it.
         var top = _item != null ? _item.transform : _root.transform;
         var renderers = new List<Renderer>(top.GetComponentsInChildren<Renderer>(true));
+        // The part holder's own renderers first: a look is built from the first slot that shows its material, and that slot must
+        // be a drawn part. A melee item's animation rig carries hidden stand-ins of its parts (MeleeBatWeaponAnimation/weapon_ref/
+        // Head_Bat_1, in a world-projection Standard material); a look built from one has no first-person projection and the part
+        // draws away from the hand.
+        var held = renderers.FindAll(x => x.transform.IsChildOf(_root.transform));
+        renderers.RemoveAll(x => x.transform.IsChildOf(_root.transform));
+        renderers.InsertRange(0, held);
         // A gun's dropped magazines follow the same rule and show world-projection copies of the looks (WorldLook).
         int own = renderers.Count;
         renderers.AddRange(DroppedMagazines());
@@ -1197,6 +1210,7 @@ sealed partial class SkinnedGear
         if (a.Hologram is { Flicker: > 0 } holo) _animated.Add(new Flicker(root.GetComponentsInChildren<Renderer>(true).ToArray(), holo.Flicker));
         // The game's hologram shader has no emission colour for Flash to drive.
         glowing.RemoveAll(m => !m.HasProperty(EmissiveColor));
+        AddMotions(a, t, glowing);
         foreach (var e in a.Effects)
         {
             ITriggered effect;
@@ -1331,6 +1345,25 @@ sealed partial class SkinnedGear
             if (gear._itemPointer == item) gear.SyncLayers();
     }
 
+    // What the tracked renderers under a switched object showed just before the game's call; TakeBack tells the game's copy from
+    // another mod's material by it. Reused, the switch is rare.
+    static readonly List<(Renderer Renderer, Il2CppReferenceArray<Material> Before)> _before = new();
+
+    public static void FpsRenderingBefore(GameObject go)
+    {
+        if (_syncing || Live.Count == 0) return;
+        _before.Clear();
+        var t = go.transform;
+        foreach (var gear in Live)
+            if (gear._root != null && (gear._root.transform.IsChildOf(t) || t.IsChildOf(gear._root.transform))) gear.Snapshot(t);
+    }
+
+    void Snapshot(Transform go)
+    {
+        foreach (var (renderer, _, _) in _swaps)
+            if (renderer != null && renderer.transform.IsChildOf(go)) _before.Add((renderer, renderer.sharedMaterials));
+    }
+
     public static void FpsRenderingSet(GameObject go, bool enable)
     {
         if (_syncing || Live.Count == 0) return; // ForgeCore's drawing switches objects too; only gear tracked here is looked at
@@ -1347,13 +1380,14 @@ sealed partial class SkinnedGear
                 foreach (var (root, _, _) in gear._roots)
                     if (root != null && !root.transform.IsChildOf(t))
                     {
+                        gear.Snapshot(root.transform);
                         PlayerBackpackManager.SetFPSRendering(root, enable);
                         gear.TakeBack(root.transform, enable);
                     }
             }
         }
         catch (Exception e) { ForgeSkinPlugin.Fail("skin-fps-sync-failed", $"first-person rendering sync: {e.Message}", e); }
-        finally { _syncing = false; }
+        finally { _syncing = false; _before.Clear(); }
     }
 
     // SetFPSRendering (GameAssembly 0x175B6F0) gives every enabled renderer under `go` a fresh copy of its slot-0
@@ -1362,6 +1396,9 @@ sealed partial class SkinnedGear
     // which no longer follows our animated layers or screen colours and which nobody destroys. Ours goes back with the
     // keyword the game just set, and so does every material of ours under `go` the game skipped (disabled renderers:
     // a Show attachment that is hidden right now).
+    // Which object is the game's copy is told by reference, never by name: a slot that held ours before the game's call (FpsRenderingBefore)
+    // and holds something else now was changed by that call. A slot that did not hold ours before is another mod's (it read
+    // renderer.material, say) and stays untouched, as does a renderer with no snapshot; both are logged once (skin-material-yielded).
     // The copy is destroyed: in the interop assemblies the only fields holding a MaterialRef are character bodies'
     // (CharacterMaterialHandler and its MaterialGroups) and MaterialGroup's static temp, which is overwritten on its next
     // use; and the next switch copies whatever the renderer shows then, never the old copy.
@@ -1371,17 +1408,26 @@ sealed partial class SkinnedGear
         {
             if (renderer == null || !renderer.transform.IsChildOf(go)) continue;
             var now = renderer.sharedMaterials;
+            Il2CppReferenceArray<Material>? before = null;
+            foreach (var (r, b) in _before) if (r == renderer) before = b;
             bool changed = false;
             for (int i = 0; i < mine.Length; i++)
             {
                 if (original != null && mine[i] == original[i]) continue;
                 LitMaterial.SetFirstPerson(mine[i], enable);
                 if (i >= now.Length || now[i] == mine[i]) continue;
-                ForgeSkinPlugin.Info($"{_label}: fps rendering {enable}: {renderer.name}[{i}] was given {Describe(now[i])}, ours {Describe(mine[i])} put back");
-                if (now[i] != null && now[i].name.StartsWith(mine[i].name, StringComparison.Ordinal)) Object.Destroy(now[i]);
+                var copy = now[i];
+                if (before == null || i >= before.Length || !ReferenceEquals(before[i], mine[i]))
+                {
+                    ForgeSkinPlugin.Fail("skin-material-yielded", $"{_label}: {renderer.name}[{i}] holds {Describe(copy)}, which the game's call did not take from ours; it is left in place");
+                    continue;
+                }
+                ForgeSkinPlugin.Info($"{_label}: fps rendering {enable}: {renderer.name}[{i}] was given {Describe(copy)}, ours {Describe(mine[i])} put back");
+                if (copy != null) Object.Destroy(copy);
+                now[i] = mine[i];
                 changed = true;
             }
-            if (changed) renderer.sharedMaterials = mine;
+            if (changed) renderer.sharedMaterials = now;
         }
     }
 
@@ -1794,6 +1840,7 @@ sealed partial class SkinnedGear
                     }
                     _lowAmmo[i].Handler.Start(time);
                 }
+                else if (!below && _below[i] && _lowAmmo[i].Handler is MotionCue cue) cue.Ended();
                 _below[i] = below;
             }
         }
@@ -1810,7 +1857,9 @@ sealed partial class SkinnedGear
             if (_aiming && !aiming) Raise(Trigger.AimEnd, _on[(int)Trigger.AimEnd], time);
             _aiming = aiming;
         }
+        PollSprint(time);
         for (int i = 0; i < _animated.Count; i++) _animated[i].Update(time);
+        UpdateMotions(time);
         UpdateCodeEffects(time);
         // Once per target and frame, however many of its layers changed frame.
         for (int i = 0; i < _targets.Count; i++)

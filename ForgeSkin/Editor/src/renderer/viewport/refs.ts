@@ -39,6 +39,8 @@ export const previewEvents = {
   kills: 0,
   /** The charm preview motion last asked for (晃一下, 跑动, 转身) and when (performance.now ms). */
   charm: { motion: 'shake' as CharmMotion, at: -Infinity },
+  /** The motion trigger last previewed (a held state or an event, Motion.hold) and when (performance.now ms). */
+  motion: { trigger: 'always' as Trigger, hold: false, at: -Infinity },
 };
 
 export type CharmMotion = 'shake' | 'run' | 'turn';
@@ -69,6 +71,8 @@ export function Loading() {
 export function simulate(t: Trigger) {
   previewEvents.at[t] = performance.now();
   if (t === 'kill') previewEvents.kills++;
+  // The skin's colour rows (and attachment motions) hear the event too: the whole effect shows at once.
+  previewEvents.motion = { trigger: t, hold: false, at: performance.now() };
 }
 
 /**
@@ -154,7 +158,15 @@ export function drawnMeshes(): Mesh[] {
   return out;
 }
 
+/**
+ * Editor aids (the charm's hanging point) are drawn on this layer alone, and only the editing camera shows it (CameraRig).
+ * Every view an author judges the look by leaves them out: the aim preview's camera, the render command (aiControl) and the card
+ * pictures' camera do not enable it. Clicks in the 3D view still hit them (screenRay).
+ */
+export const AID_LAYER = 30;
+
 const screenRay = new Raycaster();
+screenRay.layers.enable(AID_LAYER);
 /** Hits on `objects` (not their children) under a client-space point of the 3D view's canvas, nearest first. */
 export function hitsAt(canvas: HTMLElement, x: number, y: number, objects: Object3D[], ray = screenRay): Intersection[] {
   const cam = viewRefs.camera;

@@ -64,6 +64,7 @@ internal static class Session
     internal static void BuildDone()
     {
         _header = null;
+        if (!Plugin.RecordingAllowed) return;
         try
         {
             if (!Level.TryCurrentLevel(out var level, out var seeds)) throw new InvalidOperationException("The game cannot say which level was built.");
@@ -174,7 +175,7 @@ internal static class Session
     {
         Close();
         // A replay is not recorded again: the level is the replay level while one is chosen or playing.
-        if (!Plugin.RecordingEnabled.Value || Replayer.Pending != null) return;
+        if (!Plugin.RecordingAllowed || Replayer.Pending != null) return;
         Directory.CreateDirectory(Plugin.ReplayFolder);
         Outcome = Outcome.Left;
         FilePath = Path.Combine(Plugin.ReplayFolder, DateTime.Now.ToString("yyyyMMdd-HHmmss") + "_" + level.Coordinate + ".frpl");

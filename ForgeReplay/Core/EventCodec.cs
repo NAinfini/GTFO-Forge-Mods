@@ -23,19 +23,23 @@ internal static class EventKind
         HostHit = 104, HostWake = 105, HostLink = 106, PlayerAim = 108, HostSupply = 109, HostPack = 110, HostHurt = 111, HostRay = 112, PlayerAnimLayer = 113,
         TrackedObject = 114, TrackedState = 115;
 
-    /// <summary>Events whose latest payload per first U is what is true at a moment, kept in <see cref="WorldState.Extras"/> (read through <see cref="ReplayExtras"/>).</summary>
+    /// <summary>Events whose latest payload per state identity is what is true at a moment, kept in <see cref="WorldState.Extras"/> (read through <see cref="ReplayExtras"/>).</summary>
     internal static bool IsExtraState(ushort kind) => kind is PlayerGun or MeleeCharge or ZoneLights or ObjectiveTimer or EnemyMind or EnemyLook or WakeUp or Thrown or TerminalState or WeakLock or Bulkhead or HsuActivator
         or Portal or GeneratorCluster or FogTurbine or Cluster or Holopath or ScanMove or Spitter or Boosters or InteractHold or PlayerPlace or ReactorText or SentryAmmo or PlayerAim or PlayerAnimLayer or TrackedObject or TrackedState or ShownName or ShownPose or ShownModelState or ShownHeld or ShownLoop;
 
-    /// <summary>A state event that says its object is gone for good (foam phase 2, a thrown item's phase 2, a shown pose's stop, a shown model's end, a sentry taken back or a mine gone off or picked up): all put the phase in the second number. Such a
+    /// <summary>A state event that says its object is gone for good (foam phase 2, a thrown item's phase 2, a shown pose's stop, a shown model's end, a sentry taken back or a mine gone off or picked up): the phase follows the state identity. Such a
     /// payload stays in the delta record, but the object leaves the keyframe table and the timeline's state, so nothing that ended is written or kept again. A held shown thing
     /// (<see cref="ShownHeld"/>) ends at its release number and a looping sound (<see cref="ShownLoop"/>) at name 0, both in the second number.</summary>
     internal static bool Ends(ushort kind, ReadOnlySpan<byte> payload)
     {
         if (kind != Foam && kind != Thrown && kind != ShownPose && kind != ShownModelState && kind != Sentry && kind != Mine && kind != ShownHeld && kind != ShownLoop) return false;
         var at = 0;
-        while (at < payload.Length && (payload[at] & 0x80) != 0) at++;
-        at++;
+        var identityFields = kind == ShownPose ? 3 : 1;
+        for (var field = 0; field < identityFields; field++)
+        {
+            while (at < payload.Length && (payload[at] & 0x80) != 0) at++;
+            at++;
+        }
         if (at >= payload.Length) return false;
         // A sentry or a mine is standing at 0 and gone at any other number; a loop is over at 0, a held thing at ShownCodec.Release; the others end at 2.
         return kind switch { Sentry or Mine => payload[at] != 0, ShownLoop => payload[at] == 0, ShownHeld => payload[at] == ShownCodec.Release, _ => payload[at] == 2 };

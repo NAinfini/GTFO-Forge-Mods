@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -19,6 +20,45 @@ public static class SkinJson
         JsonSerializer.Deserialize<SkinDocument>(json, Options) ?? throw new SkinFormatException("empty", "Document is empty");
 
     public static string Write(SkinDocument doc) => JsonSerializer.Serialize(doc, Options);
+
+    // The members of `json` that SkinDocument and the types under it do not map, as paths (`/attachments[]/motions`; an array
+    // element is `[]`, so one unknown field repeated in every element is one path). System.Text.Json drops them silently, and
+    // the game runs on its 6.0 (no UnmappedMemberHandling), so the document is walked against its types: a newer editor's field
+    // is reported by the caller (skin-field-unknown in game, a warning in the editor) while the skin still loads.
+    public static List<string> Unknown(string json)
+    {
+        var found = new List<string>();
+        using var document = JsonDocument.Parse(json);
+        Walk(document.RootElement, typeof(SkinDocument), "", found);
+        return found;
+    }
+
+    static void Walk(JsonElement e, Type type, string path, List<string> found)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        if (e.ValueKind == JsonValueKind.Array)
+        {
+            var item = type.IsArray ? type.GetElementType() : type.IsGenericType ? type.GetGenericArguments()[0] : null;
+            if (item != null) foreach (var x in e.EnumerateArray()) Walk(x, item, path + "[]", found);
+        }
+        else if (e.ValueKind == JsonValueKind.Object && type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Dictionary<,>))
+        {
+            foreach (var p in e.EnumerateObject()) Walk(p.Value, type.GetGenericArguments()[1], path + "/" + p.Name, found);
+        }
+        else if (e.ValueKind == JsonValueKind.Object && type.IsClass && type != typeof(object) && type != typeof(string))
+        {
+            var known = new Dictionary<string, Type>();
+            foreach (var p in type.GetProperties())
+                if (p.GetCustomAttribute<JsonIgnoreAttribute>() is not { Condition: JsonIgnoreCondition.Always })
+                    known[p.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? Options.PropertyNamingPolicy!.ConvertName(p.Name)] = p.PropertyType;
+            foreach (var p in e.EnumerateObject())
+            {
+                var at = path + "/" + p.Name;
+                if (known.TryGetValue(p.Name, out var t)) Walk(p.Value, t, at, found);
+                else if (!found.Contains(at)) found.Add(at);
+            }
+        }
+    }
 }
 
 public sealed class SkinFormatException : Exception
@@ -37,51 +77,104 @@ public sealed class SkinPack : IDisposable
     /// <summary>The longest one sound may play; the editor's build and the plugin's load refuse a longer one (bad-audio).</summary>
     public const double MaxSoundSeconds = 10;
 
-    /// <summary>The pack's own weapon inspect motions, beside the manifest (PLAN §4.14), the shape of Core/inspect-motions.json.</summary>
+    /// <summary>A motion table older packs carried beside the manifest; nothing reads it (the plugin says so once per pack).</summary>
     public const string InspectName = "inspect.json";
+    /// <summary>The folder of the pack's own weapon inspect motions, one file a motion (<c>inspect/&lt;id&gt;.json</c>, the shape of Core/inspect).</summary>
+    public const string InspectFolder = "inspect";
+
+    /// <summary>The pack's own inspect motions as written (id, JSON); the plugin reads them as it reads its own.</summary>
+    public IReadOnlyList<(string Id, string Json)> Motions { get; }
+
+    /// <summary>The index of the pack's files kept in a shared store beside it (SharedIndex); a pack without it holds every file itself.</summary>
+    public const string SharedName = "shared.json";
+    /// <summary>A store of files several packs of one mod share, beside them: a zip of entries named by their content's SHA-256.</summary>
+    public const string StoreExtension = ".forgeskinshared";
+
+    /// <summary>shared.json: the store's file name beside the pack and, per entry name the manifest uses, the store entry holding it.</summary>
+    public sealed class SharedIndex
+    {
+        public string Store { get; set; } = "";
+        public Dictionary<string, string> Entries { get; set; } = new();
+
+        // Entry names are keys as they are (the document's options would camel-case them).
+        public static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+    }
 
     readonly ZipArchive _zip;
+    readonly ZipArchive? _store;
+    readonly SharedIndex? _shared;
+    readonly string? _storePath;
     public SkinDocument Manifest { get; }
     public string FilePath { get; }
-    /// <summary>The pack's inspect motions (InspectTable owned by the skin id), or null when it has none.</summary>
-    public InspectTable? Inspect { get; }
+    /// <summary>Whether the pack carries an <see cref="InspectName"/>.</summary>
+    public bool HasInspect { get; }
 
-    SkinPack(string path, ZipArchive zip, SkinDocument manifest, InspectTable? inspect)
+    /// <summary>Members of manifest.json this version does not read (SkinJson.Unknown); the skin loads without them.</summary>
+    public IReadOnlyList<string> UnknownFields { get; }
+
+    SkinPack(string path, ZipArchive zip, ZipArchive? store, SharedIndex? shared, string? storePath, SkinDocument manifest, bool inspect, IReadOnlyList<string> unknownFields)
     {
         FilePath = path;
         _zip = zip;
+        _store = store;
+        _shared = shared;
+        _storePath = storePath;
         Manifest = manifest;
-        Inspect = inspect;
+        HasInspect = inspect;
+        UnknownFields = unknownFields;
+        var motions = new List<(string, string)>();
+        foreach (var entry in zip.Entries.Where(e => e.FullName.StartsWith(InspectFolder + "/", StringComparison.Ordinal) && e.FullName.EndsWith(".json", StringComparison.Ordinal)).OrderBy(e => e.FullName, StringComparer.Ordinal))
+        {
+            using var reader = new StreamReader(entry.Open());
+            motions.Add((Path.GetFileNameWithoutExtension(entry.Name), reader.ReadToEnd()));
+        }
+        Motions = motions;
     }
+
+    // A file the manifest names: the pack's own entry, else the shared store's one its index names.
+    static ZipArchiveEntry? Entry(ZipArchive zip, ZipArchive? store, SharedIndex? shared, string name) =>
+        zip.GetEntry(name) ?? (store != null && shared!.Entries.TryGetValue(name, out var key) ? store.GetEntry(key) : null);
+
+    ZipArchiveEntry? Entry(string name) => Entry(_zip, _store, _shared, name);
+
+    /// <summary>Where `name` comes from when the shared store holds it ("store path|store entry", one key for every pack of the
+    /// store that names those bytes), else null.</summary>
+    public string? SharedKey(string name) =>
+        _shared != null && _zip.GetEntry(name) == null && _shared.Entries.TryGetValue(name, out var key) ? $"{_storePath}|{key}" : null;
 
     public static SkinPack Open(string path)
     {
         var zip = ZipFile.OpenRead(path);
+        ZipArchive? store = null;
         try
         {
             var entry = zip.GetEntry(ManifestName) ?? throw new SkinFormatException("no-manifest", $"{path}: manifest.json missing");
             using var reader = new StreamReader(entry.Open());
-            var doc = SkinJson.Read(reader.ReadToEnd());
-            Validate(doc, name => Head(zip.GetEntry(name)));
-            return new SkinPack(path, zip, doc, zip.GetEntry(InspectName) is { } inspect ? ReadInspect(doc, inspect) : null);
+            var json = reader.ReadToEnd();
+            var doc = SkinJson.Read(json);
+            SharedIndex? shared = null;
+            string? storePath = null;
+            if (zip.GetEntry(SharedName) is { } index)
+            {
+                using (var r = new StreamReader(index.Open()))
+                    try { shared = JsonSerializer.Deserialize<SharedIndex>(r.ReadToEnd(), SharedIndex.Json); }
+                    catch (JsonException e) { throw new SkinFormatException("bad-shared", $"{path}: {SharedName}: {e.Message}"); }
+                // The store is a file beside the pack, named by its file name alone.
+                if (shared == null || shared.Store.Length == 0 || Path.GetFileName(shared.Store) != shared.Store || !shared.Store.EndsWith(StoreExtension, StringComparison.OrdinalIgnoreCase))
+                    throw new SkinFormatException("bad-shared", $"{path}: {SharedName} names no {StoreExtension} file beside the pack");
+                storePath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, shared.Store);
+                if (!File.Exists(storePath)) throw new SkinFormatException("missing-file", $"{path}: its shared store {shared.Store} missing");
+                store = ZipFile.OpenRead(storePath);
+            }
+            Validate(doc, name => Head(Entry(zip, store, shared, name)));
+            return new SkinPack(path, zip, store, shared, storePath, doc, Entry(zip, store, shared, InspectName) != null, SkinJson.Unknown(json));
         }
         catch
         {
             zip.Dispose();
+            store?.Dispose();
             throw;
         }
-    }
-
-    // A pack's inspect.json, read as a skin pack's table of the skin's id (bad-inspect when it cannot be).
-    static InspectTable ReadInspect(SkinDocument doc, ZipArchiveEntry entry)
-    {
-        if (doc.Target.Weapon == CharacterSkin.Target) throw new SkinFormatException("bad-inspect", $"{InspectName}: a character skin has no weapon inspect motions");
-        using var reader = new StreamReader(entry.Open());
-        var table = new InspectTable(doc.Id);
-        try { table.Add(reader.ReadToEnd()); }
-        catch (Exception e) when (e is FormatException or JsonException or InvalidOperationException or KeyNotFoundException)
-        { throw new SkinFormatException("bad-inspect", $"{InspectName}: {e.Message}"); }
-        return table;
     }
 
     static byte[]? Head(ZipArchiveEntry? entry)
@@ -103,14 +196,21 @@ public sealed class SkinPack : IDisposable
 
     public byte[] ReadBytes(string name)
     {
-        var entry = _zip.GetEntry(name) ?? throw new SkinFormatException("missing-file", $"{FilePath}: {name} missing");
+        var entry = Entry(name) ?? throw new SkinFormatException("missing-file", $"{FilePath}: {name} missing");
         using var stream = entry.Open();
         using var buffer = new MemoryStream((int)entry.Length);
         stream.CopyTo(buffer);
         return buffer.ToArray();
     }
 
-    public void Dispose() => _zip.Dispose();
+    /// <summary>True when the pack names files of a shared store beside it: a copy of the pack file alone would miss them.</summary>
+    public bool UsesStore => _store != null;
+
+    public void Dispose()
+    {
+        _zip.Dispose();
+        _store?.Dispose();
+    }
 
     // A pack entry name is a relative file path under ForgeCore's one rule; the loader and the builder both ask here.
     public static void RequirePath(string path, string where)
@@ -348,6 +448,7 @@ public sealed class SkinPack : IDisposable
         }
 
         CodeEffects.Validate(doc);
+        ForgeSkin.Format.Motions.Validate(doc);
 
         // Player colours: unique ids, each slot a colour this document has, no slot driven by two of them.
         var colorIds = new HashSet<string>();

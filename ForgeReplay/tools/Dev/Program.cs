@@ -195,7 +195,7 @@ if (Environment.GetEnvironmentVariable("REPLAY_FILE") is { Length: > 0 } file)
             {
                 var path = System.IO.Path.Combine(folder, "20261102-000000_cut.frpl");
                 File.WriteAllBytes(path, whole.AsSpan(0, cut).ToArray());
-                var entry = ReplayLibrary.List(folder).Single();
+                var entry = ReplayLibrary.List(folder, waitForConversion: true).Single();
                 using var cutStream = new MemoryStream(whole, 0, cut);
                 var tl = new Timeline(ForgeCore.ChunkLog.Open(cutStream, ReplayHeader.FormatVersion));
                 tl.Seek(tl.DurationMs);

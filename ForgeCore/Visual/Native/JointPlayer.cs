@@ -83,6 +83,18 @@ public readonly struct JointTrack
         _player!.WeighSlot(_slot, weight);
         return true;
     }
+
+    /// <summary>Multiplies the track's mask by one live weight per canonical joint, each from 0 to 1.
+    /// This changes the blend and leaves bone ownership and the recorded start mask intact.</summary>
+    public bool WeighJoints(ReadOnlySpan<float> weights)
+    {
+        if (weights.Length != ClipRig.Count) throw new ArgumentException("A joint weight is required for each canonical joint.", nameof(weights));
+        foreach (var weight in weights)
+            if (!(weight is >= 0f and <= 1f)) throw new ArgumentOutOfRangeException(nameof(weights), "A joint weight is from 0 to 1.");
+        if (!Playing) return false;
+        _player!.WeighJoints(_slot, weights);
+        return true;
+    }
 }
 
 /// <summary>
@@ -92,7 +104,7 @@ public readonly struct JointTrack
 /// motion (each peer's <see cref="Time.time"/> is its own clock); nothing else needs sending.
 /// <para>At bind the body's rest pose is read once from its skinned meshes' bind poses and each bone is lined up with the canonical
 /// rig's direction to its child (<see cref="ClipRig.RestDirection"/>), so arms-down, arms-out and A-pose bodies all end up with the limbs
-/// where the clip puts them. Up to <see cref="MaxTracks"/> tracks play at once, each on its own <see cref="JointMask"/>; tracks whose
+/// where the clip puts them. Tracks each use their own <see cref="JointMask"/>; tracks whose
 /// masks do not overlap add up (one hand gestures while the other keeps its grip), and on a shared bone the later track wins. A track
 /// over the hips writes the clip's pose in the body's own axes, the hips also the clip's travel scaled by leg length; any other track
 /// writes each masked bone's turn against its parent onto wherever the game (or a track) put the parent, so a hand gesture rides on the
@@ -101,9 +113,6 @@ public readonly struct JointTrack
 /// </summary>
 public sealed class JointPlayer
 {
-    /// <summary>How many clips one body plays at once.</summary>
-    public const int MaxTracks = 4;
-
     private static readonly List<JointPlayer> Active = new();
 
     // The humanoid bone each canonical joint is, in ClipRig order, and which of them the clip cannot be played without.
@@ -131,9 +140,12 @@ public sealed class JointPlayer
     {
         internal JointClip? Clip;
         internal float Start, Weight, Began, FadeIn, FadeOut, Ending;
-        internal bool Loop, Shown, Fading;
-        internal int Generation, Order;
+        internal bool Loop, Fading;
+        internal int Generation;
+        internal bool Reported;
         internal readonly float[] Mask = new float[ClipRig.Count];
+        internal float[]? Weights;
+        internal bool UsesWeights;
     }
 
     private readonly Transform _root;
@@ -144,7 +156,8 @@ public sealed class JointPlayer
     private readonly IkPause _ik;
     private readonly NQuaternion[] _turn = new NQuaternion[ClipRig.Count];
     private readonly Quaternion[] _clipWorld = new Quaternion[ClipRig.Count];
-    private readonly Track[] _tracks = { new(), new(), new(), new() };
+    private readonly List<Track> _tracks = new();
+    private readonly List<int> _activeTracks = new();
     private readonly float[] _covered = new float[ClipRig.Count];
     // Each bone's local pose from just before a track first wrote it, put back when no track covers it any more: a bone the game's
     // animator does not write every frame (one it has no curve for, or a culled animator) would otherwise keep the clip's last pose.
@@ -157,7 +170,7 @@ public sealed class JointPlayer
     private readonly Quaternion[] _from = new Quaternion[ClipRig.Count];
     private readonly float[] _handAt = new float[ClipRig.Count];
     private readonly bool[] _hand = new bool[ClipRig.Count];
-    private int _playing, _order, _handing;
+    private int _handing;
     private bool _listed;
 
     private JointPlayer(Transform root, Quaternion[] align, Transform?[] bone, Vector3 restHip, float legHeight, Func<Transform?[], IkPause> ik)
@@ -174,10 +187,14 @@ public sealed class JointPlayer
     public int Matched { get; }
 
     /// <summary>A clip is posing the body now.</summary>
-    public bool Playing => _playing > 0;
+    public bool Playing => _activeTracks.Count > 0;
 
     /// <summary>The body's bone for canonical joint <paramref name="joint"/> (index in <see cref="ClipRig.Names"/>), or null.</summary>
     public Transform? Bone(int joint) => _bone[joint];
+
+    /// <summary>The turn a clip's turns are laid over on the bone of canonical joint <paramref name="joint"/>: a clip's turn <c>t</c>
+    /// stands that bone at <c>root * t * base</c> (in the game's axes; a take records it so the trace shapes the fingers on the same bases).</summary>
+    public System.Numerics.Quaternion Base(int joint) => new(_base[joint].x, _base[joint].y, _base[joint].z, _base[joint].w);
 
     /// <summary>The body's root, whose axes the clip's turns are laid in.</summary>
     public Transform Root => _root;
@@ -281,13 +298,13 @@ public sealed class JointPlayer
         return new JointPlayer(root, align, bone, hip, legHeight, ik);
     }
 
-    /// <summary>Starts <paramref name="clip"/> on its own track, beside the tracks already playing. Throws when
-    /// <see cref="MaxTracks"/> are playing or the mask covers none of the body's bones.</summary>
+    /// <summary>Starts <paramref name="clip"/> on its own track, beside the tracks already playing.
+    /// Throws when the mask covers none of the body's bones.</summary>
     public JointTrack Play(JointClip clip, in JointPlayback playback)
     {
         if (clip == null) throw new ArgumentNullException(nameof(clip));
-        var slot = Array.FindIndex(_tracks, track => track.Clip == null);
-        if (slot < 0) throw new InvalidOperationException("A body plays at most " + MaxTracks + " clips at once; stop one first.");
+        var slot = _tracks.FindIndex(static track => track.Clip == null);
+        if (slot < 0) { slot = _tracks.Count; _tracks.Add(new()); }
         var track = _tracks[slot];
         (playback.Mask ?? JointMask.FullBody).Resolve(track.Mask, UnderPath);
         var any = false;
@@ -314,10 +331,10 @@ public sealed class JointPlayer
         track.FadeOut = playback.FadeOut;
         track.Ending = float.PositiveInfinity;
         track.Generation++;
-        track.Order = ++_order;
-        track.Shown = false;
+        track.Reported = false;
         track.Fading = false;
-        _playing++;
+        track.UsesWeights = false;
+        _activeTracks.Add(slot);
         Enlist();
         HoldIk();
         ReportStart(slot, track);
@@ -332,30 +349,23 @@ public sealed class JointPlayer
         if (!Reports || !ForgeCore.Recording.Watched || track.Clip!.Name.Length == 0) return;
         var anchor = ForgeCore.Recording.Anchor(_root);
         if (anchor.Kind == ForgeCore.AnchorKind.World) return;
-        track.Shown = true;
+        track.Reported = true;
         ForgeCore.Recording.Pose(new ForgeCore.ShownPose(ForgeCore.ShownPoseKind.Start, anchor, slot, ForgeCore.RecordingNames.Of(track.Clip.Name), Time.time - track.Start, track.Loop, track.Weight, track.FadeIn, track.FadeOut, track.Mask));
     }
 
     private void ReportStop(int slot, float fade)
     {
         var track = _tracks[slot];
-        if (!track.Shown || !ForgeCore.Recording.Watched) return;
-        if (fade <= 0f) track.Shown = false;
+        if (!track.Reported || !ForgeCore.Recording.Watched) return;
         ForgeCore.Recording.Pose(new ForgeCore.ShownPose(ForgeCore.ShownPoseKind.Stop, ForgeCore.Recording.Anchor(_root), slot, 0, 0f, false, 0f, 0f, fade, null));
+        if (fade <= 0f) track.Reported = false;
     }
 
     /// <summary><see cref="Play"/> in place of <paramref name="from"/>, which fades out over <paramref name="fade"/> seconds on its own track
-    /// while the new clip fades in by its playback. Quick changes can have every track fading: the oldest then gives way at once, so this
-    /// does not throw for want of a track.</summary>
+    /// while the new clip fades in by its playback.</summary>
     public JointTrack CrossFade(in JointTrack from, JointClip clip, in JointPlayback playback, float fade)
     {
         from.Stop(fade);
-        if (_playing == MaxTracks)
-        {
-            var oldest = 0;
-            for (var slot = 1; slot < MaxTracks; slot++) if (_tracks[slot].Order < _tracks[oldest].Order) oldest = slot;
-            StopSlot(oldest);
-        }
         return Play(clip, playback);
     }
 
@@ -436,13 +446,14 @@ public sealed class JointPlayer
     /// <summary>Every clip stops: each bone goes back to where it was before a clip first moved it, the IK runs again and the game's animator poses the body from the next frame.</summary>
     public void Stop()
     {
-        for (var slot = 0; slot < MaxTracks; slot++) if (_tracks[slot].Clip != null) StopSlot(slot);
+        while (_activeTracks.Count > 0) StopSlot(_activeTracks[^1]);
     }
 
     /// <summary>Every clip fades back to the game's pose over <paramref name="seconds"/>, then ends.</summary>
     public void Stop(float seconds)
     {
-        for (var slot = 0; slot < MaxTracks; slot++) if (_tracks[slot].Clip != null) FadeSlot(slot, seconds);
+        if (seconds <= 0f) { Stop(); return; }
+        foreach (var slot in _activeTracks) FadeSlot(slot, seconds);
     }
 
     internal void FadeSlot(int slot, float seconds)
@@ -465,6 +476,13 @@ public sealed class JointPlayer
 
     internal void WeighSlot(int slot, float weight) => _tracks[slot].Weight = weight;
 
+    internal void WeighJoints(int slot, ReadOnlySpan<float> weights)
+    {
+        var track = _tracks[slot];
+        weights.CopyTo(track.Weights ??= new float[ClipRig.Count]);
+        track.UsesWeights = true;
+    }
+
     internal bool Live(int slot, int generation) => _tracks[slot].Clip != null && _tracks[slot].Generation == generation;
 
     internal float StartOf(int slot) => _tracks[slot].Start;
@@ -474,7 +492,8 @@ public sealed class JointPlayer
         if (_tracks[slot].Clip == null) return;
         ReportStop(slot, 0f);
         _tracks[slot].Clip = null;
-        if (--_playing == 0) { _ik.Release(); Array.Clear(_covered); }
+        _activeTracks.Remove(slot);
+        if (!Playing) { _ik.Release(); Array.Clear(_covered); }
         else HoldIk();
         for (var j = 0; j < ClipRig.Count; j++)
         {
@@ -498,9 +517,8 @@ public sealed class JointPlayer
     private void HoldIk()
     {
         Array.Clear(_covered);
-        foreach (var track in _tracks)
-            if (track.Clip != null)
-                for (var j = 0; j < ClipRig.Count; j++) _covered[j] = Mathf.Max(_covered[j], track.Mask[j]);
+        foreach (var slot in _activeTracks)
+            for (var j = 0; j < ClipRig.Count; j++) _covered[j] = Mathf.Max(_covered[j], _tracks[slot].Mask[j]);
         _ik.Hold(_covered);
     }
 
@@ -515,7 +533,8 @@ public sealed class JointPlayer
             {
                 Active.RemoveAt(i);
                 foreach (var track in player._tracks) track.Clip = null;
-                player._playing = player._handing = 0;
+                player._activeTracks.Clear();
+                player._handing = 0;
                 player._listed = false;
                 continue;
             }
@@ -546,32 +565,22 @@ public sealed class JointPlayer
     private void PoseAll(float now)
     {
         // Oldest first, so on a bone two tracks share the later one wins.
-        var lastOrder = 0;
-        for (var done = 0; done < _playing;)
+        for (var index = 0; index < _activeTracks.Count;)
         {
-            Track? next = null;
-            var slot = -1;
-            for (var s = 0; s < MaxTracks; s++)
-            {
-                var track = _tracks[s];
-                if (track.Clip == null || track.Order <= lastOrder || (next != null && track.Order >= next.Order)) continue;
-                next = track;
-                slot = s;
-            }
-            if (next == null) break;
-            lastOrder = next.Order;
+            var slot = _activeTracks[index];
+            var next = _tracks[slot];
             var time = now - next.Start;
             if (!next.Loop && float.IsPositiveInfinity(next.Ending)) next.Ending = next.Began + (next.Clip!.Duration - (next.Began - next.Start));
             if (now >= next.Ending) { StopSlot(slot); continue; }
             var envelope = next.FadeIn > 0f ? Mathf.Clamp01((now - next.Began) / next.FadeIn) : 1f;
             if (next.FadeOut > 0f) envelope = Mathf.Min(envelope, Mathf.Clamp01((next.Ending - now) / next.FadeOut));
             Pose(next, time, Smooth(envelope));
-            done++;
+            index++;
         }
         Handoff(now);
     }
 
-    private bool Busy => _playing > 0 || _handing > 0;
+    private bool Busy => Playing || _handing > 0;
 
     private void Enlist()
     {
@@ -617,7 +626,7 @@ public sealed class JointPlayer
         var world = track.Mask[0] > 0f;
         for (var j = 0; j < joints; j++)
         {
-            var weight = track.Mask[j] * track.Weight * envelope;
+            var weight = track.Mask[j] * track.Weight * envelope * (track.UsesWeights ? track.Weights![j] : 1f);
             var bone = _bone[j];
             if (weight <= 0f || bone == null || bone.WasCollected) continue;
             Quaternion target;

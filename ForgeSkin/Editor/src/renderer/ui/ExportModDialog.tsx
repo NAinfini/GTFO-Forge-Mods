@@ -1,4 +1,4 @@
-import { Button, Checkbox, Group, Image, Modal, SegmentedControl, Select, Stack, Table, Text, Textarea, TextInput } from '@mantine/core';
+import { Button, Checkbox, Group, Image, Modal, SegmentedControl, Select, Stack, Switch, Table, Text, Textarea, TextInput } from '@mantine/core';
 import { useEffect, useState } from 'react';
 import { exportMod, itemModName, modName } from '../actions';
 import { call, fileUrl, type ProjectEntry } from '../protocol';
@@ -39,8 +39,12 @@ export function ExportModDialog() {
   const [all, setAll] = useState<Record<string, ProjectEntry[]>>({});
   const catalog = useStore((s) => s.catalog);
   const doc = useStore((s) => s.doc);
+  const { exportMaxSide, exportSmaller } = useStore((s) => s.prefs);
+  /** Whether this program carries the smaller encoding; unknown (off) until asked. */
+  const [smallerAvailable, setSmallerAvailable] = useState(false);
   useEffect(() => {
     if (!open) return;
+    void call('pack.encoders', {}).then((r) => setSmallerAvailable(r.rdo), (e) => (window.forge.appLog('exportMod', `pack.encoders failed, the smaller encoding stays off: ${String(e)}`), setSmallerAvailable(false)));
     const s = useStore.getState();
     setName(
       modName(
@@ -72,7 +76,7 @@ export function ExportModDialog() {
   };
   const go = async () => {
     setBusy(true);
-    const done = await exportMod({ name, version, description, icon: icon!, skins: chosen, format: format === 'forgeskin' ? 'forgeskin' : 'skins', gunPack: format === 'pack' });
+    const done = await exportMod({ name, version, description, icon: icon!, skins: chosen, format: format === 'forgeskin' ? 'forgeskin' : 'skins', gunPack: format === 'pack', maxSide: exportMaxSide, smaller: exportSmaller && smallerAvailable });
     setBusy(false);
     if (done) close();
   };
@@ -168,6 +172,29 @@ export function ExportModDialog() {
             </Checkbox.Group>
           )}
         </div>
+        <div>
+          <Text size="sm" fw={500}>
+            {t('exportMod.maxSide')}
+          </Text>
+          <Text size="xs" c="dimmed" mb={6}>
+            {t('exportMod.maxSideHint')}
+          </Text>
+          <SegmentedControl
+            value={String(exportMaxSide ?? 0)}
+            onChange={(v) => useStore.getState().setPrefs({ exportMaxSide: Number(v) || null })}
+            data={[
+              { value: '0', label: t('exportMod.maxSideAsDrawn') },
+              ...[2048, 1024, 512].map((n) => ({ value: String(n), label: String(n) })),
+            ]}
+          />
+        </div>
+        <Switch
+          checked={exportSmaller && smallerAvailable}
+          onChange={(e) => useStore.getState().setPrefs({ exportSmaller: e.currentTarget.checked })}
+          disabled={!smallerAvailable}
+          label={t('exportMod.smaller')}
+          description={t(smallerAvailable ? 'exportMod.smallerHint' : 'exportMod.smallerMissing')}
+        />
         <Group justify="flex-end" mt="sm">
           <Button variant="default" onClick={close}>
             {t('skins.cancel')}

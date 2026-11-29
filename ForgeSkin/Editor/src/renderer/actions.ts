@@ -20,6 +20,7 @@ import {
   type SkinsImport,
   type SkinsNote,
   type WeaponPreview,
+  PackRdo,
 } from './protocol';
 import { autosavePath, autosaveRoot, currentItem, DATA_NOTICE, attachmentName, editorOf, hangAsCharm, persistAutosave, useStore, type Selection } from './store';
 import { lang, localName, partLabel, t } from './i18n';
@@ -175,14 +176,15 @@ export async function checkSkins(): Promise<SkinCheck[]> {
       if (!doc) return { id: k.id, name: k.name, problems: [{ text: t('check.unreadable') }] };
       const { files } = await call('project.missing', { project: doc });
       const gone = files.map((f) => ({ text: t('check.missing', { v0: f }), select: referrer(doc, f).select }));
-      return { id: k.id, name: doc.name || k.name, problems: [...problems(doc), ...gone] };
+      const { problem } = await call('motion.check', { project: doc });
+      return { id: k.id, name: doc.name || k.name, problems: [...problems(doc), ...gone, ...(problem ? [{ text: problem }] : [])] };
     }),
   );
 }
 
 /** Builds a skin: by default the edited one, else `skin` loaded from its autosave, of the current item unless it names
  * another (with that item's preview; a livery is drawn on the model in the 3D view, so its item must be the open one). */
-async function build(out: string, skin?: { doc: SkinDocument; path: string; item?: CatalogItem; preview?: WeaponPreview | null }): Promise<string> {
+async function build(out: string, skin?: { doc: SkinDocument; path: string; item?: CatalogItem; preview?: WeaponPreview | null }, maxSide?: number, rdo?: PackRdo): Promise<string> {
   const s = st();
   const projectPath = skin?.path ?? s.projectPath ?? autosavePath(s.weaponId!);
   const preview = skin?.preview ?? s.preview;
@@ -231,7 +233,7 @@ async function build(out: string, skin?: { doc: SkinDocument; path: string; item
     await bakeGlyphs(doc, projectPath);
     lap('screens');
     useStore.setState({ busy: t('actions.k6') });
-    r = await call('pack.build', { project: doc, projectPath, out });
+    r = await call('pack.build', { project: doc, projectPath, out, maxSide, rdo });
     lap('pack');
   } finally {
     LiveryPreview.held--;
@@ -331,15 +333,15 @@ function foldAttachmentPaint(doc: SkinDocument) {
   });
 }
 
-/** Builds the current skin's pack at `out` after the usual checks; null (with a toast) when something must be fixed first.
+/** Builds the current skin's pack at `out` after the usual checks (`maxSide`: no texture's longest side above it; `rdo`: rate-distortion optimised blocks); null (with a toast) when something must be fixed first.
  * Runs inside the caller's exclusive(), which clears `busy` when its own step is done. */
-export async function buildPack(out: string): Promise<string | null> {
+export async function buildPack(out: string, maxSide?: number, rdo?: PackRdo): Promise<string | null> {
   const problem = preflight();
   if (problem) {
     st().toast('error', problem, openCheck());
     return null;
   }
-  return build(out);
+  return build(out, undefined, maxSide, rdo);
 }
 
 let building = false;
@@ -721,7 +723,13 @@ export interface ModInfo {
   format: 'forgeskin' | 'skins';
   /** Skins format: one skin group for every item (a gun pack) instead of one group per skin. */
   gunPack: boolean;
+  /** No texture's longest side above this; null keeps them as drawn. */
+  maxSide: number | null;
+  /** The smaller texture encoding (slower to pack), with the lambdas measured on the release skins (PLAN §4.1). */
+  smaller: boolean;
 }
+
+const SMALLER_ENCODING: PackRdo = { colour: 0.5, normal: 0.5 };
 
 /** Opens item `weapon` in the editor (its livery bakes on its model) and waits until the 3D view shows `materials`. */
 async function openForBake(weapon: string, materials: string[]): Promise<WeaponPreview | null> {
@@ -787,7 +795,7 @@ export async function exportMod(info: ModInfo): Promise<boolean> {
         }
         const livery = docs.flatMap((d) => (d.materials ?? []).filter((m) => m && hasLivery(m)).map((m) => m!.material ?? ''));
         const preview = k.item.id === st().weaponId ? st().preview : livery.length ? await openForBake(k.item.id, livery) : await call('preview.weapon', { id: k.item.id });
-        for (const doc of docs) packs.push(await build(`${s.dataDir}\\packs\\${doc.id}.forgeskin`, { doc, path: k.path, item: k.item, preview }));
+        for (const doc of docs) packs.push(await build(`${s.dataDir}\\packs\\${doc.id}.forgeskin`, { doc, path: k.path, item: k.item, preview }, info.maxSide ?? undefined, info.smaller ? SMALLER_ENCODING : undefined));
       }
       useStore.setState({ busy: t('actions.k6') });
       const r = await call('pack.exportMod', { packs, out, name: info.name, version: info.version, description: info.description, icon: info.icon, format: info.format, gunPack });

@@ -35,7 +35,6 @@ public static partial class Players
     private static Action<PlayerAgent, PlayerMotion, PlayerMotion>? _motionChanged;
     private static bool _watching;
     private static Action<SessionPlayer>? _joined, _left;
-    private static readonly Action<PlayerInfo> ObserveMotion = static info => Observe(info.Agent, info.Slot);
 
     // The agent last read, kept for the frame it was read in (Frame.Count) while it is alive as a native object: callers ask many times a frame.
     private static PlayerAgent? _local;
@@ -95,20 +94,14 @@ public static partial class Players
     /// <summary>Calls <paramref name="visit"/> once for every live player agent of the level (the local one, remote ones and bots), in
     /// the game's list order, allocating nothing when <paramref name="visit"/> is a static lambda.</summary>
     public static void Each(Action<PlayerInfo> visit)
-    {
-        var agents = PlayerManager.PlayerAgentsInLevel;
-        if (agents == null) return;
-        for (var i = 0; i < agents.Count; i++)
-        {
-            var agent = agents[i];
-            if (agent == null || agent.WasCollected) continue;
-            var owner = agent.Owner;
-            visit(new PlayerInfo(agent, owner == null ? 0UL : owner.Lookup, agent.PlayerSlotIndex, owner != null && owner.IsLocal, owner != null && owner.IsBot));
-        }
-    }
+        => Agents(visit, static (visit, agent) => visit(Info(agent)));
 
     /// <summary>As <see cref="Each(Action{PlayerInfo})"/>, handing <paramref name="state"/> to <paramref name="visit"/> so it needs no closure.</summary>
     public static void Each<TState>(TState state, Action<TState, PlayerInfo> visit)
+        => Agents((state, visit), static (pair, agent) => pair.visit(pair.state, Info(agent)));
+
+    // The one walk over the level's live player agents; a caller that needs only the agent asks for no more (Info reads the owner).
+    private static void Agents<TState>(TState state, Action<TState, PlayerAgent> visit)
     {
         var agents = PlayerManager.PlayerAgentsInLevel;
         if (agents == null) return;
@@ -116,11 +109,15 @@ public static partial class Players
         {
             var agent = agents[i];
             if (agent == null || agent.WasCollected) continue;
-            var owner = agent.Owner;
-            visit(state, new PlayerInfo(agent, owner == null ? 0UL : owner.Lookup, agent.PlayerSlotIndex, owner != null && owner.IsLocal, owner != null && owner.IsBot));
+            visit(state, agent);
         }
     }
 
+    private static PlayerInfo Info(PlayerAgent agent)
+    {
+        var owner = agent.Owner;
+        return new PlayerInfo(agent, owner == null ? 0UL : owner.Lookup, agent.PlayerSlotIndex, owner != null && owner.IsLocal, owner != null && owner.IsBot);
+    }
     /// <summary>The session lists a player (also this machine's own and bots); the player's agent may not exist yet.</summary>
     public static event Action<SessionPlayer>? Joined { add => _joined += value; remove => _joined -= value; }
 
@@ -170,9 +167,10 @@ public static partial class Players
     {
         // Nobody listens: nothing is read. The next listener starts from a clean slate.
         if (_motionChanged == null) return;
-        Each(ObserveMotion);
+        // Each frame per player the agent and its slot only: Each would also read the owner, its lookup, local and bot flags (five native calls
+        // and a wrapper) for a visitor that uses none of them.
+        Agents(false, static (_, agent) => Observe(agent, agent.PlayerSlotIndex));
     }
-
     private static void Observe(PlayerAgent agent, int slot)
     {
         if ((uint)slot >= (uint)Seen.Length) return;

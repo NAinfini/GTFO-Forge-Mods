@@ -10,11 +10,19 @@ internal readonly record struct ShownFxRecord(byte Kind, int Name, ulong Key, fl
 /// <summary>A sound the libraries played (event 96, <see cref="EventKind.ShownSound"/>); <see cref="Name"/> 0 is the end of the loop <see cref="Loop"/>.</summary>
 internal readonly record struct ShownSoundRecord(int Name, byte Place, bool Self, float X, float Y, float Z, int Variant, float Pitch, float Gain, ulong Loop);
 
-/// <summary>A named joint clip playing on a player or enemy (event 98, <see cref="EventKind.ShownPose"/>, a kept state per <see cref="ShownCodec.PoseKey"/>): <see cref="Anchor"/>
+internal readonly record struct PoseTrackId(byte Anchor, int Id, int Track)
+{
+    internal StateKey State => new(EventKind.ShownPose, (uint)Id, Track, Anchor);
+}
+
+/// <summary>A named joint clip playing on a player or enemy (event 98, <see cref="EventKind.ShownPose"/>, a kept state per <see cref="PoseTrackId"/>): <see cref="Anchor"/>
 /// is 1 for a player slot and 2 for an enemy entity, <see cref="Name"/> a table entry, <see cref="StartMs"/> the recording time the clip was at its first frame (may be
 /// negative), <see cref="Joints"/> the bit per canonical joint the clip drives and <see cref="Weights"/> (null: all 1) one percent per set bit, lowest first. A stop
 /// (<see cref="Stopped"/>) keeps only the key and <see cref="StopFade"/> (s); it retires the state.</summary>
-internal readonly record struct ShownPoseRecord(bool Stopped, byte Anchor, int Id, int Track, int Name, long StartMs, bool Loop, float Weight, float FadeIn, float FadeOut, ulong Joints, byte[]? Weights, float StopFade);
+internal readonly record struct ShownPoseRecord(bool Stopped, byte Anchor, int Id, int Track, int Name, long StartMs, bool Loop, float Weight, float FadeIn, float FadeOut, ulong Joints, byte[]? Weights, float StopFade)
+{
+    internal PoseTrackId Key => new(Anchor, Id, Track);
+}
 
 /// <summary>A model a library made, or the renderers it turned off (event 99, <see cref="EventKind.ShownModelState"/>, a state kept per <see cref="Key"/> so a jump can build the model
 /// again): <see cref="Phase"/> 0 model <see cref="Name"/> at its current pose (local to its anchor when <see cref="Anchor"/> is 1 or 2, else the world's), 1 renderers hidden under
@@ -68,12 +76,9 @@ internal static class ShownCodec
 
     internal static (int Id, string Text) ReadName(PayloadReader r) => ((int)r.U(), r.Text());
 
-    /// <summary>The key of a body's track in the state table: the entity, then which kind of body, then the track (0 to 3).</summary>
-    internal static ulong PoseKey(byte anchor, int id, int track) => ((ulong)id << 3) | ((ulong)(anchor - 1) << 2) | (uint)(track & 3);
-
     internal static PayloadWriter Write(PayloadWriter w, in ShownPoseRecord p)
     {
-        w.U(PoseKey(p.Anchor, p.Id, p.Track));
+        w.U(p.Anchor).U((uint)p.Id).U((uint)p.Track);
         if (p.Stopped) return w.U(2).U((ulong)Math.Max(0L, (long)MathF.Round(p.StopFade * 1000f)));
         var flags = (p.Loop ? 1UL : 0UL) | (p.Weights != null ? 2UL : 0UL);
         w.U(0).U((ulong)p.Name).S(p.StartMs).U(flags)
@@ -82,14 +87,20 @@ internal static class ShownCodec
         return w;
     }
 
-    /// <summary>A pose payload as written; a stop has only <see cref="ShownPoseRecord.StopFade"/> and the key (read back as the anchor, id and track it came from).</summary>
+    internal static PoseTrackId ReadPoseIdentity(PayloadReader r)
+    {
+        var anchor = checked((byte)r.U());
+        if (anchor is not (1 or 2)) throw new FormatException("Unknown pose anchor " + anchor + ".");
+        return new PoseTrackId(anchor, checked((int)r.U()), checked((int)r.U()));
+    }
+
+    /// <summary>A pose payload as written; a stop has only the identity and fade.</summary>
     internal static ShownPoseRecord ReadPose(PayloadReader r)
     {
-        var key = r.U();
-        var anchor = (byte)(((key >> 2) & 1) + 1);
-        var id = (int)(key >> 3);
-        var track = (int)(key & 3);
-        if (r.U() == 2) return new ShownPoseRecord(true, anchor, id, track, 0, 0, false, 0, 0, 0, 0, null, r.U() / 1000f);
+        var (anchor, id, track) = ReadPoseIdentity(r);
+        var phase = r.U();
+        if (phase == 2) return new ShownPoseRecord(true, anchor, id, track, 0, 0, false, 0, 0, 0, 0, null, r.U() / 1000f);
+        if (phase != 0) throw new FormatException("Unknown pose phase " + phase + ".");
         var name = (int)r.U();
         var start = r.S();
         var flags = r.U();

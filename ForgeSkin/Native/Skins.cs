@@ -23,6 +23,7 @@ sealed class Skin
     public float LastUsed;
     public int ReadFailures; // reads that failed with an I/O error (a locked file): retried a few times, then the pack is rejected
     readonly Dictionary<string, Texture2D> _textures = new();
+    readonly Dictionary<string, string> _held = new(); // _textures key -> its SharedTextures key, for the ones a mod's store shares
     readonly Dictionary<string, Mesh> _meshes = new();
     readonly Dictionary<string, string> _cues = new(StringComparer.OrdinalIgnoreCase); // sound file -> cue of _sounds
     AudioLibrary? _sounds;
@@ -37,10 +38,12 @@ sealed class Skin
     public string Pack = "";
     Task<ulong>? _hashing;
 
-    // The pack's own weapon inspect motions (SkinPack.Inspect), added to the pool of a gun that shows this skin; null: none.
-    public readonly InspectTable? Inspect;
+    // Whether the pack carries an inspect.json (SkinPack.HasInspect): nothing plays it, said when the pack is found.
+    public readonly bool HasInspect;
+    // The pack's own inspect motions (SkinPack.Motions), read by Inspect.Learn when the pack is found.
+    public IReadOnlyList<(string Id, string Json)> Motions = [];
 
-    Skin(SkinDocument doc, string file, DateTime stamp, InspectTable? inspect) { Doc = doc; File = file; Stamp = stamp; Number = Look.SkinNumber(doc.Id); Inspect = inspect; }
+    Skin(SkinDocument doc, string file, DateTime stamp, bool inspect) { Doc = doc; File = file; Stamp = stamp; Number = Look.SkinNumber(doc.Id); HasInspect = inspect; }
 
     // The pack file's FNV-1a 64, which a look names the pack's content by: read on a worker the first time it is asked for (only for a
     // skin the local player wears or a teammate's look names), then kept with this skin (a pack changed on disk is a new Skin). Null
@@ -71,14 +74,18 @@ sealed class Skin
     public static Skin Read(string file, DateTime stamp)
     {
         using var pack = SkinPack.Open(file);
-        return new Skin(pack.Manifest, file, stamp, pack.Inspect);
+        // A field a newer editor wrote that this plugin does not read: the skin still loads without it (once per skin and path).
+        foreach (var path in pack.UnknownFields)
+            ForgeSkinPlugin.Fail("skin-field-unknown", $"{Path.GetFileName(file)}: skin {pack.Manifest.Id}: field {path} is not read by this version of the plugin, so it is ignored; update ForgeSkin");
+        return new Skin(pack.Manifest, file, stamp, pack.HasInspect) { Motions = pack.Motions };
     }
 
     // What the worker read out of the zip.
     sealed class Contents
     {
-        // Packed: the texture the editor compressed when it built the pack (Bytes is then not read).
-        public readonly List<(string Path, TextureChannel Channel, bool Compress, byte[]? Bytes, Dds? Packed)> Textures = new();
+        // Packed: the texture the editor compressed when it built the pack (Bytes is then not read). Shared: its key in the mod's
+        // shared store (SkinPack.SharedKey), loaded once for every skin that names it; null for the pack's own file.
+        public readonly List<(string Path, TextureChannel Channel, bool Compress, byte[]? Bytes, Dds? Packed, string? Shared)> Textures = new();
         public readonly Dictionary<string, ForgeSkinMesh> Meshes = new();
         public readonly Dictionary<string, byte[]> Sounds = new(StringComparer.OrdinalIgnoreCase);
         // A character skin's model, its files checked against its descriptor and its skeleton against the bone map.
@@ -127,7 +134,8 @@ sealed class Skin
             if (!seen.Add((Linear(channel) ? "L:" : "S:") + path)) return;
             var bytes = pack.ReadBytes(path);
             var packed = compress && Dds.IsDds(bytes) ? Dds.Read(bytes, channel, path) : null;
-            c.Textures.Add((path, channel, compress, packed == null ? bytes : null, packed));
+            var shared = pack.SharedKey(path) is { } key ? $"{(Linear(channel) ? "L:" : "S:")}{(compress ? "C:" : "R:")}{key}" : null;
+            c.Textures.Add((path, channel, compress, packed == null ? bytes : null, packed, shared));
         }
         void Mesh(string? path)
         {
@@ -181,6 +189,8 @@ sealed class Skin
             int load = ++_loads;
             _longestMesh = 0;
             // One mesh per step of ForgeCore's image queue, within its frame budget, not every mesh of the pack in this frame.
+            // An ammo screen's border stays readable: its panel is cut to the border's outline (AmmoScreen).
+            var borders = Doc.Attachments.Select(a => a.Screen?.BorderMesh).Where(b => b != null).ToHashSet();
             foreach (var (path, m) in c.Meshes)
             {
                 var (p, data) = (path, m);
@@ -188,7 +198,7 @@ sealed class Skin
                 {
                     if (load != _loads || State != SkinState.Loading) return;
                     var watch = System.Diagnostics.Stopwatch.StartNew();
-                    _meshes[p] = ToMesh(data, p);
+                    _meshes[p] = ToMesh(data, p, readable: borders.Contains(p));
                     _longestMesh = Math.Max(_longestMesh, watch.Elapsed.TotalMilliseconds);
                 }, failure =>
                 {
@@ -197,10 +207,18 @@ sealed class Skin
                     if (failure.Length > 0) _failure ??= new SkinFormatException("bad-mesh", $"{p}: {failure}");
                 }));
             }
-            foreach (var (path, channel, compress, bytes, packed) in c.Textures)
+            foreach (var (path, channel, compress, bytes, packed, shared) in c.Textures)
             {
-                var (p, ch, comp) = (path, channel, compress);
-                Action<Texture2D?, string> done = (texture, failure) => Decoded(load, p, ch, comp, texture, failure);
+                var (p, ch, comp, key) = (path, channel, compress, shared);
+                // Another loaded skin of the mod uploaded these bytes already: this one uses that texture.
+                if (key != null && SharedTextures.Use(key) is { } had)
+                {
+                    _textures[(Linear(ch) ? "L:" : "S:") + p] = had;
+                    _held[(Linear(ch) ? "L:" : "S:") + p] = key;
+                    _decoding--;
+                    continue;
+                }
+                Action<Texture2D?, string> done = (texture, failure) => Decoded(load, p, ch, comp, key, texture, failure);
                 _jobs.Add(packed != null
                     ? ForgeCore.Images.QueueRaw(packed.Data, Dds.HeaderSize, packed.Width, packed.Height, packed.Alpha ? TextureFormat.DXT5 : TextureFormat.DXT1, true, !packed.Srgb, done)
                     : ForgeCore.Images.Queue(bytes!, done, Linear(channel), mipChain: compress, normalMap: channel == TextureChannel.Normal && compress, compress: compress, maxSide: Dds.MaxSide));
@@ -251,7 +269,7 @@ sealed class Skin
         return null;
     }
 
-    void Decoded(int load, string path, TextureChannel channel, bool compress, Texture2D? texture, string failure)
+    void Decoded(int load, string path, TextureChannel channel, bool compress, string? shared, Texture2D? texture, string failure)
     {
         if (load != _loads || State != SkinState.Loading)
         {
@@ -261,7 +279,15 @@ sealed class Skin
         _decoding--;
         if (texture == null) { _failure ??= new SkinFormatException("bad-image", $"{path}: {failure}"); return; }
         texture.name = "ForgeSkin " + path;
-        _textures[(Linear(channel) ? "L:" : "S:") + path] = ForgeCore.Assets.Keep(texture);
+        var key = (Linear(channel) ? "L:" : "S:") + path;
+        texture = ForgeCore.Assets.Keep(texture);
+        if (shared != null)
+        {
+            // Two skins that loaded the same shared bytes at once keep the first upload.
+            texture = SharedTextures.Add(shared, texture);
+            _held[key] = shared;
+        }
+        _textures[key] = texture;
         if (compress && (texture.width % 4 != 0 || texture.height % 4 != 0))
             ForgeSkinPlugin.Warn($"{path}: {texture.width}x{texture.height} is not a multiple of 4, left uncompressed");
         ForgeSkinPlugin.Info($"{path} ({channel}): {texture.width}x{texture.height} {texture.format}");
@@ -275,10 +301,11 @@ sealed class Skin
     }
 
     // A .forgeskinmesh (SFM1) read on the worker, built by ForgeCore's one mesh entry.
-    static Mesh ToMesh(ForgeSkinMesh m, string name)
+    // `readable`: the CPU copy is kept (UploadMeshData(false)) for a mesh the plugin reads back.
+    static Mesh ToMesh(ForgeSkinMesh m, string name, bool readable = false)
     {
         var mesh = ForgeCore.Assets.Keep(MeshArrays.Build("ForgeSkin " + name, m.Positions, m.Normals, m.Uv0, m.Tangents, Array.ConvertAll(m.Indices, i => (int)i)));
-        mesh.UploadMeshData(true);
+        mesh.UploadMeshData(!readable);
         return mesh;
     }
 
@@ -307,7 +334,10 @@ sealed class Skin
         _loads++;
         _decoding = 0;
         _failure = null;
-        foreach (var t in _textures.Values) Object.Destroy(t);
+        foreach (var (key, t) in _textures)
+            if (_held.TryGetValue(key, out var shared)) SharedTextures.Release(shared);
+            else Object.Destroy(t);
+        _held.Clear();
         foreach (var m in _meshes.Values) Object.Destroy(m);
         _sounds?.Dispose();
         _models?.Dispose(); // the character model and every instance of it
@@ -320,6 +350,43 @@ sealed class Skin
         _cues.Clear();
         _sounds = null;
         State = SkinState.Unloaded;
+    }
+}
+
+// Textures of a mod's shared store (SkinPack.SharedKey): one upload for every loaded skin that names the same stored bytes, freed
+// with the last of them. Main thread.
+static class SharedTextures
+{
+    static readonly Dictionary<string, (Texture2D Texture, int Users)> Loaded = new();
+
+    public static Texture2D? Use(string key)
+    {
+        if (!Loaded.TryGetValue(key, out var t)) return null;
+        Loaded[key] = (t.Texture, t.Users + 1);
+        return t.Texture;
+    }
+
+    // `texture` just uploaded for `key`; the one already loaded wins (this one is destroyed).
+    public static Texture2D Add(string key, Texture2D texture)
+    {
+        if (Use(key) is { } had)
+        {
+            Object.Destroy(texture);
+            return had;
+        }
+        Loaded[key] = (texture, 1);
+        return texture;
+    }
+
+    public static void Release(string key)
+    {
+        if (!Loaded.TryGetValue(key, out var t)) return;
+        if (t.Users > 1) Loaded[key] = (t.Texture, t.Users - 1);
+        else
+        {
+            Loaded.Remove(key);
+            Object.Destroy(t.Texture);
+        }
     }
 }
 
@@ -350,7 +417,19 @@ static class Skins
     // The player's colours: skin id -> player colour id -> sRGB; kept for skins not loaded.
     static readonly Dictionary<string, Dictionary<string, float[]>> Colours = new();
     static string _choicesFile = "", _coloursFile = "";
-    static bool _picked;
+    static bool _picked, _pickedAll;
+    static readonly HashSet<string> PickedKeys = new();
+
+    // Set when Poll returns true: the targets whose skin or colours the player changed (only their local gear is put on again);
+    // null: every gear (a reload, skins on or off, a drawing setting, a rejected pack).
+    public static HashSet<string>? Changed { get; private set; }
+
+    static void Picked(string? key)
+    {
+        _picked = true;
+        if (key == null) _pickedAll = true;
+        else PickedKeys.Add(key);
+    }
 
     public static IReadOnlyDictionary<string, float[]>? ColoursOf(string skinId) => Colours.GetValueOrDefault(skinId);
     static int _colourVersion; // counts colour changes: a painted document is made once per change
@@ -401,7 +480,9 @@ static class Skins
         if (picks.Count == 0) Colours.Remove(skinId);
         _colourVersion++;
         Version++;
-        _picked = true;
+        _picked = true; // the picker and icons look again even when no target wears this skin
+        foreach (var (key, id) in Targets)
+            if (id == skinId) Picked(key);
         ForgeSkinPlugin.Info($"colour {skinId}/{colourId}: {(rgb == null ? "default" : string.Join(", ", rgb))}");
         _coloursDue = Time.unscaledTime + 0.5f;
     }
@@ -547,7 +628,14 @@ static class Skins
     public static bool Poll(float now)
     {
         if (_coloursDue >= 0 && now >= _coloursDue) SaveColours();
-        if (_picked) { _picked = false; return true; }
+        if (_picked)
+        {
+            Changed = _pickedAll ? null : new HashSet<string>(PickedKeys);
+            _picked = _pickedAll = false;
+            PickedKeys.Clear();
+            return true;
+        }
+        Changed = null;
         if (_scan != null)
         {
             if (!_scan.IsCompleted) return false;
@@ -669,11 +757,12 @@ static class Skins
         foreach (var (file, skin) in byFile) ByFile[file] = skin;
         foreach (var skin in read)
         {
-            ForgeSkinPlugin.Note($"found {Path.GetFileName(skin.File)}: id {skin.Doc.Id}, {skin.Doc.Materials.Count} materials, {skin.Doc.Attachments.Count} attachments, {skin.Doc.Sounds.Count} sounds, {skin.Inspect?.Motions.Count() ?? 0} inspect motions (loaded when first worn)");
+            ForgeSkinPlugin.Note($"found {Path.GetFileName(skin.File)}: id {skin.Doc.Id}, {skin.Doc.Materials.Count} materials, {skin.Doc.Attachments.Count} attachments, {skin.Doc.Sounds.Count} sounds (loaded when first worn)");
+            if (skin.HasInspect) ForgeSkinPlugin.Note($"{Path.GetFileName(skin.File)}: its {SkinPack.InspectName} is an older motion table and is not played; a pack's motions are {SkinPack.InspectFolder}/<id>.json");
+            Inspect.Learn(skin);
             // A pack for no gear (older editors made sight, magazine, light and ammo skins for every gear) is never worn.
             if (skin.Doc.Target.Key() == null)
                 ForgeSkinPlugin.Fail("skin-global-unsupported", $"{Path.GetFileName(skin.File)}: skin {skin.Doc.Id} names no gear (a skin for every gear); those are no longer supported, so it is not worn. Open it in the editor and make it a gun's skin");
-            Inspect.Learn(skin);
         }
         // Said again only when active.json's `global` changes, not at every reload.
         var listed = string.Join(", ", globals);
@@ -816,12 +905,12 @@ static class Skins
         if (Enabled == on) return;
         Enabled = on;
         Resolve();
-        _picked = true;
+        Picked(null);
         ForgeSkinPlugin.Info($"skins {(on ? "on" : "off")}");
     }
 
     // Live gear puts its skins on again on the next tick (a drawing setting changed).
-    public static void Reapply() => _picked = true;
+    public static void Reapply() => Picked(null);
 
     // The picker's choice ("" = vanilla): kept in ForgeSkin.choices.json and re-applied to live gear on the next tick,
     // the same way as a hot reload, without reading the packs again.
@@ -829,7 +918,7 @@ static class Skins
     {
         Choices[key] = id;
         Resolve();
-        _picked = true;
+        Picked(key);
         ForgeSkinPlugin.Info($"picked {key}: {(id == "" ? "vanilla" : id)}");
         Save(_choicesFile, Choices, "skin-choices-write-failed");
     }
@@ -905,7 +994,7 @@ static class Skins
             {
                 ByFile.Remove(skin.File);
                 Index();
-                _picked = true;
+                Picked(null);
             }
         }
     }

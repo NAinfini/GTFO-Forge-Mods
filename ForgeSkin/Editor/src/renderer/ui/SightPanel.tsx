@@ -86,11 +86,6 @@ export function SightPanel() {
             <Button fullWidth size="md" color="orange" variant={view.aiming ? 'outline' : 'filled'} leftSection={<IconEye size={18} />} onClick={() => sightView.set({ aiming: !view.aiming })}>
               {view.aiming ? t('sight.aimPreviewOff') : t('sight.aimPreview')}
             </Button>
-            {view.aiming && sight?.zoom == null && (
-              <Text size="xs" c="dimmed" mt={6}>
-                {t('sight.aimFallback')}
-              </Text>
-            )}
             <Group gap={6} grow mt={8}>
               <Button size="xs" variant="light" onClick={() => useStore.getState().select({ kind: 'part', id: point.part, sub: point.path })}>
                 {t('sight.selectAim')}

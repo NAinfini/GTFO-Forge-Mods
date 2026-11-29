@@ -23,7 +23,7 @@ export type { TitleBarOptions } from './window';
 export interface ShellOptions {
   dataDir: DataDirOptions;
   /** The background process; its `args` are given the data folder and the folders it was moved out of. */
-  backend: Omit<BackendOptions, 'args'> & { args: (data: { dataDir: string; formerDirs: string[] }) => string[] };
+  backend: Omit<BackendOptions, 'args' | 'edition'> & { args: (data: { dataDir: string; formerDirs: string[] }) => string[] };
   aiControl: AiControlOptions;
   /** Squirrel feed folder URL (RELEASES and .nupkg). */
   updateFeed: string;
@@ -62,7 +62,7 @@ export function createShell(options: ShellOptions) {
   };
 
   const backend = new Backend(
-    { ...options.backend, args: () => options.backend.args({ dataDir: data.dataDir(), formerDirs: data.formerDirs() }) },
+    { ...options.backend, edition, args: () => options.backend.args({ dataDir: data.dataDir(), formerDirs: data.formerDirs() }) },
     (event, payload) => send('backend:event', event, payload),
     (line) => send('backend:log', line),
     (code) => {
@@ -124,7 +124,12 @@ export function createShell(options: ShellOptions) {
     ipcMain.handle('shell:show', (_e, path: string) => electronShell.showItemInFolder(path));
     registerWindowControls();
   }
-  const { check: checkUpdate, wire: wireUpdater } = registerUpdater({ feed: options.updateFeed, edition, send: sendToWindows, log: (m) => log('update', m) });
+  const {
+    check: checkUpdate,
+    download: downloadUpdate,
+    install: installUpdate,
+    wire: wireUpdater,
+  } = registerUpdater({ feed: options.updateFeed, edition, send: sendToWindows, log: (m) => log('update', m) });
 
   app.on('before-quit', () => {
     quitting = true;
@@ -141,6 +146,9 @@ export function createShell(options: ShellOptions) {
     aiControlPort,
     /** The update check of the page's `checkUpdate`, from the main process (the app's start-up check). */
     checkUpdate,
+    /** The page's `downloadUpdate` / `restartToUpdate` from the main process; the promises give the downloaded version / reject with the failure (already logged). */
+    downloadUpdate,
+    installUpdate,
     send,
     /** A call to the background process from the main process (the renderer uses `call` of the preload bridge). */
     call: (method: string, params?: unknown) => backend.call(method, params),

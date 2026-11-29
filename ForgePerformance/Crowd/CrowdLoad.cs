@@ -112,8 +112,10 @@ internal sealed class CrowdLoad
         Frame = frame;
         if (now < _nextSlowTick) return;
         _nextSlowTick = now + SlowTickSeconds;
+        var started = Probe.Begin();
         try { SlowTick(); }
         catch (Exception error) { _error("type=load_shedding_error\titem=crowd\treason=" + error.GetType().Name + ": " + error.Message); }
+        Probe.End(ProbePoint.OwnCrowdTick, started);
     }
 
     // Developer measurement of how enemies chase (PerformanceControl.Chase / ChaseState): after the player teleports away, the
@@ -180,6 +182,7 @@ internal sealed class CrowdLoad
 
     private void SetSkins(Entry entry, bool far)
     {
+        Probe.Count(ProbePoint.OwnSkinFlip);
         for (var i = 0; i < entry.Skins.Length; i++)
         {
             var skin = entry.Skins[i];

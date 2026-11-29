@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.5
+
+This version is not compatible with older ForgeSkin and ForgeReplay; update them with it.
+
+- Fixed: the gear picker's slot bar scrolls by slot when the slots do not fit: they no longer run below the APPAREL button; arrows above and below the bar, the mouse wheel and the gamepad cursor scroll it, and the chosen slot scrolls into view. More than about 25 slots used to draw outside the panel.
+- Fixed: a character model (ForgeSkin) with fingers thinner than the game's hands closes them part of the way onto the gun it holds, in first and third person and in weapon inspects, so the gap is smaller; thicker fingers open a little instead of sinking in. The game's own hands are unchanged.
+- Fixed: the stowed weapons and items of another player wearing a character model (ForgeSkin) follow the model instead of hanging in the air where the hidden original body is, also for bots and your own third-person body.
+- Changed: the number of animation clips playing at the same time on one body is no longer limited to 4; a joint track is added as needed.
+- Added: `FingerBend.ByJoints` takes the four fingers' sideways turn at the knuckle (`splay`, index to pinky, -1 toward the little finger to 1 toward the thumb, 30 degrees each way); `FingerBend.Splay(finger)` reads it. `ClipFingers.Read` gives the shape by joint that a hand's finger turns are.
+- Fixed: `FingerBend.Spread` and `Oppose` turned the right hand's thumb the opposite way to the left's (behind the palm instead of in front of it); the two hands now mirror each other.
+- Added: `ArmDrive` drives one arm joint by joint (upper arm, forearm, wrist and every finger joint turned or moved on its own, with a weight and a size per joint) through the game's own arm IK, and `GameHooks.FirstPersonRender` brackets the main first-person camera's culling. `FirstPersonWear` reads the five fingertips of a worn character model's baked hand; `ClipFingers.BendAxis`, `Bent` and `Fist` and `JointPlayer.WeighJoints` and `Base` are public.
+- Changed: less work every frame: enemy puppets no longer re-read the enemy's AI, animator, damage and transform each frame, and the player action watch reads only the player's agent and slot.
+
 ## 1.0.4
 
 - Added: diagnostic measurement for every Forge package: `HookCounters`, `DiagnosticCpuBudget`, `DropTimingMetrics`, `GenerationAttempt` and `GameFloor.Components`, moved here from Forge Engine so Forge Development can measure any level without it.

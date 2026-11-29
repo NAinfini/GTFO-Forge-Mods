@@ -4,10 +4,10 @@
 import { PerspectiveCamera } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
-import { DoubleSide, EdgesGeometry, LineBasicMaterial, LineSegments, Mesh, PlaneGeometry, type Material, type Object3D, type PerspectiveCamera as Camera } from 'three';
+import { DoubleSide, EdgesGeometry, LineBasicMaterial, LineSegments, Mesh, PlaneGeometry, Vector3, type Material, type Object3D, type PerspectiveCamera as Camera } from 'three';
 import { unityToThree } from '../space';
-import { useStore } from '../store';
-import { addPane, AIM_FALLBACK_FOV, aimPoint, editSight, LENS, lensRefs, lensStyles, sightView, useLensStyle, useSights, useSightView } from '../sight';
+import { useItem, useStore } from '../store';
+import { addPane, aimPoint, editSight, LENS, lensRefs, lensStyles, sightView, useLensStyle, useSights, useSightView } from '../sight';
 import { wholeGunOf } from '../gunSwap';
 import { showTab } from '../ui/InspectorTabs';
 import { ATTACHMENT_EVENT, hitsAt, ownMeshes, partTarget, pickAt, useSceneVersion, viewRefs } from './refs';
@@ -131,25 +131,39 @@ export function SightLens({ tools }: { tools: boolean }) {
   return null;
 }
 
-/** 开镜预览: while on, the 3D view looks from the aim point down its own forward (the game lines the camera up with it) at the
- *  zoom's world field of view, or a stand-in when no zoom is chosen. */
+const eye = new Vector3();
+const ahead = new Vector3();
+
+/** 开镜预览: while on, the 3D view is the game's item camera while aiming (ItemEquippable.GetItemPosZoom, FPIS_Aim): in the gear's
+ *  frame the eye is centred on the bore at the aim point's height, the gun's own distance behind its origin (CatalogItem.aim.z,
+ *  three.js +z is the stock side), looking down the bore, at the item camera's aim field of view (the chosen zoom's gear view, else
+ *  the gun's own). Aim sway, recoil and the aim transition are not modelled. */
 export function AimCamera() {
   const view = useSightView();
   const zoom = useStore((s) => s.doc.sight?.zoom ?? null);
   const point = useStore((s) => aimPoint(s.preview));
+  const aim = useItem()?.aim ?? null;
   const list = useSights();
-  const fov = list?.find((s) => s.id === zoom)?.world || AIM_FALLBACK_FOV;
+  const fov = list?.find((s) => s.id === zoom)?.gear || aim?.fov;
   const cam = useRef<Camera>(null);
   useFrame(() => {
     const node = point && partTarget(point.part, point.path);
-    if (!view.aiming || !node || !cam.current) return;
+    const root = viewRefs.root;
+    if (!view.aiming || !node || !root || !aim || !cam.current) return;
+    root.updateWorldMatrix(true, false);
     node.updateWorldMatrix(true, false);
-    node.matrixWorld.decompose(cam.current.position, cam.current.quaternion, cam.current.scale);
-    cam.current.scale.set(1, 1, 1);
+    const height = root.worldToLocal(node.getWorldPosition(eye)).y;
+    eye.set(0, height, aim.z).applyMatrix4(root.matrixWorld);
+    ahead.set(0, height, aim.z - 1).applyMatrix4(root.matrixWorld);
+    cam.current.up.set(0, 1, 0).transformDirection(root.matrixWorld);
+    cam.current.position.copy(eye);
+    cam.current.lookAt(ahead);
   });
-  // Leaving the preview when there is nothing to look through.
+  // Leaving the preview when there is nothing to look through, or no aim view in the game data to look from.
   useEffect(() => {
-    if (view.aiming && !point) sightView.set({ aiming: false });
-  }, [view.aiming, point]);
-  return view.aiming && point ? <PerspectiveCamera ref={cam} makeDefault fov={fov} near={0.002} far={50} /> : null;
+    if (!view.aiming || (point && aim)) return;
+    if (point) useStore.getState().log('aim preview: the open item has no aim view in the game data (catalog aim)');
+    sightView.set({ aiming: false });
+  }, [view.aiming, point, aim]);
+  return view.aiming && point && aim ? <PerspectiveCamera ref={cam} makeDefault fov={fov} near={0.002} far={50} /> : null;
 }

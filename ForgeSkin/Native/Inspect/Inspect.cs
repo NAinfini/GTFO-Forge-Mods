@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using BepInEx;
 using ForgeCore;
 using ForgeSkin.Format;
@@ -12,28 +11,25 @@ using NVector3 = System.Numerics.Vector3;
 
 namespace ForgeSkin.Plugin;
 
-// Weapon inspect (PLAN §4.14). The inspect key plays one of the held gun's authored motions in the local player's first-person hands
-// (Core/InspectMotion: the motion table, inspect-motions.json embedded here, entries replaced by BepInEx/config/ForgeSkin.inspect.json).
-// A gun the table names by its offline gear id plays one of its own motions at random, never the one it played last; any other gun one
-// picked from its measured length, said once in the log. A motion whose parts this gun lacks or does not show (InspectParts: a skin hid
-// the node, a mounted model replaced the gun) is left out for this gun, said once. When the look starts, the gun's drawn bounds (in its own space), the item camera, both hands' IK targets and both
-// arms' bones are measured and the motion is solved for them (InspectLook: the grip hand's place and elbow swivel per key, the wrist
-// kept within its limits, the off hand's places on the gun taken from the bounds, every frame measured against the frame rules); a rule a
-// look breaks in these hands is a finding for the developer log (warn, once per gun and motion), never a reason not to play it: which
-// motions are good is the owner's call. Each frame, before the first-person holder's
-// LateUpdate puts the arms' IK targets on the grips (GameHooks.FirstPersonHolderLateUpdate), the gun is put where the motion has it
-// between its keys (the game's pose for a rest key), so the grip hand follows it; after the holder, the off hand's IK target is moved off
-// its grip where the motion says. The holder's Update writes the gun's pose and the LateUpdate the targets again every frame, so nothing
-// builds up. Every player's motion goes to the others as a per-player state on ForgeSkin's Net channel (the motion's number); each body
-// plays that motion's named clip "ForgeSkin/inspect/<id>" on its right hand (third person shows the wrist turning; its off hand stays on
-// the gun), which ForgeCore's joint player reports to Recording, so a replay shows it. No input is held back; what the player does (fire,
-// aim, reload, melee, use, sprint, a hit, a menu) puts the gun back within FadeOut. Nothing here reads a skin; no gun is a branch here.
-// A melee weapon at rest (its swing state idle) is inspected the same way: its length is its own Y where a gun's is its Z, so its rig
-// is turned (InspectRig.LengthAsY) and the look is solved and posed with the length as Z. Anything else in the hands (a tool, a pack,
-// another mod's item) and a gun or melee weapon that can play none of its own motions plays the table's default (InspectTable.Default:
-// turned to one side and the other from the hold the game has it in), by what it is, with no list of items; a table without one
-// leaves the key without a look, said in the log.
-static class Inspect
+// Weapon inspect (PLAN §4.14). The inspect key plays one of the held item's motions in the local player's first-person hands
+// (Core/InspectClip: one file per motion, Core/inspect/<id>.json, and the table of which gun is of which kind,
+// Core/inspect-table.json, all embedded here). A gun or melee weapon plays one of the motions that name it or its kind, at random,
+// never the one it played last; one the table does not name plays nothing, said once. Anything else in the hands (a tool, a pack)
+// is of kind "item". A motion whose parts this gun lacks or does not show (InspectParts: a skin hid the node, a mounted model
+// replaced the gun) is left out for this gun, said once; there is no other motion in its place.
+// Nothing is solved, fitted or corrected here: a motion's keys say where the gun, both wrists, every finger joint and every part
+// are, and playing is reading between them (InspectClip.GunAt, Pose, Fingers). Each frame, before the first-person holder's
+// LateUpdate puts the arms' IK targets on the grips (GameHooks.FirstPersonHolderLateUpdate), the gun is put where the motion has
+// it, from the hold the holder's Update gave it this frame; after the holder, both hands' IK targets and elbow goals are put where
+// the motion has them (the game's own IK reaches them), and the gun's parts where it has them. A hand the motion has no track for
+// stays where the game holds it on the gun. The holder writes the gun's pose and the targets again every frame, so nothing builds
+// up. While a motion plays the item camera is widened to the view the motion was traced in. Every player's motion goes to the
+// others as a per-player state on ForgeSkin's Net channel (the motion's number); each body plays that motion's named clip
+// "ForgeSkin/inspect/<id>" on its right hand (third person shows the wrist turning; its off hand stays on the gun), which
+// ForgeCore's joint player reports to Recording, so a replay shows it. No input is held back; what the player does (fire, aim,
+// reload, melee, use, sprint, a hit, a menu) puts the gun back within FadeOut. Inspect never plays the game's reload and never
+// touches ammunition. Nothing here reads a skin; no gun is a branch here.
+static partial class Inspect
 {
     const string ClipPrefix = ForgeSkinPlugin.Guid + "/inspect/";
     const float HandYaw = 0.5f;                      // the share of the motion's turn the third-person wrist bends
@@ -42,48 +38,67 @@ static class Inspect
     struct State { public uint Motion; }
 
     // A player's body playing a motion: its joints, the clip's track and (a teammate's) the motion's sounds on their gun, the next one due.
-    sealed class Body { public IntPtr Agent; public JointPlayer? Joints; public JointTrack Track; public InspectSounds.Sound[] Sounds = []; public int Next; public float Start; public GameObject? Gun; }
+    sealed class Body { public float Pace = 1f; public IntPtr Agent; public JointPlayer? Joints; public JointTrack Track; public InspectSounds.Sound[] Sounds = []; public int Next; public float Start; public GameObject? Gun; }
 
     static KeyAction? _key;
     static PlayerStateSlot<State>? _slot;
-    static readonly InspectTable Table = new();
-    static readonly Dictionary<uint, InspectMotion> Motions = new();      // every motion by its number, the table's and the packs'
-    static readonly Dictionary<(uint, float), JointClip> Clips = new();   // third-person clips by motion number and how slow they play
+    static readonly InspectSet Set = new();
+    static readonly Dictionary<(uint, float), JointClip> Clips = new();   // third-person clips by motion number and pace
+    static readonly Dictionary<string, string> Owners = new();   // a pack's motion id: the pack file it came from
+    static float _pace = 1f;   // the playing motion's pace (InspectSet.Pace of the gun's kind)
     static readonly Dictionary<uint, uint> Last = new();     // per gun: the number of the motion it played last
     static readonly System.Random Chance = new();
-    static InspectParts? _parts;                              // the parts the playing look moves
-    static readonly HashSet<uint> Told = new();               // gun ids whose fallback, and motion numbers missing here, were logged
-    static readonly HashSet<ulong> Found = new();             // gun id << 32 | motion number: rule findings already logged
-    static readonly HashSet<ulong> Cannot = new();            // gun id << 32 | motion number: solved unplayable here (InspectLook.Unplayable)
+    static InspectParts? _parts;                              // the parts the playing motion moves
+    static readonly HashSet<uint> Told = new();               // what was already said in the log
     static readonly JointMask Hand = new JointMask().Add(BodyPart.RightHand);
     static readonly Dictionary<ulong, Body> Bodies = new();
 
-    // The look playing on this machine's first-person gun; null: none.
-    static InspectLook? _look;
+    // The motion playing on this machine's first-person gun (null: none), what it needs of that gun and this frame's poses.
+    static InspectClip? _clip;
+    static InspectBind _bind = new();
+    static readonly InspectFrame _frame = new();
     static Transform? _item, _view, _offTarget, _gripTarget;
     static Camera? _camera;
     static IntPtr _gun, _damage;
-    static float _began, _stopped = -1f, _restView;
-    static InspectSounds.Sound[] _sounds = [];   // the playing look's sounds, and the next one due
+    static float _began, _stopped = -1f;
+    static (NVector3 At, NQuaternion Turn)? _lastLive;
+    static (InspectClip Clip, IntPtr From, float Since, NVector3 Offset, NQuaternion Turn)? _switchReturn;
+    static (Transform Item, Vector3 At, Quaternion Turn, Vector3 PosedAt, Quaternion PosedTurn)? _switchPose;
+    static InspectSounds.Sound[] _sounds = [];   // the playing motion's sounds, and the next one due
     static int _nextSound;
     static GameObject? _gunObject;
-    // This frame's: time into the motion, its weight, the view's rotation and the gun's pose in view space (set before the holder's
-    // LateUpdate, read after it).
+    // This frame's: time into the motion, its weight (1 until the player stops it, then down to none over FadeOut), the view's
+    // rotation and the gun's pose in view space (set before the holder's LateUpdate, read after it).
     static float _time, _weight;
     static NQuaternion _viewTurn, _gunTurn;
     static NVector3 _gunAt;
-    static NQuaternion _itemTurn = NQuaternion.Identity;   // the look's space to the item's own (a melee weapon's length is its Y)
-    // Each arm's IK while a look plays: bent toward a goal at the solve's elbow (swung out or tucked in), with the game's own bend
-    // setting kept to put back.
+    static bool _posePending;
+    static int _posedFrame = -1;
+    static Animator? _meleeAnimator;
+    static Transform? _meleeReference;
+    static float _meleeSpeed;
+    static Vector3 _meleeAt;
+    static Quaternion _meleeTurn;
+    static (NVector3 At, NQuaternion Turn)? _steadyHold;
+    static InspectLive? _stockGrips;
+    static InspectIdleHand? _idleOff;
+    static PlayerFPSBody? _displayBody;
+    static NQuaternion _lastCameraTurn;
+    static float _moveSway;
+    // Each arm's IK while a motion poses that hand: bent toward a goal at the motion's elbow, with the game's own bend setting kept
+    // to put back.
     sealed class Bend
     {
-        public RootMotion.FinalIK.IKSolverLimb? Solver;
-        public RootMotion.FinalIK.IKSolverLimb.BendModifier Was;
-        public Transform? GoalWas, Elbow;
-        public float WeightWas;
-        // The hand's bone and its size as the game had it (a key's scale draws the hand smaller, InspectLook.OffScale).
-        public Transform? Hand;
-        public Vector3 HandScale = Vector3.one;
+        public RootMotion.FinalIK.IKSolverLimb? Solver, Limb;
+        public RootMotion.FinalIK.IKSolver.UpdateDelegate? BeforeSolve;
+        public NVector3 ForeNormalInUpper;
+        public int ForeFrame = -1;
+        public RootMotion.FinalIK.IKSolverLimb.BendModifier Modifier;
+        public Transform? Target, NativeTarget, Goal, NativeGoal;
+        public float BendWeight, PositionWeight, RotationWeight, MaintainRotationWeight;
+        public (Vector3 At, Quaternion Turn, Vector3 WrittenAt, Quaternion WrittenTurn)? Write;
+        public Transform? Upper, Fore, Hand;
+        public InspectArm.Rig Rig;
     }
     static readonly Bend _gripBend = new(), _offBend = new();
 
@@ -91,17 +106,30 @@ static class Inspect
     {
         try
         {
-            using (var s = typeof(Inspect).Assembly.GetManifestResourceStream("ForgeSkin.inspect-motions.json")!)
-            using (var r = new StreamReader(s)) Table.Add(r.ReadToEnd());
-            var own = Path.Combine(Paths.ConfigPath, "ForgeSkin.inspect.json");
-            if (File.Exists(own))
-                try { Table.Add(File.ReadAllText(own)); ForgeSkinPlugin.Info($"inspect motions from {own}"); }
-                catch (Exception e) when (e is FormatException or IOException or System.Text.Json.JsonException or InvalidOperationException or KeyNotFoundException)
-                { ForgeSkinPlugin.Fail("skin-inspect-failed", $"{own} is not used: {e.Message}"); }
-            foreach (var motion in Table.Motions) Know(motion);
+            var assembly = typeof(Inspect).Assembly;
+            string Text(string name) { using var r = new StreamReader(assembly.GetManifestResourceStream(name)!); return r.ReadToEnd(); }
+            Set.Failed = message => ForgeSkinPlugin.Fail("skin-inspect-failed", message);
+            Set.ReadTable(Text("ForgeSkin.inspect-table.json"));
+            const string prefix = "ForgeSkin.inspect/";
+            // Only the start of each motion file is read here; a gun's motions are read when it is in the hands (Equip).
+            foreach (var name in assembly.GetManifestResourceNames().Where(n => n.StartsWith(prefix, StringComparison.Ordinal)).OrderBy(n => n, StringComparer.Ordinal))
+                try
+                {
+                    using var r = new StreamReader(assembly.GetManifestResourceStream(name)!);
+                    var head = new char[2048];
+                    Set.AddLazy(Path.GetFileNameWithoutExtension(name[prefix.Length..]), new string(head, 0, r.ReadBlock(head, 0, head.Length)), () => Text(name));
+                }
+                catch (FormatException e) { ForgeSkinPlugin.Fail("skin-inspect-failed", $"{e.Message}; that motion is not played"); }
+            var overrides = Path.Combine(BepInEx.Paths.ConfigPath, "ForgeSkin.inspect.json");
+            if (File.Exists(overrides))
+                try { ForgeSkinPlugin.Note($"inspect: {Path.GetFileName(overrides)}: {(Set.Override(File.ReadAllText(overrides)) is { Length: > 0 } said ? said : "nothing")}"); }
+                catch (FormatException e) { ForgeSkinPlugin.Fail("skin-inspect-failed", $"{overrides} is not read ({e.Message}); the built-in settings stand"); }
             _key = UIKit.Mod(ForgeSkinPlugin.Guid).AddKeyAction("Inspect", "keys.inspect", "keys.group", "I", KeyMode.Press, "on-foot");
+            // A weapon skin's grip is the base pose of the inspect fingers. Register it first.
+            FingerPose.Hook();
             GameHooks.FirstPersonHolderLateUpdate.Before(Pose);
-            GameHooks.FirstPersonHolderLateUpdate.After(static (_, _) => PoseOffHand());
+            GameHooks.FirstPersonHolderLateUpdate.After(PoseHands);
+            GameHooks.FirstPersonRender.Around(BeforeRender, AfterRender);
             GameHooks.PlayerReceived.After(static (call, _) => { if (_item != null && call.Receiver.Pointer == _damage) Stop(); });
             GameHooks.ItemUnwielded.After(static (item, _) => Unwielded(item.Pointer));
             GameHooks.BulletWeaponUnwielded.After(static (item, _) => Unwielded(item.Pointer));
@@ -114,152 +142,151 @@ static class Inspect
         _slot.Changed += Seen;
     }
 
-    // An item left the hands (the game's unwield, and UnwieldHook for the kinds with their own): its look is cut.
-    internal static void Unwielded(IntPtr item) { if (item == _gun) Stop(cut: true); }
+    // A skin pack was found: its own motions (inspect/<id>.json) join the plugin's, read and refused exactly as the plugin's own are.
+    // An id another pack or the plugin already has is not replaced; the pack's own re-read replaces its own.
+    internal static void Learn(Skin skin)
+    {
+        foreach (var (id, json) in skin.Motions)
+        {
+            if (Set.Has(id) && (!Owners.TryGetValue(id, out var owner) || owner != skin.File))
+            {
+                ForgeSkinPlugin.Fail("skin-inspect-failed", $"{Path.GetFileName(skin.File)}: inspect motion {id} is not played: that id is {(owner != null ? Path.GetFileName(owner) + "'s" : "one of the plugin's own")}");
+                continue;
+            }
+            try { Set.Add(id, json); Owners[id] = skin.File; }
+            catch (FormatException e) { ForgeSkinPlugin.Fail("skin-inspect-failed", $"{Path.GetFileName(skin.File)}: {e.Message}; that motion is not played"); }
+        }
+    }
+
+    // An item left the hands (the game's unwield, and UnwieldHook for the kinds with their own): its motion is cut.
+    internal static void Unwielded(IntPtr item)
+    {
+        if (item != _gun) return;
+        if (_clip is { Repeat: not null } loop && _lastLive is { } live)
+            _switchReturn = (loop, _gun, Frame.GameTime, _gunAt - live.At, NQuaternion.Normalize(_gunTurn * NQuaternion.Inverse(live.Turn)));
+        Stop(cut: true);
+    }
 
     static bool Melee(ItemEquippable item) => item.TryCast<MeleeWeaponFirstPerson>() != null || item.TryCast<MeleeWeaponThirdPerson>() != null;
 
-    // Neither a gun nor a melee weapon: whatever else a player holds plays the table's default look.
+    // Neither a gun nor a melee weapon: of kind "item".
     static bool Plain(ItemEquippable item) => !Melee(item) && item.TryCast<BulletWeapon>() == null;
 
-    // A pack read (Skins.Apply, main thread): its own motions get their third-person clips, so a teammate or a replay that names one
-    // finds it; a kind it adds to that the table does not have is said once, since no gun would ever play it.
-    public static void Learn(Skin skin)
-    {
-        if (skin.Inspect is not { } pack) return;
-        foreach (var motion in pack.Motions) Know(motion);
-        if (pack.Kinds.Except(Table.Kinds).ToList() is { Count: > 0 } unknown)
-            ForgeSkinPlugin.Note($"inspect: {Path.GetFileName(skin.File)} adds motions to kinds the table does not have ({string.Join(", ", unknown)}); no gun plays them");
-    }
+    // The kind of an item in a player's hands; null: a gun or melee weapon the table does not name.
+    static string? Kind(ItemEquippable item, uint gear) => Plain(item) ? InspectSet.Item : Set.Kind(gear);
 
-    // A motion is known by its number, and its third-person clip is made at every pace the table's kinds play at, so a teammate or a
-    // replay that names one finds it.
-    static void Know(InspectMotion motion)
-    {
-        Motions[motion.Number] = motion;
-        foreach (var slow in Table.Slows.Append(1f).Distinct()) Clip(motion, slow);
-    }
+    static uint Gear(ItemEquippable item) => item.GearPartHolder != null && item.GearPartHolder.GearIDRange is { } range ? SkinnedGear.GearIdOf(range) : 0u;
 
-    // A motion's third-person clip at a pace (`slow` times slower, as the kind of gun it plays on has it; named "<id>@<slow>" when not 1):
-    // the right wrist rolls about the forearm with the motion's roll (within the wrist's twist) and bends with a share of its turn. Only the
-    // hand is masked, so the rest of the arm keeps the game's pose and the off hand stays on the gun. Third person shows the authored
-    // intent only: the follow, the hand on the gun's parts, a toss and a twirl are solved for first-person arms and are not sent.
-    static JointClip Clip(InspectMotion motion, float slow)
+    // A motion's third-person clip, so a teammate or a replay that names the motion finds it: the right wrist rolls about the
+    // forearm with the motion's roll and bends with a share of its turn. Only the hand is masked, so the
+    // rest of the arm keeps the game's pose and the off hand stays on the gun. Third person shows the gun's turn only: the hands on
+    // the gun's parts and the fingers are first-person and are not sent.
+    static JointClip Clip(InspectClip motion, float pace)
     {
-        if (Clips.TryGetValue((motion.Number, slow), out var known)) return known;
+        if (Clips.TryGetValue((motion.Number, pace), out var known)) return known;
         const float rate = 1f / 30f;
         const int joints = ClipRig.BodyCount;
-        int frames = (int)MathF.Ceiling(motion.Seconds * slow / rate) + 1, hand = JointMask.Joints(BodyPart.RightHand)[0];
+        int frames = (int)MathF.Ceiling(motion.Seconds / rate) + 1, hand = JointMask.Joints(BodyPart.RightHand)[0];
         var turns = new NQuaternion[frames * joints];
         Array.Fill(turns, NQuaternion.Identity);
         var forearm = ClipRig.RestDirection(JointMask.Joints(BodyPart.RightForearm)[0], hand);
         for (var f = 0; f < frames; f++)
         {
-            motion.Intent(f * rate / slow, out var turn, out var roll);
-            roll = -Math.Clamp(roll, -InspectArm.Twist, InspectArm.Twist); // the same turn the first-person solve gives a roll
+            motion.Intent(MathF.Min(f * rate, motion.Seconds), out var turn, out var roll);
+            roll = -roll;
             turns[f * joints + hand] = NQuaternion.CreateFromAxisAngle(forearm, roll * MathF.PI / 180f) * NQuaternion.CreateFromAxisAngle(NVector3.UnitY, turn * HandYaw * MathF.PI / 180f);
         }
-        var name = ClipPrefix + motion.Id + (slow == 1f ? "" : "@" + slow.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
-        return Clips[(motion.Number, slow)] = JointClip.FromTurns(rate, joints, turns, new NVector3[frames], name);
+        return Clips[(motion.Number, pace)] = JointClip.FromTurns(rate / pace, joints, turns, new NVector3[frames], ClipPrefix + motion.Id);
     }
 
     // Main-thread tick (ForgeSkinPlugin.Update): the key, and what puts a motion back.
     public static void Tick()
     {
+        CaptureTick();
         if (_key == null) return;
+        if (GunMount.HeldItem != _equipped) Equip();
         // Teammates' sounds, each once as its time passes (a body that joined late starts past the ones already gone).
         foreach (var body in Bodies.Values)
-            for (var elapsed = Frame.GameTime - body.Start; body.Next < body.Sounds.Length && body.Sounds[body.Next].Time <= elapsed; body.Next++)
+            for (var elapsed = (Frame.GameTime - body.Start) * body.Pace; body.Next < body.Sounds.Length && body.Sounds[body.Next].Time <= elapsed; body.Next++)
                 InspectSounds.Play(body.Sounds[body.Next], body.Gun);
-        if (_press != null) { if (_press.Solve.IsCompleted) Begin(); return; }
         if (_item == null)
         {
+            if (_switchReturn is { } returning)
+            {
+                if (Frame.GameTime - returning.Since < returning.Clip.InterruptSeconds) return;
+                _switchReturn = null;
+                RestoreSwitchPose();
+            }
             // A press the gun was not ready for (the game still busy with it, a move not yet over) waits PressWait seconds for it; one
             // that never found it ready is logged with what stood in the way, so the key is never swallowed unseen.
             if (_key.Pressed) { _wanted = Frame.GameTime; _why = null; }
-            if (_wanted < 0f) { Prepare(); return; }
+            if (_wanted < 0f) return;
             Begin();
-            if (_press != null) _wanted = -1f;
-            else if (Frame.GameTime - _wanted > PressWait) { ForgeSkinPlugin.Note($"inspect: the key was pressed and no look started: {_why ?? "no reason found (the look failed to measure)"}; {Hands()}"); _wanted = -1f; }
+            if (_clip != null) _wanted = -1f;
+            else if (Frame.GameTime - _wanted > PressWait) { ForgeSkinPlugin.Note($"inspect: the key was pressed and no motion started: {_why ?? "no reason found"}; {Hands()}"); _wanted = -1f; }
             return;
         }
         // Fading back: the holder's step clears it; a holder that stopped stepping (the view left the first person) leaves it here.
-        if (_stopped >= 0f) { if (Frame.GameTime - _stopped > InspectMotion.FadeOut) Clear(); return; }
+        if (_stopped >= 0f) { if (Frame.GameTime - _stopped >= _clip!.InterruptSeconds) Clear(); return; }
         var local = Players.Local;
-        if (local == null || local.WasCollected || (_hold < 0f && Frame.GameTime - _began >= _look!.Seconds)) { Stop(cut: true); return; }
-        // Any item plays a look, and only some kinds' unwield is heard (Unwielded): a look whose item is no longer the one the holder's
-        // last step had in the hands is cut (ForgeCore GunMount.HeldItem, which the mounts read every frame: no second read here).
-        if (GunMount.HeldItem != _gun) { Stop(cut: true); return; }
+        if (local == null || local.WasCollected || (_hold < 0f && _clip!.Repeat == null && (Frame.GameTime - _began) * _pace >= _clip!.Seconds)) { Stop(cut: true); return; }
+        // Any item plays a motion, and only some kinds' unwield is heard (Unwielded): a motion whose item is no longer the one the
+        // holder's last step had in the hands is cut (ForgeCore GunMount.HeldItem, which the mounts read every frame: no second read here).
+        if (GunMount.HeldItem != _gun) { Unwielded(_gun); return; }
         if (Players.Motion(local) is not (PlayerMotion.Stand or PlayerMotion.Crouch or PlayerMotion.StandStill) || UIKit.GameScreenOpen
             || InputLease.Down(InputAction.Fire) || InputLease.Down(InputAction.Aim) || InputLease.Down(InputAction.Reload)
             || InputLease.Down(InputAction.Melee) || InputLease.Down(InputAction.Use)) Stop();
     }
 
-    // A press of the key: a gun in the hands at rest (not aiming, sprinting, reloading or in the game's equip sequence) plays its next
-    // motion, solved for this gun, camera and pair of arms. A press during a motion is ignored, so a motion never jumps.
-    static void Begin()
+    // The item in the local hands changed (ForgeCore's GunMount.HeldItem: a gun, a melee weapon or a tool): its motions are read now,
+    // not at the first press, and those of the item before are let go.
+    static IntPtr _equipped;
+
+    static void Equip()
     {
-        if (_press != null) { Start(); return; } // the press's solve is done
-        var pressed = Stopwatch.GetTimestamp();
-        if (Setup() is not { } setup) return;
-        var (item, gear, pool, rig) = (setup.Item, setup.Gear, setup.Pool, setup.Rig);
-        Last.TryGetValue(gear, out var last);
-        // A motion whose hand must clasp a part (a charging handle worked between the thumb and the fingers) plays only its look solved
-        // ahead on this gun: the plain look would work the part with the hand off it. Until that is solved it is left out of the pick.
-        static bool Clasps(InspectMotion m) => m.Hand.Any(h => h.Clasp);
-        var unclasped = pool.Where(m => !Clasps(m)).ToList();
-        var ready = pool.Where(m => !Clasps(m) || Ahead.TryGetValue((item.Pointer, m.Number), out var r) && r.Solve.IsCompleted).ToList();
-        if (ready.Count < pool.Count && Told.Add(Fnv.Hash32("unsolved/" + item.Pointer)))
-            ForgeSkinPlugin.Note($"inspect {item.name} (gear {gear}): {string.Join(", ", pool.Except(ready).Select(m => m.Id))} wait for their clasped looks to be solved at rest; another motion plays");
-        var motion = InspectTable.Pick(ready.Count > 0 ? ready : pool, last, Chance);
-        if (_holdMotion != null)
-        {
-            motion = Motions.Values.First(m => m.Id == _holdMotion);
-            if (InspectParts.Missing(motion, setup.Parts, setup.Names) is { } lacks) { _why = $"{motion.Id} cannot play on {item.name}: {lacks}"; _holdMotion = null; return; }
-            _holdMotion = null;
-        }
-        Last[gear] = motion.Number;
-        var (moved, solvedRig, itemTurn) = Bind(setup, motion);
-        var measured = (Stopwatch.GetTimestamp() - pressed) * 1000.0 / Stopwatch.Frequency;
-        // The look solved ahead for this gun at rest (Prepare), where the gun, the camera, the arms and the hold are as they were then
-        // (Unlike); else the plain look (no clasp: InspectLook.Plain, as quick as the looks before clasps) is solved off the main thread on
-        // what was just measured and starts on the tick it is done, and the clasped look is solved again at rest for the next press.
-        var unlike = Ahead.TryGetValue((item.Pointer, motion.Number), out var solved) ? Unlike(solved.Rig, solvedRig, solved.Meshes, setup.Meshes) : null;
-        var ahead = solved != null && unlike == null;
-        if (unlike != null) Forget(item.Pointer, $"{unlike} changed since its looks were solved");
-        var done = ahead && solved!.Solve.IsCompleted;
-        // (A clasp motion with no look solved ahead that holds, as Hold may ask for: another motion plays, or none where it has no other.)
-        if (!done && Clasps(motion))
-        {
-            moved.Restore();
-            if (unclasped.Count == 0)
-            {
-                _why = $"{motion.Id} on {item.name} waits for its clasped look to be solved at rest";
-                ForgeSkinPlugin.Note($"inspect {item.name} (gear {gear}): {_why}; no look is played this time");
-                return;
-            }
-            ForgeSkinPlugin.Note($"inspect {item.name} (gear {gear}), {motion.Id}: its clasped look is to be solved again; another motion plays");
-            motion = InspectTable.Pick(unclasped, last, Chance);
-            Last[gear] = motion.Number;
-            (moved, solvedRig, itemTurn) = Bind(setup, motion);
-            unlike = Ahead.TryGetValue((item.Pointer, motion.Number), out solved) ? Unlike(solved.Rig, solvedRig, solved.Meshes, setup.Meshes) : null;
-            ahead = solved != null && unlike == null;
-            done = ahead && solved!.Solve.IsCompleted;
-        }
-        if (!done) ForgeSkinPlugin.Note($"inspect {item.name} (gear {gear}), {motion.Id}: its clasped look is {(ahead ? "still being solved" : "not solved yet")}; the plain look plays this time");
-        _press = new Press(done ? solved!.Solve : Solving(motion, solvedRig, plain: true), item, setup.Camera, setup.Arms, rig.TanHalf, gear, setup.Fallback, setup.Extents, measured,
-            moved, setup.Kind, itemTurn, pressed, done);
+        _equipped = GunMount.HeldItem;
+        if (_equipped == IntPtr.Zero || Players.Local is not { WasCollected: false } local || local.FPItemHolder?.WieldedItem is not { } item || item.Pointer != _equipped) return;
+        var (gear, kind) = Identify(item);
+        var (reads, watch) = (Set.Reads, System.Diagnostics.Stopwatch.StartNew());
+        Set.Equip(gear, kind);
+        ForgeSkinPlugin.Note($"inspect: {item.name} (gear {gear}, {kind ?? Unlisted}): {Set.Reads - reads} motions read in {watch.ElapsedMilliseconds} ms");
     }
 
-    // What a look of the item in the hands needs, measured now (null: it cannot play now, `_why` says why): the gun, the camera, the
-    // arms, its kind and feel and the motions it can play.
-    sealed record Setting(ItemEquippable Item, Camera Camera, PlayerFPSBody Arms, Transform GunNode, InspectRig Rig, uint Gear, bool Fallback, NVector3 Extents,
-        string Kind, List<InspectMotion> Pool, GearPartHolder? Parts, Dictionary<string, List<Transform>> Names, List<(Renderer Mesh, NVector3 Lo, NVector3 Hi)> Meshes, bool Melee);
-
-    static Setting? Setup()
+    // An item's offline gear id and kind (null kind: a gun or melee weapon the table does not name).
+    static (uint Gear, string? Kind) Identify(ItemEquippable item)
     {
-        // The first read hooks the holder's step in ForgeCore if no gun model has: the look starts on a later tick, when the holder has
-        // stepped with this item, and Tick asks every frame.
+        var gear = Gear(item);
+        var kind = Kind(item, gear);
+        return (kind == InspectSet.Item && gear == 0 ? item.ItemDataBlock?.persistentID ?? 0 : gear, kind);
+    }
+
+    // A press of the key: an item in the hands at rest (not aiming, sprinting, reloading or in the game's equip sequence) plays one
+    // of its motions. A press during a motion is ignored, so a motion never jumps.
+    static void Begin()
+    {
+        if (Setup(any: _holdMotion != null) is not { } setup) return;
+        Last.TryGetValue(setup.Gear, out var last);
+        var motion = _holdMotion == null ? InspectSet.Pick(setup.Pool, last, Chance) : null!;
+        if (_holdMotion != null)
+        {
+            motion = Set.Find(_holdMotion)!;
+            _holdMotion = null;
+            if (InspectParts.Missing(motion, setup.Parts, setup.Names) is { } lacks) { _why = $"{motion.Id} cannot play on {setup.Item.name}: {lacks}"; return; }
+        }
+        Last[setup.Gear] = motion.Number;
+        Start(setup, motion);
+    }
+
+    // What a motion of the item in the hands needs, measured now (null: none can play now, `_why` says why): the item, the camera,
+    // the arms, its kind and the motions it can play.
+    sealed record Setting(ItemEquippable Item, Camera Camera, PlayerFPSBody Arms, uint Gear, string Kind, List<InspectClip> Pool, GearPartHolder? Parts,
+        Dictionary<string, List<Transform>> Names, List<(Renderer Mesh, NVector3 Lo, NVector3 Hi)> Meshes);
+
+    // `any`: whatever the table has for the item (a developer entry naming its motion).
+    static Setting? Setup(bool any = false)
+    {
+        // The first read hooks the holder's step in ForgeCore if no gun model has: the motion starts on a later tick, when the holder
+        // has stepped with this item, and Tick asks every frame.
         _ = GunMount.HeldItem;
         var local = Players.Local;
         var holder = local != null && !local.WasCollected ? local.FPItemHolder : null;
@@ -268,227 +295,43 @@ static class Inspect
         var camera = holder!.m_ItemLayerCamera;
         var arms = holder.FPSArms;
         if (camera == null || arms == null) { _why = "the item camera or the first-person arms are missing"; return null; }
-        var gunNode = item!.transform;
-        var view = camera.transform;
-        if (!Measure(gunNode, out var centre, out var extents, out var meshes))
+        if (arms.m_rightHandIKTarget == null || arms.m_leftHandIKTarget == null || arms.m_rightHandIK == null || arms.m_leftHandIK == null)
         {
-            ForgeSkinPlugin.Fail("skin-inspect-failed", $"weapon inspect found no shown mesh under {item.name}; no look is played");
+            ForgeSkinPlugin.Fail("skin-inspect-failed", "weapon inspect found no first-person arm IK or hand targets; no motion is played");
             return null;
         }
-        var right = Arm(arms.m_rightHandIK, arms.m_rightHandIKTarget, view);
-        var left = Arm(arms.m_leftHandIK, arms.m_leftHandIKTarget, view);
-        if (right == null || left == null)
+        if (!Measure(item!.transform, out _, out _, out var meshes))
         {
-            ForgeSkinPlugin.Fail("skin-inspect-failed", "weapon inspect found no first-person arm bones or hand targets; no look is played");
+            ForgeSkinPlugin.Fail("skin-inspect-failed", $"weapon inspect found no shown mesh under {item.name}; no motion is played");
             return null;
         }
-        var viewTurn = Q(view.rotation);
-        var toView = NQuaternion.Inverse(viewTurn);
+        var (gear, kind) = Identify(item);
+        var fallback = Set.Look(0, null);
+        var pool = kind == null ? new List<InspectClip>() : Set.For(gear, kind);
+        if (kind == null)
+        {
+            // A gun or melee weapon the table does not name plays the default look, which needs no part of the gun.
+            if (Told.Add(Fnv.Hash32("unknown/" + gear + "/" + item.name)))
+                ForgeSkinPlugin.Note($"inspect: {item.name} (gear {gear}) is not in the inspect table: " + (fallback != null ? $"it plays the default look ({fallback.Id})" : "the table has no default look"));
+            kind = Unlisted;
+        }
         var parts = item.GearPartHolder;
-        var rig = new InspectRig
+        var names = InspectParts.Names(item.transform);
+        pool.RemoveAll(motion =>
         {
-            TanHalf = MathF.Tan(camera.fieldOfView * 0.5f * MathF.PI / 180f),
-            Aspect = camera.aspect,
-            Near = camera.nearClipPlane,
-            Centre = centre,
-            Extents = extents,
-            GunAt = N(view.InverseTransformPoint(gunNode.position)),
-            Gun = toView * Q(gunNode.rotation),
-            GripAt = right.Value.At,
-            Grip = right.Value.Turn,
-            GripArm = right.Value.Arm,
-            OffAt = left.Value.At,
-            Off = left.Value.Turn,
-            OffArm = left.Value.Arm,
-            Up = N(view.InverseTransformDirection(Vec.Up)),
-        };
-        var gear = parts != null && parts.GearIDRange is { } range ? SkinnedGear.GearIdOf(range) : 0u;
-        var melee = Melee(item);
-        var plain = Plain(item);
-        var length = (melee ? extents.Y : extents.Z) * 2f;
-        rig.Feel = plain ? Table.DefaultFeel : Table.Feel(gear, length, melee);
-        var kind = plain ? Table.DefaultKind : Table.Kind(gear, length, melee);
-        // The skins this gun shows add their packs' motions to its pool.
-        var fallback = false;
-        var motions = plain ? Table.Default : Table.For(gear, length, out fallback, SkinnedGear.ShownOn(item.Pointer).Select(s => s.Inspect).OfType<InspectTable>(), melee);
-        if (plain && motions.Count > 0 && Told.Add(Fnv.Hash32("plain/" + item.name))) ForgeSkinPlugin.Note($"inspect: {item.name} (gear {gear}) is neither a gun nor a melee weapon; it plays the default look ({string.Join(", ", motions.Select(m => m.Id))})");
-        if (motions.Count == 0) { _why = $"the table has no motion for {item.name} (gear {gear}{(melee ? ", a melee weapon" : plain ? ", neither a gun nor a melee weapon, and no default" : "")}, {length:0.00} m long)"; return null; }
-        if (fallback && Told.Add(gear)) ForgeSkinPlugin.Note($"inspect: {item.name} (gear {gear}) has no motion of its own; it plays one of {string.Join(", ", motions.Select(m => m.Id))}, picked from its length {length:0.00} m");
-        var names = InspectParts.Names(gunNode);
-        var pool = Playable(motions, item.name, gear, parts, names);
-        if (pool.Count == 0 && !plain)
-        {
-            pool = Playable(Table.Fallback(length, melee), item.name, gear, parts, names);
-            if (Told.Add(Fnv.Hash32("all/" + gear))) ForgeSkinPlugin.Note($"inspect: {item.name} (gear {gear}) can play none of its own motions; it plays one picked from its length {length:0.00} m");
-            if (pool.Count == 0)
-            {
-                // Nor one of its length's: the default look, which needs no part.
-                pool = Playable(Table.Default, item.name, gear, parts, names);
-                if (pool.Count > 0) (kind, rig.Feel) = (Table.DefaultKind, Table.DefaultFeel);
-                if (pool.Count > 0 && Told.Add(Fnv.Hash32("default/" + gear))) ForgeSkinPlugin.Note($"inspect: {item.name} (gear {gear}) can play no motion of its length either; it plays the default look");
-            }
-        }
-        if (pool.Count == 0) { _why = "the item can play no motion of the table"; return null; }
-        return new Setting(item, camera, arms, gunNode, rig, gear, fallback, extents, kind, pool, parts, names, meshes, melee);
+            if (InspectParts.Missing(motion, parts, names) is not { } missing) return false;
+            if (Told.Add(Fnv.Hash32(gear + "/" + motion.Id))) ForgeSkinPlugin.Note($"inspect: {item.name} (gear {gear}) does not play {motion.Id}: {missing}");
+            return true;
+        });
+        if (pool.Count == 0 && fallback != null && InspectParts.Missing(fallback, parts, names) == null) pool.Add(fallback);
+        if (pool.Count == 0 && !any) { _why = $"{item.name} (gear {gear}, {kind}) can play no motion: the table has {Set.For(gear, kind!).Count} for it"; return null; }
+        return new Setting(item, camera, arms, gear, kind!, pool, parts, names, meshes);
     }
 
-    // A motion's parts bound on the gun and the rig it is solved on (its parts' and meshes' boxes; a melee weapon's turned).
-    static (InspectParts Moved, InspectRig Rig, NQuaternion ItemTurn) Bind(Setting setup, InspectMotion motion)
-    {
-        var rig = setup.Rig;
-        var moved = InspectParts.Bind(motion, setup.GunNode, setup.Parts, setup.Names, setup.Meshes, out var partRig, out var boxes);
-        rig.Parts = partRig;
-        rig.Meshes = boxes;
-        var itemTurn = NQuaternion.Identity;
-        if (setup.Melee) (itemTurn, rig) = (InspectRig.LengthAsY, rig.Turned(InspectRig.LengthAsY));
-        return (moved, rig, itemTurn);
-    }
-
-    static Task<(InspectLook Look, double Ms)> Solving(InspectMotion motion, InspectRig rig, bool plain = false) => Task.Run(() =>
-    {
-        var from = Stopwatch.GetTimestamp();
-        var look = plain ? InspectLook.Plain(motion, rig) : InspectLook.Solve(motion, rig);
-        return (look, (Stopwatch.GetTimestamp() - from) * 1000.0 / Stopwatch.Frequency);
-    });
-
-    // Looks solved ahead: once the item in the hands is at rest with no look on, every motion it can play is solved off the main thread
-    // (Prepare) and kept by item and motion with the rig it was solved on, so a press plays at once. Kept for the last AheadItems items
-    // held (the ones in the hands and the backpack's slots); an item's looks are dropped once the gun, the camera or the arms are not
-    // where they were (a skin, an attachment or the field of view changed), said once, and solved again at rest.
-    sealed record Ready(InspectRig Rig, Task<(InspectLook Look, double Ms)> Solve, string[] Meshes);
-    static readonly Dictionary<(IntPtr Item, uint Motion), Ready> Ahead = new();
-    static readonly List<IntPtr> AheadOrder = new();
-    const int AheadItems = 4;
-    static IntPtr _prepared;
-    static long _preparedAt;
-    static Task? _preparing;
-    static string? _preparedName;
-    static uint _preparedGear;
-    static long _checkedAt;
-    static IntPtr _tried;
-    const float RecheckEvery = 0.5f;
-
-    static void Prepare()
-    {
-        if (_preparing is { } busy)
-        {
-            if (!busy.IsCompleted) return;
-            _preparing = null;
-            ForgeSkinPlugin.Note($"inspect {_preparedName}: every look solved ahead in {(Stopwatch.GetTimestamp() - _preparedAt) * 1000.0 / Stopwatch.Frequency:0} ms from rest");
-            // (A motion solved unplayable on this gun leaves its pool now, said once, not first on a press.)
-            foreach (var (key, solved) in Ahead)
-                if (key.Item == _prepared && solved.Solve.IsCompletedSuccessfully && solved.Solve.Result.Look.Unplayable is { } cannot && Cannot.Add(((ulong)_preparedGear << 32) | key.Motion))
-                    ForgeSkinPlugin.Note($"inspect {_preparedName}, {solved.Solve.Result.Look.Motion.Id} is not played: {cannot}");
-        }
-        // (The item in the hands as the holder's last step had it, which ForgeCore reads once a frame: nothing of the game is read here
-        // on a frame where the item is the one prepared and no recheck is due.)
-        var held = GunMount.HeldItem;
-        if (held == IntPtr.Zero) return;
-        if (held == _prepared)
-        {
-            // The item at rest is measured again every RecheckEvery seconds, and its looks solved again where what they were solved on
-            // changed (a skin's attachment shown a moment after a look ends, say), so the next press still finds them.
-            if (Stopwatch.GetTimestamp() - _checkedAt < RecheckEvery * Stopwatch.Frequency) return;
-            _checkedAt = Stopwatch.GetTimestamp();
-            Recheck(held);
-            return;
-        }
-        if (AheadOrder.Contains(held)) { (_prepared, _preparing) = (held, null); AheadOrder.Remove(held); AheadOrder.Add(held); return; }
-        // (An item not ready to measure (the game's equip sequence, a move) is tried again RecheckEvery seconds later, not every frame.)
-        if (held == _tried && Stopwatch.GetTimestamp() - _checkedAt < RecheckEvery * Stopwatch.Frequency) return;
-        (_tried, _checkedAt) = (held, Stopwatch.GetTimestamp());
-        SolveAhead(held);
-    }
-
-    // (Prepare, every RecheckEvery seconds at rest: the item measured again against its looks solved ahead.)
-    static void Recheck(IntPtr held)
-    {
-        var was = _why;
-        var now = Setup();
-        _why = was;
-        if (now == null || now.Item.Pointer != held || now.Pool.FirstOrDefault(m => Ahead.ContainsKey((held, m.Number))) is not { } motion) return;
-        var (moved, rig, _) = Bind(now, motion);
-        moved.Restore();
-        var ready = Ahead[(held, motion.Number)];
-        if (Unlike(ready.Rig, rig, ready.Meshes, now.Meshes) is { } changed) Forget(held, $"{changed} changed at rest");
-    }
-
-    // (Prepare, once an item comes into the hands: every look of its pool solved ahead off the main thread.)
-    static void SolveAhead(IntPtr held)
-    {
-        var why = _why;
-        var setup = Setup();
-        _why = why;
-        if (setup == null || setup.Item.Pointer != held) return;
-        (_prepared, _preparedAt, _preparedName, _preparedGear) = (held, Stopwatch.GetTimestamp(), $"{setup.Item.name} (gear {setup.Gear})", setup.Gear);
-        AheadOrder.Remove(held);
-        AheadOrder.Add(held);
-        while (AheadOrder.Count > AheadItems) Forget(AheadOrder[0], null);
-        var solves = new List<Task>();
-        foreach (var motion in setup.Pool)
-        {
-            var (moved, rig, _) = Bind(setup, motion);
-            moved.Restore();
-            var solve = Solving(motion, rig);
-            Ahead[(held, motion.Number)] = new Ready(rig, solve, [.. setup.Meshes.Select(m => m.Mesh.name)]);
-            solves.Add(solve);
-        }
-        _preparing = Task.WhenAll(solves);
-    }
-
-    static void Forget(IntPtr item, string? why)
-    {
-        foreach (var key in Ahead.Keys.Where(k => k.Item == item).ToList()) Ahead.Remove(key);
-        AheadOrder.Remove(item);
-        if (item == _prepared) _prepared = IntPtr.Zero;
-        if (why != null && Told.Add(Fnv.Hash32("ahead/" + item + "/" + why.Split(" (")[0]))) ForgeSkinPlugin.Note($"inspect: the looks solved ahead for the item in the hands are solved again: {why}");
-    }
-
-    // Whether a rig measured now is the one a look was solved ahead on: the same camera, gun (its bounds and parts) and hold, within
-    // SameAt metres and SameTurn degrees. The hold is the gun and the off hand in the grip hand's frame, not where the three are in the
-    // view: at rest the game sways the arms and the gun together in the view (by more than SameAt within seconds), and a look plays on
-    // the gun's live pose each frame (Tick), so that sway does not change the look; a hold changed by a skin, attachment or other arms does.
-    const float SameAt = 0.005f, SameTurn = 1f;
-    // (Unlike: what differs between two rigs past SameAt and SameTurn, null when they are the same, for the log.)
-    static string? Unlike(InspectRig a, InspectRig b, string[] then, List<(Renderer Mesh, NVector3 Lo, NVector3 Hi)> now)
-    {
-        static bool Near(NVector3 x, NVector3 y) => NVector3.Distance(x, y) <= SameAt;
-        static float Turn(NQuaternion x, NQuaternion y) => 2f * MathF.Acos(MathF.Min(1f, MathF.Abs(NQuaternion.Dot(x, y)))) * 180f / MathF.PI;
-        static bool Turned(NQuaternion x, NQuaternion y) => Turn(x, y) <= SameTurn;
-        if (MathF.Abs(a.TanHalf - b.TanHalf) > 1e-4f || MathF.Abs(a.Aspect - b.Aspect) > 1e-3f) return "the camera's field of view or aspect";
-        if (!Near(a.Centre, b.Centre) || !Near(a.Extents, b.Extents)) return $"the gun's bounds ({NVector3.Distance(a.Centre, b.Centre) * 1000f:0} mm at the centre, {NVector3.Distance(a.Extents, b.Extents) * 1000f:0} mm in size)";
-        if ((a.Meshes?.Length ?? 0) != (b.Meshes?.Length ?? 0) || (a.Parts?.Length ?? 0) != (b.Parts?.Length ?? 0)) return $"the gun's meshes ({a.Meshes?.Length ?? 0} then, {b.Meshes?.Length ?? 0} now: {string.Join(", ", now.Select(m => m.Mesh.name).Concat(then).Distinct().Select(n => (n, d: now.Count(m => m.Mesh.name == n) - then.Count(x => x == n))).Where(x => x.d != 0).Select(x => $"{x.n} {x.d:+0;-0}"))}) or parts";
-        for (var i = 0; i < (a.Parts?.Length ?? 0); i++)
-            if (!Near(a.Parts![i].Lo, b.Parts![i].Lo) || !Near(a.Parts[i].Hi, b.Parts[i].Hi)) return "the gun's parts";
-        if (MathF.Abs(a.GripArm.Upper - b.GripArm.Upper) > SameAt || MathF.Abs(a.GripArm.Fore - b.GripArm.Fore) > SameAt
-            || MathF.Abs(a.OffArm.Upper - b.OffArm.Upper) > SameAt || MathF.Abs(a.OffArm.Fore - b.OffArm.Fore) > SameAt) return "the arms";
-        var (ia, ib) = (NQuaternion.Inverse(a.Grip), NQuaternion.Inverse(b.Grip));
-        var (gunA, gunB) = (NVector3.Transform(a.GunAt - a.GripAt, ia), NVector3.Transform(b.GunAt - b.GripAt, ib));
-        if (!Near(gunA, gunB) || !Turned(ia * a.Gun, ib * b.Gun)) return $"the gun in the grip hand ({NVector3.Distance(gunA, gunB) * 1000f:0} mm, {Turn(ia * a.Gun, ib * b.Gun):0.0} degrees)";
-        var (offA, offB) = (NVector3.Transform(a.OffAt - a.GripAt, ia), NVector3.Transform(b.OffAt - b.GripAt, ib));
-        if (!Near(offA, offB) || !Turned(ia * a.Off, ib * b.Off)) return $"the off hand against the grip hand ({NVector3.Distance(offA, offB) * 1000f:0} mm, {Turn(ia * a.Off, ib * b.Off):0.0} degrees)";
-        return null;
-    }
-
-    // The motions of `motions` this gun can play: one whose parts it lacks or does not show is left out, said once per gun and motion,
-    // and so is one already solved unplayable on it (Start said why).
-    static List<InspectMotion> Playable(IReadOnlyList<InspectMotion> motions, string gun, uint gear, GearPartHolder? parts, Dictionary<string, List<Transform>> names)
-    {
-        var pool = new List<InspectMotion>();
-        foreach (var motion in motions)
-        {
-            if (Cannot.Contains(((ulong)gear << 32) | motion.Number)) continue;
-            if (InspectParts.Missing(motion, parts, names) is not { } missing) { pool.Add(motion); continue; }
-            if (Told.Add(Fnv.Hash32(gear + "/" + motion.Id))) ForgeSkinPlugin.Note($"inspect: {gun} (gear {gear}) does not play {motion.Id}: {missing}");
-        }
-        return pool;
-    }
-
-    sealed record Press(Task<(InspectLook Look, double Ms)> Solve, ItemEquippable Item, Camera Camera, PlayerFPSBody Arms, float RestView, uint Gear, bool Fallback, NVector3 Extents, double MeasuredMs, InspectParts Parts, string Kind, NQuaternion ItemTurn, long Pressed, bool Ahead);
-    static Press? _press;
+    const string Unlisted = "unlisted";   // the kind of a gun the table does not name (its sounds take each role's "*")
     const float PressWait = 0.5f;
     static float _wanted = -1f;   // when a press is waiting for the gun to be ready; negative: none
-    static string? _why;      // what stood in the way at the last look
+    static string? _why;      // what stood in the way at the last press
 
     // Every state NotReady reads, for the log line of a press that found no free hands (the first reason hides the others).
     static string Hands()
@@ -500,7 +343,7 @@ static class Inspect
         return $"motion {Players.Motion(local)}, busy {holder.ItemIsBusy}, sequence {holder.IsPlayingAnimationSequence}, aimed {holder.ItemAimTrigger}, aim held {InputLease.Down(InputAction.Aim)}, reloading {(item != null && item.IsReloading)}, screen {UIKit.GameScreenOpen}";
     }
 
-    // Why a look cannot start now (null: it can). Only the game's own state of the hands and the player's motion are reasons.
+    // Why a motion cannot start now (null: it can). Only the game's own state of the hands and the player's motion are reasons.
     static string? NotReady(PlayerAgent local, FirstPersonItemHolder holder, ItemEquippable? item)
     {
         var motion = Players.Motion(local);
@@ -517,78 +360,263 @@ static class Inspect
         return null;
     }
 
-    // The solve of the last press is done: the look starts, if the same gun is still in the hands at rest.
-    static void Start()
+    // A hand key the arm cannot reach: Core stops the hand at full reach (InspectArm.Reach), off the key. Said once per motion and hand.
+    static readonly HashSet<string> _reachSaid = new(StringComparer.Ordinal);
+    static int _reachSeen;   // (this play's hands already checked against _reachSaid: bit 1 grip, bit 2 off)
+
+    static void ShortReach(bool right, float beyond)
     {
-        var press = _press!;
-        _press = null;
-        var (look, solved) = press.Solve.Result;
-        var local = Players.Local;
-        if (local == null || local.WasCollected) return;
-        var holder = local.FPItemHolder;
-        var item = press.Item;
-        if (holder == null || holder.WieldedItem == null || holder.WieldedItem.Pointer != item.Pointer || press.Camera.WasCollected || press.Arms.WasCollected)
-        {
-            ForgeSkinPlugin.Note("inspect: the gun left the hands while the look was solved; no look is played");
-            return;
-        }
-        if (NotReady(local, holder, item) is { } why) { ForgeSkinPlugin.Note($"inspect: the player moved on while the look was solved ({why}); no look is played"); return; }
-        var (camera, arms, gear, motion, extents) = (press.Camera, press.Arms, press.Gear, look.Motion, press.Extents);
-        var gunNode = item!.transform;
-        var view = camera.transform;
-        var length = extents.Z * 2f;
-        var fallback = press.Fallback;
-        // A look this gun cannot play (a part its hand must take between the thumb and the fingers that no clasp takes) is said once and
-        // left out of the gun's pool; another motion is solved in its place.
-        if (look.Unplayable is { } cannot)
-        {
-            Cannot.Add(((ulong)gear << 32) | motion.Number);
-            ForgeSkinPlugin.Note($"inspect {item.name} (gear {gear}), {motion.Id} is not played: {cannot}; another motion plays");
-            Begin();
-            return;
-        }
-        if (!float.IsNaN(look.Fault) && Found.Add(((ulong)gear << 32) | motion.Number))
-            ForgeSkinPlugin.Warn($"inspect {item.name} (gear {gear}), {motion.Id}: at {look.Fault:0.00} s {look.FaultRule} in this pair of hands (a finding; it plays)");
-        if (look.IndexFault is { } index && Told.Add(Fnv.Hash32("index/" + gear + "/" + motion.Id)))
-            ForgeSkinPlugin.Warn($"inspect {item.name} (gear {gear}), {motion.Id}: {index} (a finding; it plays)");
-        if (look.MagNote is { } mag && Told.Add(Fnv.Hash32("mag/" + gear + "/" + motion.Id)))
-            ForgeSkinPlugin.Note($"inspect {item.name} (gear {gear}), {motion.Id}: {mag}");
-        if (look.SupportNote is { } support && Told.Add(Fnv.Hash32("support/" + gear + "/" + motion.Id)))
-            ForgeSkinPlugin.Note($"inspect {item.name} (gear {gear}), {motion.Id}: {support}");
-        _look = look;
-        _itemTurn = press.ItemTurn;
-        _parts = press.Parts;
-        _parts.Start(gunNode);
-        InspectFingers.Start(look, arms.m_anim);
-        _sounds = InspectSounds.For(Table, motion, look.Slow, item, gear, press.Kind, self: true);
+        var bit = right ? 1 : 2;
+        if (beyond <= 1e-4f || (_reachSeen & bit) != 0) return;
+        _reachSeen |= bit;
+        var hand = right ? "grip" : "off";
+        if (_reachSaid.Add(_clip!.Id + ":" + hand))
+            ForgeSkinPlugin.Fail("skin-inspect-reach-short", FormattableString.Invariant(
+                $"inspect motion {_clip.Id}: the {hand} hand's key lies {beyond * 100f:0.#} cm beyond the arm's reach at {_time:0.00} s; the hand stops at full reach, off the key"));
+    }
+
+    // A motion starts on the item in the hands.
+    static void Start(Setting setup, InspectClip motion)
+    {
+        _reachSeen = 0;
+        var local = Players.Local!;
+        var (item, camera, arms, gear) = (setup.Item, setup.Camera, setup.Arms, setup.Gear);
+        var gunNode = item.transform;
+        motion = motion.For(gear);   // (the file's "per" entry for this gun, when it has one)
+        _clip = motion;
+        _bind = new InspectBind();
+        _parts = motion.Parts.Length == 0 ? null : InspectParts.Bind(motion, gunNode, setup.Parts, setup.Names, setup.Meshes, _bind);
+        _parts?.Start(gunNode);
+        InspectFingers.Start(motion, arms.m_anim);
+        _sounds = InspectSounds.For(Set, motion, item, gear, setup.Kind, self: true);
         _nextSound = 0;
         _gunObject = item.gameObject;
         _camera = camera;
-        _restView = press.RestView;
+        _displayBody = arms;
+        _gameFov = camera.fieldOfView;
         _item = gunNode;
-        _view = view;
+        _view = camera.transform;
+        _viewTurn = Turn(_view);
+        _steadyHold = null;
+        _stockGrips = null;
+        _lastLive = null;
         _offTarget = arms.m_leftHandIKTarget;
         _gripTarget = arms.m_rightHandIKTarget;
-        BendToward(_gripBend, arms.m_rightHandIK, "grip");
-        BendToward(_offBend, arms.m_leftHandIK, "off");
+        // (The keys place the grip point: where the game has the grip hand on the item now, in the item's own space.)
+        _bind.GripIn = NVector3.Transform(N(_gripTarget.position - gunNode.position), NQuaternion.Inverse(Q(gunNode.rotation)));
+        var melee = Melee(item);
+        BindArm(_gripBend, arms.m_rightHandIK, _gripTarget, motion.Drives(true), "grip");
+        BindArm(_offBend, arms.m_leftHandIK, _offTarget, motion.Drives(false) || melee, "off");
+        if (melee) BindMelee(gunNode);
+        _stockGrips = SampleHands(holderAt: ReadGun());
+        _idleOff = melee && !motion.Drives(false) && _offBend.Hand is { } hand ? new(
+            N(_view.InverseTransformPoint(hand.position)) - _stockGrips.Value.OffShoulder,
+            NQuaternion.Normalize(NQuaternion.Inverse(_viewTurn) * Turn(hand) * InspectHand.Bone(false)),
+            _stockGrips.Value.OffElbow - _stockGrips.Value.OffShoulder) : null;
         _gun = item.Pointer;
         _damage = local.Damage != null ? local.Damage.Pointer : IntPtr.Zero;
         _began = Frame.GameTime;
         _stopped = -1f;
+        _time = 0f;
+        _pace = Set.Pace(setup.Kind);
+        StartCapture(setup, motion);
         _slot?.Publish(new State { Motion = motion.Number }, _began);
-        Play(local, motion.Number, _began, look.Slow);
-        var views = string.Join(" ", _look.View.Select(v => (MathF.Atan(v) * 360f / MathF.PI).ToString("0")));
-        var swivels = string.Join(" ", _look.Swivel.Select(v => v.ToString("0")));
-        ForgeSkinPlugin.Note($"inspect {item.name} (gear {gear}, {press.Kind}): {motion.Id}{(fallback ? " (fallback)" : "")}, {look.Seconds:0.00} s with {_sounds.Length} sounds, bounds {extents.X * 2f:0.00} x {extents.Y * 2f:0.00} x {length:0.00} m, fov {camera.fieldOfView:0.#} aspect {camera.aspect:0.##} near {camera.nearClipPlane:0.###}, item view per key {views}, elbow swivel per key {swivels}; measured in {press.MeasuredMs:0.0} ms on the press, solved in {solved:0} ms off the main thread{(press.Ahead ? " ahead" : " on the press (plain)")}, {(Stopwatch.GetTimestamp() - press.Pressed) * 1000.0 / Stopwatch.Frequency:0} ms from the key to the look");
+        Play(local, motion.Number, _began, self: true);
+        ForgeSkinPlugin.Note($"inspect {item.name} (gear {gear}, {setup.Kind}): {motion.Id}, {motion.Seconds:0.00} s, {motion.Parts.Length} parts, {_sounds.Length} sounds, the game's view {camera.fieldOfView:0.#} degrees");
     }
+
+    // The holder is about to put the arms on the grips: put the gun where the motion has it this frame, read from the hold the
+    // holder's Update gave it; once the player has stopped the motion, between that hold and the motion by what is left of the fade.
+    static void Pose(FirstPersonItemHolder holder)
+    {
+        RestoreTarget(_gripBend);
+        RestoreTarget(_offBend);
+        _posePending = false;
+        if (_clip == null)
+        {
+            PoseSwitchReturn(holder);
+            return;
+        }
+        if (_item == null || _view == null) return;
+        if (holder.WieldedItem?.Pointer != _gun) return;
+        FreezeMelee();
+        var now = Frame.GameTime;
+        _weight = _stopped < 0f ? 1f : _clip.InterruptWeight(now - _stopped);
+        if (_weight <= 0f) { Clear(); return; }
+        var time = _hold >= 0f ? Math.Min(_hold, _clip.Seconds) : _stopped >= 0f && _clip.Repeat.HasValue ? _time : _clip.TimeAt((now - _began) * _pace);
+        // (Back at the loop's start: its sounds are due again.)
+        if (time < _time && _hold < 0f) _nextSound = Array.FindIndex(_sounds, s => s.Time >= time) is var next and >= 0 ? next : _sounds.Length;
+        _time = time;
+        _viewTurn = Turn(_view);
+        var live = ReadGun();
+        if (_captureClip == _clip.Id) _captureBefore = SampleHands(live);
+        _lastLive = live;
+        var velocity = holder.m_owner?.Locomotion?.Velocity ?? Vec.Zero;
+        var dt = Frame.DeltaTime;
+        var moving = velocity.sqrMagnitude > 0.08f * 0.08f
+            || _steadyHold.HasValue && Quaternion.Angle(U(_lastCameraTurn), U(_viewTurn)) > 5f * dt;
+        _moveSway = _steadyHold.HasValue ? Mathf.MoveTowards(_moveSway, moving ? 1f : 0f, dt / 0.12f) : moving ? 1f : 0f;
+        _steadyHold ??= live;
+        _lastCameraTurn = _viewTurn;
+        (_gunAt, _gunTurn) = InspectPlayback.Gun(_clip, _time, _bind, _steadyHold.Value, live, _moveSway, _weight);
+        _item.SetPositionAndRotation(_view.TransformPoint(U(_gunAt)), U(_viewTurn * _gunTurn));
+        _posePending = true;
+        InspectFingers.Pose(_clip, _time, _weight);
+        // The motion's sounds, each once as its time passes (none once the player stopped it).
+        for (; _stopped < 0f && _nextSound < _sounds.Length && _sounds[_nextSound].Time <= _time; _nextSound++) InspectSounds.Play(_sounds[_nextSound], _gunObject);
+    }
+
+    // The old item's inspect is detached. The incoming item's native grips move with its frame as the
+    // remaining inspect offset fades, so the holder and input keep using the incoming item normally.
+    static void PoseSwitchReturn(FirstPersonItemHolder holder)
+    {
+        RestoreSwitchPose();
+        if (_switchReturn is not { } returning || holder.WieldedItem is not { WasCollected: false } item
+            || item.Pointer == returning.From || holder.m_ItemLayerCamera is not { } camera) return;
+        var weight = returning.Clip.InterruptWeight(Frame.GameTime - returning.Since);
+        if (weight <= 0f) return;
+        var view = camera.transform;
+        var transform = item.transform;
+        var (at, turn) = (transform.localPosition, transform.localRotation);
+        var viewTurn = Turn(view);
+        var pose = InspectPlayback.SwitchReturn((N(view.InverseTransformPoint(transform.position)),
+            NQuaternion.Inverse(viewTurn) * Turn(transform)), returning.Offset, returning.Turn, weight);
+        transform.SetPositionAndRotation(view.TransformPoint(U(pose.At)), U(viewTurn * pose.Turn));
+        _switchPose = (transform, at, turn, transform.localPosition, transform.localRotation);
+    }
+
+    static void RestoreSwitchPose()
+    {
+        if (_switchPose is not { } p) return;
+        _switchPose = null;
+        // The holder normally writes the new pose first. Only undo a frame it left untouched.
+        if (p.Item.WasCollected) return;
+        if (p.Item.localPosition == p.PosedAt) p.Item.localPosition = p.At;
+        if (MathF.Abs(Quaternion.Dot(p.Item.localRotation, p.PosedTurn)) > 0.9999999f) p.Item.localRotation = p.Turn;
+    }
+
+    // The holder has put both hands' IK targets on the gun's grips: each hand the motion has a track for goes where the motion has
+    // it (on the gun, on a part, in the view), with its elbow, and every part of the gun where the motion has it (on the gun, in a
+    // hand, in the view).
+    static void PoseHands(FirstPersonItemHolder holder, bool ran)
+    {
+        if (!ran || !_posePending || _clip == null || _view == null || _item == null || holder.WieldedItem?.Pointer != _gun) return;
+        _posePending = false;
+        FreezeMelee();
+        _viewTurn = Turn(_view);
+        (_gunAt, _gunTurn) = ReadGun();
+        var live = SampleHands((_gunAt, _gunTurn));
+        var authored = InspectPlayback.AuthoredHands(_clip, _time, _weight, _stockGrips ?? live, live,
+            _lastLive?.Turn ?? live.Gun, _meleeReference != null);
+        var native = live;
+        if (_idleOff is { } idle)
+        {
+            idle.Apply(ref native);
+            (authored.OffAt, authored.Off, authored.OffElbow) = (native.OffAt, native.Off, native.OffElbow);
+        }
+        _clip.Pose(_time, _bind, authored, _frame, _weight, native);
+        ShortReach(true, _frame.GripBeyond);
+        ShortReach(false, _frame.OffBeyond);
+        DriveTarget(_gripBend, _frame.GripAt, _frame.Grip, _frame.GripElbow, true);
+        DriveTarget(_offBend, _frame.OffAt, _frame.Off, _frame.OffElbow, false);
+        InspectFingers.PoseArms();
+        _parts?.Pose(_frame);
+        _posedFrame = Frame.Count;
+        Head();
+        if (_captureClip == _clip.Id)
+        {
+            _captureHolderFrames++;
+            _captureHolderFrame = Frame.Count;
+            _captureInput = new(Frame.GameTime - _began, _time, _captureBefore, live, _moveSway,
+                _stopped >= 0f ? Frame.GameTime - _stopped : null, _weight, FrozenMelee: _meleeReference != null,
+                Stock: _stockGrips, GripRig: _gripBend.Upper != null ? _gripBend.Rig : null,
+                OffRig: _offBend.Upper != null ? _offBend.Rig : null, Binding: _bind,
+                NativeTanHalf: MathF.Tan(_gameFov * MathF.PI / 360f),
+                Desired: live with { GripAt = _frame.GripAt, Grip = _frame.Grip, GripElbow = _frame.GripElbow,
+                    OffAt = _frame.OffAt, Off = _frame.Off, OffElbow = _frame.OffElbow },
+                IdleOff: _idleOff);
+        }
+    }
+
+    static NVector3? ForeNormal(Bend bend) => bend.ForeFrame == Frame.Count ? bend.ForeNormalInUpper : null;
+
+    static (NVector3 At, NQuaternion Turn) ReadGun() => (N(_view!.InverseTransformPoint(_item!.position)),
+        NQuaternion.Normalize(NQuaternion.Inverse(_viewTurn) * Turn(_item)));
+
+    static InspectLive SampleHands((NVector3 At, NQuaternion Turn) holderAt)
+    {
+        var toView = NQuaternion.Inverse(_viewTurn);
+        NVector3 At(Transform t) => N(_view!.InverseTransformPoint(t.position));
+        // The elbows are the game's bend as the motion started (_stockGrips, read in the tick after the last solve). In the holder's
+        // step FinalIK has reset the forearm to its initial pose and not solved yet: read there, a hold key's elbow goal lay ~0.5 m
+        // off, out and behind the shoulder, and raised both elbows ~34 cm.
+        var live = new InspectLive
+        {
+            GunAt = holderAt.At, Gun = holderAt.Turn,
+            GripAt = At(_gripTarget!), Grip = NQuaternion.Normalize(toView * Turn(_gripTarget!) * InspectHand.Bone(true)),
+            OffAt = At(_offTarget!), Off = NQuaternion.Normalize(toView * Turn(_offTarget!) * InspectHand.Bone(false)),
+            GripShoulder = _gripBend.Upper is { } r ? At(r) : default, OffShoulder = _offBend.Upper is { } l ? At(l) : default,
+            GripElbow = _stockGrips?.GripElbow ?? (_gripBend.Fore is { } re ? At(re) : default),
+            OffElbow = _stockGrips?.OffElbow ?? (_offBend.Fore is { } le ? At(le) : default),
+            GripLengths = _gripBend.Rig.Lengths, OffLengths = _offBend.Rig.Lengths,
+        };
+        return live;
+    }
+
+    // The motion's head track on the first-person camera, through the offset the game's own item animations move it by
+    // (FPSCamera.ItemAnimationPosition and ItemAnimationRotation, in the camera's own space, degrees): by the motion's weight, and
+    // none again when the motion is cleared. First person only: what teammates see of the head is the game's own look direction.
+    static bool _headMoved;
+
+    static void Head()
+    {
+        if (_clip!.Head.Length == 0 || Players.Local is not { WasCollected: false } local || local.FPSCamera == null) return;
+        _clip.HeadAt(_time, _weight, out var at, out var turn);
+        var angles = U(turn).eulerAngles;
+        static float Signed(float degrees) => degrees > 180f ? degrees - 360f : degrees;
+        local.FPSCamera.ItemAnimationPosition = U(at);
+        local.FPSCamera.ItemAnimationRotation = new Vector3(Signed(angles.x), Signed(angles.y), Signed(angles.z));
+        _headMoved = true;
+    }
+
+    static void DriveTarget(Bend bend, NVector3 at, NQuaternion palm, NVector3 goal, bool right)
+    {
+        if (bend.Target == null || bend.Goal == null) return;
+        var target = bend.Target;
+        var saved = (target.localPosition, target.localRotation);
+        target.SetPositionAndRotation(_view!.TransformPoint(U(at)), U(_viewTurn * InspectArm.Wrist(palm, right)));
+        bend.Goal.position = _view.TransformPoint(U(goal));
+        if (bend.Solver is { WasCollected: false } solver)
+        {
+            solver.target = target;
+            solver.bendGoal = bend.Goal;
+            solver.bendModifier = RootMotion.FinalIK.IKSolverLimb.BendModifier.Goal;
+            solver.bendModifierWeight = solver.IKPositionWeight = solver.IKRotationWeight = 1f;
+            solver.maintainRotationWeight = 0f;
+        }
+        bend.Write = (saved.localPosition, saved.localRotation, target.localPosition, target.localRotation);
+    }
+
+    static void RestoreTarget(Bend bend)
+    {
+        if (bend.Write is not { } write) return;
+        bend.Write = null;
+        if (bend.Target is not { WasCollected: false } target || target == null) return;
+        if ((target.localPosition - write.WrittenAt).sqrMagnitude < 1e-10f) target.localPosition = write.At;
+        if (MathF.Abs(Quaternion.Dot(target.localRotation, write.WrittenTurn)) > 0.9999999f) target.localRotation = write.Turn;
+    }
+
+    static float _gameFov = -1f;
 
     // The gun's drawn bounds in its own space: every shown mesh under it (parts, attachments, a skin's models), each by its mesh's box
     // where it has one, else by its world box.
-    // A mesh whose box alone makes the gun's box more than twice as wide or tall as every other mesh's together (a sling or rope whose
-    // mesh box is a large placeholder) is left out and logged once; the gun's body cannot be, since the other parts span about as much.
+    // A skinned mesh whose box alone makes the gun's box more than twice as wide or tall as every other mesh's together (a sling or
+    // rope whose skinned box is a large placeholder) is left out and logged once. A plain mesh never is: its box is its geometry's, and
+    // on a melee weapon the head is the one mesh that much longer or wider than the rest (the knife's blade, the bat's barrel, the
+    // hammer's head and the spear's blade were left out so).
     // Once left out a mesh stays out (LeftOut): a rope swings, and in some of its poses its box is small enough to count, which changed
-    // the gun's bounds and meshes from one measure to the next (and so dropped the looks solved ahead).
-    // `kept`: every mesh counted, with its box (the look's mesh boxes, InspectRig.Meshes).
+    // the gun's bounds and meshes from one measure to the next.
+    // `kept`: every mesh counted, with its box (a part's pivot is the middle of its meshes' boxes, InspectParts.Bind).
     static readonly HashSet<IntPtr> LeftOut = new();
 
     // A mesh counted once stays counted while the game or a skin switches it on and off (a skin's effect that shows and hides an
@@ -620,7 +648,7 @@ static class Inspect
                 if (k != i) (rmin, rmax) = (NVector3.Min(rmin, boxes[k].Min), NVector3.Max(rmax, boxes[k].Max));
             NVector3 all = NVector3.Max(rmax, boxes[i].Max) - NVector3.Min(rmin, boxes[i].Min), rest = rmax - rmin;
             if (LeftOut.Contains(renderers[i].Pointer)) continue;
-            if (boxes.Count > 1 && (all.X > 2f * rest.X || all.Y > 2f * rest.Y))
+            if (boxes.Count > 1 && renderers[i].TryCast<SkinnedMeshRenderer>() != null && (all.X > 2f * rest.X || all.Y > 2f * rest.Y))
             {
                 LeftOut.Add(renderers[i].Pointer);
                 if (Told.Add(Fnv.Hash32(boxes[i].Name)))
@@ -637,7 +665,7 @@ static class Inspect
     }
 
     // Whether a mesh hangs on a skin's charm (CharmLook.Roots): the rope and its pendant swing on the gun, so they are no part of its
-    // bounds or meshes (counted, they changed both from one measure to the next and dropped the looks solved ahead).
+    // bounds or meshes (counted, they changed both from one measure to the next).
     static bool OnCharm(Transform mesh, Transform gun)
     {
         for (var up = mesh; up != null && up.Pointer != gun.Pointer; up = up.parent)
@@ -665,100 +693,92 @@ static class Inspect
         }
     }
 
-    // One arm, in view space: its two-bone IK's bones and the hand's IK target the game set last frame.
-    static (InspectArm Arm, NVector3 At, NQuaternion Turn)? Arm(RootMotion.FinalIK.LimbIK? ik, Transform? target, Transform view)
+    // An arm's two-bone IK bends toward a goal the motion moves, instead of its own bend setting, until Clear.
+    static void BindArm(Bend bend, RootMotion.FinalIK.LimbIK? ik, Transform target, bool drive, string arm)
     {
         var solver = ik != null ? ik.solver : null;
-        Transform? shoulder = solver?.bone1?.transform, elbow = solver?.bone2?.transform, wrist = solver?.bone3?.transform;
-        if (shoulder == null || elbow == null || wrist == null || target == null) return null;
-        var at = N(view.InverseTransformPoint(target.position));
-        var turn = NQuaternion.Inverse(Q(view.rotation)) * Q(target.rotation);
-        return (new InspectArm(N(view.InverseTransformPoint(shoulder.position)), N(view.InverseTransformPoint(elbow.position)),
-            N(view.InverseTransformPoint(wrist.position)), at, turn), at, turn);
-    }
-
-    // The holder is about to put the arms on the grips: put the gun where the motion has it this frame.
-    static void Pose(FirstPersonItemHolder holder)
-    {
-        if (_look == null || _item == null || _view == null) return;
-        var now = Frame.GameTime;
-        _weight = _stopped < 0f ? 1f : 1f - (now - _stopped) / InspectMotion.FadeOut;
-        if (_weight <= 0f) { Clear(); return; }
-        _time = _hold >= 0f ? Math.Min(_hold, _look.Seconds) : now - _began;
-        _viewTurn = Turn(_view);
-        var toView = NQuaternion.Inverse(_viewTurn);
-        _look.GunPose(_time, _weight, N(_view.InverseTransformPoint(_item.TransformPoint(Vec.Zero))), toView * Turn(_item) * _itemTurn, _restView, out _gunAt, out _gunTurn, out var view);
-        _item.SetPositionAndRotation(_view.TransformPoint(U(_gunAt)), U(_viewTurn * _gunTurn * NQuaternion.Inverse(_itemTurn)));
-        _camera!.fieldOfView = MathF.Atan(view) * 360f / MathF.PI;
-        _parts?.Pose(_look, _time, _weight);
-        InspectFingers.Pose(_look, _time, _weight);
-        // Each beat's sound once, on the frame its time is crossed; none after the look was stopped.
-        for (; _stopped < 0f && _nextSound < _sounds.Length && _sounds[_nextSound].Time <= _time; _nextSound++) InspectSounds.Play(_sounds[_nextSound], _gunObject);
-    }
-
-    // The holder has put both hands' IK targets on the gun's grips: while the gun is free (spun, tossed) keep the grip hand where it held
-    // the gun, and move the off hand where the motion has it. The fingers take the shapes the motion gives them (InspectFingers) and keep
-    // the game's grip elsewhere.
-    static void PoseOffHand()
-    {
-        if (_look == null || _view == null) return;
-        if (_gripBend.Elbow != null) _gripBend.Elbow.position = _view.TransformPoint(U(_look.GripElbow()));
-        if (_look.Free && _gripTarget != null)
+        if (solver?.bone1?.transform is not { } upper || solver.bone2?.transform is not { } fore || solver.bone3?.transform is not { } hand)
         {
-            _look.GripPose(_look.HeldAt, _look.HeldTurn, out var hand, out var handTurn);
-            _gripTarget.SetPositionAndRotation(_view.TransformPoint(U(hand)), U(_viewTurn * handTurn));
-        }
-        if (_offTarget == null) return;
-        var live = N(_view.InverseTransformPoint(_offTarget.TransformPoint(Vec.Zero)));
-        if (!_look.HandOff(_time))
-        {
-            var held = live;
-            if (_offBend.Hand != null && !_offBend.Hand.WasCollected) _offBend.Hand.localScale = _offBend.HandScale * _look.OffScale(_time, _weight, ref held, NQuaternion.Identity);
-            if (_offBend.Elbow != null) _offBend.Elbow.position = _view.TransformPoint(U(_look.OffElbowAt(_time, _weight, live)));
+            ForgeSkinPlugin.Fail("skin-inspect-failed", $"weapon inspect found no {arm} arm chain");
             return;
         }
+        NVector3 At(Transform joint) => N(_view!.InverseTransformPoint(joint.position));
         var toView = NQuaternion.Inverse(_viewTurn);
-        _look.HandPose(_time, _weight, _gunAt, _gunTurn, live, toView * Turn(_offTarget), out var at, out var turn);
-        // (The hand drawn at the key's size about its palm's middle: its bone scaled, its wrist's target moved to keep the palm in place.)
-        var scale = _look.OffScale(_time, _weight, ref at, turn);
-        if (_offBend.Hand != null && !_offBend.Hand.WasCollected) _offBend.Hand.localScale = _offBend.HandScale * scale;
-        _offTarget.SetPositionAndRotation(_view.TransformPoint(U(at)), U(_viewTurn * turn));
-        if (_offBend.Elbow != null) _offBend.Elbow.position = _view.TransformPoint(U(_look.OffElbow(at)));
-    }
-
-    // An arm's two-bone IK bends toward a goal the look moves (its elbow swung), instead of its own bend setting, until Clear.
-    static void BendToward(Bend bend, RootMotion.FinalIK.LimbIK? ik, string arm)
-    {
-        var solver = ik != null ? ik.solver : null;
-        if (solver == null) { ForgeSkinPlugin.Fail("skin-inspect-failed", $"weapon inspect found no {arm} arm IK solver; the elbow keeps the game's bend"); return; }
-        if (bend.Elbow == null || bend.Elbow.WasCollected)
+        var rig = InspectArm.Bind(At(upper), At(fore), At(hand), toView * Turn(upper), toView * Turn(fore));
+        // At a canonical direction and bend normal, native GetRotation returns its bind-space offset.
+        rig = rig with { UpperBasis = Q(solver.bone1.GetRotation(Vec.Forward, Vec.Up)), ForeBasis = Q(solver.bone2.GetRotation(Vec.Forward, Vec.Up)) };
+        (bend.Upper, bend.Fore, bend.Hand, bend.Rig, bend.Limb) = (upper, fore, hand, rig, solver);
+        if (_captureClip == _clip?.Id)
         {
-            var go = new GameObject($"ForgeSkin inspect {arm} elbow");
-            UnityEngine.Object.DontDestroyOnLoad(go);
-            bend.Elbow = go.transform;
+            bend.BeforeSolve = (RootMotion.FinalIK.IKSolver.UpdateDelegate)(Action)(() =>
+            {
+                if (_captureRows == null || _captureHolderFrame != Frame.Count || solver.WasCollected || upper.WasCollected) return;
+                bend.ForeNormalInUpper = NVector3.Transform(N(solver.bone2.GetBendNormalFromCurrentRotation()), NQuaternion.Inverse(Turn(upper)));
+                bend.ForeFrame = Frame.Count;
+            });
+            var before = solver.OnPreUpdate;
+            solver.OnPreUpdate = before == null ? bend.BeforeSolve
+                : Il2CppSystem.Delegate.Combine(before, bend.BeforeSolve).Cast<RootMotion.FinalIK.IKSolver.UpdateDelegate>();
         }
-        (bend.Solver, bend.Was, bend.GoalWas, bend.WeightWas) = (solver, solver.bendModifier, solver.bendGoal, solver.bendModifierWeight);
-        bend.Hand = solver.bone3?.transform;
-        bend.HandScale = bend.Hand != null ? bend.Hand.localScale : Vector3.one;
-        solver.bendGoal = bend.Elbow;
-        solver.bendModifier = RootMotion.FinalIK.IKSolverLimb.BendModifier.Goal;
-        solver.bendModifierWeight = 1f;
+        if (!drive) return;
+        bend.Goal = new GameObject("ForgeSkin inspect elbow") { hideFlags = HideFlags.HideAndDontSave }.transform;
+        bend.Target = target;
+        bend.Solver = solver;
+        (bend.NativeTarget, bend.NativeGoal, bend.Modifier, bend.BendWeight, bend.PositionWeight, bend.RotationWeight, bend.MaintainRotationWeight)
+            = (solver.target, solver.bendGoal, solver.bendModifier, solver.bendModifierWeight, solver.IKPositionWeight, solver.IKRotationWeight, solver.maintainRotationWeight);
     }
 
     static void Unbend(Bend bend)
     {
-        if (bend.Solver != null && !bend.Solver.WasCollected)
+        RestoreTarget(bend);
+        if (bend.BeforeSolve != null && bend.Limb is { WasCollected: false } limb && limb.OnPreUpdate is { } before)
+            limb.OnPreUpdate = Il2CppSystem.Delegate.Remove(before, bend.BeforeSolve)?.Cast<RootMotion.FinalIK.IKSolver.UpdateDelegate>();
+        bend.BeforeSolve = null;
+        bend.ForeFrame = -1;
+        if (bend.Solver is { WasCollected: false } solver)
         {
-            bend.Solver.bendModifier = bend.Was;
-            bend.Solver.bendGoal = bend.GoalWas;
-            bend.Solver.bendModifierWeight = bend.WeightWas;
+            (solver.target, solver.bendGoal, solver.bendModifier, solver.bendModifierWeight, solver.IKPositionWeight, solver.IKRotationWeight, solver.maintainRotationWeight)
+                = (bend.NativeTarget, bend.NativeGoal, bend.Modifier, bend.BendWeight, bend.PositionWeight, bend.RotationWeight, bend.MaintainRotationWeight);
         }
-        if (bend.Hand != null && !bend.Hand.WasCollected) bend.Hand.localScale = bend.HandScale;
-        (bend.Solver, bend.GoalWas, bend.Hand) = (null, null, null);
+        if (bend.Goal != null) UnityEngine.Object.Destroy(bend.Goal.gameObject);
+        (bend.Upper, bend.Fore, bend.Hand, bend.Target, bend.Goal, bend.NativeTarget, bend.NativeGoal) = (null, null, null, null, null, null, null);
+        (bend.Solver, bend.Limb, bend.Rig) = (null, null, default);
+    }
+
+    static void BindMelee(Transform gun)
+    {
+        var reference = Models.Find(gun, "weapon_ref");
+        if (reference == null) return;
+        _meleeReference = reference;
+        (_meleeAt, _meleeTurn) = (reference.localPosition, reference.localRotation);
+        for (var node = reference; node != null; node = node.parent)
+        {
+            if (node.GetComponent<Animator>() is { } animator)
+            {
+                _meleeAnimator = animator;
+                _meleeSpeed = animator.speed;
+                animator.speed = 0f;
+                break;
+            }
+            if (node.Pointer == gun.Pointer) break;
+        }
+    }
+
+    static void FreezeMelee()
+    {
+        if (_meleeReference != null && !_meleeReference.WasCollected)
+            (_meleeReference.localPosition, _meleeReference.localRotation) = (_meleeAt, _meleeTurn);
+    }
+
+    static void ResumeMelee()
+    {
+        if (_meleeAnimator != null && !_meleeAnimator.WasCollected) _meleeAnimator.speed = _meleeSpeed;
+        _meleeAnimator = null;
+        _meleeReference = null;
     }
 
     // A transform's world rotation from its axes (read through methods: no property of the game's is read each frame).
-    static NQuaternion Turn(Transform t) => InspectLook.Look(N(t.TransformDirection(Vec.Forward)), N(t.TransformDirection(Vec.Up)));
+    static NQuaternion Turn(Transform t) => InspectHand.Look(N(t.TransformDirection(Vec.Forward)), N(t.TransformDirection(Vec.Up)));
 
     static NVector3 N(Vector3 v) => new(v.x, v.y, v.z);
 
@@ -768,25 +788,161 @@ static class Inspect
 
     static Quaternion U(NQuaternion q) => new(q.X, q.Y, q.Z, q.W);
 
-    // Developer entry for in-game screenshots (drive_cli.py call static:ForgeSkin.Plugin.Inspect Hold <motion> <seconds>): the next look on
-    // the gun in the hands plays that motion, whatever its pool, and stands at `seconds` into it (look time, after the kind's pace) until
-    // Hold gives another time or Release lets it run out; Keys reads the playing look's key times. Play never calls these.
+    // Developer entries for a driven session (drive_cli.py call static:ForgeSkin.Plugin.Inspect <entry> ...), author mode only.
+    // DevPlay <motion> plays that motion through on the item in the hands as a press of the key would, whatever its pool. Hold
+    // <motion> <seconds> plays it and stands at that time until Hold gives another or Release lets go. Keys says what is playing
+    // (or what stood in the way of the last press). DevGun writes the item in the hands for the trace tool (InspectReadback.Gun);
+    // DevMask the frame being drawn. The key never calls these.
     static string? _holdMotion;
     static float _hold = -1f;
 
-    internal static string Hold(string motion, float seconds)
+    public static string Hold(string motion, float seconds)
     {
-        if (!Motions.Values.Any(m => m.Id == motion)) return "inspect hold: no motion " + motion;
+        if (!ForgeSkinPlugin.Development.Value) return "refused: Development is off in ForgeSkin.cfg";
+        if (Set.Find(motion) == null) return "refused: no motion " + motion;
         _hold = Math.Max(0f, seconds);
-        if (_look != null && _look.Motion.Id == motion) return $"inspect hold: {motion} at {_hold:0.000} s";
-        if (_look != null) Clear();
-        _holdMotion = motion;
-        _wanted = Frame.GameTime;
-        _why = null;
+        if (_clip != null && _clip.Id == motion) return $"inspect hold: {motion} at {_hold:0.000} s";
+        if (_clip != null) Clear();
+        (_holdMotion, _wanted, _why) = (motion, Frame.GameTime, null);
         return $"inspect hold: starting {motion} at {_hold:0.000} s";
     }
 
-    internal static string Release()
+    public static string DevPlay(string motion)
+    {
+        if (!ForgeSkinPlugin.Development.Value) return "refused: Development is off in ForgeSkin.cfg";
+        if (Set.Find(motion) == null) return "refused: no motion " + motion;
+        if (_clip != null) Clear();
+        (_hold, _holdMotion, _wanted, _why) = (-1f, motion, Frame.GameTime, null);
+        return "inspect: starting " + motion;
+    }
+
+    public static string DevGun()
+    {
+        if (!ForgeSkinPlugin.Development.Value) return "refused: Development is off in ForgeSkin.cfg";
+        if (_clip != null) return "refused: a motion is playing";
+        if (Setup(any: true) is not { } setup) return "refused: " + (_why ?? "the item cannot be measured");
+        var view = setup.Camera.transform;
+        string Limb(RootMotion.FinalIK.LimbIK ik, Transform target)
+        {
+            var solver = ik.solver;
+            return InspectReadback.Limb(N(view.InverseTransformPoint(solver.bone1.transform.position)), N(view.InverseTransformPoint(solver.bone2.transform.position)),
+                N(view.InverseTransformPoint(solver.bone3.transform.position)), N(view.InverseTransformPoint(target.position)), NQuaternion.Inverse(Q(view.rotation)) * Q(target.rotation));
+        }
+        var parts = setup.Parts;
+        return InspectReadback.Gun(setup.Item.name, setup.Gear, setup.Kind, setup.Camera, Limb(setup.Arms.m_rightHandIK, setup.Arms.m_rightHandIKTarget),
+            Limb(setup.Arms.m_leftHandIK, setup.Arms.m_leftHandIKTarget), setup.Item.transform, setup.Meshes,
+            [(InspectClipPart.Magazine, parts != null ? parts.m_aMag : null), (InspectClipPart.Sight, parts != null && parts.SightPart != null ? parts.SightPart.transform : null)], setup.Arms.m_anim);
+    }
+
+    // Developer entry for the consistency check (drive_cli.py call static:ForgeSkin.Plugin.Inspect DevMask <file.png>), author mode
+    // only: the item camera draws, at the screen's size, only the item's counted meshes (Measure), black on white, to `file`, the
+    // silhouette the offline render of the same frame is compared with. The frame's cameras and gun are in hands.jsonl.
+    public static string DevMask(string file)
+    {
+        if (!ForgeSkinPlugin.Development.Value) return "refused: Development is off in ForgeSkin.cfg";
+        if (_camera == null || _camera.WasCollected || _item == null || _item.WasCollected) return "refused: no motion is playing";
+        if (!Measure(_item, out _, out _, out var kept)) return "refused: the item cannot be measured";
+        var shader = Shader.Find("Hidden/Internal-Colored");
+        if (shader == null) return "refused: no Hidden/Internal-Colored shader";
+        var (w, h) = (UnityEngine.Screen.width, UnityEngine.Screen.height);
+        var target = new RenderTexture(w, h, 24);
+        // Each kept renderer drawn through the item camera's own view and projection with one material that writes zero whatever the
+        // mesh's colour (the shader tints by vertex colour, black on some meshes) on a target cleared to white.
+        var white = new Material(shader);
+        white.SetInt("_SrcBlend", 0);
+        white.SetInt("_DstBlend", 0);
+        white.SetInt("_Cull", 0);
+        white.SetInt("_ZWrite", 1);
+        white.SetInt("_ZTest", 4);
+        var buffer = new UnityEngine.Rendering.CommandBuffer();
+        Texture2D? pixels = null;
+        try
+        {
+            buffer.SetRenderTarget(target);
+            buffer.ClearRenderTarget(true, true, Color.white);
+            buffer.SetViewProjectionMatrices(_camera.worldToCameraMatrix, _camera.projectionMatrix);
+            foreach (var k in kept)
+                for (var sub = 0; sub < Math.Max(1, k.Mesh.sharedMaterials.Length); sub++) buffer.DrawRenderer(k.Mesh, white, sub, 0);
+            Graphics.ExecuteCommandBuffer(buffer);
+            pixels = new Texture2D(w, h, TextureFormat.RGB24, false);
+            void Save(string path)
+            {
+                RenderTexture.active = target;
+                pixels.ReadPixels(new Rect(0f, 0f, w, h), 0, 0);
+                pixels.Apply();
+                RenderTexture.active = null;
+                File.WriteAllBytes(path, ImageConversion.EncodeToPNG(pixels));
+            }
+            Save(file);
+            // Then the first-person arms over it (each drawn skinned mesh with the arms' right or left hand bone among its bones), to
+            // `<file>-all.png`.
+            var hands = InspectFingers.Body is { WasCollected: false } body
+                ? new[] { body.GetBoneTransform(HumanBodyBones.RightHand), body.GetBoneTransform(HumanBodyBones.LeftHand) }.Where(t => t != null).Select(t => t.Pointer).ToHashSet()
+                : [];
+            var arms = UnityEngine.Object.FindObjectsOfType<SkinnedMeshRenderer>()
+                .Where(s => s.enabled && s.gameObject.activeInHierarchy && s.sharedMesh != null && s.bones.Any(b => b != null && hands.Contains(b.Pointer))).ToList();
+            buffer.Clear();
+            buffer.SetRenderTarget(target);
+            buffer.SetViewProjectionMatrices(_camera.worldToCameraMatrix, _camera.projectionMatrix);
+            foreach (var s in arms)
+                for (var sub = 0; sub < Math.Max(1, s.sharedMesh.subMeshCount); sub++) buffer.DrawRenderer(s, white, sub, 0);
+            Graphics.ExecuteCommandBuffer(buffer);
+            Save(Path.Combine(Path.GetDirectoryName(file)!, Path.GetFileNameWithoutExtension(file) + "-all.png"));
+            // Beside it, the matrices it was drawn with (row by row): the camera's view and projection, each gun mesh's into the world in
+            // Measure's order (DevGun's), and each arm mesh with its bones (into the world, and against their parent), so an offline
+            // render can draw the very same frame.
+            static string M(Matrix4x4 m)
+            {
+                float[] rows = [m.m00, m.m01, m.m02, m.m03, m.m10, m.m11, m.m12, m.m13,
+                    m.m20, m.m21, m.m22, m.m23, m.m30, m.m31, m.m32, m.m33];
+                return "[" + string.Join(",", rows.Select(x => x.ToString("R", System.Globalization.CultureInfo.InvariantCulture))) + "]";
+            }
+            static string N(string s) => "\"" + s.Replace("\\", "/").Replace("\"", "'") + "\"";
+            static string V3(Vector3 v) => FormattableString.Invariant($"[{v.x:R},{v.y:R},{v.z:R}]");
+            static string Q4(Quaternion q) => FormattableString.Invariant($"[{q.x:R},{q.y:R},{q.z:R},{q.w:R}]");
+            string Arm(SkinnedMeshRenderer s)
+            {
+                var bones = s.bones;
+                var poses = s.sharedMesh.bindposes;
+                return $"{{\"renderer\":{N(s.name)},\"mesh\":{N(s.sharedMesh.name)},\"readable\":{(s.sharedMesh.isReadable ? "true" : "false")},\"toWorld\":{M(s.localToWorldMatrix)},\"bones\":["
+                    + string.Join(",", Enumerable.Range(0, bones.Length).Select(i => bones[i] is { } b
+                        ? $"{{\"name\":{N(b.name)},\"parent\":{N(b.parent != null ? b.parent.name : "")},\"toWorld\":{M(b.localToWorldMatrix)},\"at\":{V3(b.localPosition)},\"turn\":{Q4(b.localRotation)},\"scale\":{V3(b.localScale)}{(i < poses.Length ? $",\"bindpose\":{M(poses[i])}" : "")}}}"
+                        : "null")) + "]}";
+            }
+            // What the offline poser needs beyond the bones: what drives the roll bones (every component on them, the game's
+            // TargetTransform in full) and the finger clip's bone bases (ForgeCore JointPlayer.Base) with the arms' root turn, so the fingers' turns can be laid on the hand as the game lays them.
+            var rolls = arms.SelectMany(s => s.bones).Where(b => b != null && b.name.Contains("Roll")).GroupBy(b => b.Pointer).Select(g => g.First())
+                .Select(b => $"{{\"bone\":{N(b.name)},\"components\":[" + string.Join(",", b.GetComponents<Component>().Select(c => N(c.GetIl2CppType().FullName))) + "]"
+                    // (The game's TargetTransform: the bone looks between two points, its up between two bones' axes.)
+                    + (b.GetComponent<TargetTransforms.TargetTransform>() is { } tt
+                        ? FormattableString.Invariant($",\"target\":{{\"enabled\":{(tt.enabled ? "true" : "false")},\"upA\":{N(tt.m_upTransformA != null ? tt.m_upTransformA.name : "")},\"upAxisA\":{(int)tt.m_upAxisA},\"upB\":{N(tt.m_upTransformB != null ? tt.m_upTransformB.name : "")},\"upAxisB\":{(int)tt.m_upAxisB},\"upBlend\":{tt.m_upBlend:R},\"lookA\":{N(tt.m_lookTransformA != null ? tt.m_lookTransformA.name : "")},\"lookB\":{N(tt.m_lookTransformB != null ? tt.m_lookTransformB.name : "")},\"lookBlend\":{tt.m_lookBlend:R}}}")
+                        : "") + "}");
+            var player = InspectFingers.Arms;
+            var fingers = player != null
+                ? $"{{\"root\":{Q4(player.Root.rotation)},\"joints\":[" + string.Join(",", Enumerable.Range(0, ClipRig.Count).Where(j => player.Bone(j) != null)
+                    .Select(j => $"{{\"joint\":{N(ClipRig.Names[j])},\"parent\":{N(ClipRig.Parent[j] >= 0 ? ClipRig.Names[ClipRig.Parent[j]] : "")},\"bone\":{N(player.Bone(j)!.name)},\"base\":{Q4(U(player.Base(j)))}}}")) + "]}"
+                : "null";
+            // Each arm's FinalIK bone bases (BindArm) and the forearm's bend normal in the upper arm's axes with the forearm at its
+            // default local turn (what the solver reads before each solve): the offline poser's arm calibration.
+            static string Ik(Bend bend) => bend.Limb is { WasCollected: false } solver && bend.Fore is { } fore
+                ? $"{{\"upperBasis\":{Q4(U(bend.Rig.UpperBasis))},\"foreBasis\":{Q4(U(bend.Rig.ForeBasis))},\"foreNormalInUpper\":{V3(solver.bone2.defaultLocalRotation * (Quaternion.Inverse(fore.rotation) * solver.bone2.GetBendNormalFromCurrentRotation()))}}}"
+                : "null";
+            File.WriteAllText(Path.ChangeExtension(file, ".json"), $"{{\"view\":{M(_camera.worldToCameraMatrix)},\"projection\":{M(_camera.projectionMatrix)},\"meshes\":["
+                + string.Join(",", kept.Select(k => $"{{\"renderer\":{N(k.Mesh.name)},\"toWorld\":{M(k.Mesh.localToWorldMatrix)}}}")) + "],\"arms\":[" + string.Join(",", arms.Select(Arm))
+                + "],\"rolls\":[" + string.Join(",", rolls) + $"],\"fingers\":{fingers},\"ik\":{{\"grip\":{Ik(_gripBend)},\"off\":{Ik(_offBend)}}}}}");
+            return $"inspect mask: {kept.Count} meshes, {arms.Count} arm meshes ({string.Join(", ", arms.Select(a => a.sharedMesh.name + (a.sharedMesh.isReadable ? "" : " unreadable")))}), {w} x {h}, fov {_camera.fieldOfView:0.###} near {_camera.nearClipPlane:0.####} -> {file}";
+        }
+        finally
+        {
+            buffer.Release();
+            UnityEngine.Object.Destroy(white);
+            target.Release();
+            UnityEngine.Object.Destroy(target);
+            if (pixels != null) UnityEngine.Object.Destroy(pixels);
+        }
+    }
+
+    public static string Release()
     {
         _hold = -1f;
         _holdMotion = null;
@@ -794,15 +950,15 @@ static class Inspect
         return "inspect hold: released";
     }
 
-    internal static string Keys()
+    public static string Keys()
     {
-        if (_look is not { } look) return _press != null ? "inspect keys: solving" : "inspect keys: no look (" + (_why ?? "none") + ")";
+        if (_clip is not { } clip) return "inspect keys: no motion (" + (_why ?? "none") + ")";
         var inv = System.Globalization.CultureInfo.InvariantCulture;
-        string Times(IEnumerable<float> times) => string.Join(" ", times.Select(t => (t * look.Slow).ToString("0.000", inv)));
-        return $"inspect keys: {look.Motion.Id} seconds {look.Seconds.ToString("0.000", inv)} gun {Times(look.Motion.Gun.Select(k => k.Time))} hand {Times(look.Motion.Hand.Select(k => k.Time))} finding {(float.IsNaN(look.Fault) ? "none" : look.Fault.ToString("0.00", inv) + " s " + look.FaultRule)}";
+        string Times(IEnumerable<InspectKey> keys) => string.Join(" ", keys.Select(k => k.Time.ToString("0.000", inv)));
+        return $"inspect keys: {clip.Id} seconds {clip.Seconds.ToString("0.000", inv)} at {_time.ToString("0.000", inv)} gun {Times(clip.Gun)} grip {Times(clip.Grip)} off {Times(clip.Off)}";
     }
 
-    // Puts the gun back: over FadeOut, or at once (`cut`: the motion ran out, or the gun left the hands).
+    // Puts the gun back over the clip's interruption time, or at once when the gun left the hands.
     static void Stop(bool cut = false)
     {
         if (_item == null) return;
@@ -812,18 +968,26 @@ static class Inspect
         if (Players.Local is { WasCollected: false } local && Bodies.TryGetValue(local.Owner.Lookup, out var body)) body.Track.Stop(BodyFadeOut);
     }
 
-    // The item camera gets back the field of view it had when the look started (the motion may have widened it).
     static void Clear()
     {
-        if (_camera != null && !_camera.WasCollected) _camera.fieldOfView = MathF.Atan(_restView) * 360f / MathF.PI;
+        _posePending = false;
+        _posedFrame = -1;
+        _displayBody = null;
+        _idleOff = null;
+        ResumeMelee();
         Unbend(_gripBend);
         Unbend(_offBend);
         _parts?.Restore();
         _parts = null;
+        if (_headMoved && Players.Local is { WasCollected: false } local && local.FPSCamera != null) (local.FPSCamera.ItemAnimationPosition, local.FPSCamera.ItemAnimationRotation) = (Vec.Zero, Vec.Zero);
+        _headMoved = false;
         InspectFingers.Stop();
+        if (_gameFov >= 0f && _camera != null && !_camera.WasCollected) _camera.fieldOfView = _gameFov;
+        _gameFov = -1f;
         _camera = null;
         _item = _view = _offTarget = _gripTarget = null;
-        _look = null;
+        _lastLive = null;
+        _clip = null;
         _sounds = [];
         _gunObject = null;
         _gun = IntPtr.Zero;
@@ -833,8 +997,10 @@ static class Inspect
     static void Reset()
     {
         Clear();
-        _press = null;
+        EndCapture("level ended or checkpoint reloaded");
         _wanted = -1f;
+        _switchReturn = null;
+        RestoreSwitchPose();
         _slot?.Clear();
         Bodies.Clear(); // the bodies are gone or rebuilt; ForgeCore stopped their clips
         InspectFingers.Forget();
@@ -843,43 +1009,37 @@ static class Inspect
     // A teammate started or stopped a motion.
     static void Seen(ulong player, bool active)
     {
-        if (active && _slot!.TryGet(player, out var state, out var start) && ForgeCore.Level.PlayerByLookup(player) is { } agent) Play(agent, state.Motion, start);
+        if (active && _slot!.TryGet(player, out var state, out var start) && ForgeCore.Level.PlayerByLookup(player) is { } agent) Play(agent, state.Motion, start, self: false);
         else if (Bodies.TryGetValue(player, out var body)) { body.Track.Stop(BodyFadeOut); body.Sounds = []; }
     }
 
-    // A motion this machine's table lacks (the other player's table was changed) is not shown on that body. `slow`: the local player's
-    // look's pace; a teammate's is read from the gun in their hands (its kind's feel), and their gun plays the motion's sounds.
-    static void Play(PlayerAgent agent, uint number, float start, float? slow = null)
+    // A player's body plays a motion's clip; a teammate's gun plays its sounds (the local player's are played by the motion itself).
+    // A motion this machine does not have (another version of the plugin) is not shown on that body, said once.
+    static void Play(PlayerAgent agent, uint number, float start, bool self)
     {
-        if (!Motions.TryGetValue(number, out var motion)) { if (Told.Add(number)) ForgeSkinPlugin.Note($"inspect: motion {number:x8} of player {agent.Owner.Lookup} is not in this table; that body shows none"); return; }
+        var held = self || agent.Inventory == null ? null : agent.Inventory.WieldedItem;
+        if (held != null) { var (heldGear, heldKind) = Identify(held); Set.Load(heldGear, heldKind); }   // that gun's motions, read once if not yet
+        if (Set.Find(number) is not { } motion) { if (Told.Add(number)) ForgeSkinPlugin.Note($"inspect: motion {number:x8} of player {agent.Owner.Lookup} is not among this plugin's motions; that body shows none"); return; }
         var player = agent.Owner.Lookup;
         if (!Bodies.TryGetValue(player, out var body)) Bodies.Add(player, body = new Body());
         body.Sounds = [];
-        if (slow == null)
+        var item = held;
+        body.Pace = 1f;
+        if (item != null && Gear(item) is var gear && (Kind(item, gear) ?? Unlisted) is var kind)
         {
-            var item = agent.Inventory != null ? agent.Inventory.WieldedItem : null;
-            var gear = item != null && item.GearPartHolder != null && item.GearPartHolder.GearIDRange is { } range ? SkinnedGear.GearIdOf(range) : 0u;
-            var melee = item != null && Melee(item);
-            var length = item != null && Measure(item.transform, out _, out var extents, out _) ? (melee ? extents.Y : extents.Z) * 2f : 0f;
-            // The default look is paced by its own kind, on whatever plays it (a gun that can play none of its own included).
-            var plain = item != null && (Plain(item) || Table.Default.Any(m => m.Number == number));
-            slow = (plain ? Table.DefaultFeel : Table.Feel(gear, length, melee)).Slow;
-            if (item != null)
-            {
-                body.Sounds = InspectSounds.For(Table, motion, slow.Value, item, gear, plain ? Table.DefaultKind : Table.Kind(gear, length, melee), self: false);
-                body.Gun = item.gameObject;
-                body.Start = start;
-                body.Next = 0;
-                var elapsed = Frame.GameTime - start;
-                while (body.Next < body.Sounds.Length && body.Sounds[body.Next].Time <= elapsed) body.Next++; // joined late: the past beats stay silent
-            }
+            body.Pace = Set.Pace(kind);
+            body.Sounds = InspectSounds.For(Set, motion, item, gear, kind, self: false);
+            body.Gun = item.gameObject;
+            body.Start = start;
+            body.Next = 0;
+            var elapsed = (Frame.GameTime - start) * body.Pace;
+            while (body.Next < body.Sounds.Length && body.Sounds[body.Next].Time <= elapsed) body.Next++; // joined late: the past beats stay silent
         }
-        var clip = Clip(motion, slow.Value);
         if (body.Agent != agent.Pointer || body.Joints?.Root == null || body.Joints.Root.WasCollected)
         {
             body.Agent = agent.Pointer;
             body.Joints = Models.BindJoints(agent); // null logged once by ForgeCore: that body shows no inspect
         }
-        if (body.Joints != null) body.Track = body.Joints.CrossFade(body.Track, clip, new JointPlayback(start, false, Hand, 1f, BodyFadeIn, BodyFadeOut), BodyFadeOut);
+        if (body.Joints != null) body.Track = body.Joints.CrossFade(body.Track, Clip(motion, self ? _pace : body.Pace), new JointPlayback(start, false, Hand, 1f, BodyFadeIn, BodyFadeOut), BodyFadeOut);
     }
 }

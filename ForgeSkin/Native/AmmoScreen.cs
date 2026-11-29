@@ -54,13 +54,15 @@ sealed class AmmoScreen
         _gain = s.GlowInGame ? s.Glow * (hologram != null ? Holograms.PerGlow : ForgeVisual.ColourSpace.EmissionPerUnit) : 0f;
         _textColor = s.TextColor;
         float w = s.Size[0], h = s.Size[1], bw = Math.Min(s.BorderWidth, Math.Min(w, h) * 0.5f);
-        // A styled border is a traced mesh, height 1 and as wide as the screen's aspect.
-        if (s.BorderColor[3] > 0.01f && s.BorderMesh != null)
-            gear.Child(root, "border", skin.Mesh(s.BorderMesh), _border = Surface(gear, s.BorderColor, _gain), -Step).transform.localScale = new Vector3(h, h, 1);
+        // A styled border is a traced mesh, height 1 and as wide as the screen's aspect. The panel takes the border's
+        // outline (a notched border's octagon), inset by the border width, so no corner of the panel shows outside it.
+        Mesh? styled = s.BorderColor[3] > 0.01f && s.BorderMesh != null ? skin.Mesh(s.BorderMesh) : null;
+        if (styled != null)
+            gear.Child(root, "border", styled, _border = Surface(gear, s.BorderColor, _gain), -Step).transform.localScale = new Vector3(h, h, 1);
         else if (s.BorderColor[3] > 0.01f && bw > 0)
             gear.Child(root, "border", gear.Own(Frame(w, h, bw)), _border = Surface(gear, s.BorderColor, _gain), -Step);
         if (s.PanelColor[3] > 0.01f)
-            gear.Child(root, "panel", gear.Own(Quad(w - 2 * bw, h - 2 * bw)), Surface(gear, s.PanelColor, s.GlowInGame ? ForgeVisual.ColourSpace.EmissionPerUnit : 0f), 0f);
+            gear.Child(root, "panel", gear.Own((styled != null ? Inset(styled, w, h, bw, gear.Label) : null) ?? Quad(w - 2 * bw, h - 2 * bw)), Surface(gear, s.PanelColor, s.GlowInGame ? ForgeVisual.ColourSpace.EmissionPerUnit : 0f), 0f);
 
         _text = Surface(gear, s.TextColor, _gain);
         Surfaces.Remove(_text);
@@ -188,6 +190,77 @@ sealed class AmmoScreen
         mesh.uv = new[] { new Vector2(0, 0), new Vector2(1, 0), new Vector2(0, 1), new Vector2(1, 1) };
         mesh.normals = new[] { Vector3.back, Vector3.back, Vector3.back, Vector3.back };
         mesh.triangles = new[] { 0, 2, 3, 0, 3, 1 }; // clockwise seen from -Z
+        mesh.RecalculateTangents();
+        mesh.RecalculateBounds();
+        return mesh;
+    }
+
+    // The traced border's outline (its vertices' convex hull, the mesh scaled by h) with every edge moved bw inward, as one
+    // convex fan, clockwise seen from -Z. Null (the caller keeps the rectangle) when the mesh keeps no readable vertices or
+    // no area is left; said once per screen.
+    static Mesh? Inset(Mesh border, float w, float h, float bw, string label)
+    {
+        if (!border.isReadable) { ForgeSkinPlugin.Info($"{label}: screen border mesh {border.name} is not readable; panel kept rectangular"); return null; }
+        var src = border.vertices;
+        var pts = new List<Vector2>(src.Length);
+        for (int i = 0; i < src.Length; i++) pts.Add(new Vector2(src[i].x * h, src[i].y * h));
+        pts.Sort((a, b) => a.x != b.x ? a.x.CompareTo(b.x) : a.y.CompareTo(b.y));
+        static float Cross(Vector2 o, Vector2 a, Vector2 b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+        // Andrew's monotone chain, counter-clockwise (X right, Y up); a turn under 1 degree counts as straight (pixel steps
+        // of the trace), so every kept edge has a real direction change at both ends.
+        float straight = Mathf.Sin(Mathf.Deg2Rad);
+        var hull = new List<Vector2>();
+        bool Turns(Vector2 o, Vector2 a, Vector2 b) => Cross(o, a, b) > straight * (a - o).magnitude * (b - a).magnitude;
+        for (int pass = 0; pass < 2; pass++)
+        {
+            int start = hull.Count;
+            for (int i = 0; i < pts.Count; i++)
+            {
+                var p = pts[pass == 0 ? i : pts.Count - 1 - i];
+                while (hull.Count >= start + 2 && !Turns(hull[hull.Count - 2], hull[hull.Count - 1], p)) hull.RemoveAt(hull.Count - 1);
+                hull.Add(p);
+            }
+            hull.RemoveAt(hull.Count - 1);
+        }
+        // Each pass drops straight turns only within itself: at the seam between the passes and at the wrap back to hull[0] a
+        // collinear or coincident neighbour can stay, whose parallel edges give the inset corner no intersection (inf/NaN).
+        for (bool dropped = true; dropped && hull.Count >= 3;)
+        {
+            dropped = false;
+            for (int i = 0; i < hull.Count && hull.Count >= 3; i++)
+                if (!Turns(hull[(i + hull.Count - 1) % hull.Count], hull[i], hull[(i + 1) % hull.Count])) { hull.RemoveAt(i); dropped = true; i--; }
+        }
+        int n = hull.Count;
+        if (n < 3) { ForgeSkinPlugin.Info($"{label}: screen border outline has {n} corners; panel kept rectangular"); return null; }
+        // Edge i runs hull[i] -> hull[i+1]; its inward normal (left of a counter-clockwise edge) and the line n.x = n.p + bw.
+        var normal = new Vector2[n];
+        var c = new float[n];
+        for (int i = 0; i < n; i++)
+        {
+            var d = (hull[(i + 1) % n] - hull[i]).normalized;
+            normal[i] = new Vector2(-d.y, d.x);
+            c[i] = Vector2.Dot(normal[i], hull[i]) + bw;
+        }
+        var v3 = new Vector3[n];
+        for (int i = 0; i < n; i++)
+        {
+            int j = (i + n - 1) % n; // the edges before and after corner i
+            Vector2 a = normal[j], b = normal[i];
+            float det = a.x * b.y - a.y * b.x;
+            var q = new Vector2((c[j] * b.y - a.y * c[i]) / det, (a.x * c[i] - c[j] * b.x) / det);
+            v3[i] = new Vector3(q.x, q.y, 0);
+        }
+        foreach (var v in v3)
+            if (!float.IsFinite(v.x) || !float.IsFinite(v.y) || !float.IsFinite(v.z)) { ForgeSkinPlugin.Info($"{label}: screen border outline gives an inset corner that is not finite; panel kept rectangular"); return null; }
+        // Still convex and counter-clockwise, or the border is too thick for its outline.
+        for (int i = 0; i < n; i++)
+            if (Cross(v3[i], v3[(i + 1) % n], v3[(i + 2) % n]) <= 0) { ForgeSkinPlugin.Info($"{label}: screen border too thick for its outline; panel kept rectangular"); return null; }
+        var uv = new Vector2[n];
+        var normals = new Vector3[n];
+        for (int i = 0; i < n; i++) (uv[i], normals[i]) = (new Vector2(v3[i].x / w + 0.5f, v3[i].y / h + 0.5f), Vector3.back);
+        var tris = new int[(n - 2) * 3];
+        for (int i = 1; i < n - 1; i++) (tris[(i - 1) * 3], tris[(i - 1) * 3 + 1], tris[(i - 1) * 3 + 2]) = (0, i + 1, i); // clockwise seen from -Z
+        var mesh = new Mesh { name = "ForgeSkin panel", vertices = v3, uv = uv, normals = normals, triangles = tris };
         mesh.RecalculateTangents();
         mesh.RecalculateBounds();
         return mesh;

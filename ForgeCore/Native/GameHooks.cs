@@ -123,6 +123,9 @@ public static partial class GameHooks
     /// <summary><c>FirstPersonItemHolder.LateUpdate</c>: the holder of the local player's first-person arms and gun has placed itself for this frame; a
     /// subscriber that moves it moves the arms and the gun with it (the body of the player stays where it is).</summary>
     public static readonly Bracket<FirstPersonItemHolder> FirstPersonHolderLateUpdate = new("GameHooks.FirstPersonHolderLateUpdate", typeof(FirstPersonHolderLateUpdateHook));
+    /// <summary><c>FPS_Render.OnPreCull</c>: the main first-person camera publishes the item view-projection matrices.
+    /// Adjust the item lens before the call and read the shader matrices after it. Skinned meshes are already skinned: bones written here do not show.</summary>
+    public static readonly Bracket<FPS_Render> FirstPersonRender = new("GameHooks.FirstPersonRender", typeof(FirstPersonRenderHook));
     /// <summary><c>PlayerSyncIK.UpdateIK</c>: a third-person body's arms have been put on its item's grips (FinalIK limbs) for this frame. The game runs it
     /// from a LateUpdate whose order against a mod's own is not fixed; read or copy a solved third-person pose after it.</summary>
     public static readonly Bracket<PlayerSyncIK> SyncIkSolved = new("GameHooks.SyncIkSolved", typeof(SyncIkSolvedHook));
@@ -484,6 +487,17 @@ internal static class FirstPersonHolderLateUpdateHook
     private static void After(FirstPersonItemHolder __instance, bool __runOriginal) => GameHooks.FirstPersonHolderLateUpdate.RunAfter(__instance, __runOriginal);
     [HarmonyFinalizer, HarmonyPriority(Priority.Last)]
     private static Exception? Faulted(Exception? __exception, FirstPersonItemHolder __instance) { if (__exception != null) GameHooks.FirstPersonHolderLateUpdate.RunFaulted(__instance, __exception); return __exception; }
+}
+
+[HarmonyPatch(typeof(FPS_Render), "OnPreCull")]
+internal static class FirstPersonRenderHook
+{
+    [HarmonyPrefix, HarmonyPriority(Priority.First)]
+    private static void Before(FPS_Render __instance) => GameHooks.FirstPersonRender.RunBefore(__instance);
+    [HarmonyPostfix, HarmonyPriority(Priority.Last)]
+    private static void After(FPS_Render __instance, bool __runOriginal) => GameHooks.FirstPersonRender.RunAfter(__instance, __runOriginal);
+    [HarmonyFinalizer, HarmonyPriority(Priority.Last)]
+    private static Exception? Faulted(Exception? __exception, FPS_Render __instance) { if (__exception != null) GameHooks.FirstPersonRender.RunFaulted(__instance, __exception); return __exception; }
 }
 
 

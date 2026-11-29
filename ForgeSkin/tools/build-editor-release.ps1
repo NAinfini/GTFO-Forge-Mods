@@ -1,14 +1,15 @@
 #Requires -Version 7.0
 # Builds one ForgeSkin release from the current source and lists what to upload; never uploads:
-#   pwsh Mods/ForgeSkin/tools/build-editor-release.ps1 -ForgeCore <NAinfini-ForgeCore zip> [-BepInEx <profile>/BepInEx] [-Output <dir>] [-Character <model.vrm>] [-SkipMake | -PluginOnly]
-# -ForgeCore is the ForgeCore zip of the release set (Mods/Release/build-all.ps1 or build-release-set.ps1, <release>/packages/):
-# a release carries that very package, never a second build of it. -PluginOnly without -ForgeCore stages the development
-# editor's plugin: no Thunderstore zips, and ForgeCore's folder from this same build (its DLLs) and the files release.json lists.
-# 1. the plugin (Release; builds ForgeCore with it), 2. the ForgeSkin Thunderstore zip, checked together with the given ForgeCore
-# zip by Mods/Build/verify_release.py against this build, 3. Backend/vanilla-textures.json from the installed game (the game's own textures of its
+#   pwsh Mods/ForgeSkin/tools/build-editor-release.ps1 -ForgeCore <NAinfini-ForgeCore zip> -ForgeSkin <NAinfini-ForgeSkin zip> [-BepInEx <profile>/BepInEx] [-Output <dir>] [-Character <model.vrm>] [-SkipMake | -PluginOnly]
+# -ForgeCore and -ForgeSkin are the zips of the release set (Mods/Release/build-all.ps1 or build-release-set.ps1: <release>/packages/
+# and <release>/standalone/): a release carries those very packages, the bytes uploaded to Thunderstore, never a second build of
+# them. -PluginOnly without them stages the development editor's plugin: no Thunderstore zips, and both plugins built from this
+# source (ForgeCore's folder from this same build and the files release.json lists).
+# 1. the plugin (Release; builds ForgeCore with it; skipped with -ForgeSkin), 2. the Thunderstore zips: the given ones, or without
+# -ForgeSkin the ForgeSkin zip from step 1, checked together with the given ForgeCore zip by Mods/Build/verify_release.py, 3. Backend/vanilla-textures.json from the installed game (the game's own textures of its
 # revision, which tell the editor when another mod rewrote the game files: run on a Steam-verified install; commit the file
 # when it changed) and the self-contained single-file backend, 4. the plugin the installer carries:
-# publish/plugin/ForgeSkin/ (ForgeSkin.Plugin.dll and its lang/) and publish/plugin/ForgeCore/ (the zip's plugins/ForgeCore/, the folder a mod manager installs),
+# publish/plugin/ForgeSkin/ (the ForgeSkin zip's plugins/ForgeSkin/: ForgeSkin.Plugin.dll and its lang/) and publish/plugin/ForgeCore/ (the zip's plugins/ForgeCore/, the folder a mod manager installs),
 # 5. the character preview's motion clips (Tools/Models/stage-skin-motions.ts), the tutorial's pictures when any is missing
 # (Editor/scripts/docs-shots.mjs; the character pictures are taken on the humanoid model -Character names, the release's
 # AvatarSample_D_Darkness, and a release with any picture still missing stops), the weapon gallery's images of every item
@@ -21,6 +22,7 @@
 [CmdletBinding()]
 param(
     [string]$ForgeCore,
+    [string]$ForgeSkin,
     [string]$BepInEx,
     [string]$Output,
     [string]$Character,
@@ -32,6 +34,8 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
 Set-Location $root
 if (-not $BepInEx) { $BepInEx = if ($env:GTFO_BEPINEX_PATH) { $env:GTFO_BEPINEX_PATH } else { Join-Path $env:APPDATA 'r2modmanPlus-local/GTFO/profiles/Forge-Multiplayer/BepInEx' } }
 if ($ForgeCore) { $ForgeCore = (Resolve-Path $ForgeCore).Path } elseif (-not $PluginOnly) { throw '-ForgeCore <NAinfini-ForgeCore zip> is required for a release (only -PluginOnly builds ForgeCore from source)' }
+if ($ForgeSkin) { $ForgeSkin = (Resolve-Path $ForgeSkin).Path } elseif (-not $PluginOnly) { throw '-ForgeSkin <NAinfini-ForgeSkin zip> is required for a release (only -PluginOnly builds ForgeSkin from source)' }
+if ($ForgeSkin -and -not $ForgeCore) { throw '-ForgeSkin needs -ForgeCore (both zips of the release set)' }
 $out = [System.IO.Path]::GetFullPath($(if ($Output) { $Output } else { Join-Path $root 'artifacts/forge-skin-release' }))
 $skin = Join-Path $root 'Mods/ForgeSkin'
 $editor = Join-Path $skin 'Editor'
@@ -50,19 +54,25 @@ pnpm ts Tools/Forge/set-package-version.ts --check
 Check 'plugin version check'
 Write-Host "ForgeSkin editor $version, plugin $plugin -> $out"
 
-Step 'plugin (Release)'
-dotnet build Mods/ForgeSkin/ForgeSkin.csproj -c Release --artifacts-path $dotnet "-p:GTFOBepInExPath=$BepInEx" -v q --nologo --disable-build-servers
-Check 'plugin build'
+# With -ForgeSkin the plugin is the release set's own zip (checked there by verify_release.py with ForgeCore): no second build.
+if (-not $ForgeSkin) {
+    Step 'plugin (Release)'
+    dotnet build Mods/ForgeSkin/ForgeSkin.csproj -c Release --artifacts-path $dotnet "-p:GTFOBepInExPath=$BepInEx" -v q --nologo --disable-build-servers
+    Check 'plugin build'
+}
 
 if ($ForgeCore) {
     Step 'Thunderstore zips'
     foreach ($dir in $zips, $upload) { if (Test-Path $dir) { Remove-Item -Recurse -Force $dir } }
     New-Item -ItemType Directory -Force $zips | Out-Null
     Copy-Item $ForgeCore $zips
-    python -E -X utf8 -B Mods/ForgeSkin/tools/package_release.py --artifacts-path $dotnet --output $zips
-    Check 'ForgeSkin package'
-    python -E -X utf8 -B Mods/Build/verify_release.py --packages $zips --artifacts-path $dotnet
-    Check 'verify_release'
+    if ($ForgeSkin) { Copy-Item $ForgeSkin $zips }
+    else {
+        python -E -X utf8 -B Mods/ForgeSkin/tools/package_release.py --artifacts-path $dotnet --output $zips
+        Check 'ForgeSkin package'
+        python -E -X utf8 -B Mods/Build/verify_release.py --packages $zips --artifacts-path $dotnet
+        Check 'verify_release'
+    }
 }
 
 if (-not $PluginOnly) {
@@ -81,9 +91,19 @@ Step 'plugin the installer carries'
 # Staged beside publish/ and swapped in whole, so a failed or interrupted run never leaves a half publish/plugin.
 $staging = Join-Path $out 'plugin.staging'
 if (Test-Path $staging) { Remove-Item -Recurse -Force $staging }
-$pluginDir = New-Item -ItemType Directory -Force (Join-Path $staging 'ForgeSkin')
-Copy-Item (Join-Path $dotnet 'bin/ForgeSkin/release/ForgeSkin.Plugin.dll') $pluginDir
-Copy-Item -Recurse (Join-Path $dotnet 'bin/ForgeSkin/release/lang') $pluginDir
+New-Item -ItemType Directory -Force $staging | Out-Null
+if ($ForgeSkin) {
+    # The zip's plugins/ForgeSkin/: the very bytes the Thunderstore package carries.
+    $unpacked = Join-Path $out 'forgeskin.unpacked'
+    if (Test-Path $unpacked) { Remove-Item -Recurse -Force $unpacked }
+    Expand-Archive $ForgeSkin $unpacked
+    Move-Item (Join-Path $unpacked 'plugins/ForgeSkin') (Join-Path $staging 'ForgeSkin')
+    Remove-Item -Recurse -Force $unpacked
+} else {
+    $pluginDir = New-Item -ItemType Directory -Force (Join-Path $staging 'ForgeSkin')
+    Copy-Item (Join-Path $dotnet 'bin/ForgeSkin/release/ForgeSkin.Plugin.dll') $pluginDir
+    Copy-Item -Recurse (Join-Path $dotnet 'bin/ForgeSkin/release/lang') $pluginDir
+}
 # The zip's plugins/ForgeCore/ (ForgeCore.dll with its lang/ and fonts/ beside it): the folder a mod manager installs as
 # BepInEx/plugins/NAinfini-ForgeCore/ForgeCore/, which the editor compares file by file. The root files are the mod manager's own.
 if ($ForgeCore) {
@@ -119,7 +139,20 @@ New-Item -ItemType Directory -Force $publish | Out-Null
 $final = Join-Path $publish 'plugin'
 if (Test-Path $final) { Remove-Item -Recurse -Force $final }
 Move-Item $staging $final
-Write-Host "  publish/plugin: ForgeSkin.Plugin.dll and lang/ + ForgeCore from $(if ($ForgeCore) { Split-Path $ForgeCore -Leaf } else { 'this build' })"
+Write-Host "  publish/plugin: ForgeSkin.Plugin.dll and lang/ + ForgeCore from $(if ($ForgeCore) { Split-Path $ForgeCore -Leaf } else { 'this build' }); ForgeSkin from $(if ($ForgeSkin) { Split-Path $ForgeSkin -Leaf } else { 'this build' })"
+
+# The smaller texture encoding's tool (bc7enc_rdo, MIT or public domain; its licence ships in Editor/licenses/bc7enc_rdo) sits
+# beside publish/plugin (Precompress.Rdo.Find). The binary is local media (Source/, never in Git): this checkout's, else the main
+# checkout's. A release without it stops; a development run goes on, and the editor then greys the option out.
+$rdoFrom = @($root, (Split-Path -Parent (git rev-parse --path-format=absolute --git-common-dir))) | ForEach-Object { Join-Path $_ 'Source/forge-skin/skin-sets/tools/bc7enc_rdo/bc7enc.exe' } | Where-Object { Test-Path $_ } | Select-Object -First 1
+$rdoTo = Join-Path $publish 'bc7enc_rdo'
+if (Test-Path $rdoTo) { Remove-Item -Recurse -Force $rdoTo }
+if ($rdoFrom) {
+    New-Item -ItemType Directory -Force $rdoTo | Out-Null
+    Copy-Item $rdoFrom $rdoTo
+    Write-Host "  publish/bc7enc_rdo: $rdoFrom"
+} elseif (-not $PluginOnly) { throw 'Source/forge-skin/skin-sets/tools/bc7enc_rdo/bc7enc.exe not found (this checkout or the main one): a release carries it' }
+else { Write-Warning 'bc7enc.exe not found: this development editor has no smaller texture encoding' }
 if ($PluginOnly) { return }
 
 $files = @(Get-ChildItem $zips -Filter 'NAinfini-ForgeSkin-*.zip')
@@ -161,7 +194,7 @@ if (-not $SkipMake) {
     $zip = [System.IO.Compression.ZipFile]::OpenRead($portable)
     try { $entries = @($zip.Entries | ForEach-Object { $_.FullName -replace '\\', '/' }) } finally { $zip.Dispose() }
     $top = 'ForgeSkin-win32-x64/'
-    foreach ($need in 'ForgeSkin.exe', 'resources/app.asar', 'resources/publish/ForgeSkin.Backend.exe', 'resources/publish/plugin/ForgeSkin/ForgeSkin.Plugin.dll', 'resources/publish/plugin/ForgeCore/ForgeCore.dll') {
+    foreach ($need in 'ForgeSkin.exe', 'resources/app.asar', 'resources/publish/ForgeSkin.Backend.exe', 'resources/publish/plugin/ForgeSkin/ForgeSkin.Plugin.dll', 'resources/publish/plugin/ForgeCore/ForgeCore.dll', 'resources/publish/bc7enc_rdo/bc7enc.exe', 'resources/licenses/bc7enc_rdo/LICENSE.txt') {
         if ($entries -notcontains "$top$need") { throw "portable zip lacks $top$need" }
     }
     $stray = @($entries | Where-Object { $_ -notlike "$top*" -or $_ -match '/GTFO_UserData/|/Update\.exe$|/data-folder\.json$' })

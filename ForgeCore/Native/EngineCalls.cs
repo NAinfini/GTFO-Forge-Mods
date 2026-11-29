@@ -19,6 +19,7 @@ public static class EngineCalls
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void ReadVector(IntPtr self, out Vector3 value);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void ReadQuaternion(IntPtr self, out Quaternion value);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void WriteQuaternion(IntPtr self, ref Quaternion value);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void WriteVector(IntPtr self, ref Vector3 value);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void ReadMatrix(IntPtr self, out Matrix4x4 value);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int ReadInt(IntPtr self);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void ReadScene(out PhysicsSceneHandle scene);
@@ -41,9 +42,10 @@ public static class EngineCalls
     private struct BoundsData { public Vector3 Center, Extents; }
 
     private static ReadBounds? _bounds;
-    private static ReadVector? _position;
-    private static ReadQuaternion? _rotation;
-    private static WriteQuaternion? _setRotation;
+    private static ReadVector? _position, _localPosition;
+    private static ReadQuaternion? _rotation, _localRotation;
+    private static WriteQuaternion? _setRotation, _setLocalRotation;
+    private static WriteVector? _setPosition, _setLocalPosition;
     private static ReadMatrix? _view, _projection, _localToWorld;
     private static ReadInt? _pixelHeight;
     private static RaycastTest? _raycast;
@@ -66,6 +68,11 @@ public static class EngineCalls
             _position = IL2CPP.ResolveICall<ReadVector>("UnityEngine.Transform::get_position_Injected");
             _rotation = IL2CPP.ResolveICall<ReadQuaternion>("UnityEngine.Transform::get_rotation_Injected");
             _setRotation = IL2CPP.ResolveICall<WriteQuaternion>("UnityEngine.Transform::set_rotation_Injected");
+            _setPosition = IL2CPP.ResolveICall<WriteVector>("UnityEngine.Transform::set_position_Injected");
+            _localPosition = IL2CPP.ResolveICall<ReadVector>("UnityEngine.Transform::get_localPosition_Injected");
+            _setLocalPosition = IL2CPP.ResolveICall<WriteVector>("UnityEngine.Transform::set_localPosition_Injected");
+            _localRotation = IL2CPP.ResolveICall<ReadQuaternion>("UnityEngine.Transform::get_localRotation_Injected");
+            _setLocalRotation = IL2CPP.ResolveICall<WriteQuaternion>("UnityEngine.Transform::set_localRotation_Injected");
             _localToWorld = IL2CPP.ResolveICall<ReadMatrix>("UnityEngine.Transform::get_localToWorldMatrix_Injected");
             _view = IL2CPP.ResolveICall<ReadMatrix>("UnityEngine.Camera::get_worldToCameraMatrix_Injected");
             _projection = IL2CPP.ResolveICall<ReadMatrix>("UnityEngine.Camera::get_projectionMatrix_Injected");
@@ -106,6 +113,23 @@ public static class EngineCalls
 
     /// <summary>Sets the world rotation of the transform at <paramref name="transform"/>.</summary>
     public static void SetRotation(IntPtr transform, Quaternion rotation) => _setRotation!(transform, ref rotation);
+
+    /// <summary>Sets the world position of the transform at <paramref name="transform"/>.</summary>
+    public static void SetPosition(IntPtr transform, Vector3 position) => _setPosition!(transform, ref position);
+
+    /// <summary>The position and rotation of the transform at <paramref name="transform"/> under its parent.</summary>
+    public static void Local(IntPtr transform, out Vector3 position, out Quaternion rotation)
+    {
+        _localPosition!(transform, out position);
+        _localRotation!(transform, out rotation);
+    }
+
+    /// <summary>Sets the position and rotation of the transform at <paramref name="transform"/> under its parent.</summary>
+    public static void SetLocal(IntPtr transform, Vector3 position, Quaternion rotation)
+    {
+        _setLocalPosition!(transform, ref position);
+        _setLocalRotation!(transform, ref rotation);
+    }
 
     /// <summary>The local-to-world matrix of the transform at <paramref name="transform"/>: its position is column 3, a point in its own
     /// space goes to the world as <c>TransformPoint</c> puts it (<see cref="Point"/>).</summary>

@@ -25,8 +25,8 @@ internal static class PuzzleRebuild
         }
         foreach (var key in clusters) steps.Add(new Step(EventKind.Cluster, key, null));
         foreach (var key in scans) steps.Add(new Step(EventKind.Scan, key, null));
-        foreach (var (id, payload) in state.Extras) if (id.Item1 == EventKind.Cluster) steps.Add(new Step(id.Item1, id.Item2, payload));
-        foreach (var (id, payload) in state.Objects) if (id.Item1 == EventKind.Scan) steps.Add(new Step(id.Item1, id.Item2, payload));
+        foreach (var (id, payload) in state.Extras) if (id.Kind == EventKind.Cluster) steps.Add(new Step(id.Kind, id.Key, payload));
+        foreach (var (id, payload) in state.Objects) if (id.Kind == EventKind.Scan) steps.Add(new Step(id.Kind, id.Key, payload));
         foreach (var key in scans) if (!state.Objects.ContainsKey((EventKind.Scan, key))) steps.Add(new Step(EventKind.Scan, key, null));
         return steps;
     }

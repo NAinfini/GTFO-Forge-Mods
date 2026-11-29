@@ -75,6 +75,10 @@ export interface Prefs {
   profileChosen: boolean;
   /** UI language; null follows the system. */
   lang: Lang | null;
+  /** Mod export: no texture's longest side above this (null: as drawn). */
+  exportMaxSide: number | null;
+  /** Mod export: the smaller texture encoding. */
+  exportSmaller: boolean;
 }
 
 /** Editor-only state persisted in the project's `editor` field. */
@@ -100,6 +104,8 @@ export const DEFAULT_PREFS: Prefs = {
   profilePath: null,
   profileChosen: false,
   lang: null,
+  exportMaxSide: null,
+  exportSmaller: false,
 };
 
 function loadPrefs(): Prefs {
@@ -263,7 +269,8 @@ interface State {
   /** That version downloading, after the user asked for it (total 0 when its size is unknown). */
   update: { received: number; total: number } | null;
   /** A new version is downloaded; restarting installs it. */
-  updateReady: boolean;
+  /** The version downloaded and waiting for the user's install, else null. */
+  updateReady: string | null;
   /** Bumped when a file the skin uses is written outside the editor (the 3D view repaints, 自动应用 applies again). */
   fileEpoch: number;
   /** The skin's own pictures the 3D view could not read (marked on their slots); one leaves when its file changes. */
@@ -285,6 +292,7 @@ interface State {
   /** Asks which version the update feed holds and offers a newer one; a check the user asked for also says when there is none. */
   checkUpdate(asked: boolean): Promise<void>;
   /** Downloads the version the check found. */
+  readyToInstall(version: string): void;
   startUpdate(): void;
   log(line: string): void;
   toast(kind: NotifyKind, text: string, action?: NotifyAction): void;
@@ -398,10 +406,8 @@ function subscribe(f: Window['forge'], set: Set, get: () => State) {
     if (received < 0) get().toast('error', t('topBar.update.failed'));
     set({ update: received < 0 || (total > 0 && received >= total) ? null : { received, total } });
   });
-  f.onUpdateReady(() => {
-    set({ update: null, updateReady: true, updateVersion: null });
-    get().toast('ok', t('app.updateReady'), { label: t('app.restartUpdate'), run: () => void f.restartToUpdate() });
-  });
+  f.onUpdateReady((version) => get().readyToInstall(version));
+  f.onUpdateFailed(() => get().toast('error', t('topBar.update.installFailed')));
   f.onEvent((event, data) => {
     if (event === 'progress') {
       const p = data as { done: number; total: number; text: string };
@@ -456,7 +462,7 @@ export const useStore = create<State>((set, get) => ({
   progress: null,
   updateVersion: null,
   update: null,
-  updateReady: false,
+  updateReady: null,
   fileEpoch: 0,
   unreadable: [],
   skinMemory: null,
@@ -509,11 +515,16 @@ export const useStore = create<State>((set, get) => ({
   },
   async checkUpdate(asked) {
     const r = await window.forge.checkUpdate();
-    if (r.state === 'available') {
+    if (r.state === 'staged') get().readyToInstall(r.version);
+    else if (r.state === 'available') {
       set({ updateVersion: r.version });
       get().toast('info', t('topBar.update.available', { v0: r.version }), { label: t('topBar.update.get'), run: () => get().startUpdate() });
     } else if (r.state === 'portable') get().toast('info', t('topBar.update.portable', { v0: r.version }));
     else if (asked) get().toast(r.state === 'error' ? 'error' : 'ok', t(`topBar.update.${r.state}`));
+  },
+  readyToInstall(version) {
+    set({ update: null, updateReady: version, updateVersion: null });
+    get().toast('ok', t('app.updateReady', { v0: version }), { label: t('app.restartUpdate'), run: () => void window.forge.restartToUpdate() });
   },
   startUpdate() {
     if (get().update || get().updateReady) return;
@@ -970,8 +981,13 @@ export const useStore = create<State>((set, get) => ({
       if (path) m.textures![channel] = path;
       else delete m.textures![channel];
       if (channel === 'emissive' && path) m.params!.emissiveEnabled ??= true;
-      // A picture put on a sight's reticle layer the game leaves off shows it.
-      if (RETICLES.includes(channel as ReticleChannel) && path) ((m.params!.reticles ??= {})[channel] ??= {}).visible ??= true;
+      // A reticle layer is its picture times its colour: the game's colour (cyan, yellow) would turn a red or blue picture black,
+      // so a picture put on a layer shows in its own colours (white) until the author picks one; and it shows.
+      if (RETICLES.includes(channel as ReticleChannel) && path) {
+        const r = ((m.params!.reticles ??= {})[channel] ??= {});
+        r.visible ??= true;
+        r.color ??= [1, 1, 1];
+      }
       const ed = editorOf(d);
       delete ed.pending[pendingKey(material, channel)];
       d.editor = ed as unknown as SkinDocument['editor'];

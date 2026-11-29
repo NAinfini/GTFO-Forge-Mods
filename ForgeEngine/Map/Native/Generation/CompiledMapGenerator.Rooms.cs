@@ -347,10 +347,12 @@ internal static partial class CompiledMapGenerator
             if (request.Existing == null) QueueCustomGeomorphLogic(run, run.Program.Rooms[request.Index].Id, run.Rooms[request.Index]!.Root.gameObject);
         // The job the native LG_BuildGeomorphJob.Build (0x1276800) gives a plug, its only creator of either: an LG_BuildCustomPlugJob for a
         // custom plug (branch 0x181276C72), else an LG_BuildPlugJob. LG_BuildPlugJob copies the zone-source mark Done wrote onto the gate it
-        // binds (0x1278736, 0x1278C85); the custom job (0x14816F0) never does. Every elevator shaft exit is a custom plug, so as in the game
-        // the start zone's source gate carries no mark and is no progression-locked portal to enemy navigation.
+        // binds (0x1278736, 0x1278C85); the custom job (0x14816F0) never does. A custom plug (every elevator shaft exit) whose connection
+        // leaves the door to the game or says none is built the native way: its own door-less gate carries no mark and is no progression-locked
+        // portal to enemy navigation. A connection that names a door (weak, security, apex, bulkhead) or a fixed connector is built by the
+        // plain plug job, which spawns that connector with its gate and door on the source, so the zone's entry puzzle has a door to hang on.
         if (source?.m_pariedWith != null)
-            LG_Factory.InjectJob(source.m_isCustom ? new LG_BuildCustomPlugJob(source) : new LG_BuildPlugJob(source, seed), LG_Factory.BatchName.Plugs);
+            LG_Factory.InjectJob(source.m_isCustom && !SourceNamesDoor(run, source) ? new LG_BuildCustomPlugJob(source) : new LG_BuildPlugJob(source, seed), LG_Factory.BatchName.Plugs);
     }
 
     /// <summary>Whether the plan gives the zone an entry from another zone (it is not grown from the dimension's own start room).</summary>

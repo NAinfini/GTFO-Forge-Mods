@@ -81,7 +81,8 @@ public static class Frame
     public static void OnQuit(string modId, Action callback) => Quits.Add(modId, callback);
 
     /// <summary>Runs just before each camera culls (<c>Camera.onPreCull</c>), with that camera: after every <c>LateUpdate</c> of the frame, the game's
-    /// included, and once per camera that renders. ForgeCore owns the one native subscription: it is installed with the first callback and
+    /// included, and once per camera that renders. Unity has skinned the frame's meshes by then: move rigid renderers here, never the
+    /// bones of a skinned mesh (the drawn mesh would keep the pose from before). ForgeCore owns the one native subscription: it is installed with the first callback and
     /// removed when the last handle is disposed, so with none nothing runs. Dispose the handle to stop; a callback that throws is reported once.
     /// The interop wraps the camera for each call while any callback is subscribed.</summary>
     public static IDisposable OnPreCull(string modId, Action<Camera> callback) => PreCull.Add(modId, callback);

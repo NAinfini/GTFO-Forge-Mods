@@ -403,11 +403,10 @@ internal sealed class ShownRecorder : IShownObserver
         if (a.Kind == AnchorKind.Player && a.Player != null && (uint)a.Player.PlayerSlotIndex < 4) { anchor = 1; id = a.Player.PlayerSlotIndex; }
         else if (a.Kind == AnchorKind.Enemy && a.Enemy != null && EnemyRecorder.Entity(a.Enemy) is var entity && entity >= 0) { anchor = 2; id = entity; }
         else return;
-        var key = ShownCodec.PoseKey(anchor, id, p.Track);
         if (p.Kind == ShownPoseKind.Stop)
         {
             ShownCodec.Write(Rec.Begin(), new ShownPoseRecord(true, anchor, id, p.Track, 0, 0, false, 0, 0, 0, 0, null, p.FadeOut));
-            Rec.EmitState(EventKind.ShownPose, key);
+            Rec.EmitState(EventKind.ShownPose, (ulong)id, p.Track, anchor);
             return;
         }
         var name = NameId(p.Name);
@@ -425,7 +424,7 @@ internal sealed class ShownRecorder : IShownObserver
         }
         var start = (long)PlayerRecorder.Now - (long)MathF.Round(p.Elapsed * 1000f);
         ShownCodec.Write(Rec.Begin(), new ShownPoseRecord(false, anchor, id, p.Track, (int)name, start, p.Loop, p.Weight, p.FadeIn, p.FadeOut, bits, weights, 0));
-        Rec.EmitState(EventKind.ShownPose, key);
+        Rec.EmitState(EventKind.ShownPose, (ulong)id, p.Track, anchor);
     }
 
     // What the transform hangs on: kind (0 nothing, 1 player slot, 2 enemy entity), its number, and the node's name path under the thing's root ("~" first:

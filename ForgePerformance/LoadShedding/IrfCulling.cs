@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 
@@ -9,8 +10,9 @@ namespace ForgePerformance.LoadShedding;
 //  - WorldCameraOnly: a Draw call without a camera gets the main camera, the one the game already passes to Update.
 //  - OffscreenSkip: a static feature whose fixed bounds are fully outside the main camera frustum skips its whole
 //    LateUpdate for that frame (compute dispatch, copy count and draw).
-//  - PhysicsHalfRate: a feature whose plants spring and sway runs its compute update every other frame, staggered
-//    across features, with the time of the skipped frame added to the next update so the sway keeps its speed.
+//  - PhysicsRate: a feature whose plants spring and sway runs its compute update a fixed number of times a second (real
+//    time, whatever the frame rate), staggered across features, with the time of the skipped frames added to the next
+//    update so the sway keeps its speed.
 // The flags are read by the hooks on every call; the local test probe flips them by reflection to compare in
 // one level. Reads of the game's fields are raw reads at the offsets checked in SheddingHooks.VerifyLayout.
 // The main camera and its planes are resolved once per frame, at the first hook call after the controller's Update
@@ -19,7 +21,13 @@ internal static unsafe class IrfCulling
 {
     internal static bool WorldCameraOnly;
     internal static bool OffscreenSkip;
-    internal static bool PhysicsHalfRate;
+    internal static bool PhysicsRateOn;
+    private static float _physicsPeriod = 1f / 24f;
+    internal static int PhysicsHz
+    {
+        get => (int)MathF.Round(1f / _physicsPeriod);
+        set => _physicsPeriod = 1f / value;
+    }
 
     // InstancedRenderFeature
     internal const int FeatureForceStatic = 0x39, FeatureDescriptor = 0x40, FeatureDynamicTransforms = 0x48, FeatureDisablePhysics = 0x4A,
@@ -33,9 +41,8 @@ internal static unsafe class IrfCulling
     private static Il2CppStructArray<Plane>? _planeBuffer;
     private static Camera? _main;
     private static bool _mainResolved;
-    private static int _frame, _planeState; // _planeState: 0 not computed this frame, 1 ready, 2 failed
-    private static float _delta, _previousDelta;
-    private static readonly System.Collections.Generic.Dictionary<IntPtr, int> SkippedAt = new(); // renderer -> frame whose update it skipped
+    private static int _planeState; // _planeState: 0 not computed this frame, 1 ready, 2 failed
+    private static readonly System.Collections.Generic.Dictionary<IntPtr, float> Owed = new(); // renderer -> seconds since its last update
     private static long _physicsUpdates, _physicsSkipped;
     private static float _cameraX, _cameraY, _cameraZ;
     private static long _considered, _skipped, _redirected;
@@ -45,13 +52,14 @@ internal static unsafe class IrfCulling
     {
         WorldCameraOnly = settings.IrfWorldCameraOnly;
         OffscreenSkip = settings.IrfOffscreenSkip;
-        PhysicsHalfRate = settings.IrfPhysicsHalfRate;
+        PhysicsRateOn = settings.IrfPhysicsHz > 0;
+        if (PhysicsRateOn) PhysicsHz = settings.IrfPhysicsHz;
         ResetFrame();
     }
 
     internal static void Reset()
     {
-        WorldCameraOnly = OffscreenSkip = PhysicsHalfRate = false;
+        WorldCameraOnly = OffscreenSkip = PhysicsRateOn = false;
         _considered = _skipped = _redirected = _physicsUpdates = _physicsSkipped = 0; _failure = null;
         ResetFrame();
     }
@@ -68,15 +76,13 @@ internal static unsafe class IrfCulling
 
     private static void ResetFrame()
     {
-        _main = null; _mainResolved = false; _planeState = 0; _delta = _previousDelta = 0;
-        SkippedAt.Clear();
+        _main = null; _mainResolved = false; _planeState = 0;
+        Owed.Clear();
     }
 
     // Called once per frame from the controller's Update tick, before any LateUpdate of this frame.
-    internal static void NewFrame(int frame, float delta)
+    internal static void NewFrame()
     {
-        _frame = frame;
-        _previousDelta = _delta; _delta = delta;
         _main = null; _mainResolved = false; _planeState = 0;
     }
 
@@ -121,9 +127,11 @@ internal static unsafe class IrfCulling
         return skip;
     }
 
-    // Renderer.Update hook (PhysicsHalfRate): false skips this frame's compute update of a feature whose plants spring
+    // Renderer.Update hook (PhysicsRate): false skips this frame's compute update of a feature whose plants spring
     // (descriptor SpringBehaviour not None and physics not disabled). Features that follow moving transforms or an enemy, and
-    // ones not updated yet, run every frame. The skipped frame's time is added to the next update.
+    // ones not updated yet, run every frame. The time of the skipped frames is added to the next update, which comes once a
+    // period of real time has passed. A renderer seen for the first time updates at once and starts at its own point of the
+    // period (from its address), so the features' updates spread over the frames of a period instead of landing on one.
     internal static bool PhysicsUpdate(IntPtr renderer, ref float deltaTime)
     {
         var r = (byte*)renderer;
@@ -132,9 +140,17 @@ internal static unsafe class IrfCulling
             || *(IntPtr*)(f + FeatureEnemyRoot) != IntPtr.Zero) return true;
         var descriptor = *(byte**)(f + FeatureDescriptor);
         if (descriptor == null || *(int*)(descriptor + DescriptorSpringBehaviour) == 0) return true;
-        if (((_frame ^ (int)((long)renderer >> 4)) & 1) != 0) { _physicsSkipped++; SkippedAt[renderer] = _frame; return false; }
-        // Only a renderer skipped on the previous frame owes that frame's time; one that just became eligible runs on its own time.
-        if (SkippedAt.Remove(renderer, out var skippedFrame) && skippedFrame == _frame - 1) deltaTime += _previousDelta;
+        ref var owed = ref CollectionsMarshal.GetValueRefOrAddDefault(Owed, renderer, out var seen);
+        if (!seen)
+        {
+            owed = -_physicsPeriod * ((int)((long)renderer >> 4) & 0xFF) / 256f;
+            _physicsUpdates++;
+            return true;
+        }
+        owed += deltaTime;
+        if (owed < _physicsPeriod) { _physicsSkipped++; return false; }
+        deltaTime = owed;
+        owed = 0;
         _physicsUpdates++;
         return true;
     }

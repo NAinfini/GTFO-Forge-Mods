@@ -17,24 +17,26 @@ import {
   Vector3,
   type Material,
   type Mesh,
-  type MeshStandardMaterial,
+  MeshStandardMaterial,
   type Object3D,
   type Texture,
 } from 'three';
-import { holdTextures, loadTexture, releaseTextures, textureKey } from './textures';
+import { capAlbedo, holdTextures, loadTexture, releaseTextures, textureKey } from './textures';
 import { CHARM_DEFAULTS, type CharmSettings } from './charm';
 import { motionMatrix, MOTION_SECONDS, PREVIEW_FPS, SETTLE_SECONDS } from './motion';
 import { baseTexturePath, borderCanvas, glyphCanvas, GLYPHS, isAmmo, isBounded, isPercent, screenDigits, screenTextCanvas } from '../frames';
 import { loadFont } from '../fonts';
 import { attachmentMaterial, call, CHANNELS, fileUrl, type Attachment, type DynamicLayer, type Methods, type Screen, type TextureChannel, type TriggerEffect } from '../protocol';
 import { friendly } from '../errors';
-import { unityToThree } from '../space';
+import { unityQuatToThree, unityToThree } from '../space';
+import { MotionFrames } from './motions';
+import { attachmentColours, ColourMotions, glowFrame } from './colourMotions';
 import { materialOf, useItem, useStore } from '../store';
 import { hasLivery, paintTint } from '../livery';
 import { withVariant } from '../variants';
 import { LiveryPreview } from './liveryPreview';
 import { Compositor } from './WeaponModel';
-import { anchorObject, ATTACHMENT_EVENT, Loading, partBox, previewEvents, track, useSceneVersion, viewRefs, type CharmMotion } from './refs';
+import { AID_LAYER, anchorObject, ATTACHMENT_EVENT, Loading, partBox, previewEvents, track, useSceneVersion, viewRefs, type CharmMotion } from './refs';
 import { t } from '../i18n';
 import { LENS } from '../sight';
 import { rampTexture } from '../hologram';
@@ -42,6 +44,65 @@ import { notify } from '../ui/notify';
 
 const rgb = (c?: number[] | null) => `rgb(${(c?.[0] ?? 1) * 255},${(c?.[1] ?? 1) * 255},${(c?.[2] ?? 1) * 255})`;
 const mix = (a: number[], b: number[], t: number) => a.map((v, i) => v + (b[i] - v) * t);
+
+/**
+ * The outline of a drawn border (the convex hull of its ink, as the plugin takes the traced border mesh's) with every edge
+ * moved `d` canvas pixels inward; null when no area is left. Canvas pixels, y down.
+ */
+function insetOutline(border: HTMLCanvasElement, d: number): number[][] | null {
+  const { width: W, height: H } = border;
+  const data = border.getContext('2d')!.getImageData(0, 0, W, H).data;
+  const pts: number[][] = [];
+  for (let y = 0; y < H; y++) {
+    let l = -1,
+      r = -1;
+    for (let x = 0; x < W; x++)
+      if (data[(y * W + x) * 4 + 3] >= 128) {
+        if (l < 0) l = x;
+        r = x;
+      }
+    if (l >= 0) pts.push([l, y], [l, y + 1], [r + 1, y], [r + 1, y + 1]);
+  }
+  pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o: number[], a: number[], b: number[]) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  // Monotone chain; a turn under 1 degree counts as straight (pixel steps), so every kept corner really turns.
+  const turns = (o: number[], a: number[], b: number[]) => cross(o, a, b) > Math.sin(Math.PI / 180) * Math.hypot(a[0] - o[0], a[1] - o[1]) * Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const hull: number[][] = [];
+  for (const list of [pts, [...pts].reverse()]) {
+    const start = hull.length;
+    for (const p of list) {
+      while (hull.length >= start + 2 && !turns(hull[hull.length - 2], hull[hull.length - 1], p)) hull.pop();
+      hull.push(p);
+    }
+    hull.pop();
+  }
+  // Each pass drops straight turns only within itself; the seam between the passes and the wrap to hull[0] are checked here.
+  for (let dropped = true; dropped && hull.length >= 3;) {
+    dropped = false;
+    for (let i = 0; i < hull.length && hull.length >= 3; i++)
+      if (!turns(hull[(i + hull.length - 1) % hull.length], hull[i], hull[(i + 1) % hull.length])) {
+        hull.splice(i--, 1);
+        dropped = true;
+      }
+  }
+  const n = hull.length;
+  if (n < 3) return null;
+  // Every corner turns positively, so the inside lies along each edge's normal (-dy, dx).
+  const lines = hull.map((p, i) => {
+    const q = hull[(i + 1) % n],
+      len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    const nx = -(q[1] - p[1]) / len,
+      ny = (q[0] - p[0]) / len;
+    return [nx, ny, nx * p[0] + ny * p[1] + d];
+  });
+  const out = hull.map((_, i) => {
+    const [ax, ay, ac] = lines[(i + n - 1) % n],
+      [bx, by, bc] = lines[i];
+    const det = ax * by - ay * bx;
+    return [(ac * by - ay * bc) / det, (ax * bc - ac * bx) / det];
+  });
+  return out.every((p, i) => cross(p, out[(i + 1) % n], out[(i + 2) % n]) > 0) ? out : null;
+}
 const PERCENT_SAMPLE = 87; // what a percentage screen shows in the editor
 
 /** Screen preview: panel, inner border and a sample value drawn with the glyph strip, or as a bar. */
@@ -100,13 +161,19 @@ function ScreenMesh({ screen, hologram }: { screen: Screen; hologram: Attachment
     const glow = screen.glowInGame !== false ? 6 * (screen.glow ?? 1.5) : 0;
     const bw = Math.min(screen.borderWidth ?? 0.0008, Math.min(w, h) / 2) * unit;
     const panel = screen.panelColor ?? [0, 0, 0, 0.85];
+    const border = screen.borderColor ?? [1, 1, 1, 1];
+    const b = (border[3] ?? 1) > 0.01 && bw > 0 ? borderCanvas(screen, px) : null;
     if ((panel[3] ?? 1) > 0.01) {
       ctx.fillStyle = rgb(panel);
-      ctx.fillRect(bw, bw, px - 2 * bw, H - 2 * bw);
+      // As the plugin builds it: a styled border's outline (a notched border's octagon) inset by the border width.
+      const inset = b && (screen.borderStyle ?? 'solid') !== 'solid' ? insetOutline(b, bw) : null;
+      if (inset) {
+        ctx.beginPath();
+        inset.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+        ctx.fill();
+      } else ctx.fillRect(bw, bw, px - 2 * bw, H - 2 * bw);
     }
-    const border = screen.borderColor ?? [1, 1, 1, 1];
-    if ((border[3] ?? 1) > 0.01 && bw > 0) {
-      const b = borderCanvas(screen, px);
+    if (b) {
       const g = b.getContext('2d')!;
       g.globalCompositeOperation = 'source-in';
       g.fillStyle = rgb(border);
@@ -336,9 +403,16 @@ function MeshModel({ glb, attachment }: { glb: string; attachment: Attachment })
       if (h) next = new MeshBasicMaterial({ map: maps.albedo ?? ramp, toneMapped: false, transparent: true, opacity: h.opacity ?? 1, blending: AdditiveBlending, depthWrite: false, side: DoubleSide });
       else if (m?.unlit) next = new MeshBasicMaterial({ map: maps.albedo ?? null, toneMapped: false });
       else {
-        const lit = original.clone();
-        lit.map = maps.albedo ?? null;
-        lit.normalMap = maps.normal ?? null;
+        // As the plugin draws it (SkinnedGear.Surface): a copy of the gear's material, so opaque whatever the model's own alpha
+        // mode (the gear shader has no alpha test or blend), with only the skin's pictures: no metal or smoothness without a
+        // MetallicSmoothness picture (it is given a black one), no glow without an Emissive one. The model's own numbers, vertex
+        // colours and glow are not read.
+        const lit = new MeshStandardMaterial({ map: maps.albedo ?? null, normalMap: maps.normal ?? null, metalness: 0, roughness: 1, side: original.side });
+        // Its picture goes into the pack under the albedo ceiling (a hologram's or an unlit model's is its glow and does not).
+        if (maps.albedo) {
+          lit.onBeforeCompile = (s) => void (s.fragmentShader = capAlbedo(s.fragmentShader));
+          lit.customProgramCacheKey = () => 'forgeskin|albedo-cap';
+        }
         if (maps.metallicSmoothness) Object.assign(lit, { metalnessMap: maps.metallicSmoothness, roughnessMap: maps.metallicSmoothness, metalness: 1, roughness: 1 });
         if (maps.emissive) {
           const e = m?.params?.emissiveColor ?? [1, 1, 1];
@@ -589,6 +663,8 @@ class Isolated extends Component<{ name: string; source: string; children: React
   }
 }
 
+const offset = new Vector3();
+
 function AttachmentNode({ a, anchor }: { a: Attachment; anchor: Object3D }) {
   const group = useRef<Group>(null);
   const body = useRef<Group>(null);
@@ -612,12 +688,36 @@ function AttachmentNode({ a, anchor }: { a: Attachment; anchor: Object3D }) {
   });
   const charm = useRef<CharmPreview | null>(null);
   const rope = useRef<Mesh>(null);
-  useEffect(() => () => charm.current?.dispose(), []);
+  const moves = useRef<MotionFrames | null>(null);
+  useEffect(() => () => (charm.current?.dispose(), moves.current?.dispose()), []);
   useFrame(({ camera }) => {
     const g = group.current;
     if (!g) return;
+    // Its motions (the backend's frames of the plugin's table) from the rest pose above: offset and turn in its own frame, scale times its own.
+    const rows = (a.motions ?? []).filter((m) => !!m);
+    const key = rows.length ? JSON.stringify(rows) : '';
+    if (moves.current?.key !== key) {
+      moves.current?.dispose();
+      moves.current = key ? new MotionFrames(key, rows) : null;
+      g.position.copy(pose.position);
+      g.quaternion.copy(pose.quaternion);
+      g.scale.copy(pose.scale);
+    }
+    const f = moves.current?.frames()[0]?.frame;
+    if (f && !(viewRefs.modalActive && selected)) {
+      g.position.copy(offset.set(f[0], f[1], -f[2]).applyQuaternion(pose.quaternion).add(pose.position));
+      g.quaternion.copy(pose.quaternion).multiply(unityQuatToThree(f.slice(3, 7)));
+      g.scale.copy(pose.scale).multiply(offset.set(f[7], f[8], f[9]));
+    }
     if (a.faceCamera) g.lookAt(camera.position); // visible face (three +Z) toward camera
     playEffects(g, a);
+    // A colour change on its glow, over what its flashes left this frame.
+    const colour = attachmentColours.get(a.id!);
+    if (colour)
+      g.traverse((o) => {
+        const m = (o as Mesh).material as MeshStandardMaterial | undefined;
+        if (m && !Array.isArray(m) && m.isMeshStandardMaterial) glowFrame(m, m.emissive, m.emissiveIntensity, colour);
+      });
     if (body.current) {
       if (a.hologram?.flicker) flicker(body.current, a.hologram.flicker, flick.current, performance.now() / 1000);
       else body.current.visible = true;
@@ -668,8 +768,8 @@ function AttachmentNode({ a, anchor }: { a: Attachment; anchor: Object3D }) {
         </mesh>
       )}
       {c && (
-        // The hanging point, drawn over the gun (editor only): select it and drag the gizmo to move where the rope starts.
-        <mesh renderOrder={10}>
+        // The hanging point, drawn over the gun (an editor aid, refs AID_LAYER): select it and drag the gizmo to move where the rope starts.
+        <mesh renderOrder={10} layers={AID_LAYER}>
           <sphereGeometry args={[selected ? 0.003 : 0.002, 16, 8]} />
           <meshBasicMaterial color="#ff7a2f" depthTest={false} depthWrite={false} transparent toneMapped={false} />
         </mesh>
@@ -684,6 +784,7 @@ export function Attachments() {
   useSceneVersion(); // anchors exist only after the weapon model mapped its nodes
   return (
     <>
+      <ColourMotions />
       {(attachments ?? []).map((a) => {
         if (!a) return null;
         const anchor = anchorObject(a.part ?? '', a.transform);

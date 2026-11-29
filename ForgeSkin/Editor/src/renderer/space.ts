@@ -45,6 +45,11 @@ export function threeToUnity(position: Vector3, quaternion: Quaternion, scale: V
   };
 }
 
+/** A Unity-space quaternion (x, y, z, w) in three space. */
+export function unityQuatToThree(q: number[]): Quaternion {
+  return mirrorQuat(new Quaternion(q[0], q[1], q[2], q[3]));
+}
+
 /** Unity local direction (e.g. part-local X axis) expressed in three local space. */
 export function unityDirToThree(d: Vec3): Vector3 {
   return new Vector3(d[0], d[1], -d[2]);

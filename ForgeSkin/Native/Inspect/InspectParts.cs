@@ -7,12 +7,13 @@ using NVector3 = System.Numerics.Vector3;
 
 namespace ForgeSkin.Plugin;
 
-// The parts of the gun in hand a weapon inspect motion moves (PLAN §4.14, InspectMotion.Parts): nodes found by name under the gun (every
-// node of the name), the magazine's mount ("@mag", the part holder's m_aMag) and a copy of the magazine's top round put in the chamber
-// at the shell-eject point ("@round"). Which motions a gun can play is decided on the press (Missing: a gun without a part's node, or whose
-// node draws nothing because a skin hid it or a mounted model replaced the gun, does not play that motion); the nodes and their poses at
-// rest are measured then (Bind), in the gun's own space. Each frame Pose writes every node's local pose from the look's move of its part
-// (InspectLook.PartDelta) and those rest measures, reading nothing of the game; Restore puts every node back and removes the copy.
+// The parts of the gun in hand a weapon inspect motion moves (PLAN §4.14, InspectClip.Parts): nodes found by name under the gun (every
+// node of the first name the gun has), the magazine's mount ("@mag", the part holder's m_aMag), the sight part ("@sight", the part
+// holder's SightPart) and a copy of the magazine's top round at the shell-eject point ("@round"). Which motions a gun can play is
+// decided on the press (Missing: a gun without a part's node, or whose node draws nothing because a skin hid it or a mounted model
+// replaced the gun, does not play that motion); the nodes, their poses at rest and each part's pivot are measured then (Bind), in
+// the gun's own space. Each frame Pose writes every node's local pose from the motion's move of its part (InspectFrame) and those
+// rest measures, reading nothing of the game; Restore puts every node back and removes the copy.
 sealed class InspectParts
 {
     // One node a part moves: its pose at rest in the gun's space and its parent's (the frame its local pose is written in).
@@ -22,8 +23,9 @@ sealed class InspectParts
         public GameObject Object = null!;
         public int Part;
         public bool Round, Shown;
-        public NVector3 GunAt, ParentAt, ParentScale;
-        public NQuaternion GunTurn, ParentTurn;
+        public NVector3 GunAt;
+        public NQuaternion GunTurn;
+        public int Depth;
         public Vector3 RestAt;
         public Quaternion RestTurn;
         // A carrier's children that are no part of the motion (InspectPart.Carrier): held where they are in the gun as it turns.
@@ -33,20 +35,26 @@ sealed class InspectParts
     sealed class Kept
     {
         public Transform T = null!;
-        public NVector3 GunAt, Scale;
+        public NVector3 GunAt;
         public NQuaternion GunTurn;
         public Vector3 RestAt;
         public Quaternion RestTurn;
     }
 
     const string Eject = "Front_SE"; // the shell-eject align, where the game spawns casings: the chamber's place
-    const string RoundName = "Cartridge"; // a magazine's rounds (ammo_bullet nodes)
+    // A magazine's rounds (ammo_bullet nodes): "Cartridge_308", and the 9 mm's "Catridge_9mm" as the game spells it.
+    static bool IsRound(string name) => name.StartsWith("Cartridge", StringComparison.Ordinal) || name.StartsWith("Catridge", StringComparison.Ordinal);
 
+    readonly Transform _gun;
     readonly Node[] _nodes;
     readonly Renderer? _cartridge;
     GameObject? _copy;
 
-    InspectParts(Node[] nodes, Renderer? cartridge) => (_nodes, _cartridge) = (nodes, cartridge);
+    InspectParts(Transform gun, Node[] nodes, Renderer? cartridge) => (_gun, _nodes, _cartridge) = (gun, nodes, cartridge);
+
+    // The mesh a renderer draws (null: none).
+    public static Mesh? MeshOf(Renderer r) => r.TryCast<SkinnedMeshRenderer>() is { } skinned ? skinned.sharedMesh
+        : r.GetComponent<MeshFilter>() is { } filter ? filter.sharedMesh : null;
 
     // Every transform under the gun by name (read once per press).
     public static Dictionary<string, List<Transform>> Names(Transform gun)
@@ -61,12 +69,12 @@ sealed class InspectParts
     }
 
     // What of `motion` this gun lacks (null: it can play it): a part's node that is not there or draws nothing.
-    public static string? Missing(InspectMotion motion, GearPartHolder? holder, Dictionary<string, List<Transform>> names)
+    public static string? Missing(InspectClip motion, GearPartHolder? holder, Dictionary<string, List<Transform>> names)
     {
         foreach (var part in motion.Parts)
         {
             if (part.Optional) continue;
-            if (part.Node == InspectPart.Round)
+            if (part.IsRound)
             {
                 if (Cartridge(holder) == null) return "no shown round in its magazine to put in the chamber";
                 if (!names.ContainsKey(Eject)) return $"no shell-eject point ({Eject})";
@@ -81,9 +89,10 @@ sealed class InspectParts
 
     // A part's nodes on this gun: the magazine's mount, or every node of the first of its names the gun has that draws something (else of
     // the first it has at all).
-    static List<Transform> Find(InspectPart part, GearPartHolder? holder, Dictionary<string, List<Transform>> names)
+    static List<Transform> Find(InspectClipPart part, GearPartHolder? holder, Dictionary<string, List<Transform>> names)
     {
-        if (part.Node == InspectPart.Magazine) return holder != null && holder.m_aMag != null ? new List<Transform> { holder.m_aMag } : new List<Transform>();
+        if (part.Nodes[0] == InspectClipPart.Magazine) return holder != null && holder.m_aMag != null ? new List<Transform> { holder.m_aMag } : new List<Transform>();
+        if (part.Nodes[0] == InspectClipPart.Sight) return holder != null && holder.SightPart != null ? new List<Transform> { holder.SightPart.transform } : new List<Transform>();
         List<Transform>? any = null;
         foreach (var name in part.Nodes)
             if (names.TryGetValue(name, out var list))
@@ -106,54 +115,50 @@ sealed class InspectParts
     {
         if (holder == null || holder.m_aMag == null) return null;
         foreach (var r in holder.m_aMag.GetComponentsInChildren<Renderer>())
-            if (r.name.StartsWith(RoundName, StringComparison.Ordinal) && Models.IsMesh(r) && Models.Drawn(r)) return r;
+            if (IsRound(r.name) && Models.IsMesh(r) && Models.Drawn(r)) return r;
         return null;
     }
 
-    // Measures the parts of `motion` on this gun (it has them: Missing returned null) and what the solve needs of them: each part's
-    // pivot, down axis and the box of the drawn meshes under its nodes (`meshes`, the gun's drawn meshes and their boxes in its space; a
-    // magazine with none of its own, the boxes of the gun's shown rounds; the chambered round, a round's size at the shell-eject point),
-    // and every mesh's box with the part that moves it (the part whose node is its nearest ancestor).
-    public static InspectParts Bind(InspectMotion motion, Transform gun, GearPartHolder? holder, Dictionary<string, List<Transform>> names, List<(Renderer Mesh, NVector3 Lo, NVector3 Hi)> meshes, out InspectPartRig[] rig, out InspectBox[] boxes)
+    // Measures the parts of `motion` on this gun (it has them: Missing returned null) into `bind`: each part's pivot (the middle of
+    // the boxes of the drawn meshes it moves, `meshes` being the gun's drawn meshes and their boxes in its space; a magazine with
+    // none of its own, of the gun's shown rounds; with "pivot": "node" or no mesh, its node's origin; the round the motion adds,
+    // the shell-eject point) and the part its node hangs under.
+    public static InspectParts Bind(InspectClip motion, Transform gun, GearPartHolder? holder, Dictionary<string, List<Transform>> names, List<(Renderer Mesh, NVector3 Lo, NVector3 Hi)> meshes, InspectBind bind)
     {
-        var parts = Bind(motion, gun, holder, names, out rig, out var found);
+        var parts = Bind(motion, gun, holder, names, bind, out var found);
         var kept = new HashSet<IntPtr>(parts._nodes.Where(n => n.Kept != null).SelectMany(n => n.Kept!).Select(k => k.T.Pointer));
-        boxes = new InspectBox[meshes.Count];
-        for (var m = 0; m < meshes.Count; m++)
+        for (var i = 0; i < motion.Parts.Length; i++)
         {
-            boxes[m] = new InspectBox { Lo = meshes[m].Lo, Hi = meshes[m].Hi, Part = -1 };
-            // (A mesh under a carrier's kept child stays with the gun.)
-            for (var up = meshes[m].Mesh.transform; up != null && up.Pointer != gun.Pointer && boxes[m].Part < 0 && !kept.Contains(up.Pointer); up = up.parent)
-                for (var i = 0; i < found.Length; i++)
-                    if (found[i].Any(t => t.Pointer == up.Pointer)) { boxes[m].Part = i; break; }
-        }
-        for (var i = 0; i < rig.Length; i++)
-        {
+            if (motion.Parts[i].IsRound || found[i].Count == 0) continue;
             NVector3 lo = new(float.MaxValue), hi = new(float.MinValue);
-            void Take(NVector3 l, NVector3 h) => (lo, hi) = (NVector3.Min(lo, l), NVector3.Max(hi, h));
-            for (var m = 0; m < meshes.Count; m++) if (boxes[m].Part == i) Take(meshes[m].Lo, meshes[m].Hi);
-            if (lo.X > hi.X && motion.Parts[i].Node == InspectPart.Magazine)
-                foreach (var (mesh, l, h) in meshes) if (mesh.name.StartsWith(RoundName, StringComparison.Ordinal)) Take(l, h);
-            if (lo.X > hi.X && motion.Parts[i].Node == InspectPart.Round) Take(rig[i].Pivot - new NVector3(RoundSize), rig[i].Pivot + new NVector3(RoundSize));
-            (rig[i].Lo, rig[i].Hi) = lo.X <= hi.X ? (lo, hi) : (rig[i].Pivot, rig[i].Pivot);
+            foreach (var (mesh, l, h) in meshes)
+            {
+                // (A mesh is moved by the part whose node is its nearest ancestor; one under a carrier's kept child stays with the gun.)
+                var part = -1;
+                for (var up = mesh.transform; up != null && up.Pointer != gun.Pointer && part < 0 && !kept.Contains(up.Pointer); up = up.parent)
+                    part = Array.FindIndex(found, f => f.Any(t => t.Pointer == up.Pointer));
+                if (part != i) continue;
+                (lo, hi) = (NVector3.Min(lo, l), NVector3.Max(hi, h));
+            }
+            if (lo.X > hi.X && motion.Parts[i].Nodes[0] == InspectClipPart.Magazine)
+                foreach (var (mesh, l, h) in meshes)
+                    if (IsRound(mesh.name)) (lo, hi) = (NVector3.Min(lo, l), NVector3.Max(hi, h));
+            if (lo.X > hi.X) continue;
+            if (!motion.Parts[i].NodePivot) bind.Pivot[i] = (lo + hi) / 2f;
         }
         return parts;
     }
 
-    const float RoundSize = 0.006f; // half a round's size, for the chambered round's box
-
-    static InspectParts Bind(InspectMotion motion, Transform gun, GearPartHolder? holder, Dictionary<string, List<Transform>> names, out InspectPartRig[] rig, out List<Transform>[] found)
+    static InspectParts Bind(InspectClip motion, Transform gun, GearPartHolder? holder, Dictionary<string, List<Transform>> names, InspectBind bind, out List<Transform>[] found)
     {
+        (bind.Pivot, bind.Under) = (new NVector3[motion.Parts.Length], [.. Enumerable.Repeat(-1, motion.Parts.Length)]);
         var toGun = NQuaternion.Inverse(Q(gun.rotation));
-        var gunScale = N(gun.lossyScale);
         var nodes = new List<Node>();
         found = new List<Transform>[motion.Parts.Length];
-        rig = new InspectPartRig[motion.Parts.Length];
         Renderer? cartridge = null;
         for (var i = 0; i < motion.Parts.Length; i++)
         {
-            rig[i].Under = -1;
-            if (motion.Parts[i].Node == InspectPart.Round)
+            if (motion.Parts[i].IsRound)
             {
                 found[i] = new List<Transform>();
                 cartridge = Cartridge(holder);
@@ -161,18 +166,19 @@ sealed class InspectParts
                 // The copy hangs under the gun: its local pose is in the gun's space. It lies as the magazine's round does, at the
                 // shell-eject point.
                 var at = N(gun.InverseTransformPoint(eject[0].position));
-                rig[i].Pivot = at;
-                rig[i].Down = -NVector3.UnitY;
-                nodes.Add(new Node { Part = i, Round = true, GunAt = at, GunTurn = toGun * Q(cartridge.transform.rotation), ParentScale = NVector3.One, ParentTurn = NQuaternion.Identity });
+                bind.Pivot[i] = at;
+                // (The copy's middle at the shell-eject point, not its origin: a round's origin is at its base.)
+                at -= N(gun.InverseTransformPoint(cartridge.bounds.center)) - N(gun.InverseTransformPoint(cartridge.transform.position));
+                nodes.Add(new Node { Part = i, Round = true, GunAt = at, GunTurn = toGun * Q(cartridge.transform.rotation) });
                 continue;
             }
             found[i] = Find(motion.Parts[i], holder, names);
             if (found[i].Count == 0) continue; // an optional part this gun lacks
-            rig[i].Pivot = N(gun.InverseTransformPoint(found[i][0].position));
-            rig[i].Down = NVector3.Normalize(-N(gun.InverseTransformDirection(found[i][0].up)));
+            bind.Pivot[i] = N(gun.InverseTransformPoint(found[i][0].position));
             foreach (var t in found[i])
             {
-                var parent = t.parent;
+                var depth = 1;
+                for (var up = t.parent; up != null && up.Pointer != gun.Pointer; up = up.parent) depth++;
                 nodes.Add(new Node
                 {
                     T = t,
@@ -180,9 +186,7 @@ sealed class InspectParts
                     Part = i,
                     GunAt = N(gun.InverseTransformPoint(t.position)),
                     GunTurn = toGun * Q(t.rotation),
-                    ParentAt = N(gun.InverseTransformPoint(parent.position)),
-                    ParentTurn = toGun * Q(parent.rotation),
-                    ParentScale = N(parent.lossyScale) / gunScale,
+                    Depth = depth,
                     RestAt = t.localPosition,
                     RestTurn = t.localRotation,
                 });
@@ -192,9 +196,9 @@ sealed class InspectParts
         for (var i = 0; i < found.Length; i++)
         {
             if (found[i].Count == 0) continue;
-            for (var up = found[i][0].parent; up != null && up.Pointer != gun.Pointer && rig[i].Under < 0; up = up.parent)
+            for (var up = found[i][0].parent; up != null && up.Pointer != gun.Pointer && bind.Under[i] < 0; up = up.parent)
                 for (var j = 0; j < found.Length; j++)
-                    if (j != i && found[j].Any(t => t.Pointer == up.Pointer)) { rig[i].Under = j; break; }
+                    if (j != i && found[j].Any(t => t.Pointer == up.Pointer)) { bind.Under[i] = j; break; }
         }
         // A carrier's children that neither are nor hold another part of the motion stay with the gun (in the game's revolver model the
         // crane's node holds the barrel and frame too: only the cylinder swings out).
@@ -211,13 +215,12 @@ sealed class InspectParts
                     T = child,
                     GunAt = N(gun.InverseTransformPoint(child.position)),
                     GunTurn = toGun * Q(child.rotation),
-                    Scale = N(node.T.lossyScale) / gunScale,
                     RestAt = child.localPosition,
                     RestTurn = child.localRotation,
                 });
             }
         }
-        return new InspectParts(nodes.ToArray(), cartridge);
+        return new InspectParts(gun, [.. nodes.OrderBy(n => n.Depth)], cartridge);
 
         // Whether `t` is `p` or one of its ancestors.
         static bool Holds(Transform t, Transform p)
@@ -245,27 +248,58 @@ sealed class InspectParts
     }
 
     // This frame's pose of every node (setters only: nothing of the game is read here).
-    public void Pose(InspectLook look, float time, float weight)
+    public void Pose(InspectFrame frame)
     {
         foreach (var node in _nodes)
         {
-            if (node.T is null) continue; // the chamber's round before the look started
-            look.PartDelta(node.Part, time, weight, out var r, out var t, out var show);
+            if (node.T is null || node.T.WasCollected) continue; // optional or already removed by the holder
+            var (r, t, show) = (frame.PartTurn[node.Part], frame.PartMove[node.Part], frame.PartShown[node.Part]);
             if (node.Round && show != node.Shown) node.Object.SetActive(node.Shown = show);
             var at = NVector3.Transform(node.GunAt, r) + t;
             var turn = r * node.GunTurn;
-            var toParent = NQuaternion.Inverse(node.ParentTurn);
-            node.T.localPosition = U(NVector3.Transform(at - node.ParentAt, toParent) / node.ParentScale);
-            node.T.localRotation = U(NQuaternion.Normalize(toParent * turn));
+            // The frame already includes each moving ancestor. Write in gun space, after the ancestor,
+            // so a nested transform cannot inherit the same motion a second time.
+            node.T.SetPositionAndRotation(_gun.TransformPoint(U(at)), _gun.rotation * U(NQuaternion.Normalize(turn)));
             if (node.Kept == null) continue;
-            var toNode = NQuaternion.Inverse(turn);
             foreach (var kept in node.Kept)
             {
                 if (kept.T.WasCollected) continue;
-                kept.T.localPosition = U(NVector3.Transform(kept.GunAt - at, toNode) / kept.Scale);
-                kept.T.localRotation = U(NQuaternion.Normalize(toNode * kept.GunTurn));
+                kept.T.SetPositionAndRotation(_gun.TransformPoint(U(kept.GunAt)), _gun.rotation * U(kept.GunTurn));
             }
         }
+    }
+
+    public object?[] Readback(Camera camera, InspectBind bind)
+    {
+        var parts = new object?[bind.Pivot.Length];
+        var inverseGun = NQuaternion.Inverse(Q(_gun.rotation));
+        var inverseView = NQuaternion.Inverse(Q(camera.transform.rotation));
+        foreach (var node in _nodes)
+        {
+            if (node.T == null || node.T.WasCollected || parts[node.Part] != null) continue;
+            var turn = NQuaternion.Normalize(inverseGun * Q(node.T.rotation) * NQuaternion.Inverse(node.GunTurn));
+            var pivot = N(_gun.InverseTransformPoint(node.T.position)) + NVector3.Transform(bind.Pivot[node.Part] - node.GunAt, turn);
+            parts[node.Part] = new {
+                at = N(camera.transform.InverseTransformPoint(_gun.TransformPoint(U(pivot)))),
+                rot = NQuaternion.Normalize(inverseView * Q(_gun.rotation) * turn),
+                shown = !node.Round || node.Shown,
+            };
+        }
+        return parts;
+    }
+
+    public object Restoration()
+    {
+        object Part(Transform t, Vector3 at, Quaternion turn) => new {
+            name = t.name, at = N(t.localPosition), rot = Q(t.localRotation), restAt = N(at), restRot = Q(turn),
+            errorMm = 1000f * Vector3.Distance(t.localPosition, at), errorDegrees = Quaternion.Angle(t.localRotation, turn),
+        };
+        return new {
+            roundVisible = _nodes.Any(n => n.Round && n.Object != null && !n.Object.WasCollected && n.Object.activeInHierarchy),
+            nodes = _nodes.Where(n => !n.Round && n.T != null && !n.T.WasCollected).SelectMany(n =>
+                new[] { Part(n.T, n.RestAt, n.RestTurn) }.Concat((n.Kept ?? []).Where(k => k.T != null && !k.T.WasCollected)
+                    .Select(k => Part(k.T, k.RestAt, k.RestTurn)))).ToArray(),
+        };
     }
 
     // Every node back to its pose at rest; the chamber's round is removed.

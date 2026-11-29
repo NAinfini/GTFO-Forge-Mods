@@ -5,7 +5,8 @@ import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
 // The folder Mods/ForgeSkin/tools/build-editor-release.ps1 stages: the self-contained backend exe and plugin/ForgeSkin plus
-// plugin/ForgeCore (the plugin and the ForgeCore package it depends on; Install.PluginSource reads them). It ships as
+// plugin/ForgeCore (the plugin and the ForgeCore package it depends on; Install.PluginSource reads them) and bc7enc_rdo/ (the
+// smaller texture encoding's tool, Precompress.Rdo.Find; its licence is licenses/bc7enc_rdo). It ships as
 // resources/publish, where the app starts the backend.
 const publish = process.env.FORGESKIN_PUBLISH_DIR ?? '';
 
@@ -20,7 +21,7 @@ const config: ForgeConfig = {
   },
   hooks: {
     prePackage: async () => {
-      const staged = ['ForgeSkin.Backend.exe', 'plugin/ForgeSkin/ForgeSkin.Plugin.dll', 'plugin/ForgeCore/ForgeCore.dll'];
+      const staged = ['ForgeSkin.Backend.exe', 'plugin/ForgeSkin/ForgeSkin.Plugin.dll', 'plugin/ForgeCore/ForgeCore.dll', 'bc7enc_rdo/bc7enc.exe'];
       if (basename(publish) !== 'publish' || staged.some((file) => !existsSync(join(publish, file))))
         throw new Error('Run Mods/ForgeSkin/tools/build-editor-release.ps1: it stages the backend and the plugin and sets FORGESKIN_PUBLISH_DIR.');
     },
