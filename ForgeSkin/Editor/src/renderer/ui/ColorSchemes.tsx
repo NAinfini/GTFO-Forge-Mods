@@ -2,7 +2,7 @@
 // cards of swatches. A click shows that scheme on the gun (colour edits then change it); ＋ saves the colours shown now as a
 // new one; a card's name is edited on the card. The game's colour page offers the same cards to players.
 import { ActionIcon, TextInput, Tooltip, UnstyledButton } from '@mantine/core';
-import { IconPalette, IconPlus, IconX } from '@tabler/icons-react';
+import { IconPlus, IconX } from '@tabler/icons-react';
 import type { PlayerColor } from '../protocol';
 import { activeScheme, addScheme, removeScheme, renameScheme, selectScheme } from '../playerColors';
 import { useStore } from '../store';
@@ -27,7 +27,7 @@ export function ColorSchemes() {
     </span>
   );
   return (
-    <Section id="color-schemes" title={t('schemes.title')} icon={IconPalette} color="var(--paint)" info={t('schemes.info')}>
+    <Section id="color-schemes" title={t('schemes.title')} color="var(--paint)" info={t('schemes.info')}>
       {!colors.length ? (
         <Empty>{t('schemes.needColors')}</Empty>
       ) : (

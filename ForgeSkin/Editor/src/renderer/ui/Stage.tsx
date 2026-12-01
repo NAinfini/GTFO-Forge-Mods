@@ -10,6 +10,7 @@ import { simulate } from '../viewport/refs';
 import { wholeGun } from './Library';
 import { LiveryBar } from './LiveryPanel';
 import { GearGallery, RetargetGallery, WeaponTitle } from './WeaponGallery';
+import { useWidth } from './useWidth';
 import { focusSelection, useModal, useViewStore, Viewport } from '../viewport/Viewport';
 import { t } from '../i18n';
 
@@ -71,10 +72,11 @@ function FirstRun() {
   );
 }
 
+/** The camera: perspective or orthographic. */
 function ViewBar() {
   const view = useViewStore();
   return (
-    <Group className="overlay views" gap={4}>
+    <>
       <Tooltip label={t('stage.k12')}>
         <SegmentedControl
           size="xs"
@@ -96,12 +98,7 @@ function ViewBar() {
           ]}
         />
       </Tooltip>
-      <Tooltip label={t('stage.k15')}>
-        <ActionIcon variant="subtle" color="gray" onClick={focusSelection} aria-label={t('stage.k16')}>
-          <IconFocusCentered size={16} />
-        </ActionIcon>
-      </Tooltip>
-    </Group>
+    </>
   );
 }
 
@@ -109,8 +106,8 @@ function LightBar() {
   const prefs = useStore((s) => s.prefs);
   const setPrefs = useStore((s) => s.setPrefs);
   return (
-    <Group className="overlay light" gap={4}>
-      <Popover position="top-start" width={260} withArrow>
+    <>
+      <Popover position="left-start" width={260} withArrow>
         <Popover.Target>
           <Tooltip label={t('stage.k17')}>
             <ActionIcon variant="subtle" color="gray" aria-label={t('stage.k17')}>
@@ -144,7 +141,12 @@ function LightBar() {
           <IconRotate360 size={16} />
         </ActionIcon>
       </Tooltip>
-    </Group>
+      <Tooltip label={t('stage.k15')}>
+        <ActionIcon variant="subtle" color="gray" onClick={focusSelection} aria-label={t('stage.k16')}>
+          <IconFocusCentered size={16} />
+        </ActionIcon>
+      </Tooltip>
+    </>
   );
 }
 
@@ -153,10 +155,9 @@ function AttachTools() {
   const snap = useStore((s) => s.snapToSurface);
   const selection = useStore((s) => s.selection);
   return (
-    <Stack className="overlay tools" gap={4}>
+    <>
       <SegmentedControl
         size="xs"
-        orientation="vertical"
         value={view.gizmo}
         onChange={(v) => view.set({ gizmo: v as 'translate' })}
         data={[
@@ -165,7 +166,7 @@ function AttachTools() {
             label: (
               <Group gap={4} wrap="nowrap">
                 <IconArrowsMove size={14} />
-                {t('stage.k23')} <Kbd size="xs">G</Kbd>
+                <span className="gz-text">{t('stage.k23')}</span> <Kbd size="xs">G</Kbd>
               </Group>
             ),
           },
@@ -174,7 +175,7 @@ function AttachTools() {
             label: (
               <Group gap={4} wrap="nowrap">
                 <IconRotate size={14} />
-                {t('stage.k24')} <Kbd size="xs">R</Kbd>
+                <span className="gz-text">{t('stage.k24')}</span> <Kbd size="xs">R</Kbd>
               </Group>
             ),
           },
@@ -183,7 +184,7 @@ function AttachTools() {
             label: (
               <Group gap={4} wrap="nowrap">
                 <IconZoomScan size={14} />
-                {t('stage.k25')} <Kbd size="xs">S</Kbd>
+                <span className="gz-text">{t('stage.k25')}</span> <Kbd size="xs">S</Kbd>
               </Group>
             ),
           },
@@ -191,12 +192,18 @@ function AttachTools() {
       />
       {selection?.kind === 'attachment' && (
         <Tooltip label={t('stage.k26')}>
-          <Button size="xs" variant={snap ? 'light' : 'subtle'} color={snap ? 'flare' : 'gray'} leftSection={<IconMagnet size={14} />} onClick={() => useStore.setState({ snapToSurface: !snap })}>
+          <Button
+            size="compact-xs"
+            variant={snap ? 'light' : 'subtle'}
+            color={snap ? 'flare' : 'gray'}
+            leftSection={<IconMagnet size={14} />}
+            onClick={() => useStore.setState({ snapToSurface: !snap })}
+          >
             {t('stage.k27')}
           </Button>
         </Tooltip>
       )}
-    </Stack>
+    </>
   );
 }
 
@@ -240,73 +247,97 @@ function ModalHint() {
 
 const MAIN_EVENTS: Trigger[] = ['fire', 'kill', 'hit', 'reloadStart'];
 
-/** Plays game events in the 3D view, exactly as the game triggers layers, attachment effects and sounds. */
+/** Room a button takes in the bar: its words plus padding (a Chinese character is wider than a Latin one). */
+const room = (label: string) => [...label].reduce((w, c) => w + (c.charCodeAt(0) > 255 ? 12 : 7), 22);
+
+/** Plays game events in the 3D view, exactly as the game triggers layers, attachment effects and sounds: a pill along the bottom middle
+ *  of the view with the four most used that fit; the rest wait in 更多. */
 function EventBar() {
   const item = useItem();
+  const { ref, width } = useWidth<HTMLDivElement>();
   const play = (x: Trigger) => {
     simulate(x);
     // One sound of the event's group, picked as the plugin picks it (a simulated kill is of an enemy without its own sounds).
     playGroup((useStore.getState().doc.sounds ?? []).filter((s): s is SkinSound => !!s && soundGroupKey(s) === x));
   };
   const all = triggersFor(item).filter((x) => x.simulate);
-  // The four most used stay in sight; the rest wait in 更多.
-  const main = all.filter((x) => MAIN_EVENTS.includes(x.value));
-  const more = all.filter((x) => !MAIN_EVENTS.includes(x.value));
+  let free = width - 2 * 4 - room(t('stage.simulateLabel')) - room(t('stage.moreEvents')) - 24;
+  const shown: typeof all = [];
+  for (const x of all.filter((x) => MAIN_EVENTS.includes(x.value))) {
+    free -= room(x.label) + 2;
+    if (free < 0) break;
+    shown.push(x);
+  }
+  const more = all.filter((x) => !shown.includes(x));
   return (
-    <Group className="overlay events" gap={2}>
-      {main.map((x) => (
-        <Button key={x.value} size="compact-xs" variant="subtle" color="flare" onClick={() => play(x.value)}>
-          {t('stage.simulate', { v0: x.label })}
-        </Button>
-      ))}
-      {!!more.length && (
-        <Menu position="top" withinPortal>
-          <Menu.Target>
-            <Button size="compact-xs" variant="subtle" color="gray" rightSection={<IconChevronUp size={12} />}>
-              {t('stage.moreEvents')}
-            </Button>
-          </Menu.Target>
-          <Menu.Dropdown>
-            {more.map((x) => (
-              <Menu.Item key={x.value} onClick={() => play(x.value)}>
-                {t('stage.simulate', { v0: x.label })}
-              </Menu.Item>
-            ))}
-          </Menu.Dropdown>
-        </Menu>
-      )}
-    </Group>
+    <div className="vdock b" ref={ref}>
+      <div className="pill">
+        <span className="vlabel">{t('stage.simulateLabel')}</span>
+        <span className="vsep" />
+        {shown.map((x) => (
+          <Button key={x.value} size="compact-xs" variant="subtle" color="gray" aria-label={t('stage.simulate', { v0: x.label })} onClick={() => play(x.value)}>
+            {x.label}
+          </Button>
+        ))}
+        {!!more.length && (
+          <Menu position="top" withinPortal>
+            <Menu.Target>
+              <Button size="compact-xs" variant="subtle" color="gray" rightSection={<IconChevronUp size={12} />}>
+                {t('stage.moreEvents')}
+              </Button>
+            </Menu.Target>
+            <Menu.Dropdown>
+              {more.map((x) => (
+                <Menu.Item key={x.value} onClick={() => play(x.value)}>
+                  {t('stage.simulate', { v0: x.label })}
+                </Menu.Item>
+              ))}
+            </Menu.Dropdown>
+          </Menu>
+        )}
+      </div>
+    </div>
   );
 }
 
+/** The 3D view with its controls floating over it: the item top left, the camera and the gizmo top middle, the view cube top right
+ *  (drawn in the canvas) with the light and camera buttons under it, the events bottom middle. The camera frames the gun clear of
+ *  them (CONTROL_SPACE in viewport/Viewport.tsx). */
 export function Stage() {
   const preview = useStore((s) => s.preview);
   const loading = useStore((s) => s.previewLoading);
   return (
     <main className="stage">
-      <Viewport />
-      <div className="stage-head">
-        <WeaponTitle />
+      <div className="stage-canvas">
+        <Viewport />
+        {loading && (
+          <div className="stage-empty">
+            <Stack align="center" gap="xs">
+              <Loader type="bars" size="sm" />
+              <Text c="dimmed" ta="center">
+                {t('stage.k34')}
+                <br />
+                {t('stage.k35')}
+              </Text>
+            </Stack>
+          </div>
+        )}
+        <FirstRun />
+        <RetargetGallery />
       </div>
-      {loading && (
-        <div className="stage-empty">
-          <Stack align="center" gap="xs">
-            <Loader type="bars" size="sm" />
-            <Text c="dimmed" ta="center">
-              {t('stage.k34')}
-              <br />
-              {t('stage.k35')}
-            </Text>
-          </Stack>
-        </div>
-      )}
-      <FirstRun />
-      <RetargetGallery />
       {preview && (
         <>
-          <ViewBar />
-          <LightBar />
-          <AttachTools />
+          <div className="vdock t">
+            <WeaponTitle />
+            <div className="pill mid">
+              <ViewBar />
+              <span className="vsep" />
+              <AttachTools />
+            </div>
+          </div>
+          <div className="pill v vside">
+            <LightBar />
+          </div>
           <EventBar />
           <LiveryBar />
           <ModalHint />

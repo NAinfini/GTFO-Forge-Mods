@@ -128,11 +128,28 @@ public sealed class GameLocation
 public sealed class GameVitals
 {
     private int _frame = -1;
-    private float _health, _infection;
-    private bool _alive, _downed;
+    private float _health, _infection, _heartPulse, _heartLevel;
+    private int _heartRate;
+    private bool _alive, _downed, _lowStamina;
     private PlayerHold _held;
 
     internal GameVitals() { }
+
+    /// <summary>The heart rate the game's own status shows beside the health (beats per minute, the figure it prints; it climbs as
+    /// stamina runs out); 0 outside a level or without the game's status.</summary>
+    public int HeartRate { get { Read(); return _heartRate; } }
+
+    /// <summary>The game's own beat of that figure, 0..1 (1 on the beat): the wave the game pulses the figure's colour with, at the
+    /// heart rate.</summary>
+    public float HeartPulse { get { Read(); return _heartPulse; } }
+
+    /// <summary>Where the heart rate stands between the game's resting and highest rate, 0..1 (the game's own bounds); above about 0.5
+    /// the game's figure pulses visibly.</summary>
+    public float HeartLevel { get { Read(); return _heartLevel; } }
+
+    /// <summary>The game's own low-stamina warning is on (its status's <c>m_staminaWarningLooping</c>: it starts below a tenth of the
+    /// stamina and ends when the stamina is back above it); off while a mod hides the game's stamina read-out (<see cref="GameHudPart.Stamina"/>).</summary>
+    public bool LowStamina { get { Read(); return _lowStamina; } }
 
     /// <summary>0..1; 0 outside a level.</summary>
     public float Health { get { Read(); return _health; } }
@@ -162,13 +179,23 @@ public sealed class GameVitals
     {
         if (_frame == ForgeCore.Frame.Count) return;
         _frame = ForgeCore.Frame.Count;
-        _health = _infection = 0f;
-        _alive = _downed = false;
+        _health = _infection = _heartPulse = _heartLevel = 0f;
+        _heartRate = 0;
+        _alive = _downed = _lowStamina = false;
         _held = PlayerHold.None;
         try
         {
             var agent = ForgeCore.Players.Local;
             if (agent == null || agent.WasCollected) return;
+            var status = GuiManager.PlayerLayer?.m_playerStatus;
+            if (status != null && !status.WasCollected)
+            {
+                var bpm = status.m_currentBPM;
+                _heartRate = HeartBeat.Shown(status.m_randomizedBPM, bpm);
+                _heartPulse = HeartBeat.Pulse(status.m_BPMpulseWaveRadians);
+                _heartLevel = HeartBeat.Level(bpm, status.m_BPMMin, status.m_BPMMax);
+                _lowStamina = status.m_staminaWarningLooping;
+            }
             var damage = agent.Damage;
             if (damage != null)
             {
@@ -195,8 +222,9 @@ public enum PlayerHold : byte
 /// <summary>One other player in the level.</summary>
 public readonly struct TeammateState
 {
-    internal TeammateState(SNet_Player player, string name, float health, bool downed, PlayerHold held, bool alive, int slot, float infection, float ammo, bool speaking)
+    internal TeammateState(SNet_Player player, string name, float health, bool downed, PlayerHold held, bool alive, int slot, float infection, float ammo, bool speaking, TeammateGear gear)
     {
+        Gear = gear;
         Player = player;
         Name = name;
         Health = health;
@@ -225,6 +253,60 @@ public readonly struct TeammateState
     public bool Alive { get; }
     /// <summary>The game's character slot, 0..3.</summary>
     public int Slot { get; }
+    /// <summary>What the player carries, from the backpack the game syncs for every player (read four times a second).</summary>
+    public TeammateGear Gear { get; }
+}
+
+/// <summary>One carried weapon or tool of another player: its picture and the share of its ammunition left in the backpack.</summary>
+public readonly struct TeammateItem
+{
+    internal TeammateItem(Sprite? icon, float ammo, bool infinite)
+    {
+        Icon = icon;
+        Ammo = ammo;
+        Infinite = infinite;
+    }
+
+    /// <summary>Whether the player carries one in this slot.</summary>
+    public bool Present => Icon != null || Ammo >= 0f || Infinite;
+    /// <summary>The game's own picture of the gear (the one its loadout screens show); null while the game has none for it.</summary>
+    public Sprite? Icon { get; }
+    /// <summary>0..1: the rounds left in the backpack against what it holds, as the game syncs them; the magazine in the gun is not
+    /// synced and not counted; −1 when unreadable.</summary>
+    public float Ammo { get; }
+    /// <summary>The item uses no ammunition (a bio tracker).</summary>
+    public bool Infinite { get; }
+}
+
+/// <summary>The game's resource pack kinds (its <c>eResourceContainerSpawnType</c> for packs).</summary>
+public enum ResourcePackKind : byte { None, Medi, Ammo, Tool, Disinfection }
+
+/// <summary>What another player carries (<see cref="TeammateState.Gear"/>), as the game syncs it to every machine: the three weapon and
+/// tool slots, the resource pack and its uses, and the consumable and its count.</summary>
+public readonly struct TeammateGear
+{
+    internal TeammateGear(TeammateItem primary, TeammateItem special, TeammateItem tool, ResourcePackKind pack, int packUses, Sprite? consumable, int consumables)
+    {
+        Primary = primary;
+        Special = special;
+        Tool = tool;
+        Pack = pack;
+        PackUses = packUses;
+        Consumable = consumable;
+        Consumables = consumables;
+    }
+
+    public TeammateItem Primary { get; }
+    public TeammateItem Special { get; }
+    public TeammateItem Tool { get; }
+    /// <summary>The carried resource pack's kind; None without one.</summary>
+    public ResourcePackKind Pack { get; }
+    /// <summary>Uses left in the pack (the game's count, five for a full pack); 0 without one.</summary>
+    public int PackUses { get; }
+    /// <summary>The carried consumable's picture (made from its model); null without one or while it is not drawn yet.</summary>
+    public Sprite? Consumable { get; }
+    /// <summary>How many of the consumable are left; 0 without one.</summary>
+    public int Consumables { get; }
 }
 
 /// <summary>The other players in the level, in slot order, read once per frame; names are read again only once a second, ammunition and
@@ -245,6 +327,7 @@ public sealed class GameTeammates
         internal string? Name;
         internal float Ammo;
         internal bool Speaking;
+        internal TeammateGear Gear;
     }
 
     internal GameTeammates()
@@ -329,6 +412,7 @@ public sealed class GameTeammates
         if (fresh || _slowDue)
         {
             _cache[at].Ammo = AmmoOf(owner);
+            _cache[at].Gear = TeammateGearReading.Of(owner);
             _cache[at].Speaking = _speaker != 0UL && owner != null && owner.Lookup == _speaker;
         }
         var name = _cache[at].Name ?? "";
@@ -336,7 +420,7 @@ public sealed class GameTeammates
         var health = damage != null && damage.HealthMax > 0f ? Ease.Clamp01(damage.Health / damage.HealthMax) : 0f;
         var infection = damage != null ? Ease.Clamp01(damage.Infection) : -1f;
         _states[_count++] = new TeammateState(agent.Owner, name, health, IsDowned(agent), HoldOf(agent), agent.Alive, info.Slot,
-            infection, _cache[at].Ammo, _cache[at].Speaking);
+            infection, _cache[at].Ammo, _cache[at].Speaking, _cache[at].Gear);
     }
 
     /// <summary>The player the game's voice chat currently singles out as speaking (its lookup), or 0.</summary>

@@ -11,6 +11,8 @@ internal static class Plugin
 
     /// <summary>This library's ForgeCore log.</summary>
     internal static readonly ForgeCore.ModLog Logger = ForgeCore.Log.For(Id);
+    /// <summary>An information line for developers; ForgeCore's plugin sets it to write only while <see cref="ForgeCore.Log.Developer"/> is on.</summary>
+    internal static Action<string> Notice { get; set; } = static _ => { };
     /// <summary>The player's <c>Screen / Visor</c> setting.</summary>
     internal static bool VisorEnabled { get; private set; } = true;
     /// <summary>The <c>Screen</c> strength caps every overlay is drawn under (0..1, or seconds).</summary>

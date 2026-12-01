@@ -15,7 +15,7 @@ public readonly record struct LoadoutAmmo(int Clip, int Reserve, int ClipSize, i
 /// reserve grows flashes. Values come from the game (<see cref="UIKit.Inventory"/>); nothing is allocated while they stay the same.
 /// Sizes are 1080p pixels. Make it with <see cref="UIKitMod.AddLoadout"/>.
 /// </summary>
-public sealed class HudLoadout : HudWidget
+public sealed partial class HudLoadout : HudWidget
 {
     internal override UIKitFont DefaultFont => UIKitFont.Tech;
 
@@ -94,6 +94,7 @@ public sealed class HudLoadout : HudWidget
         var dt = _lastPrepare < 0f ? 0f : Math.Clamp(now - _lastPrepare, 0f, 0.1f);
         _lastPrepare = now;
         if (_canvas == null || !hud.Visible) { _primed = false; return; }
+        if (Look != null) { _primed = false; return; }
         var u = hud.HalfHeight > 0f ? hud.HalfHeight / 540f : 1f;
         var inventory = UIKit.Inventory;
         var count = Math.Min(inventory.Count, MaxRows);
@@ -123,6 +124,7 @@ public sealed class HudLoadout : HudWidget
     internal override void Tick(HudElement hud, float now, float dt)
     {
         if (_canvas == null || !_canvas.Begin()) return;
+        if (Look is { } look) { TickLook(hud, look, now); return; }
         var u = _canvas.Unit;
         var inventory = UIKit.Inventory;
         var count = Math.Min(_count, Math.Min(inventory.Count, MaxRows));

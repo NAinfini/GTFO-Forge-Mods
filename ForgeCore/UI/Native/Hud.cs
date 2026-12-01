@@ -59,19 +59,26 @@ internal static class Hud
     internal static TMP_FontAsset? GameFace { get; private set; }
     internal static Material? GameMaterial { get; private set; }
 
-    private static UIKitFonts.Set? _kitFaces;
-    private static bool _kitAsked;
+    // The kit's faces at the HUD's SDF margin, then (from index 8) at the wider margin (UIKitFonts.WorldPadding) that leaves room for a
+    // visible outline round look texts.
+    private static readonly UIKitFonts.Set?[] _faces = new UIKitFonts.Set?[16];
+    private static readonly bool[] _facesAsked = new bool[16];
 
-    /// <summary>The kit's faces falling back to the HUD font, made on first use; null when the font bundle is missing or failed.</summary>
-    internal static UIKitFonts.Set? KitFaces
+    /// <summary>The kit's Tech faces falling back to the HUD font, made on first use; null when the font bundle is missing or failed.</summary>
+    internal static UIKitFonts.Set? KitFaces => Faces(UIKitFont.Tech);
+
+    /// <summary>The kit's <paramref name="face"/> falling back to the HUD font, made on first use; null for the game's own face, or when
+    /// the font bundle is missing or failed. <paramref name="wide"/> takes the faces with the wider SDF margin (look texts, whose outline
+    /// needs the room).</summary>
+    internal static UIKitFonts.Set? Faces(UIKitFont face, bool wide = false)
     {
-        get
-        {
-            if (_kitAsked) return _kitFaces;
-            _kitAsked = true;
-            if (GameFace != null && GameMaterial != null) _kitFaces = UIKitFonts.For(GameFace, GameMaterial);
-            return _kitFaces;
-        }
+        var f = (int)face;
+        if (f <= 0 || f >= 8) return null;
+        var i = f + (wide ? 8 : 0);
+        if (_facesAsked[i]) return _faces[i];
+        if (GameFace == null || GameMaterial == null) return null;
+        _facesAsked[i] = true;
+        return _faces[i] = UIKitFonts.For(GameFace, GameMaterial, wide ? UIKitFonts.WorldPadding : UIKitFonts.Padding, face);
     }
 
     /// <summary>Changes whenever the settled screen does.</summary>
@@ -319,8 +326,8 @@ internal static class Hud
         _text = text;
         GameFace = text.font;
         GameMaterial = text.fontSharedMaterial;
-        _kitFaces = null;
-        _kitAsked = false;
+        Array.Clear(_faces, 0, _faces.Length);
+        Array.Clear(_facesAsked, 0, _facesAsked.Length);
         _layer = text.gameObject.layer;
         var textRenderer = text.GetComponent<MeshRenderer>();
         _sortingLayer = textRenderer != null ? textRenderer.sortingLayerID : sprite.sortingLayerID;

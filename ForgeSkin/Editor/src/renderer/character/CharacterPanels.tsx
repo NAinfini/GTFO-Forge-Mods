@@ -1,6 +1,7 @@
-// The 人物模型 tab's panels: the steps on the left (import, bones, first-person arms, hair and skirt, materials, check) and the
-// picked step's settings on the right, built from the same inspector parts as the weapon tab.
-import { Badge, Button, Group, Image, Modal, NumberInput, ScrollArea, Select, Stack, Switch, Text, Textarea, TextInput, Tooltip, UnstyledButton } from '@mantine/core';
+// The 人物模型 tab's panels: the six steps are icons on the left bar (useStepItems); the left panel shows the step's list (the model's
+// facts, the joints without a bone, materials, the arms' materials, spring sets, the checks), and the right panel what is picked
+// there or the step's settings, built from the same inspector parts as the weapon tab.
+import { ActionIcon, Badge, Button, Checkbox, Group, Image, Modal, NumberInput, SegmentedControl, Select, Stack, Switch, Text, Textarea, TextInput, Tooltip, UnstyledButton } from '@mantine/core';
 import {
   IconAlertTriangle,
   IconBone,
@@ -11,6 +12,7 @@ import {
   IconPalette,
   IconPlus,
   IconRefresh,
+  IconShield,
   IconTrash,
   IconUpload,
   IconUser,
@@ -18,14 +20,50 @@ import {
   IconWorldUpload,
   type Icon,
 } from '@tabler/icons-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { t } from '../i18n';
 import { fileUrl } from '../protocol';
-import { Field, Slider } from '../ui/fields';
+import { Field, resetTo, Slider } from '../ui/fields';
+import { GroupList } from '../ui/GroupList';
+import { ShaderSelect, ToonParams } from '../ui/ToonShader';
 import { modName } from '../actions';
-import { Empty, Info, InspHead, Section } from '../ui/Features';
-import { BODY_JOINTS, chooseModel, exportCharacterMod, exportCharacterPack, addSpring, pickBone, rematch, springLabel, stageIcon, useSpringPresets } from './model';
-import { COLLIDER_JOINTS, matchOf, matchReady, SPRING_KINDS, STEPS, updateSpring, useCharacter, type ColliderJoint, type RigCheck, type SpringKind, type Step } from './state';
+import { Advanced, Empty, InspHead, Section } from '../ui/Features';
+import { PanelHead, pressPanel, showPanel, type BarItem } from '../ui/Sidebars';
+import {
+  BODY_JOINTS,
+  chooseModel,
+  FINGER_JOINTS,
+  exportCharacterMod,
+  exportCharacterPack,
+  addSpring,
+  materialColors,
+  modelVersion,
+  onModel,
+  pickBone,
+  rematch,
+  setMaterialShader,
+  setToonParam,
+  springLabel,
+  stageIcon,
+  useSpringPresets,
+} from './model';
+import { fileMaterialName, guessGroup, materialGroups, materialRow } from './materials';
+import {
+  COLLIDER_JOINTS,
+  COLLIDERS,
+  MATERIAL_GROUPS,
+  matchOf,
+  matchReady,
+  SPRING_KINDS,
+  STEPS,
+  updateSpring,
+  useCharacter,
+  type ColliderJoint,
+  type MaterialGroup,
+  type RigCheck,
+  type SpringKind,
+  type Step,
+} from './state';
 
 const STEP: Record<Step, { icon: Icon; color: string }> = {
   model: { icon: IconUser, color: 'var(--flare)' },
@@ -38,63 +76,142 @@ const STEP: Record<Step, { icon: Icon; color: string }> = {
 
 const stepTitle = (step: Step) => t(`character.step.${step}`);
 
-/** What a step shows beside its name: done, how many, or what is wrong. */
-function StepState({ step }: { step: Step }) {
-  const s = useCharacter();
-  if (step === 'model') return s.model ? <IconCheck size={14} color="var(--ok)" /> : null;
-  if (step === 'bones') {
-    if (!s.model) return null;
-    if (matchReady(s.check)) return <IconCheck size={14} color="var(--ok)" />;
-    return s.check?.missing.length ? (
-      <Badge size="xs" color="red" variant="light">
-        {s.check.missing.length}
-      </Badge>
-    ) : null;
-  }
-  if (step === 'arms') return s.model && matchReady(s.check) ? <IconCheck size={14} color="var(--ok)" /> : null;
-  if (step === 'springs' && s.springs.length)
-    return (
-      <Badge size="xs" color="violet" variant="light">
-        {s.springs.length}
-      </Badge>
-    );
-  return null;
+/** Whether a step is done: what its icon ticks. */
+function stepDone(step: Step, s: ReturnType<typeof useCharacter.getState>): boolean {
+  if (step === 'model') return !!s.model;
+  if (step === 'bones' || step === 'arms') return !!s.model && matchReady(s.check);
+  if (step === 'springs') return !!s.springs.length;
+  return false;
 }
 
+/** What export checks: the one joint a character cannot do without has a bone. */
+function checksOf(s: ReturnType<typeof useCharacter.getState>) {
+  return [{ ok: matchReady(s.check), text: t('character.checkJoints') }];
+}
+
+/** A step that needs fixing (its icon's red dot): bones without the hip, a check that does not pass. */
+function stepBad(step: Step, s: ReturnType<typeof useCharacter.getState>): boolean {
+  if (!s.model) return false;
+  if (step === 'bones') return !!s.check?.missing.length;
+  if (step === 'check') return checksOf(s).some((r) => !r.ok);
+  return false;
+}
+
+/** The six steps on the left bar: the step on in the accent, a done one ticked, one that needs fixing with a red dot. A click goes to
+ * the step and shows its list; the step on, while its list shows, closes the panel. */
+export function useStepItems(id: string, open: boolean): BarItem[] {
+  const s = useCharacter();
+  return STEPS.map((x, i) => {
+    const done = stepDone(x, s) && x !== s.step;
+    const bad = stepBad(x, s);
+    return {
+      id: `step-${x}`,
+      label: `${i + 1} · ${stepTitle(x)}`,
+      icon: STEP[x].icon,
+      active: open && id === 'parts' && s.step === x,
+      badge: { text: done ? <IconCheck size={10} stroke={3} /> : i + 1, tone: x === s.step ? 'current' : done ? 'done' : undefined },
+      bad,
+      note: bad ? t('side.stepBad') : x === s.step ? t('side.stepOn') : done ? t('side.stepDone') : undefined,
+      onClick: () => {
+        if (x === s.step) return pressPanel('left', 'parts');
+        useCharacter.setState({ step: x });
+        showPanel('left', 'parts');
+      },
+    };
+  });
+}
+
+const LISTS: Record<Step, () => React.ReactElement> = {
+  model: ModelFacts,
+  bones: JointList,
+  arms: () => <MaterialList arms />,
+  springs: SpringList,
+  materials: () => <MaterialList arms={false} />,
+  check: CheckList,
+};
+
+/** The left panel of the character tab: the step on, its title, then its list. */
 export function CharacterSteps() {
   const step = useCharacter((s) => s.step);
+  const List = LISTS[step];
   return (
-    <aside className="rail">
-      <div className="parts-head">
-        <IconUser size={15} className="ico" />
-        <span className="title">{t('character.title')}</span>
-        <Info label={t('character.titleInfo')} />
-      </div>
-      <ScrollArea className="parts" type="hover" scrollbars="y">
-        {STEPS.map((x, i) => {
-          const S = STEP[x];
-          return (
-            <UnstyledButton
-              key={x}
-              className="part char-step"
-              role="option"
-              aria-selected={x === step}
-              style={{ ['--accent' as string]: S.color, width: '100%' }}
-              onClick={() => useCharacter.setState({ step: x })}
-            >
-              <S.icon size={15} className="kind-icon" style={{ color: S.color }} />
-              <span className="label">
-                {i + 1}. {stepTitle(x)}
-              </span>
-              {/* Always shown (row actions show only on hover): where each step stands. */}
-              <span style={{ display: 'flex', alignItems: 'center' }}>
-                <StepState step={x} />
-              </span>
-            </UnstyledButton>
-          );
-        })}
-      </ScrollArea>
+    <aside className="rail char-left">
+      <PanelHead side="left" title={stepTitle(step)} meta={t('side.stepOf', { v0: STEPS.indexOf(step) + 1, v1: STEPS.length })} />
+      <List />
     </aside>
+  );
+}
+
+/** 1. The model's facts, and where its settings are. */
+function ModelFacts() {
+  const s = useCharacter();
+  return (
+    <div className="side-facts">
+      <p className="glist-note">{t('character.stepNote.model')}</p>
+      {s.model ? (
+        <dl>
+          <dt>{t('character.boneCount')}</dt>
+          <dd>{s.bones.length}</dd>
+          <dt>{t('character.vertexCount')}</dt>
+          <dd>{s.vertices.toLocaleString()}</dd>
+          <dt>{t('character.materialCount')}</dt>
+          <dd>{s.materials.length}</dd>
+        </dl>
+      ) : (
+        <Empty>{t('character.needModel')}</Empty>
+      )}
+    </div>
+  );
+}
+
+/** 2. The joints without a bone: the one a character cannot do without, the body's other joints (they stay still in game) and the
+ * fingers; a click picks the joint, whose bone is chosen on the right. */
+function JointList() {
+  const s = useCharacter();
+  if (!s.model) return <Empty>{t('character.needModel')}</Empty>;
+  const match = matchOf(s);
+  const required = new Set(s.check?.required ?? []);
+  const row = (j: string) => ({ id: j, name: jointLabel(j), title: j });
+  const groups = [
+    { id: 'required', name: t('side.jointsRequired'), rows: (s.check?.missing ?? []).map(row) },
+    { id: 'body', name: t('side.jointsBody'), rows: BODY_JOINTS.filter((j) => !match[j] && !required.has(j) && !QUIET.has(j)).map(row) },
+    { id: 'fingers', name: t('side.jointsFingers'), rows: FINGER_JOINTS.filter((j) => !match[j]).map(row) },
+  ].filter((g) => g.rows.length);
+  return (
+    <>
+      <p className="glist-note">{t('character.stepNote.bones')}</p>
+      {groups.length ? (
+        <GroupList
+          id="char-joints"
+          label={t('character.step.bones')}
+          groups={groups}
+          picked={s.joint ? [s.joint] : []}
+          onPick={(ids) => useCharacter.setState({ joint: ids[ids.length - 1] ?? null })}
+          searchLabel={t('side.searchJoints')}
+        />
+      ) : (
+        <p className="side-ok">
+          <IconCheck size={14} />
+          {t('side.jointsAll')}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** 6. What export checks, each passed or not. */
+function CheckList() {
+  const s = useCharacter();
+  if (!s.model) return <Empty>{t('character.needModel')}</Empty>;
+  return (
+    <div className="side-facts">
+      <p className="glist-note">{t('character.stepNote.check')}</p>
+      <Stack gap="xs" p="sm">
+        {checksOf(s).map((r) => (
+          <CheckRow key={r.text} {...r} />
+        ))}
+      </Stack>
+    </div>
   );
 }
 
@@ -103,7 +220,7 @@ export function CharacterSteps() {
 function ModelStep() {
   const s = useCharacter();
   return (
-    <Section title={t('character.step.model')} icon={IconUser} color={STEP.model.color} info={t('character.modelInfo')}>
+    <Section title={t('character.step.model')} color={STEP.model.color} info={t('character.modelInfo')}>
       {s.model ? (
         <Stack gap="xs">
           <Field label={t('character.skinName')}>
@@ -130,15 +247,6 @@ function ModelStep() {
               </Tooltip>
             </Field>
           )}
-          <Field label={t('character.boneCount')}>
-            <Text size="sm">{s.bones.length}</Text>
-          </Field>
-          <Field label={t('character.vertexCount')}>
-            <Text size="sm">{s.vertices.toLocaleString()}</Text>
-          </Field>
-          <Field label={t('character.materialCount')}>
-            <Text size="sm">{s.materials.length}</Text>
-          </Field>
           <Button variant="default" leftSection={<IconUpload size={15} />} loading={s.loading} onClick={() => void chooseModel()}>
             {t('character.replace')}
           </Button>
@@ -323,7 +431,6 @@ function BonesStep() {
     <>
       <Section
         title={t('character.step.bones')}
-        icon={IconBone}
         color={STEP.bones.color}
         info={t('character.bonesInfo')}
         actions={
@@ -363,7 +470,7 @@ function BonesStep() {
           </Group>
         </Stack>
       </Section>
-      <Section title={s.joint ? jointLabel(s.joint) : t('character.pickJoint')} icon={IconBone} color={STEP.bones.color} info={t('character.pickJointInfo')}>
+      <Section title={s.joint ? jointLabel(s.joint) : t('character.pickJoint')} color={STEP.bones.color} info={t('character.pickJointInfo')}>
         {s.joint ? (
           <Stack gap="xs">
             <Select
@@ -399,236 +506,349 @@ function BonesStep() {
   );
 }
 
-// ---- 3. first-person arms: cut from the model by the game's own rule; the author picks the materials left out ----
+// ---- 3. first-person arms, 4. hair and skirt, 5. materials: a grouped list on the left, what is picked in it on the right ----
+
+/** Puts materials in a group of the author's (the group the file's name gives them takes the override away again). */
+function moveMaterials(picked: number[], group: MaterialGroup) {
+  const s = useCharacter.getState();
+  const next = { ...s.matGroups };
+  for (const i of picked) {
+    if (guessGroup(s.materials[i] ?? '') === group) delete next[i];
+    else next[i] = group;
+  }
+  useCharacter.setState({ matGroups: next });
+}
+
+/** Leaves materials out of the first-person arms, or puts them back. */
+function hideMaterials(picked: number[], hidden: boolean) {
+  const s = useCharacter.getState();
+  const rest = s.hide.filter((x) => !picked.includes(x));
+  useCharacter.setState({ hide: hidden ? [...rest, ...picked].sort((a, b) => a - b) : rest });
+}
+
+const groupName = (g: MaterialGroup) => t(`character.group.${g}`);
+
+/** The model's materials in their groups: in the materials step each with its shader, in the arms step each with whether the first-person
+ * arms draw it. */
+function MaterialList({ arms }: { arms: boolean }) {
+  const s = useCharacter();
+  const version = useSyncExternalStore(onModel, modelVersion);
+  const colors = useMemo(() => materialColors(), [version, s.materials]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!s.model) return <Empty>{t('character.needModel')}</Empty>;
+  const groups = materialGroups(s).map(({ group, items }) => ({
+    id: group,
+    name: groupName(group),
+    rows: items.map((i) => {
+      const r = materialRow(s, i);
+      const toon = s.shaders[s.materials[i]] === 'toon';
+      return {
+        id: String(i),
+        name: r.name,
+        sub: r.name === r.number ? undefined : r.number,
+        swatch: colors[i],
+        title: s.materials[i],
+        meta: arms ? undefined : <span className="cnt">{t(toon ? 'shader.toonName' : 'shader.lit')}</span>,
+        modified: arms ? s.hide.includes(i) : toon || r.renamed || s.matGroups[i] !== undefined,
+        check: arms ? { checked: !s.hide.includes(i), label: t('character.armsShown'), onChange: (on: boolean) => hideMaterials([i], !on) } : undefined,
+      };
+    }),
+  }));
+  return (
+    <GroupList
+      id={arms ? 'char-arms' : 'char-materials'}
+      label={t('character.step.materials')}
+      groups={groups}
+      picked={s.mats.map(String)}
+      onPick={(ids) => useCharacter.setState({ mats: ids.map(Number) })}
+      onMove={arms ? undefined : (ids, g) => moveMaterials(ids.map(Number), g as MaterialGroup)}
+      searchLabel={t('character.searchMaterials', { v0: s.materials.length })}
+    />
+  );
+}
+
+/** The picked materials (indices that are still in the list). */
+const pickedMaterials = (s: { mats: number[]; materials: string[] }) => s.mats.filter((i) => i < s.materials.length);
 
 function ArmsStep() {
   const s = useCharacter();
   if (!s.model) return <Empty>{t('character.needModel')}</Empty>;
   const ready = matchReady(s.check);
-  const toggle = (i: number, out: boolean) => useCharacter.setState({ hide: out ? [...s.hide, i].sort((a, b) => a - b) : s.hide.filter((x) => x !== i) });
-  return (
-    <Section title={t('character.step.arms')} icon={IconHandStop} color={STEP.arms.color} info={t('character.armsInfo')}>
-      <Stack gap="xs">
-        <Text size="xs" c="dimmed">
-          {t('character.armsText')}
-        </Text>
-        <Button size="xs" variant={s.view === 'arms' ? 'filled' : 'light'} disabled={!ready || !s.check?.arms} onClick={() => useCharacter.setState({ view: s.view === 'arms' ? 'body' : 'arms' })}>
-          {t(s.view === 'arms' ? 'character.viewBody' : 'character.armsShow')}
-        </Button>
-        {ready && !s.check?.arms && (
-          <Text size="xs" c="dimmed">
-            {t('character.note.noArms')}
-          </Text>
-        )}
-        {!ready && (
-          <div className="char-problems">
-            <UnstyledButton className="char-problem" onClick={() => useCharacter.setState({ step: 'bones' })}>
-              <IconAlertTriangle size={13} />
-              {t('character.armsNeedsBones', { step: t('character.step.bones') })}
-            </UnstyledButton>
-          </div>
-        )}
-        <Stack gap={4} role="group" aria-label={t('character.armsHide')}>
-          <Text size="sm" fw={600}>
-            {t('character.armsHide')}
-          </Text>
-          <Text size="xs" c="dimmed">
-            {t('character.armsHideInfo')}
-          </Text>
-          {materialLabels(s.materials).map((label, i) => (
-            <Switch key={i} size="xs" label={label} title={s.materials[i]} checked={s.hide.includes(i)} onChange={(e) => toggle(i, e.currentTarget.checked)} />
-          ))}
-        </Stack>
-      </Stack>
-    </Section>
-  );
-}
-
-/** What a model's materials are called on screen: a kind read from the file's own name (脸, 眼睛, 头发, 衣服, 皮肤), numbered when
- * several share it, else 材质 N; the file's name stays in the hover text. */
-const MATERIAL_KINDS: [RegExp, 'eye' | 'hair' | 'cloth' | 'face' | 'skin'][] = [
-  [/eye|iris|pupil/i, 'eye'],
-  [/hair|bang|fringe/i, 'hair'],
-  [/cloth|outfit|dress|shirt|skirt|jacket|coat|pants|shoe|sock|tops|bottoms|acc/i, 'cloth'],
-  [/face|mouth|brow|head|teeth|tongue/i, 'face'],
-  [/skin|body/i, 'skin'],
-];
-
-/** VRoid names its materials `<what>_<n>_<KIND>` (`FaceEyeline_00_FACE`, `Face_00_SKIN`): that last word is the kind and wins
- * over words earlier in the name. */
-const VROID_KIND = /_(FACE|EYE|SKIN|CLOTH|HAIR)(?:_\d+)?$/;
-
-function materialLabels(names: string[]): string[] {
-  const kinds = names.map((n) => (VROID_KIND.exec(n)?.[1].toLowerCase() as (typeof MATERIAL_KINDS)[number][1] | undefined) ?? MATERIAL_KINDS.find(([re]) => re.test(n))?.[1] ?? null);
-  const seen: Record<string, number> = {};
-  return kinds.map((k, i) => {
-    if (!k) return t('character.mat.other', { v0: i + 1 });
-    const n = (seen[k] = (seen[k] ?? 0) + 1);
-    const label = t(`character.mat.${k}`);
-    return kinds.filter((x) => x === k).length > 1 ? `${label} ${n}` : label;
-  });
-}
-
-// ---- 4. hair and skirt ----
-
-function SpringCard({ id }: { id: string }) {
-  const sp = useCharacter((s) => s.springs.find((x) => x.id === id));
-  const label = useCharacter((s) => springLabel(s.springs, id));
-  const presets = useSpringPresets();
-  const base = presets?.[sp?.kind ?? 'longHair'];
-  const selected = useCharacter((s) => s.spring === id);
-  const hovered = useCharacter((s) => s.hover === id);
-  const card = useRef<HTMLDivElement>(null);
-  // A set picked on the figure brings its card into view.
-  useEffect(() => {
-    if (selected) card.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  }, [selected]);
-  if (!sp || !base) return null;
-  const set = (key: 'stiffness' | 'damping' | 'weight' | 'gravity' | 'radius') => (v: number) => updateSpring(id, (x) => void (x[key] = v));
-  return (
-    <div
-      ref={card}
-      className="char-spring"
-      data-selected={selected || undefined}
-      data-hover={hovered || undefined}
-      onPointerEnter={() => useCharacter.setState({ hover: id })}
-      onPointerLeave={() => useCharacter.setState((s) => (s.hover === id ? { hover: null } : {}))}
-      onPointerDown={() => useCharacter.setState({ spring: id })}
-    >
-      <Group gap={6} wrap="nowrap" mb={6}>
-        <IconWind size={14} color="var(--violet)" />
-        <Text size="sm" fw={600} truncate style={{ flex: 1 }} title={sp.strands.map((x) => x.join(' › ')).join('\n')}>
-          {label}
-          {sp.strands.length > 1 ? ` ×${sp.strands.length}` : ''}
-        </Text>
-        <Tooltip label={t('character.removeSpring')}>
-          <UnstyledButton aria-label={t('character.removeSpring')} onClick={() => useCharacter.setState((s) => ({ springs: s.springs.filter((x) => x.id !== id), hover: null }))}>
-            <IconTrash size={14} color="var(--mantine-color-red-5)" />
-          </UnstyledButton>
-        </Tooltip>
-      </Group>
-      <Field label={t('character.presetLabel')}>
-        <Select
-          size="xs"
-          allowDeselect={false}
-          data={SPRING_KINDS.map((p) => ({ value: p, label: t(`character.preset.${p}`) }))}
-          value={sp.kind}
-          onChange={(v) => v && updateSpring(id, (x) => Object.assign(x, { kind: v as SpringKind, stiffness: undefined, damping: undefined, radius: undefined }))}
-        />
-      </Field>
-      <Field label={t('character.stiffness')}>
-        <Slider value={sp.stiffness ?? base.stiffness} onChange={set('stiffness')} />
-      </Field>
-      <Field label={t('character.damping')}>
-        <Slider value={sp.damping ?? base.damping} onChange={set('damping')} />
-      </Field>
-      <Field label={t('character.weight')}>
-        <Slider value={sp.weight ?? base.weight} min={0.1} max={3} step={0.05} onChange={set('weight')} />
-      </Field>
-      <Field label={t('character.gravity')}>
-        <Slider value={sp.gravity ?? base.gravity} min={0} max={3} step={0.05} onChange={set('gravity')} />
-      </Field>
-      <Field label={t('character.radius')}>
-        <Slider value={(sp.radius ?? base.radius) * 100} min={0} max={10} step={0.1} unit=" cm" onChange={(v) => set('radius')(v / 100)} />
-      </Field>
-    </div>
-  );
-}
-
-function SpringsStep() {
-  const s = useCharacter();
-  if (!s.model) return <Empty>{t('character.needModel')}</Empty>;
-  const used = new Set([...Object.values(matchOf(s)), ...s.springs.flatMap((x) => x.strands.flat())]);
-  const candidates = s.bones.filter((b) => !used.has(b.name)).map((b) => ({ value: b.name, label: b.name }));
-
+  const picked = pickedMaterials(s);
+  const hidden = picked.filter((i) => s.hide.includes(i)).length;
   return (
     <>
-      <Section title={t('character.step.springs')} icon={IconWind} color={STEP.springs.color} info={t('character.springsInfo')}>
+      <Section title={t('character.step.arms')} info={t('character.armsInfo')}>
         <Stack gap="xs">
-          <Select
-            searchable
-            leftSection={<IconPlus size={14} />}
-            aria-label={t('character.addSpring')}
-            placeholder={t('character.addSpring')}
-            data={candidates}
-            value={null}
-            onChange={(name) => name && addSpring(name)}
-            nothingFoundMessage={t('character.noBone')}
-          />
-          {s.springs.length ? s.springs.map((x) => <SpringCard key={x.id} id={x.id} />) : <Empty>{t('character.noSprings')}</Empty>}
+          <Text size="xs" c="dimmed">
+            {t('character.armsText')}
+          </Text>
+          <Button size="xs" variant={s.view === 'arms' ? 'filled' : 'light'} disabled={!ready || !s.check?.arms} onClick={() => useCharacter.setState({ view: s.view === 'arms' ? 'body' : 'arms' })}>
+            {t(s.view === 'arms' ? 'character.viewBody' : 'character.armsShow')}
+          </Button>
+          {ready && !s.check?.arms && (
+            <Text size="xs" c="dimmed">
+              {t('character.note.noArms')}
+            </Text>
+          )}
+          {!ready && (
+            <div className="char-problems">
+              <UnstyledButton className="char-problem" onClick={() => useCharacter.setState({ step: 'bones' })}>
+                <IconAlertTriangle size={13} />
+                {t('character.armsNeedsBones', { step: t('character.step.bones') })}
+              </UnstyledButton>
+            </div>
+          )}
         </Stack>
       </Section>
-      <Section id="char.colliders" title={t('character.colliders')} icon={IconWind} color="var(--scan)" info={t('character.collidersInfo')}>
-        {s.capsules ? (
-          <Stack gap={6}>
-            {s.capsules.map((c, i) => (
-              <Group key={i} gap={8} wrap="nowrap">
-                <Text size="sm" style={{ flex: 1 }}>
-                  {jointLabel(c.joint)}
-                </Text>
-                <Text size="xs" c="dimmed">
-                  {(c.radius * 100).toFixed(1)} cm
-                </Text>
-                <Tooltip label={t('character.removeCollider')}>
-                  <UnstyledButton aria-label={t('character.removeCollider')} onClick={() => useCharacter.setState((x) => ({ capsules: x.capsules!.filter((_, k) => k !== i) }))}>
-                    <IconTrash size={14} color="var(--mantine-color-red-5)" />
-                  </UnstyledButton>
-                </Tooltip>
-              </Group>
-            ))}
-            <Tooltip label={t('character.autoCollidersInfo')} multiline w={260}>
-              <Button size="compact-xs" variant="subtle" color="gray" onClick={() => useCharacter.setState({ capsules: null })}>
-                {t('character.autoColliders')}
-              </Button>
-            </Tooltip>
-          </Stack>
+      <Section title={t('character.armsHide')} info={t('character.armsHideInfo')}>
+        {picked.length ? (
+          <Field label={t('character.armsShown')}>
+            <Checkbox
+              size="xs"
+              aria-label={t('character.armsShown')}
+              checked={hidden === 0}
+              indeterminate={hidden > 0 && hidden < picked.length}
+              onChange={(e) => hideMaterials(picked, !e.currentTarget.checked)}
+            />
+          </Field>
         ) : (
-          <Stack gap={6}>
-            {COLLIDER_JOINTS.map((j: ColliderJoint) => {
-              const c = s.colliders[j];
-              const setC = (change: Partial<typeof c>) => useCharacter.setState((x) => ({ colliders: { ...x.colliders, [j]: { ...x.colliders[j], ...change } } }));
-              return (
-                <Field key={j} label={jointLabel(j)}>
-                  <Group gap={8} wrap="nowrap">
-                    <Switch size="xs" checked={c.on} aria-label={jointLabel(j)} onChange={(e) => setC({ on: e.currentTarget.checked })} />
-                    <div style={{ flex: 1, opacity: c.on ? 1 : 0.4 }}>
-                      <Slider value={c.scale} min={0.5} max={2} step={0.05} label={(v) => `×${v.toFixed(2)}`} onChange={(v) => setC({ scale: v })} />
-                    </div>
-                  </Group>
-                </Field>
-              );
-            })}
-          </Stack>
+          <Empty>{t('character.pickMaterials')}</Empty>
         )}
       </Section>
     </>
   );
 }
 
-// ---- 5. materials ----
+/** The value a spring set has for `key`: its own, else its preset's. */
+type SpringKey = 'stiffness' | 'damping' | 'weight' | 'gravity' | 'radius';
+
+function SpringList() {
+  const s = useCharacter();
+  const presets = useSpringPresets();
+  if (!s.model) return <Empty>{t('character.needModel')}</Empty>;
+  const used = new Set([...Object.values(matchOf(s)), ...s.springs.flatMap((x) => x.strands.flat())]);
+  const candidates = s.bones.filter((b) => !used.has(b.name)).map((b) => ({ value: b.name, label: b.name }));
+  const groups = SPRING_KINDS.map((kind) => ({
+    id: kind,
+    name: t(`character.preset.${kind}`),
+    rows: s.springs
+      .filter((x) => x.kind === kind)
+      .map((x) => ({
+        id: x.id,
+        name: `${springLabel(s.springs, x.id)}${x.strands.length > 1 ? ` ×${x.strands.length}` : ''}`,
+        sub: t('character.strandCount', { v0: x.strands.length }),
+        title: x.strands.map((strand) => strand.join(' › ')).join('\n'),
+        modified: !!presets && (['stiffness', 'damping', 'weight', 'gravity', 'radius'] as SpringKey[]).some((k) => x[k] !== undefined && Math.abs(x[k]! - presets[kind][k]) > 1e-6),
+      })),
+  })).filter((g) => g.rows.length);
+  const colliders = s.springSel.includes(COLLIDERS);
+  return (
+    <GroupList
+      id="char-springs"
+      label={t('character.step.springs')}
+      groups={groups}
+      picked={s.springSel}
+      onPick={(ids) => useCharacter.setState({ springSel: ids, spring: ids[ids.length - 1] ?? null })}
+      onHover={(id) => useCharacter.setState({ hover: id })}
+      searchLabel={t('character.searchSprings')}
+      tools={
+        <Select
+          size="xs"
+          w={110}
+          searchable
+          leftSection={<IconPlus size={14} />}
+          aria-label={t('character.addSpring')}
+          placeholder={t('character.addSpringShort')}
+          data={candidates}
+          value={null}
+          onChange={(name) => name && addSpring(name)}
+          nothingFoundMessage={t('character.noBone')}
+          comboboxProps={{ width: 240, position: 'bottom-end' }}
+        />
+      }
+      after={
+        <div className="glist-row glist-extra" role="option" aria-selected={colliders} onClick={() => useCharacter.setState({ springSel: [COLLIDERS], spring: null })}>
+          <IconShield size={14} />
+          <span className="name">{t('character.colliders')}</span>
+          <span className="meta">
+            <span className="cnt">{s.capsules ? t('character.collidersFromFile', { v0: s.capsules.length }) : COLLIDER_JOINTS.filter((j) => s.colliders[j].on).length}</span>
+          </span>
+        </div>
+      }
+    />
+  );
+}
+
+/** The value several things share, or null when they differ. */
+function shared<T>(values: T[], same: (a: T, b: T) => boolean = (a, b) => a === b): T | null {
+  return values.length && values.every((v) => same(v, values[0])) ? values[0] : null;
+}
+const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+
+function SpringsStep() {
+  const s = useCharacter();
+  const presets = useSpringPresets();
+  if (!s.model) return <Empty>{t('character.needModel')}</Empty>;
+  if (s.springSel.includes(COLLIDERS)) return <CollidersSection />;
+  const picked = s.springs.filter((x) => s.springSel.includes(x.id));
+  if (!picked.length || !presets)
+    return (
+      <Section title={t('character.step.springs')} info={t('character.springsInfo')}>
+        <Empty>{s.springs.length ? t('character.pickSprings') : t('character.noSprings')}</Empty>
+      </Section>
+    );
+  const each = (key: SpringKey) => picked.map((x) => x[key] ?? presets[x.kind][key]);
+  const setAll = (key: SpringKey) => (v: number | undefined) => picked.forEach((x) => updateSpring(x.id, (y) => void (y[key] = v)));
+  // A value moved off its preset's is changed; the reset hands it back to the preset.
+  const row = (key: SpringKey, label: string, o: { min?: number; max?: number; step?: number; unit?: string; scale?: number } = {}) => {
+    const values = each(key);
+    const k = o.scale ?? 1;
+    const changed = picked.some((x) => x[key] !== undefined && !near(x[key]!, presets[x.kind][key]));
+    return (
+      <Field label={label} changed={changed} onReset={() => setAll(key)(undefined)}>
+        <Slider value={values[0] * k} mixed={shared(values, near) === null} min={o.min} max={o.max} step={o.step} unit={o.unit} onChange={(v) => setAll(key)(v / k)} />
+      </Field>
+    );
+  };
+  const kind = shared(picked.map((x) => x.kind));
+  const limited = picked.some((x) => x.limits?.some((strand) => strand.some((l) => l)));
+  return (
+    <>
+      <Section title={t('character.presetLabel')} info={t('character.springsInfo')}>
+        <SegmentedControl
+          size="xs"
+          fullWidth
+          aria-label={t('character.presetLabel')}
+          data={SPRING_KINDS.map((p) => ({ value: p, label: t(`character.presetShort.${p}`) }))}
+          value={kind ?? ''}
+          onChange={(v) => picked.forEach((x) => updateSpring(x.id, (y) => Object.assign(y, { kind: v as SpringKind, stiffness: undefined, damping: undefined, radius: undefined })))}
+        />
+      </Section>
+      <Section title={t('character.swing')}>
+        {row('stiffness', t('character.stiffness'))}
+        {row('damping', t('character.damping'))}
+        {row('weight', t('character.weight'), { min: 0.1, max: 3, step: 0.05 })}
+      </Section>
+      <Advanced id="char-spring">
+        {row('gravity', t('character.gravity'), { min: 0, max: 3, step: 0.05 })}
+        {row('radius', t('character.radius'), { min: 0, max: 10, step: 0.1, unit: ' cm', scale: 100 })}
+        <Field label={t('character.limits')}>
+          <Text size="xs" c="dimmed">
+            {t(limited ? 'character.limitsFromModel' : 'character.limitsPreset')}
+          </Text>
+        </Field>
+      </Advanced>
+    </>
+  );
+}
+
+/** The body colliders spring bones are kept off: the file's own, or the automatic ones per joint. */
+function CollidersSection() {
+  const s = useCharacter();
+  return (
+    <Section title={t('character.colliders')} info={t('character.collidersInfo')}>
+      {s.capsules ? (
+        <Stack gap={6}>
+          {s.capsules.map((c, i) => (
+            <Group key={i} gap={8} wrap="nowrap">
+              <Text size="sm" style={{ flex: 1 }}>
+                {jointLabel(c.joint)}
+              </Text>
+              <Text size="xs" c="dimmed">
+                {(c.radius * 100).toFixed(1)} cm
+              </Text>
+              <Tooltip label={t('character.removeCollider')}>
+                <UnstyledButton aria-label={t('character.removeCollider')} onClick={() => useCharacter.setState((x) => ({ capsules: x.capsules!.filter((_, k) => k !== i) }))}>
+                  <IconTrash size={14} color="var(--mantine-color-red-5)" />
+                </UnstyledButton>
+              </Tooltip>
+            </Group>
+          ))}
+          <Tooltip label={t('character.autoCollidersInfo')} multiline w={260}>
+            <Button size="compact-xs" variant="subtle" color="gray" onClick={() => useCharacter.setState({ capsules: null })}>
+              {t('character.autoColliders')}
+            </Button>
+          </Tooltip>
+        </Stack>
+      ) : (
+        <Stack gap={6}>
+          {COLLIDER_JOINTS.map((j: ColliderJoint) => {
+            const c = s.colliders[j];
+            const setC = (change: Partial<typeof c>) => useCharacter.setState((x) => ({ colliders: { ...x.colliders, [j]: { ...x.colliders[j], ...change } } }));
+            return (
+              <Field key={j} label={jointLabel(j)} {...resetTo(c.scale, 1, (scale) => setC({ scale }))}>
+                <Group gap={8} wrap="nowrap">
+                  <Switch size="xs" checked={c.on} aria-label={jointLabel(j)} onChange={(e) => setC({ on: e.currentTarget.checked })} />
+                  <div style={{ flex: 1, opacity: c.on ? 1 : 0.4 }}>
+                    <Slider value={c.scale} min={0.5} max={2} step={0.05} onChange={(v) => setC({ scale: v })} />
+                  </div>
+                </Group>
+              </Field>
+            );
+          })}
+        </Stack>
+      )}
+    </Section>
+  );
+}
 
 function MaterialsStep() {
   const s = useCharacter();
   if (!s.model) return <Empty>{t('character.needModel')}</Empty>;
+  const picked = pickedMaterials(s);
+  const all = (
+    <Group gap={6}>
+      <Text size="xs" c="dimmed">
+        {t('character.shaderAll')}
+      </Text>
+      <Button size="compact-xs" variant="light" onClick={() => setMaterialShader('toon')}>
+        {t('character.shaderAllToon')}
+      </Button>
+      <Button size="compact-xs" variant="subtle" color="gray" onClick={() => setMaterialShader('lit')}>
+        {t('character.shaderAllLit')}
+      </Button>
+    </Group>
+  );
+  if (!picked.length)
+    return (
+      <Section title={t('character.step.materials')} info={t('character.shaderInfo')}>
+        <Stack gap="xs">
+          <Empty>{t('character.pickMaterials')}</Empty>
+          {all}
+        </Stack>
+      </Section>
+    );
+  const names = picked.map((i) => s.materials[i]);
+  const shader = shared(names.map((n) => s.shaders[n] ?? 'lit'));
+  const toon = names.filter((n) => s.shaders[n] === 'toon');
+  const group = shared(picked.map((i) => materialRow(s, i).group));
   return (
-    <Section title={t('character.step.materials')} icon={IconPalette} color={STEP.materials.color} info={t('character.shaderInfo')}>
-      <Stack gap="xs">
-        {materialLabels(s.materials).map((label, i) => (
-          <div key={i} title={s.materials[i]}>
-            <Field label={label}>
-              <Select
-                size="xs"
-                aria-label={t('character.shader')}
-                allowDeselect={false}
-                data={[{ value: 'lit', label: t('character.shaderLit') }]}
-                value={s.shaders[s.materials[i]] ?? 'lit'}
-                onChange={() => undefined}
-              />
-            </Field>
-          </div>
-        ))}
-      </Stack>
-    </Section>
+    <>
+      <Section title={t('shader.label')} info={t('character.shaderInfo')}>
+        <Field label={t('shader.label')}>
+          <ShaderSelect value={shader} onChange={(v) => setMaterialShader(v, names)} />
+        </Field>
+        <Field label={t('character.groupLabel')}>
+          <Select
+            size="xs"
+            allowDeselect={false}
+            aria-label={t('character.groupLabel')}
+            placeholder={t('fields.mixed')}
+            data={MATERIAL_GROUPS.map((g) => ({ value: g, label: groupName(g) }))}
+            value={group}
+            onChange={(g) => g && moveMaterials(picked, g as MaterialGroup)}
+          />
+        </Field>
+      </Section>
+      {!!toon.length && (
+        <>
+          <ToonParams values={toon.map((n) => s.toonParams[n])} only={['shade', 'outline']} onChange={(p, v) => setToonParam(toon, p, v)} />
+          <Advanced id="char-toon">
+            <ToonParams values={toon.map((n) => s.toonParams[n])} only={['rim']} onChange={(p, v) => setToonParam(toon, p, v)} />
+          </Advanced>
+        </>
+      )}
+    </>
   );
 }
 
@@ -643,23 +863,15 @@ function CheckRow({ ok, text }: { ok: boolean; text: string }) {
   );
 }
 
-/** What export checks: the one joint a character cannot do without has a bone. */
-function useChecks() {
-  const s = useCharacter();
-  return [{ ok: matchReady(s.check), text: t('character.checkJoints') }];
-}
-
 function CheckStep() {
-  const model = useCharacter((s) => s.model);
-  const credit = useCharacter((s) => s.credit);
-  const rows = useChecks();
-  if (!model) return <Empty>{t('character.needModel')}</Empty>;
+  const s = useCharacter();
+  if (!s.model) return <Empty>{t('character.needModel')}</Empty>;
+  const failed = checksOf(s).filter((r) => !r.ok).length;
+  const credit = s.credit;
   return (
-    <Section title={t('character.step.check')} icon={IconListCheck} color={STEP.check.color} info={t('character.checkInfo')}>
+    <Section title={t('character.step.check')} color={STEP.check.color} info={t('character.checkInfo')}>
       <Stack gap="xs">
-        {rows.map((r) => (
-          <CheckRow key={r.text} {...r} />
-        ))}
+        <CheckRow ok={!failed} text={failed ? t('side.checksFailed', { v0: failed }) : t('side.checksPassed')} />
         {credit && (
           <Text size="xs" c="dimmed">
             {t('character.creditInPack', { v0: credit })}
@@ -672,8 +884,9 @@ function CheckStep() {
 
 /** 导出 ▸ 导出模组包 on the character page: the checks, then the mod's details and the two exports. */
 export function CharacterExportModal({ opened, onClose }: { opened: boolean; onClose: () => void }) {
-  const model = useCharacter((s) => s.model);
-  const rows = useChecks();
+  const s = useCharacter();
+  const model = s.model;
+  const rows = checksOf(s);
   return (
     <Modal opened={opened} onClose={onClose} title={t('actions.exportMod')} centered size="md">
       {!model ? (
@@ -754,13 +967,83 @@ const PANELS: Record<Step, () => React.ReactElement> = {
   check: CheckStep,
 };
 
+/** The right panel's heading: the step, and in the list steps what is picked there (one material can be renamed here). */
+function CharacterHead() {
+  const s = useCharacter();
+  const S = STEP[s.step];
+  const head = { kind: t('character.title'), icon: S.icon, color: S.color };
+  if ((s.step === 'materials' || s.step === 'arms') && s.model) {
+    const picked = pickedMaterials(s);
+    if (picked.length === 1) {
+      const i = picked[0];
+      const r = materialRow(s, i);
+      return (
+        <InspHead
+          {...head}
+          kind={`${stepTitle(s.step)} · ${groupName(r.group)}`}
+          name={{
+            value: s.matNames[i] ?? '',
+            label: t('character.renameMaterial'),
+            placeholder: r.name,
+            onChange: (v) => {
+              const next = { ...s.matNames };
+              if (v.trim()) next[i] = v;
+              else delete next[i];
+              useCharacter.setState({ matNames: next });
+            },
+          }}
+          meta={`${r.number}${fileMaterialName(s.materials[i]) && fileMaterialName(s.materials[i]) !== r.name ? ` · ${fileMaterialName(s.materials[i])}` : ''}`}
+        />
+      );
+    }
+    if (picked.length > 1)
+      return (
+        <InspHead
+          {...head}
+          kind={stepTitle(s.step)}
+          title={t('character.pickedMaterials', { v0: picked.length })}
+          meta={`${picked.map((i) => materialRow(s, i).name).join(t('character.note.comma'))} · ${t('character.editAll', { v0: picked.length })}`}
+        />
+      );
+  }
+  if (s.step === 'springs' && s.model) {
+    const picked = s.springs.filter((x) => s.springSel.includes(x.id));
+    const remove = (
+      <Tooltip label={t('character.removeSpring')}>
+        <ActionIcon
+          variant="subtle"
+          color="red"
+          aria-label={t('character.removeSpring')}
+          onClick={() => useCharacter.setState((x) => ({ springs: x.springs.filter((y) => !x.springSel.includes(y.id)), springSel: [], spring: null, hover: null }))}
+        >
+          <IconTrash size={15} />
+        </ActionIcon>
+      </Tooltip>
+    );
+    if (picked.length === 1) {
+      const sp = picked[0];
+      return (
+        <InspHead
+          {...head}
+          kind={`${stepTitle(s.step)} · ${t(`character.preset.${sp.kind}`)}`}
+          title={`${springLabel(s.springs, sp.id)}${sp.strands.length > 1 ? ` ×${sp.strands.length}` : ''}`}
+          meta={t('character.springMeta', { v0: sp.strands.length, v1: Math.max(...sp.strands.map((x) => x.length)) })}
+          actions={remove}
+        />
+      );
+    }
+    if (picked.length > 1)
+      return <InspHead {...head} kind={stepTitle(s.step)} title={t('character.pickedSprings', { v0: picked.length })} meta={t('character.editAll', { v0: picked.length })} actions={remove} />;
+  }
+  return <InspHead {...head} title={stepTitle(s.step)} />;
+}
+
 export function CharacterInspector() {
   const step = useCharacter((s) => s.step);
   const Panel = PANELS[step];
-  const S = STEP[step];
   return (
     <>
-      <InspHead kind={t('character.title')} icon={S.icon} color={S.color} title={stepTitle(step)} />
+      <CharacterHead />
       <Panel />
     </>
   );

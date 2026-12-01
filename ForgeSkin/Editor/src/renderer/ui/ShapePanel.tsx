@@ -112,9 +112,8 @@ export function ShapeSection({ id }: { id: string }) {
   if (!shape) return null;
   const spec = SHAPES[shape.kind];
   const set = (key: string, v: number) => setShape(id, { ...shape, params: { ...shape.params, [key]: v } }, key);
-  const Icon = ICONS[shape.kind];
   return (
-    <Section id="shape" title={t(`shapes.${shape.kind}`)} icon={Icon} color="var(--holo)">
+    <Section id="shape" title={t(`shapes.${shape.kind}`)} color="var(--holo)">
       {spec.params.map((p) => (
         <Field key={p.key} label={t(`shapes.${p.key}`)}>
           <Num

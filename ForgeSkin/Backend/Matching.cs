@@ -109,7 +109,7 @@ public static class Matching
     // Grey structure, edges and alpha at low resolution, each standardised (old tool's _feature_from_image).
     static float[] Feature(SKBitmap src)
     {
-        using var rgb = Images.Resize(src, 128, 128);
+        using var rgb = Images.Resize(src, 128, 128, coverage: false); // the texture's colour as it holds it, alpha apart
         var gray = new float[128 * 128];
         var alpha = new float[128 * 128];
         for (int y = 0; y < 128; y++)
@@ -190,7 +190,7 @@ public static class Matching
 
     static Stats Statistics(SKBitmap src)
     {
-        using var s = Images.Resize(src, 192, 192);
+        using var s = Images.Resize(src, 192, 192, coverage: false);
         var px = s.Pixels;
         double[] Ch(Func<SKColor, byte> f) => px.Select(c => f(c) / 255.0).ToArray();
         var r = Ch(c => c.Red); var g = Ch(c => c.Green); var b = Ch(c => c.Blue);

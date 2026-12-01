@@ -16,6 +16,8 @@ public enum SettingsBlock
 {
     /// <summary>The video page's ADVANCED GRAPHICS window, the last of its three windows.</summary>
     AdvancedGraphics,
+    /// <summary>The HUD page's window (the game's HUD settings).</summary>
+    Hud,
 }
 
 /// <summary>A row added to a block of the game's settings (<see cref="UIKitMod.AddSettings"/>): <see cref="SettingsChoice"/> or
@@ -251,6 +253,7 @@ public static class SettingsPages
             __state = true;
             var built = _laying;
             Built.Add((built.Builder, built.Page));
+            if (built.Builder == PageBuilder.Submenu && Groups.Count > 0) OptionRows.Seen(contentItems);
             foreach (var group in Groups)
             {
                 if (!Lays(group, built)) continue;

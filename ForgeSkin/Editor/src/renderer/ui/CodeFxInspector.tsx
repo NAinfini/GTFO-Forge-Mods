@@ -2,7 +2,7 @@
 // turn, spin and strength, how it blends, when it plays, and which of these the player may change in game (the skin picker's
 // ADJUST page). Ranges, steps and names come from ForgeCore's program catalogue, the one the game checks packs against.
 import { ActionIcon, Button, Group, SegmentedControl, Select, Tooltip } from '@mantine/core';
-import { IconAdjustmentsHorizontal, IconBolt, IconClock, IconEye, IconEyeOff, IconMapPin, IconTrash, IconUser } from '@tabler/icons-react';
+import { IconBolt, IconEye, IconEyeOff, IconTrash, IconUser } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
 import { removeCodeEffect, updateCodeEffect } from '../codeFx';
 import { resolveFx, type FxLabel } from '../codeFxValues';
@@ -105,7 +105,7 @@ export function CodeFxInspector() {
           </>
         }
       />
-      <Section id="fx-where" title={t('codeFx.where')} icon={IconMapPin} color="var(--scan)" info={t('codeFx.whereInfo')}>
+      <Section id="fx-where" title={t('codeFx.where')} color="var(--scan)" info={t('codeFx.whereInfo')}>
         <Field label={t('codeFx.target')}>
           <Select
             searchable
@@ -164,14 +164,7 @@ export function CodeFxInspector() {
         </Field>
         {program.params.map((p, i) => (
           <Tweakable key={p.name} label={name(p.label)} on={tweaked('params', p.name)} onToggle={(on) => tweak('params', p.name, on)}>
-            <Slider
-              value={values.params[i]}
-              min={p.min}
-              max={p.max}
-              step={p.step || 0.01}
-              label={(v) => v.toFixed(p.step >= 1 ? 0 : 2)}
-              onChange={(v) => up((x) => void ((x.params ??= {})[p.name] = v), `p-${p.name}`)}
-            />
+            <Slider value={values.params[i]} min={p.min} max={p.max} step={p.step || 0.01} onChange={(v) => up((x) => void ((x.params ??= {})[p.name] = v), `p-${p.name}`)} />
           </Tweakable>
         ))}
         {program.colours.map((c, i) => (
@@ -180,10 +173,10 @@ export function CodeFxInspector() {
           </Tweakable>
         ))}
       </Section>
-      <Section id="fx-transform" title={t('codeFx.transform')} icon={IconAdjustmentsHorizontal} color={FEATURE.fx.color}>
+      <Section id="fx-transform" title={t('codeFx.transform')} color={FEATURE.fx.color}>
         {FX_CATALOG.transform.map((p, i) => (
           <Tweakable key={p.name} label={name(p.label)} on={tweaked('transform', p.name)} onToggle={(on) => tweak('transform', p.name, on)}>
-            <Slider value={transform[i]} min={p.min} max={p.max} step={p.step || 0.01} label={(v) => v.toFixed(p.step >= 1 ? 0 : 2)} onChange={(v) => setTransform(i, v)} />
+            <Slider value={transform[i]} min={p.min} max={p.max} step={p.step || 0.01} onChange={(v) => setTransform(i, v)} />
           </Tweakable>
         ))}
         <Field label={t('codeFx.blend')}>
@@ -199,7 +192,7 @@ export function CodeFxInspector() {
           />
         </Field>
       </Section>
-      <Section id="fx-when" title={t('codeFx.when')} icon={IconClock} color="var(--warn)">
+      <Section id="fx-when" title={t('codeFx.when')} color="var(--warn)">
         <Field label={t('dynamicInspector.k18')}>
           <Select value={e.trigger ?? 'always'} data={triggersFor(item)} allowDeselect={false} onChange={(v) => v && up((x) => void (x.trigger = v as Trigger))} />
         </Field>

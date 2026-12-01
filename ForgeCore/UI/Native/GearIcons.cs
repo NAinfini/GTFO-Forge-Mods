@@ -76,6 +76,26 @@ public static class GearIcons
         return true;
     }
 
+    /// <summary>The game's icon of the gear with <paramref name="checksum"/> once the game has drawn it: its kept sprite, else the sprite
+    /// read from the game's icon file. False while neither exists (not drawn yet, or dropped by <see cref="Redraw"/> and not drawn again);
+    /// the game's own read is not called then, so nothing is logged, and a later call finds the icon when the game has drawn it.</summary>
+    public static bool TryGetDrawn(uint checksum, out Sprite? icon)
+    {
+        icon = null;
+        // The interop's Dictionary.TryGetValue builds its out value as `new TValue(pointer)`, which throws MissingMethodException for a
+        // reference value; ContainsKey and the indexer read the same entry.
+        var kept = GearIconRendering.s_cachedSprites;
+        if (kept != null && kept.ContainsKey(checksum))
+        {
+            var cached = kept[checksum];
+            if (cached != null) { icon = cached; return true; }
+        }
+        if (!GearIconRendering.TryGetGearIconFilePath(checksum, out _)) return false;
+        if (!GearIconRendering.TryGetGearIconSprite(checksum, out var sprite) || sprite == null) return false;
+        icon = sprite;
+        return true;
+    }
+
     private static readonly List<GameObject> Decorations = new();
 
     /// <summary>Leaves <paramref name="root"/> and everything under it out of the framing of the icons the game draws of the gear it hangs

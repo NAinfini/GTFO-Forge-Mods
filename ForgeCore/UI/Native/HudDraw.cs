@@ -80,6 +80,48 @@ public static partial class UIKitColors
     };
     /// <summary><paramref name="colour"/> with its opacity multiplied by <paramref name="alpha"/>.</summary>
     public static Color Faded(Color colour, float alpha) => new(colour.r, colour.g, colour.b, colour.a * alpha);
+
+    /// <summary><paramref name="colour"/> lifted, its hue kept, just enough that its relative luminance reaches <paramref name="luminance"/>
+    /// (0.35 reads at 4.5:1 or better on the HUD's dark plates): brightened first, keeping its saturation, and mixed toward white only
+    /// when its brightest channel is full; a light enough colour is returned as it is. For a player's colour drawn as text and a tinted
+    /// icon.</summary>
+    public static Color Readable(Color colour, float luminance = 0.35f)
+    {
+        if (Luminance(colour) >= luminance) return colour;
+        var top = Math.Max(colour.r, Math.Max(colour.g, colour.b));
+        if (top > 0f)
+        {
+            var full = Scale(colour, 1f / top);
+            if (Luminance(full) >= luminance)
+            {
+                float lo = 1f, hi = 1f / top;
+                for (var i = 0; i < 12; i++)
+                {
+                    var mid = (lo + hi) / 2f;
+                    if (Luminance(Scale(colour, mid)) >= luminance) hi = mid; else lo = mid;
+                }
+                return Scale(colour, hi);
+            }
+            colour = full;
+        }
+        float low = 0f, high = 1f;
+        for (var i = 0; i < 12; i++)
+        {
+            var mid = (low + high) / 2f;
+            if (Luminance(Mix(colour, mid)) >= luminance) high = mid; else low = mid;
+        }
+        return Mix(colour, high);
+    }
+
+    private static Color Scale(Color colour, float by) => new(Math.Min(1f, colour.r * by), Math.Min(1f, colour.g * by), Math.Min(1f, colour.b * by), colour.a);
+
+    private static Color Mix(Color colour, float toWhite) =>
+        new(colour.r + (1f - colour.r) * toWhite, colour.g + (1f - colour.g) * toWhite, colour.b + (1f - colour.b) * toWhite, colour.a);
+
+    /// <summary>The relative luminance of an sRGB colour (WCAG).</summary>
+    public static float Luminance(Color colour) => 0.2126f * Linear(colour.r) + 0.7152f * Linear(colour.g) + 0.0722f * Linear(colour.b);
+
+    private static float Linear(float c) => c <= 0.04045f ? c / 12.92f : MathF.Pow((c + 0.055f) / 1.055f, 2.4f);
 }
 
 /// <summary>Setting HUD pieces without waste: every call writes to the game's objects only when the value changed, and none

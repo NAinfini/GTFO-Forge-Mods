@@ -5,9 +5,16 @@ which keeps its own licence.
 This is an unofficial fan-made mod for GTFO. It is not made, endorsed or supported by 10 Chambers Collective.
 GTFO and its game data belong to their owners; no file taken from the game is included in this package.
 
-Fonts (fonts/ForgeUI-fonts.bundle), SIL Open Font License 1.1; the full licence texts are in fonts/OFL-GlowSans.forge and fonts/OFL-Rajdhani.forge:
+Fonts (fonts/ForgeUI-fonts.bundle), SIL Open Font License 1.1; the full licence texts are the fonts/OFL-*.forge files beside it:
 - Rajdhani, Copyright (c) 2014, Indian Type Foundry (info@indiantypefoundry.com).
 - Glow Sans SC Condensed, Copyright (c) 2021 Project Welai. Only the common-character subset is packed into the bundle.
+- Barlow (Light, Medium), Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow). Unmodified.
+- Noto Serif, Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic). The variable font is cut to
+  the Regular and SemiBold weights.
+- Noto Serif SC, Copyright 2012 Google Inc. The variable font is cut to the Regular and SemiBold weights and to Glow Sans' common characters.
+- Saira Semi Condensed (Medium, SemiBold), Copyright 2016 The Saira Project Authors (omnibus.type@gmail.com), with Reserved Font Name
+  "Saira". Unmodified.
+- Saira Stencil One, Copyright 2019 The Saira Stencil Project Authors (https://github.com/Omnibus-Type/Saira/SairaStencil). Unmodified.
 - "ForgeUI Symbols" (the infinity sign) is drawn for this project and is MIT like the rest of the package.
 
 Bundled library (NVorbis.dll), MIT:

@@ -12,7 +12,7 @@ namespace ForgeCore;
 [BepInDependency("dev.gtfomodding.gtfo-api", ">=0.6.1")]
 internal sealed class Plugin : BasePlugin
 {
-    internal const string Id = "NAinfini.ForgeCore", Version = "1.0.5"; // package-version: NAinfini-ForgeCore
+    internal const string Id = "NAinfini.ForgeCore", Version = "1.0.6"; // package-version: NAinfini-ForgeCore
 
     internal static ModLog Logger { get; private set; } = null!;
 
@@ -81,6 +81,7 @@ internal sealed class Plugin : BasePlugin
         // own settings file, log source and Harmony ID. The frame's clock and screen size are read first, so what the parts build at load sees real values.
         Frame.Stamp();
         timing.Mark("ui");
+        ForgeUI.Plugin.Notice = message => { if (ForgeCore.Log.Developer) own.LogInfo(message); };
         ForgeUI.Plugin.Load();
         timing.Mark("audio");
         ForgeAudio.Plugin.Load();

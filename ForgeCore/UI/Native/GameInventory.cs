@@ -84,6 +84,7 @@ public sealed class GameInventory
     private bool _numbers, _names, _picturePending;
     private float _stamina = -1f, _nextCarry, _nextKeys;
     private IntPtr _carried;
+    private bool _subscribed;
     private readonly SlotFacts[] _facts = new SlotFacts[Max];
     private string _heldText = "∞";
     private int _heldTextFor = -2;
@@ -139,9 +140,15 @@ public sealed class GameInventory
     {
         var now = ForgeCore.Frame.UnscaledTime;
         var changed = false;
+        if (!_subscribed)
+        {
+            _subscribed = true;
+            ForgeCore.GameHooks.SentrySpawned.After((call, _) => SentrySpawned(call.Sentry, call.Data));
+        }
         try
         {
             ReadAim();
+            ReadSentry();
             if (now >= _nextCarry)
             {
                 _nextCarry = now + CarryEvery;
@@ -168,13 +175,64 @@ public sealed class GameInventory
         catch (Exception error) { Plugin.Error("ui-inventory-listener-failed", "An inventory listener failed: " + error); }
     }
 
+    /// <summary>The item in hand is reloading (the game's own <c>ItemEquippable.IsReloading</c>, read every frame).</summary>
+    public bool Reloading { get; private set; }
+
+    /// <summary>How far the reload in hand is, 0..1; −1 while none runs. The game keeps no progress of its own: its reload is an animation
+    /// sequence that sets <c>IsReloading</c> when it starts and clears it when it ends, laid out over the item's <c>ReloadTime</c>. This is
+    /// the time since the flag rose over that duration, held at 1 until the game clears the flag.</summary>
+    public float ReloadProgress { get; private set; } = -1f;
+
+    private float _reloadFrom, _reloadFor;
+
     private void ReadAim()
     {
         var agent = ForgeCore.Players.Local;
         var inventory = agent != null && !agent.WasCollected ? agent.Inventory : null;
         var item = inventory != null && !inventory.WasCollected ? inventory.WieldedItem : null;
-        Aiming = item != null && !item.WasCollected && item.AimButtonHeld;
+        var live = item != null && !item.WasCollected;
+        Aiming = live && item!.AimButtonHeld;
+        var reloading = live && item!.IsReloading;
+        var now = ForgeCore.Frame.GameTime;
+        if (reloading && !Reloading)
+        {
+            _reloadFrom = now;
+            _reloadFor = item!.ReloadTime;
+        }
+        Reloading = reloading;
+        ReloadProgress = reloading ? _reloadFor > 0f ? Ease.Clamp01((now - _reloadFrom) / _reloadFor) : 1f : -1f;
     }
+
+    /// <summary>The local player's own deployed sentry's ammunition, 0..1 (the sentry's <c>Ammo</c> over its <c>AmmoMaxCap</c>: the host
+    /// counts it, a client counts its own copy's shots and takes the host's figure whenever the host forces it); −1 while none is deployed.</summary>
+    public float SentryAmmo { get; private set; } = -1f;
+
+    private SentryGunInstance? _sentry;
+
+    /// <summary>A sentry the game spawned: kept when it belongs to the local player (and is not one a mod stood off the tool slot).</summary>
+    private void SentrySpawned(SentryGunInstance sentry, pGearSpawnData data)
+    {
+        try
+        {
+            var local = ForgeCore.Players.Local;
+            if (local == null || local.WasCollected || sentry == null || sentry.WasCollected || ForgeCore.Gear.IsToolSlotKept(sentry.Pointer)) return;
+            if (data.owner.TryGetPlayer(out var owner) && owner != null && local.Owner != null && owner.Pointer == local.Owner.Pointer) _sentry = sentry;
+        }
+        catch (Exception error) { Plugin.Error("ui-sentry-owner-unreadable", "A spawned sentry's owner could not be read; the weapon list shows no sentry row for it: " + error); }
+    }
+
+    private void ReadSentry()
+    {
+        var sentry = _sentry;
+        var deployed = sentry != null && !sentry.WasCollected && PlayerBackpackManager.LocalBackpack is { } pack && pack.IsDeployed(InventorySlot.GearClass);
+        if (!deployed) { _sentry = null; SentryAmmo = -1f; return; }
+        var cap = sentry!.AmmoMaxCap;
+        SentryAmmo = cap > 0f ? Ease.Clamp01(sentry.Ammo / cap) : -1f;
+    }
+
+    /// <summary>The key that drops the carried object as the game binds it on the device in use (its drop interaction's action); empty
+    /// while nothing is carried or the item has no drop interaction.</summary>
+    public string CarryDropKey { get; private set; } = "";
 
     /// <summary>The held magazine from the rows just rebuilt; the text is built again only when the rounds change.</summary>
     private void RefreshHeld()
@@ -199,11 +257,29 @@ public sealed class GameInventory
         if (item != null && item.WasCollected) item = null;
         var carrying = item != null;
         var pointer = item != null ? item.Pointer : IntPtr.Zero;
-        if (carrying == Carrying && pointer == _carried) return false;
+        // The drop key follows the binding (read with the selecting keys, once a second).
+        var keys = carrying && ForgeCore.Frame.UnscaledTime >= _nextDropKey;
+        if (carrying == Carrying && pointer == _carried && !keys) return false;
+        var changed = carrying != Carrying || pointer != _carried;
         Carrying = carrying;
         _carried = pointer;
         CarryName = item != null ? item.PublicName ?? "" : "";
-        return true;
+        _nextDropKey = ForgeCore.Frame.UnscaledTime + KeysEvery;
+        var key = item != null ? DropKey(item) : "";
+        if (key != CarryDropKey) { CarryDropKey = key; changed = true; }
+        return changed;
+    }
+
+    private float _nextDropKey;
+
+    /// <summary>The binding of the carried object's drop interaction (<c>CarryItemEquippableFirstPerson.m_interactDropItem</c>, a timed
+    /// interaction on its own input action); an object without one has no drop key, which is logged once.</summary>
+    private string DropKey(Item item)
+    {
+        var drop = item.TryCast<Gear.CarryItemEquippableFirstPerson>()?.m_interactDropItem;
+        if (drop != null && !drop.WasCollected) return UIKitKeys.Binding(drop.m_input);
+        Plugin.Error("ui-carry-item-no-drop-key", "The carried object " + item.PublicName + " has no drop interaction of the game's; the weapon list shows no drop key for it.");
+        return "";
     }
 
     private bool Rebuild(bool names, bool keys)
@@ -324,7 +400,11 @@ public sealed class GameInventory
         Aiming = false;
         Carrying = false;
         CarryName = "";
+        CarryDropKey = "";
         _carried = IntPtr.Zero;
+        Reloading = false;
+        ReloadProgress = SentryAmmo = -1f;
+        _sentry = null;
         Flashlight = false;
         _stamina = -1f;
         _nextCarry = _nextKeys = 0f;

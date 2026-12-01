@@ -1,37 +1,19 @@
 import { ActionIcon, Button, Checkbox, Group, SegmentedControl, Select, Switch, TextInput, Tooltip } from '@mantine/core';
-import {
-  IconAnchor,
-  IconArrowsMove,
-  IconBox,
-  IconDeviceDesktop,
-  IconPalette,
-  IconPaperclip,
-  IconPlus,
-  IconRotate,
-  IconRotate360,
-  IconRun,
-  IconSparkles,
-  IconSphere,
-  IconTrash,
-  IconWind,
-  IconX,
-} from '@tabler/icons-react';
+import { IconBox, IconDeviceDesktop, IconPaperclip, IconPlus, IconRotate, IconRun, IconSparkles, IconSphere, IconTrash, IconWind, IconX } from '@tabler/icons-react';
 import { CHARM_DEFAULTS, maxSegments, type CharmSettings } from '../viewport/charm';
-import { InspectorTabs } from './InspectorTabs';
 import { newHologram } from '../hologram';
 import { FontPicker } from './FontPicker';
 import { attachmentMaterial, triggersFor, type Attachment, type CatalogItem, type Screen, type ScreenSource, type Trigger, type TriggerEffect } from '../protocol';
 import { isBounded, isPercent, screenDigits } from '../frames';
-import { attachmentName, materialOf, newCharm, useItem, useStore } from '../store';
-import { layersOf } from '../livery';
+import { attachmentName, newCharm, useItem, useStore } from '../store';
 import { PartLivery } from './LiveryPanel';
 import { PartLayers } from './DynamicInspector';
 import { removeEffect } from '../playerColors';
 import { previewEvents, type CharmMotion } from '../viewport/refs';
-import { Color, Field, Num, Slider, Vec } from './fields';
+import { poseOnMount } from '../viewport/ModalTransform';
+import { Color, Field, Num, resetTo, Slider, Vec } from './fields';
 import { SelectionLayout } from './SelectionLayout';
-import { useSoundsTab } from './SkinInspector';
-import { Empty, FEATURE, Info, InspHead, KindGrid, Section } from './Features';
+import { Advanced, FEATURE, Info, InspHead, KindGrid, Section } from './Features';
 import { ShapeSection } from './ShapePanel';
 import { AttachmentMotions } from './MotionRows';
 import { partLabel, t } from '../i18n';
@@ -118,19 +100,31 @@ function autoDigits(s: Screen, item: CatalogItem | undefined): string {
 type BorderStyle = NonNullable<Screen['borderStyle']>;
 const BORDER_STYLES: BorderStyle[] = ['solid', 'corners', 'double', 'notched', 'ticks'];
 
-/** A hologram's look: flicker, how much light it gives, a second colour up the model, scanlines and a lit outline. */
-function HologramFields({ a, up }: { a: Attachment; up: (fn: (a: Attachment) => void, key?: string) => void }) {
+const HOLO = newHologram();
+
+/** A hologram's look: flicker, how much light it gives and a lit outline; `more`: a second colour up the model and scanlines. */
+function HologramFields({ a, up, more }: { a: Attachment; up: (fn: (a: Attachment) => void, key?: string) => void; more?: boolean }) {
   const h = a.hologram!;
   const set = (fn: (h: NonNullable<Attachment['hologram']>) => void, key?: string) => up((x) => void (x.hologram && fn(x.hologram)), key);
   const fx = !!a.mesh;
+  if (!more)
+    return (
+      <>
+        <Field label={t('hologram.opacity')} {...resetTo(h.opacity ?? HOLO.opacity, HOLO.opacity, (v) => set((x) => void (x.opacity = v), 'opacity'))}>
+          <Slider value={h.opacity ?? 1} min={0} max={1} onChange={(v) => set((x) => void (x.opacity = v), 'opacity')} />
+        </Field>
+        <Field label={t('hologram.flicker')} {...resetTo(h.flicker ?? HOLO.flicker, HOLO.flicker, (v) => set((x) => void (x.flicker = v), 'flicker'))}>
+          <Slider value={h.flicker ?? 0.3} min={0} max={1} onChange={(v) => set((x) => void (x.flicker = v), 'flicker')} />
+        </Field>
+        {fx && (
+          <Field label={t('hologram.edgeGlow')} {...resetTo(h.edgeGlow ?? HOLO.edgeGlow, HOLO.edgeGlow, (v) => set((x) => void (x.edgeGlow = v), 'edge'))}>
+            <Slider value={h.edgeGlow ?? 0} min={0} max={1} onChange={(v) => set((x) => void (x.edgeGlow = v), 'edge')} />
+          </Field>
+        )}
+      </>
+    );
   return (
     <>
-      <Field label={t('hologram.flicker')}>
-        <Slider value={h.flicker ?? 0.3} min={0} max={1} onChange={(v) => set((x) => void (x.flicker = v), 'flicker')} />
-      </Field>
-      <Field label={t('hologram.opacity')}>
-        <Slider value={h.opacity ?? 1} min={0} max={1} onChange={(v) => set((x) => void (x.opacity = v), 'opacity')} />
-      </Field>
       {fx && (
         <>
           <div className="switch-row" style={{ marginTop: 8 }}>
@@ -150,11 +144,8 @@ function HologramFields({ a, up }: { a: Attachment; up: (fn: (a: Attachment) => 
               <Color value={h.color2.map((x) => x ?? 1)} onChange={(c) => set((x) => void (x.color2 = c.slice(0, 3)), 'color2')} />
             </Field>
           )}
-          <Field label={t('hologram.scanlines')}>
+          <Field label={t('hologram.scanlines')} {...resetTo(h.scanlines ?? HOLO.scanlines, HOLO.scanlines, (v) => set((x) => void (x.scanlines = v), 'scan'))}>
             <Slider value={h.scanlines ?? 0} min={0} max={1} onChange={(v) => set((x) => void (x.scanlines = v), 'scan')} />
-          </Field>
-          <Field label={t('hologram.edgeGlow')}>
-            <Slider value={h.edgeGlow ?? 0} min={0} max={1} onChange={(v) => set((x) => void (x.edgeGlow = v), 'edge')} />
           </Field>
         </>
       )}
@@ -168,24 +159,18 @@ function Effects({ a }: { a: Attachment }) {
   const { updateAttachment } = useStore.getState();
   const effects = (a.effects ?? []).filter((e): e is TriggerEffect => !!e);
   const up = (i: number, fn: (e: TriggerEffect) => void, key?: string) => updateAttachment(a.id!, (x) => void fn(x.effects![i]!), key && `${a.id}-fx${i}-${key}`);
+  const add = () => updateAttachment(a.id!, (x) => void (x.effects = [...(x.effects ?? []), { trigger: 'kill', action: 'flash', color: [1, 0.3, 0.2], intensity: 4, seconds: 0.4 }]));
+  if (!effects.length) return <Section title={t('attachInspector.k11')} add={{ label: t('attachInspector.k12'), hint: t('attachInspector.k13'), onClick: add }} />;
   return (
     <Section
-      feature="fx"
       title={t('attachInspector.k11')}
       info={t('attachInspector.k13')}
       actions={
-        <Button
-          size="compact-xs"
-          variant="light"
-          color="violet"
-          leftSection={<IconPlus size={12} />}
-          onClick={() => updateAttachment(a.id!, (x) => void (x.effects = [...(x.effects ?? []), { trigger: 'kill', action: 'flash', color: [1, 0.3, 0.2], intensity: 4, seconds: 0.4 }]))}
-        >
+        <Button size="compact-xs" variant="subtle" color="gray" leftSection={<IconPlus size={12} />} onClick={add}>
           {t('attachInspector.k12')}
         </Button>
       }
     >
-      {!effects.length && <Empty>{t('attachInspector.k13')}</Empty>}
       {effects.map((e, i) => (
         <div key={i} className="effect">
           <Group gap={6} wrap="nowrap">
@@ -265,6 +250,35 @@ const MOTIONS: { motion: CharmMotion; icon: typeof IconWind }[] = [
   { motion: 'turn', icon: IconRotate },
 ];
 
+/** The rope's less used settings, under the attachment's 高级: thickness, colour, weight, how many links and whether it keeps off the gun. */
+function CharmMore({ a }: { a: Attachment }) {
+  const { updateAttachment } = useStore.getState();
+  const c = a.charm!;
+  const set = <K extends keyof CharmSettings>(k: K, v: CharmSettings[K], key = true) =>
+    updateAttachment(a.id!, (x) => void (x.charm && (x.charm[k] = v as never)), key ? `${a.id}-charm-${k}` : undefined);
+  const reset = <K extends keyof CharmSettings>(k: K) =>
+    resetTo(c[k] ?? CHARM_DEFAULTS[k as keyof typeof CHARM_DEFAULTS], CHARM_DEFAULTS[k as keyof typeof CHARM_DEFAULTS], (v) => set(k, v as CharmSettings[K]));
+  return (
+    <>
+      <Field label={t('charm.thickness')} {...reset('thickness')}>
+        <Slider value={(c.thickness ?? CHARM_DEFAULTS.thickness) * MM} min={0.3} max={10} step={0.1} unit=" mm" onChange={(v) => set('thickness', v / MM)} />
+      </Field>
+      <Field label={t('charm.color')} {...reset('color')}>
+        <Color value={c.color ?? CHARM_DEFAULTS.color} onChange={(v) => set('color', v.slice(0, 3))} />
+      </Field>
+      <Field label={t('charm.weight')} {...reset('weight')}>
+        <Slider value={c.weight ?? CHARM_DEFAULTS.weight} min={0.1} max={3} step={0.05} onChange={(v) => set('weight', v)} />
+      </Field>
+      <Field label={t('charm.segments')} {...reset('segments')}>
+        <Slider value={c.segments ?? CHARM_DEFAULTS.segments} min={1} max={maxSegments(c.length ?? CHARM_DEFAULTS.length)} step={1} onChange={(v) => set('segments', Math.round(v))} />
+      </Field>
+      <div className="switch-row" style={{ marginTop: 10 }}>
+        <Switch label={t('charm.collide')} checked={c.collide ?? CHARM_DEFAULTS.collide} onChange={(e) => set('collide', e.currentTarget.checked, false)} />
+      </div>
+    </>
+  );
+}
+
 /** Charm: a rope or chain from the attachment's origin with the model hanging on its end; the game's rope (the backend's charm.simulate). */
 function CharmSection({ a }: { a: Attachment }) {
   const { updateAttachment } = useStore.getState();
@@ -274,8 +288,6 @@ function CharmSection({ a }: { a: Attachment }) {
   return (
     <Section
       title={t('charm.title')}
-      icon={IconPaperclip}
-      color="var(--warn)"
       info={c ? `${t('charm.info')} ${t('charm.pointHint')}` : t('charm.info')}
       actions={
         <Switch
@@ -298,30 +310,15 @@ function CharmSection({ a }: { a: Attachment }) {
             data={(['cord', 'chain', 'beads'] as const).map((v) => ({ value: v, label: t(`charm.${v}`) }))}
             onChange={(v) => set('style', v as CharmSettings['style'], false)}
           />
-          <Field label={t('charm.length')}>
+          <Field label={t('charm.length')} {...resetTo(c.length ?? CHARM_DEFAULTS.length, CHARM_DEFAULTS.length, (v) => set('length', v))}>
             <Slider value={(c.length ?? CHARM_DEFAULTS.length) * CM} min={0.5} max={30} step={0.1} unit=" cm" onChange={(v) => set('length', v / CM)} />
           </Field>
-          <Field label={t('charm.thickness')}>
-            <Slider value={(c.thickness ?? CHARM_DEFAULTS.thickness) * MM} min={0.3} max={10} step={0.1} unit=" mm" onChange={(v) => set('thickness', v / MM)} />
-          </Field>
-          <Field label={t('charm.color')}>
-            <Color value={c.color ?? CHARM_DEFAULTS.color} onChange={(v) => set('color', v.slice(0, 3))} />
-          </Field>
-          <Field label={t('charm.weight')}>
-            <Slider value={c.weight ?? CHARM_DEFAULTS.weight} min={0.1} max={3} step={0.05} onChange={(v) => set('weight', v)} />
-          </Field>
-          <Field label={t('charm.damping')}>
-            <Slider value={c.damping ?? CHARM_DEFAULTS.damping} onChange={(v) => set('damping', v)} />
-          </Field>
-          <Field label={t('charm.stiffness')}>
+          <Field label={t('charm.stiffness')} {...resetTo(c.stiffness ?? CHARM_DEFAULTS.stiffness, CHARM_DEFAULTS.stiffness, (v) => set('stiffness', v))}>
             <Slider value={c.stiffness ?? CHARM_DEFAULTS.stiffness} onChange={(v) => set('stiffness', v)} />
           </Field>
-          <Field label={t('charm.segments')}>
-            <Slider value={c.segments ?? CHARM_DEFAULTS.segments} min={1} max={maxSegments(c.length ?? CHARM_DEFAULTS.length)} step={1} onChange={(v) => set('segments', Math.round(v))} />
+          <Field label={t('charm.damping')} {...resetTo(c.damping ?? CHARM_DEFAULTS.damping, CHARM_DEFAULTS.damping, (v) => set('damping', v))}>
+            <Slider value={c.damping ?? CHARM_DEFAULTS.damping} onChange={(v) => set('damping', v)} />
           </Field>
-          <div className="switch-row" style={{ marginTop: 10 }}>
-            <Switch label={t('charm.collide')} checked={c.collide ?? CHARM_DEFAULTS.collide} onChange={(e) => set('collide', e.currentTarget.checked, false)} />
-          </div>
           <div style={{ height: 12 }} />
           <KindGrid
             kinds={MOTIONS.map(({ motion, icon }) => ({ id: motion, label: t(`charm.${motion}`), icon, tip: t(`charm.${motion}Info`) }))}
@@ -337,26 +334,25 @@ function CharmSection({ a }: { a: Attachment }) {
 function AttachmentPanel({ a }: { a: Attachment }) {
   const item = useItem();
   const subParts = useStore((s) => s.subParts);
-  const paint = useStore((s) => materialOf(s.doc, attachmentMaterial(a.id ?? '')));
   const { updateAttachment, removeAttachment } = useStore.getState();
   const up = (fn: (a: Attachment) => void, key?: string) => updateAttachment(a.id!, fn, key && `${a.id}-${key}`);
   const upScreen = (fn: (s: Screen) => void, key?: string) => up((x) => void (x.screen && fn(x.screen)), key);
   const s = a.screen;
-  const sounds = useSoundsTab();
-  // 位置: charm first (where and how it hangs), where it is mounted and its pose; 外观: shape, hologram, colours; 屏幕: what a screen shows; 特效: events.
   const place = (
     <>
-      <CharmSection a={a} />
-      <Section title={t('attachInspector.k21')} icon={IconAnchor} color="var(--scan)">
+      <Section title={t('attachInspector.k21')}>
         <Field label={t('attachInspector.k22')}>
-          {/* A part, or one of its original pieces (the attachment then follows that piece as it moves). */}
+          {/* A part, or one of its original pieces (the attachment then follows that piece as it moves); it stays where it is. */}
           <Select
             searchable
             value={`${a.part ?? ''}|${a.transform ?? ''}`}
             onChange={(v) => {
               if (!v) return;
               const [part, path] = v.split('|');
-              up((x) => void Object.assign(x, { part, transform: path || null }));
+              const mount = { part, path: path || null };
+              const pose = poseOnMount(a, mount);
+              if (!pose) console.info(`ForgeSkin editor: attachment ${a.id} mounted on ${part}/${mount.path ?? '.'} with its numbers as they were: a mount is not in the 3D view`);
+              up((x) => void Object.assign(x, { part, transform: mount.path }, pose && { position: pose.position, rotation: pose.rotation, scale: pose.scale }));
             }}
             data={
               item?.parts.map((p) => ({
@@ -366,9 +362,6 @@ function AttachmentPanel({ a }: { a: Attachment }) {
             }
           />
         </Field>
-        <div className="switch-row" style={{ marginTop: 10 }}>
-          <Switch label={t('attachInspector.k23')} checked={!!a.faceCamera} onChange={(e) => up((x) => void (x.faceCamera = e.currentTarget.checked))} />
-        </div>
       </Section>
       <SelectionLayout />
     </>
@@ -378,7 +371,6 @@ function AttachmentPanel({ a }: { a: Attachment }) {
       <ShapeSection id={a.id!} />
       <Section
         title={t('hologram.title')}
-        feature="hologram"
         info={a.hologram && a.mesh ? `${t('hologram.info')} ${t('hologram.fxHint')}` : t('hologram.info')}
         actions={
           <Switch
@@ -394,7 +386,7 @@ function AttachmentPanel({ a }: { a: Attachment }) {
         {a.hologram && <HologramFields a={a} up={up} />}
       </Section>
       {s && (
-        <Section id="screen-colours" title={t('attachInspector.k34')} icon={IconPalette} color="var(--scan)" info={t('attachInspector.k40')}>
+        <Section id="screen-colours" title={t('attachInspector.k34')} info={t('attachInspector.k40')}>
           <Field label={t('attachInspector.k24')}>
             <Color slot={{ kind: 'screenText', target: a.id }} value={s.textColor ?? [1, 1, 1, 1]} onChange={(c) => upScreen((x) => void (x.textColor = [c[0], c[1], c[2], 1]), 'tc')} />
           </Field>
@@ -456,7 +448,7 @@ function AttachmentPanel({ a }: { a: Attachment }) {
         </Section>
       )}
       {a.material && (
-        <Section id="model-look" title={t('attachInspector.k41')} icon={IconBox} color="var(--scan)">
+        <Section id="model-look" title={t('attachInspector.k41')}>
           <Field label={t('attachInspector.k34')}>
             <Color
               slot={a.mesh ? { kind: 'attachmentColor', target: a.id } : undefined}
@@ -481,7 +473,7 @@ function AttachmentPanel({ a }: { a: Attachment }) {
   const screen = (
     <>
       {s && (
-        <Section title={t('attachInspector.k19')} icon={IconDeviceDesktop} color="var(--scan)">
+        <Section title={t('attachInspector.k19')}>
           <Field label={t('attachInspector.k15')}>
             <Select
               value={s.source ?? 'ammoClip'}
@@ -592,31 +584,26 @@ function AttachmentPanel({ a }: { a: Attachment }) {
           </>
         }
       />
-      <InspectorTabs
-        id="attachment"
-        tabs={[
-          { id: 'place', label: t('tabs.place'), icon: IconArrowsMove, content: place },
-          { id: 'look', label: t('tabs.look'), icon: IconPalette, color: a.hologram ? 'var(--holo)' : undefined, content: look },
-          ...(s ? [{ id: 'screen', label: t('tabs.screen'), icon: IconDeviceDesktop, color: 'var(--scan)', content: screen }] : []),
-          // A model takes paint and animated layers as a part does.
-          ...(a.mesh
-            ? [
-                { id: 'livery', label: t('tabs.livery'), icon: FEATURE.livery.icon, color: FEATURE.livery.color, count: layersOf(paint).length, content: <PartLivery part={model} /> },
-                {
-                  id: 'layers',
-                  label: t('tabs.layers'),
-                  icon: FEATURE.layer.icon,
-                  color: FEATURE.layer.color,
-                  count: (paint?.layers ?? []).filter(Boolean).length,
-                  content: <PartLayers part={model} />,
-                },
-              ]
-            : []),
-          { id: 'effects', label: t('tabs.effects'), icon: IconSparkles, count: (a.effects ?? []).filter(Boolean).length, content: <Effects a={a} /> },
-          { id: 'motions', label: t('tabs.motions'), icon: IconRotate360, count: (a.motions ?? []).filter(Boolean).length, content: <AttachmentMotions a={a} /> },
-          sounds,
-        ]}
-      />
+      {place}
+      {look}
+      <CharmSection a={a} />
+      {screen}
+      <Effects a={a} />
+      <AttachmentMotions a={a} />
+      {/* A model takes paint and animated layers as a part does. */}
+      {a.mesh && (
+        <Section id="attach-layers" closed title={t('attachInspector.layers')}>
+          <PartLivery part={model} />
+          <PartLayers part={model} />
+        </Section>
+      )}
+      <Advanced id="attachment">
+        <div className="switch-row">
+          <Switch label={t('attachInspector.k23')} checked={!!a.faceCamera} onChange={(e) => up((x) => void (x.faceCamera = e.currentTarget.checked))} />
+        </div>
+        {a.hologram && <HologramFields a={a} up={up} more />}
+        {a.charm && <CharmMore a={a} />}
+      </Advanced>
     </>
   );
 }

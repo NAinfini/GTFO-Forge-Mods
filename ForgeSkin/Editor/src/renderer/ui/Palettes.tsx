@@ -1,7 +1,7 @@
 // 配色方案 / Palettes (library.ts): save the skin's livery colours as a palette, recolour the skin with a saved one, and pick
 // the palette every colour field offers as swatches. Palettes are the author's, kept in the data folder for every skin.
 import { ActionIcon, Group, Text, TextInput, Tooltip, UnstyledButton } from '@mantine/core';
-import { IconColorSwatch, IconDeviceFloppy, IconTrash, IconWand } from '@tabler/icons-react';
+import { IconDeviceFloppy, IconTrash, IconWand } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { applyPalette, loadLibrary, removePalette, savePalette, setActivePalette, skinColors, useLibrary } from '../library';
 import { useStore } from '../store';
@@ -21,7 +21,7 @@ export function Palettes() {
   useEffect(() => void loadLibrary(), []);
   const own = skinColors(doc);
   return (
-    <Section id="palettes" title={t('palette.title')} icon={IconColorSwatch} color="var(--paint)" info={t('palette.info')}>
+    <Section id="palettes" title={t('palette.title')} color="var(--paint)" info={t('palette.info')}>
       <Group gap={6} wrap="nowrap" mb={8}>
         <TextInput style={{ flex: 1 }} size="xs" placeholder={t('palette.namePlaceholder')} aria-label={t('palette.name')} value={name} onChange={(e) => setName(e.currentTarget.value)} />
         <Tooltip label={own.length ? `${t('palette.save')}: ${t('palette.saveInfo', { v0: Math.min(8, own.length) })}` : t('palette.nothingToSave')} multiline w={240}>

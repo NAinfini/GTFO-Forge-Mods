@@ -24,6 +24,9 @@
 - `DEFERRED` 关键字：`ENABLE_EMISSIVE`、`FPS_RENDERING_ALLOWED`、`SHADOWS_DEPTH`/`SHADOWS_CUBE`、`UNITY_HDR_ON`。`FORWARD` 关键字带 `LOBBY_RENDERING_ENABLED`、`MENU_RENDERING`、`ICON_GENERATION`、`EDITOR_RENDERING_ENABLED`、`EXTERIOR_RENDERING_ENABLED`、`CONTACT_SHADOWS_ENABLED`：关内不透明装备走延迟，前向用于大厅、菜单与图标。
 - G 缓冲布局（反汇编 `DEFERRED` 像素程序）：RT0 = 底色 ×(1 − 金属)，a = 1；RT1 = lerp(0.04, 底色, 金属)，a = 光滑度（带镜面抗锯齿：min(1 − (max |ddx n|², |ddy n|²)^0.333, 光滑度)）；RT2 = 法线 × 0.5 + 0.5，a = 1；RT3 = 4 × `_EmissiveColor.a` × `_EmissiveColor.rgb` × 自发光图（HDR 变体），a = (`_ShadingType` + 1) / 255。
 - 法线图按 x = r × a、y = g 解（DXT5nm 与 RG 两种排布都读得对）。
+- 大厅变体（`FORWARD` 带 `LOBBY_RENDERING_ENABLED`）的像素程序：光来自三盏全局方向灯 `_LobbyLightDir`/`_LobbyLightColor`（cb0[149]/[150]）、`_LobbyLight2Dir`/`_LobbyLight2Color`、`_LobbyLight3Dir`/`_LobbyLight3Color`（方向指向灯），每盏 Disney 漫反射 × N·L / π 加 GGX 高光，再加主灯 `_MainLightDir`（`_MainLightEnabled` 为 1 时，带级联阴影）与关内同一套分簇点光、效果灯、聚光灯（读 `_LightCluster`）；环境漫反射是 `_LobbyCubemap` 沿法线取第 7 级 mip × `_LobbyAmbientIntensity` × 底色，立方图另沿反射方向按粗糙度取 mip × `_LobbyReflectionIntensity` 作环境镜面（按 Fresnel 与 1/(α²+1) 缩放，非金属只占一小份）；输出直接是 HDR 值，没有雾体积、没有色调映射或 gamma（交给相机后处理）。
+- 大厅灯从哪来（Cpp2IL 的 `CM_PageLoadoutLighting`）：`InternalOnPreCull` 打开 `LOBBY_RENDERING_ENABLED`，写 `_LobbyCubemap`、`_LobbyReflectionIntensity` = 字段值、`_LobbyAmbientIntensity` = 字段值 × π（常量读自 `GameAssembly.dll`），`_LobbyLightDir` = −MainLight 的前向、`_LobbyLightColor` = `Light.color × Light.intensity`（不转线性），Light2 为 RimLight、Light3 为 FillLight。`resources.assets` 里两份大厅灯光组件数值相同：MainLight 白 × 1.7（软阴影），RimLight (0.88, 0.94, 1) × 2.0（软阴影），FillLight 纯红 (1, 0, 0) × 0.75（无阴影），都是方向灯；ReflectionIntensity 2、AmbientIntensity 1、SmoothnessLimiter 0.8。按 `CM_PageLoadout_Lighting` 的旋转，主灯从上方、补光从下方照来（世界方向指向灯：主 (0.55, 0.82, −0.15)、轮廓 (−0.61, 0.5, 0.61)、补 (−0.5, −0.86, 0.09)）。
+- 大厅相机走延迟：`CM_PageLoadoutLighting.OnEnable` 用 `GraphicsSettings.SetCustomShader(DeferredShading, …)` 把延迟光照换成 `Hidden/GTFO-LobbyDeferredShading`。它是 Unity 的逐灯延迟通道：漫反射 = 底色 × `_LightColor` × Disney × N·L，**不除 π**（高光乘 π），主灯那一遍再加底色 × 立方图第 7 级 × `_LobbyAmbientIntensity` 与立方图反射。工程 `m_LightsUseLinearIntensity` 为假、色彩空间为线性，所以 Unity 给这盏灯的 `_LightColor` 是颜色 × 强度从 gamma 转线性后的值（1.7 → 约 3.4）。大厅里人物与装备的受光（卡通关闭时的 `ForgeVisual/LitCutout` 也走这条 G 缓冲路径）就是这个量；前向装备变体读的 `_LobbyLightColor` 没有转线性又除了 π，同一盏白灯只有约 1/6 亮，红补光相对白灯却重了约 2.5 倍。卡通前向的大厅分支因此把三盏灯按 sRGB 曲线转线性、乘 π（抵掉前向求和里的 1/π），与延迟受光同一量纲；大厅不加雾（上一个关卡留下的 `_VolumesEnabled` 与雾体积不读）。值的大小只有静态读数，没有运行时读回。
 
 ## 前向透明着色器 `GTFO/Glass`（游戏自己的前向受光样本）
 
@@ -44,13 +47,13 @@
 ## 两种接法的可行性
 
 - 前向（`ForgeVisual/ToonForward`）：可行。灯表、阴影图集、雾与环境光体积都是按名字设置的全局量，卡通着色器按上面的公式读同一组数据，分阶明暗、高光、边缘光都能按每盏灯算。风险：公式是从一个构建的反汇编里抄的，游戏更新改格式就失效（需要重新取证）；不写 G 缓冲（热成像、SSR、延迟贴花看不到）；体积雾 z 方向只做三线性采样，没有游戏的三次样条滤波与蓝噪声抖动；不接 `_ReflectionVolume` 反射与外景大气、级联阴影（关内室外场景会偏暗）；`EarlyTransparentRenderer`、接触阴影没有接。
-- 延迟（`ForgeVisual/ToonDeferred` + `ForgeVisual/ToonOverlay`）：可行。按装备着色器的 G 缓冲布局写，游戏照常算光、阴影、雾，热成像与贴花都认。卡通感来自之后叠的一层：抓一次屏，去掉雾和自身自发光，除以底色得到到达表面的光，以游戏环境光为基准判明暗、按半档分带，再加边缘光与描边。风险：明暗只能近似（灯的方向在这一层已经没有了），高光仍是游戏的 GGX；每帧多一次整屏抓取；叠加层与第一人称的深度若不完全相等会闪（用了 Offset −1）；多出一个渲染器（蒙皮的要再蒙皮一次）。
+- 延迟（`ForgeVisual/ToonDeferred` + `ForgeVisual/ToonOverlay`）：可行。按装备着色器的 G 缓冲布局写，游戏照常算光、阴影、雾，热成像与贴花都认。卡通感来自之后叠的一层：抓一次屏，去掉雾和自身自发光，除以底色得到到达表面的光；分阶的方向从同一组分簇灯全局量重新读（不读阴影图集），按这些灯能解释的实测光的比例采信，实测光对游戏环境光的比值兜住阴影和灯表里没有的灯（Unity 灯，例如手电），只分阶一次，再加金属反光、边缘光与描边。风险：叠加层在透明队列读分簇灯表，和前向接法一样假设这组全局量在那时仍是本相机的（静态推断，没有运行时读回）；灯表外的灯只给明暗、不给方向；G 缓冲仍是哑光非金属，游戏的 GGX 照旧；每帧多一次整屏抓取；叠加层与第一人称的深度若不完全相等会闪（用了 Offset −1）；多出一个渲染器（蒙皮的要再蒙皮一次）。
 
 ## 性能（每个材质，静态计数；没有实测）
 
 | 接法 | 绘制 | 说明 |
 | --- | --- | --- |
 | 前向 | 2 遍：FORWARD + OUTLINE（描边多一遍网格绘制） | 每像素按所在格的灯掩码逐盏算；变体 3 个（第一人称关键字） |
-| 延迟 | 3 遍：DEFERRED（G 缓冲）+ 叠加层 STEP + OUTLINE（描边多一遍） | 叠加层是另一个渲染器；有叠加层可见的帧多一次整屏抓取（具名 GrabPass，一帧一次）；变体 DEFERRED 6 个、叠加层每通道 3 个 |
+| 延迟 | 3 遍：DEFERRED（G 缓冲）+ 叠加层 STEP + OUTLINE（描边多一遍） | 叠加层是另一个渲染器，每像素按所在格的灯掩码逐盏取方向（不采阴影图集）；有叠加层可见的帧多一次整屏抓取（具名 GrabPass，一帧一次）；变体 DEFERRED 6 个、叠加层每通道 3 个 |
 
 帧时间实测：未运行（需要进游戏，同机同场景前后对比）。

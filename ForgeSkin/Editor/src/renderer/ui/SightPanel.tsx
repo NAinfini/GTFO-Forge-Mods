@@ -1,6 +1,6 @@
 // 整把枪 · 瞄准镜 (sight.ts): the lens, its reticle, the zoom and the aim point, as the game draws a sight.
 import { Button, Group, Select, Text, Tooltip } from '@mantine/core';
-import { IconAdjustments, IconCrosshair, IconEye, IconFocus2, IconHandClick, IconSquarePlus, IconTarget, IconTrash, IconZoomIn } from '@tabler/icons-react';
+import { IconAdjustments, IconEye, IconHandClick, IconSquarePlus, IconTrash } from '@tabler/icons-react';
 import { addPane, aimAtLens, aimPoint, editSight, LENS, lensStyles, sightView, useSights, useSightView, zoomSteps } from '../sight';
 import { useStore } from '../store';
 import { t } from '../i18n';
@@ -27,7 +27,7 @@ export function SightPanel() {
   const step = (s: (typeof steps)[number]) => ({ value: String(s.id), label: t('sight.zoomStep', { v0: s.name, v1: s.world, v2: s.gear }) });
   return (
     <>
-      <Section id="sight-lens" title={t('sight.lens')} icon={IconFocus2} color="var(--scan)" info={t('sight.lensInfo')}>
+      <Section id="sight-lens" title={t('sight.lens')} color="var(--scan)" info={t('sight.lensInfo')}>
         <Text size="xs" c={lens ? undefined : 'dimmed'} mb={8}>
           {where}
         </Text>
@@ -66,11 +66,11 @@ export function SightPanel() {
       {lens && loaded ? (
         <ReticleSection material={LENS} part={lens.part ?? 'sight'} />
       ) : (
-        <Section id="sight-reticle" title={t('skinInspector.reticle')} icon={IconCrosshair} color="var(--warn)" info={t('sight.reticleInfo')}>
+        <Section id="sight-reticle" title={t('skinInspector.reticle')} color="var(--warn)" info={t('sight.reticleInfo')}>
           <Empty>{lens ? t('sight.reticleLoading') : t('sight.reticleNeedsLens')}</Empty>
         </Section>
       )}
-      <Section id="sight-zoom" title={t('sight.zoom')} icon={IconZoomIn} color="var(--ok)" info={t('sight.zoomInfo')}>
+      <Section id="sight-zoom" title={t('sight.zoom')} color="var(--ok)" info={t('sight.zoomInfo')}>
         <Select
           size="xs"
           aria-label={t('sight.zoom')}
@@ -80,7 +80,7 @@ export function SightPanel() {
           allowDeselect={false}
         />
       </Section>
-      <Section id="sight-aim" title={t('sight.aim')} icon={IconTarget} color="var(--flare)" info={t('sight.aimInfo')}>
+      <Section id="sight-aim" title={t('sight.aim')} color="var(--flare)" info={t('sight.aimInfo')}>
         {point ? (
           <>
             <Button fullWidth size="md" color="orange" variant={view.aiming ? 'outline' : 'filled'} leftSection={<IconEye size={18} />} onClick={() => sightView.set({ aiming: !view.aiming })}>

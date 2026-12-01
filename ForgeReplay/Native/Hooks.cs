@@ -23,7 +23,7 @@ internal static partial class Hooks
         typeof(ShotHeavy), typeof(Melee),
         typeof(SecurityDoor), typeof(Scan), typeof(WaveStart), typeof(ChatMessage),
         typeof(Interact), typeof(Throw), typeof(Mine), typeof(Tongue), typeof(Projectiles), typeof(Scout), typeof(Noise), typeof(Ping), typeof(Wake),
-        typeof(Environment), typeof(Presence), typeof(OwnDamage), typeof(ReviveBy), typeof(Supply), typeof(Disinfection),
+        typeof(Environment), typeof(Presence), typeof(OwnDamage), typeof(ReviveBy), typeof(Disinfection),
         typeof(Say), typeof(TerminalOutput), typeof(TerminalUse), typeof(LockHook), typeof(BulkheadHook), typeof(HsuHook), typeof(PortalHook), typeof(ClusterHook), typeof(TurbineHook), typeof(PuzzleClusterHook), typeof(LaidHook), typeof(ScanMovedHook), typeof(HeldHook), typeof(RemoteChargeHook), typeof(HeartbeatHook), typeof(MeleeHitHook),
     };
 
@@ -86,6 +86,7 @@ internal static partial class Hooks
     private static void InstallBrackets()
     {
         Subscribe("Pack", () => ForgeCore.GameHooks.ResourcePackApplied.Before(PackUsed));
+        Subscribe("Supply", () => ForgeCore.GameHooks.SupplyGiven.Before(Supply.Given));
         Subscribe("EnemyDeath", () => ForgeCore.GameHooks.EnemyDead.Before(EnemyRecorder.NoteDead));
         Subscribe("PlayerHurt.Kind", () => ForgeCore.GameHooks.PlayerReceived.Before(PlayerReceived));
         Subscribe("PlayerHurt", () => ForgeCore.PlayerHits.Watch(Plugin.Id, PlayerHit));

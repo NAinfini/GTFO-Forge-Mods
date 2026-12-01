@@ -53,7 +53,7 @@ public static class MeshImport
     }
 
     // The model's pictures as the attachment's material textures (`<stem>_<channel>.png`): their own size, scaled down only past
-    // the side the game can make a texture of (Dds.MaxSide), metallic-roughness turned into the gear shader's metallic (R) and smoothness (G). A picture that cannot be read
+    // the side the game can make a texture of (ForgeVisual.Dds.MaxSide), metallic-roughness turned into the gear shader's metallic (R) and smoothness (G). A picture that cannot be read
     // is left out with a note; every kept one notes its size.
     static Dictionary<TextureChannel, string> Pictures(GlbLook look, string stem)
     {
@@ -66,13 +66,13 @@ public static class MeshImport
             catch (SkinFormatException) { look.Notes.Add($"{channel}: not a readable picture; left out"); return; }
             using (bmp)
             {
-                double k = Math.Min(1, (double)Dds.MaxSide / Math.Max(bmp.Width, bmp.Height));
+                double k = Math.Min(1, (double)ForgeVisual.Dds.MaxSide / Math.Max(bmp.Width, bmp.Height));
                 int w = Math.Max(1, (int)Math.Round(bmp.Width * k)), h = Math.Max(1, (int)Math.Round(bmp.Height * k));
                 look.Notes.Add(k < 1 ? $"{channel}: {bmp.Width}x{bmp.Height} scaled to {w}x{h}" : $"{channel}: {w}x{h}");
                 // Named by the model's content: an earlier import's file is the same picture (and may be open in the editor).
                 var path = result[channel] = $"{stem}_{channel}.png";
                 if (File.Exists(path)) return;
-                using var sized = Images.Resize(bmp, w, h);
+                using var sized = Images.Resize(bmp, w, h, coverage: false); // an attachment is drawn opaque (on the gear's material or as a flat hologram)
                 if (convert != null)
                 {
                     var px = sized.Bytes;

@@ -232,6 +232,13 @@ public static class TextureChannels
 
     public static bool IsReticle(this TextureChannel c) => c is TextureChannel.ReticleA or TextureChannel.ReticleB or TextureChannel.ReticleC;
 
+    // Normal maps and metal maps are numbers, not colours.
+    public static bool IsLinear(this TextureChannel c) => c is TextureChannel.Normal or TextureChannel.MetallicSmoothness;
+
+    // A precompressed texture (ForgeCore Dds) read for `c`; one the plugin could not upload as it is is `bad-image`.
+    public static ForgeVisual.Dds ReadDds(this TextureChannel c, byte[] data, string where) =>
+        ForgeVisual.Dds.TryRead(data, c.IsLinear(), c == TextureChannel.Normal, out var why) ?? throw new SkinFormatException("bad-image", $"{where}: {why}");
+
     // A reticle channel's layer letter, as the shader names the layer's properties: _Reticule<L>, _ReticuleColor<L>,
     // _ReticuleScale<L>, _ReticuleOffset<L>.
     public static string Layer(this TextureChannel c) => c switch
@@ -270,6 +277,16 @@ public sealed class MaterialOverride
     public Dictionary<TextureChannel, string> Textures { get; set; } = new();
 
     public MaterialParams Params { get; set; } = new();
+
+    // The shader the material is drawn with: null or "lit" the game's gear shader, "toon" ForgeCore's toon shader (CharacterMaterial.Toon),
+    // drawn with this material's picture, glow and cut-out. Toon holds the toon shader's parameters by name, each one to four numbers
+    // (ForgeCore Toon.Apply); the toon look shows the painted picture, not the animated layers.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Shader { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, float[]>? Toon { get; set; }
+    [JsonIgnore]
+    public bool IsToon => Shader == CharacterMaterial.Toon;
 
     // Animated layers composited into one channel of this material.
     public List<DynamicLayer> Layers { get; set; } = new();
@@ -462,6 +479,39 @@ public sealed class MaterialParams
     {
         var (colour, gain) = ForgeVisual.ColourSpace.FromGlow(r, g, b, hdr);
         return (colour, gain / ForgeVisual.ColourSpace.EmissionPerUnit);
+    }
+
+    // A display's screen (Cell/Player/Display_GearShader; the game's GUIX camera gives it its picture at run time, through a
+    // property block on the renderer's _EmissiveMap): its picture is the game's information, so its glow is in that screen's own
+    // units. Intensity 1 is the linear Rec.709 luminance of the game material's own _EmissiveColor and the skin's colour is only
+    // its hue, so a hue the eye sees as darker (a blue) is not drawn dimmer; the alpha, which the shader multiplies in, stays the
+    // game's, and a skin cannot switch the glow off.
+    public const string DisplayShader = "Cell/Player/Display_GearShader";
+    public static bool IsDisplay(string? shader) => shader == DisplayShader;
+
+    static float Luminance(float[] linear) => 0.2126f * linear[0] + 0.7152f * linear[1] + 0.0722f * linear[2];
+    static float[] Linear(float[] v, bool hdr) => hdr ? [v[0], v[1], v[2]] : [.. v.Take(3).Select(ForgeVisual.ColourSpace.ToLinear)];
+
+    // The RGB to set on a display's glow property for the skin's colour (sRGB; null: the game's own hue) and intensity; `game` is
+    // the property's own RGB and `hdr` its kind; DisplayFromGame is the way back. A black colour gives black.
+    public static float[] DisplayGlow(float[]? colour, float intensity, float[] game, bool hdr)
+    {
+        var hue = colour is { } c ? Linear(c, false) : Linear(game, hdr);
+        var l = Luminance(hue);
+        if (l <= 0) return [0, 0, 0];
+        // The hue at luminance 1 (sRGB, may exceed 1), and white at the game's luminance times the intensity in the property's units
+        // (ColourSpace.Glow takes the value white has there).
+        float[] unit = [.. hue.Select(x => ForgeVisual.ColourSpace.ToSrgb(x / l))];
+        var white = Luminance(Linear(game, hdr)) * intensity;
+        return ForgeVisual.ColourSpace.Glow(unit, hdr ? white : ForgeVisual.ColourSpace.ToSrgb(white), hdr);
+    }
+
+    // A display's glow `value` (RGB, the property's units) as a skin's: its hue (sRGB, brightest channel 1) and its luminance over
+    // `game`'s (the property's own RGB) in linear light; the game's own value is its own hue at intensity 1.
+    public static (float[] Color, float Intensity) DisplayFromGame(float[] value, float[] game, bool hdr)
+    {
+        var own = Luminance(Linear(game, hdr));
+        return (ForgeVisual.ColourSpace.FromGlow(value[0], value[1], value[2], hdr).Colour, own > 0 ? Luminance(Linear(value, hdr)) / own : 1f);
     }
 
     public bool? EmissiveEnabled { get; set; }

@@ -1,19 +1,15 @@
 import { ActionIcon, Badge, Button, Group, Menu, Select, Switch, Text, TextInput, Tooltip, UnstyledButton } from '@mantine/core';
 import { Dropzone, type FileRejection, type FileWithPath } from '@mantine/dropzone';
 import {
-  IconAdjustmentsHorizontal,
-  IconArrowsMove,
   IconArrowsShuffle,
   IconBox,
   IconLayoutDashboard,
   IconCheck,
   IconChevronRight,
   IconComponents,
-  IconCrosshair,
   IconDeviceDesktop,
   IconFocus2,
   IconFolderOpen,
-  IconId,
   IconInfoCircle,
   IconPalette,
   IconPlayerPlay,
@@ -25,14 +21,14 @@ import {
 import { FINISHES } from '../livery';
 import { importMesh, MEMORY_FINE, MEMORY_HEAVY, mb } from '../actions';
 import { ShapeItems, ShapeMenuItems } from './ShapePanel';
-import { Empty, FEATURE, FeatureTile, Info, InspHead, Section } from './Features';
+import { Advanced, Empty, FEATURE, FeatureTile, Info, InspHead, Section } from './Features';
 import { InspectorTabs, showTab, type InspectorTab } from './InspectorTabs';
 import { PartLayers } from './DynamicInspector';
 import { PartLivery, TextureSizeField } from './LiveryPanel';
 import { PartModel } from './PartModel';
 import { SightPanel } from './SightPanel';
 import { WholeGunPanel } from './WholeGunPanel';
-import { useState, type ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { MAX_SECONDS, playGroup, playSound, soundChance, soundGroupKey } from '../audio';
 import {
   baseName,
@@ -49,7 +45,8 @@ import {
   type TextureChannel,
   type Trigger,
 } from '../protocol';
-import { attachmentName, editorOf, glowOf, materialOf, pendingKey, reticleOf, useItem, useStore } from '../store';
+import { attachmentName, editorOf, glowOf, materialName, materialOf, pendingKey, renameMaterial, reticleOf, useItem, useStore } from '../store';
+import { ShaderSelect, ToonParams } from './ToonShader';
 import { Color, Field, Slider } from './fields';
 import { SelectionLayout } from './SelectionLayout';
 import { Variants } from './Variants';
@@ -194,24 +191,31 @@ function EmissiveSection({ material }: { material: string }) {
   const { m, p, preview } = useParams(material);
   const hasEmissive = !!(m?.textures?.emissive ?? preview?.textures[material]?.emissive);
   const head = { id: 'tex-glow', title: t('skinInspector.k13'), icon: IconSun, color: 'var(--warn)' };
-  if (!hasEmissive)
-    return (
-      <Section {...head} info={t('skinInspector.k12')}>
-        <Empty>{t('skinInspector.noGlow')}</Empty>
-      </Section>
-    );
+  const pick = async () => {
+    const [f] = await window.forge.openDialog('file', [
+      {
+        get name() {
+          return t('skinInspector.k18');
+        },
+        extensions: IMAGE_EXT,
+      },
+    ]);
+    if (f) setTexture(material, m?.part ?? undefined, 'emissive', f);
+  };
+  if (!hasEmissive) return <Section {...head} add={{ label: t('skinInspector.k19'), hint: t('skinInspector.noGlow'), onClick: pick }} />;
   // Shown as the game shows it (the slider reaches the game's own glow, often far above 1); an edit sets colour and
-  // intensity together, so the pack never scales the game's own glow.
+  // intensity together, so the pack never scales the game's own glow. The reset puts the game's own glow back.
   const glow = glowOf(preview?.params[material], m?.params ?? {});
+  const glowReset = { changed: m?.params?.emissiveColor != null || m?.params?.emissiveIntensity != null, onReset: () => setParams(material, { emissiveColor: null, emissiveIntensity: null }) };
   return (
     <Section
       {...head}
       actions={<Switch size="sm" aria-label={t('skinInspector.k13')} checked={p.emissiveEnabled ?? true} onChange={(e) => setParams(material, { emissiveEnabled: e.currentTarget.checked })} />}
     >
-      <Field label={t('skinInspector.k14')}>
+      <Field label={t('skinInspector.k14')} {...glowReset}>
         <Color rgb slot={{ kind: 'emissive', target: material }} value={glow.color} onChange={(c) => setParams(material, { emissiveColor: c, emissiveIntensity: glow.intensity }, `emc-${material}`)} />
       </Field>
-      <Field label={t('skinInspector.k15')}>
+      <Field label={t('skinInspector.k15')} {...glowReset}>
         <Slider
           value={glow.intensity}
           min={0}
@@ -225,20 +229,7 @@ function EmissiveSection({ material }: { material: string }) {
           <Text size="xs" c="dimmed" truncate style={{ flex: 1 }}>
             {m?.textures?.emissive ? baseName(m.textures.emissive) : t('skinInspector.k17')}
           </Text>
-          <Button
-            variant="default"
-            onClick={async () => {
-              const [f] = await window.forge.openDialog('file', [
-                {
-                  get name() {
-                    return t('skinInspector.k18');
-                  },
-                  extensions: IMAGE_EXT,
-                },
-              ]);
-              if (f) setTexture(material, m?.part ?? undefined, 'emissive', f);
-            }}
-          >
+          <Button variant="default" onClick={pick}>
             {t('skinInspector.k19')}
           </Button>
           {m?.textures?.emissive && (
@@ -255,6 +246,21 @@ function EmissiveSection({ material }: { material: string }) {
   );
 }
 
+/** The material's shader: the game's lighting, or ForgeCore's toon shader with its parameters (the same choice a character material has). */
+function MaterialShaderSection({ material }: { material: string }) {
+  const { setShader, setToonParam } = useStore.getState();
+  const { m } = useParams(material);
+  const shader = m?.shader === 'toon' ? 'toon' : 'lit';
+  return (
+    <>
+      <Section id="tex-shader" title={t('shader.label')} color="var(--scan)" info={t('shader.weaponInfo')}>
+        <ShaderSelect value={shader} onChange={(v) => setShader(material, v)} />
+      </Section>
+      {shader === 'toon' && <ToonParams values={[m?.toon]} onChange={(name, value) => setToonParam(material, name, value, `toon-${name}-${material}`)} />}
+    </>
+  );
+}
+
 function MaterialParams({ material }: { material: string }) {
   const { setParams } = useStore.getState();
   const { m, p, preview } = useParams(material);
@@ -265,32 +271,18 @@ function MaterialParams({ material }: { material: string }) {
   // picture) the value replaces that channel over the whole surface when the skin is packed. Unset keeps the picture's.
   const surface = (v: unknown) => !!game && v == null;
   const finish = m?.finish ? FINISHES[m.finish] : null;
-  const row = (key: 'metallic' | 'smoothness', label: string, shown: number, game: number | null | undefined) => (
-    <Field label={label}>
-      <Group gap="xs" wrap="nowrap">
-        <Slider value={p[key] ?? shown} onChange={(v) => setParams(material, { [key]: v }, `${key}-${material}`)} />
-        {surface(game) && m?.params?.[key] != null && (
-          <Tooltip label={t('skinInspector.surfaceUnset')}>
-            <ActionIcon size="sm" variant="filled" color="dark" onClick={() => setParams(material, { [key]: null })}>
-              <IconX size={12} />
-            </ActionIcon>
-          </Tooltip>
-        )}
-      </Group>
+  // The reset drops the skin's own value: the game material's number again, or, where it has none, the picture's.
+  const row = (key: 'metallic' | 'smoothness', label: string, shown: number) => (
+    <Field label={label} changed={m?.params?.[key] != null} onReset={() => setParams(material, { [key]: null })}>
+      <Slider value={p[key] ?? shown} onChange={(v) => setParams(material, { [key]: v }, `${key}-${material}`)} />
     </Field>
   );
   return (
-    <Section
-      id="tex-material"
-      title={t('skinInspector.k29')}
-      icon={IconAdjustmentsHorizontal}
-      color="var(--scan)"
-      info={surface(game?.metallic) || surface(game?.smoothness) ? t('skinInspector.surfaceInfo') : undefined}
-    >
-      {row('metallic', t('skinInspector.k22'), surface(game?.metallic) ? (finish?.metal ?? 0) : 1, game?.metallic)}
-      {row('smoothness', t('skinInspector.k23'), surface(game?.smoothness) ? (finish?.smooth ?? 0.5) : 1, game?.smoothness)}
+    <Section id="tex-material" title={t('skinInspector.k29')} color="var(--scan)" info={surface(game?.metallic) || surface(game?.smoothness) ? t('skinInspector.surfaceInfo') : undefined}>
+      {row('metallic', t('skinInspector.k22'), surface(game?.metallic) ? (finish?.metal ?? 0) : 1)}
+      {row('smoothness', t('skinInspector.k23'), surface(game?.smoothness) ? (finish?.smooth ?? 0.5) : 1)}
       {has(game?.tint) && (
-        <Field label={t('skinInspector.k24')}>
+        <Field label={t('skinInspector.k24')} changed={m?.params?.tint != null} onReset={() => setParams(material, { tint: null })}>
           <Color slot={{ kind: 'tint', target: material }} value={p.tint ?? [1, 1, 1, 1]} onChange={(c) => setParams(material, { tint: [c[0], c[1], c[2], 1] }, `tint-${material}`)} />
         </Field>
       )}
@@ -305,7 +297,7 @@ export function ReticleSection({ material, part }: { material: string; part: str
   const { m, preview } = useParams(material);
   const game = preview?.params[material]?.reticles;
   return (
-    <Section id="tex-reticle" title={t('skinInspector.reticle')} icon={IconCrosshair} color="var(--warn)" info={t('skinInspector.reticleInfo')}>
+    <Section id="tex-reticle" title={t('skinInspector.reticle')} color="var(--warn)" info={t('skinInspector.reticleInfo')}>
       {RETICLES.filter((ch) => game?.[ch]).map((ch) => {
         const r = reticleOf(game?.[ch], m?.params?.reticles?.[ch]);
         const set = (v: Partial<Reticle>, key: string) => setReticle(material, part, ch, v, `${key}-${ch}-${material}`);
@@ -339,34 +331,18 @@ export function ReticleSection({ material, part }: { material: string; part: str
   );
 }
 
-function PartPanel({ part }: { part: CatalogPart }) {
-  const [mi, setMi] = useState(0);
-  const material = part.materials[Math.min(mi, part.materials.length - 1)];
-  const doc = useStore((s) => s.doc);
-  const reticle = useStore((s) => !!material && s.preview?.params[material]?.kind === 'reticle');
-  if (!material) return <p className="hint section">{t('skinInspector.k25')}</p>;
-  // Counts on the side-panel icons: what this part already has of each kind.
-  const mats = part.materials.map((m) => materialOf(doc, m));
-  const textures = mats.reduce((n, m) => n + Object.values(m?.textures ?? {}).filter(Boolean).length, 0);
-  const liveries = mats.reduce((n, m) => n + (m?.livery ?? []).filter(Boolean).length, 0);
-  const layers = mats.reduce((n, m) => n + (m?.layers ?? []).filter(Boolean).length, 0);
-  const attachments = (doc.attachments ?? []).filter((a) => a?.part === part.id).length;
+/** One material of a part, on three tabs: its pictures and surface (贴图), its paint layers (涂装) and its animated layers (动态). */
+function MaterialPanel({ part, material }: { part: CatalogPart; material: string }) {
+  const m = useStore((s) => materialOf(s.doc, material));
+  const reticle = useStore((s) => s.preview?.params[material]?.kind === 'reticle');
+  const only = { id: part.id, materials: [material] };
   const textureTab = (
     <>
-      {/* A part with several materials: which one this tab edits. */}
-      {part.materials.length > 1 && (
-        <div className="section mat-bar">
-          <Field label={t('skinInspector.material')}>
-            <Select aria-label={t('skinInspector.material')} value={String(mi)} onChange={(v) => v && setMi(+v)} data={part.materials.map((m, i) => ({ value: String(i), label: m }))} />
-          </Field>
-        </div>
-      )}
       <Section
-        feature="texture"
         title={t('skinInspector.k26')}
         actions={
           <Tooltip label={t('skinInspector.k27')}>
-            <Button size="compact-xs" variant="light" leftSection={<IconFolderOpen size={13} />} onClick={pickTextureFolder}>
+            <Button size="compact-xs" variant="subtle" color="gray" leftSection={<IconFolderOpen size={13} />} onClick={pickTextureFolder}>
               {t('skinInspector.k28')}
             </Button>
           </Tooltip>
@@ -377,37 +353,56 @@ function PartPanel({ part }: { part: CatalogPart }) {
             <ChannelSlot key={ch} material={material} part={part.id} channel={ch} />
           ))}
         </div>
-        <TextureSizeField material={material} part={part.id} />
       </Section>
       {reticle && <ReticleSection material={material} part={part.id} />}
-      <EmissiveSection material={material} />
       <MaterialParams material={material} />
+      <EmissiveSection material={material} />
+      <Advanced id="tex">
+        <TextureSizeField material={material} part={part.id} />
+        <MaterialShaderSection material={material} />
+      </Advanced>
     </>
   );
   return (
+    <InspectorTabs
+      id="material"
+      tabs={[
+        { id: 'texture', label: t('tabs.texture'), icon: FEATURE.texture.icon, count: Object.values(m?.textures ?? {}).filter(Boolean).length, content: textureTab },
+        { id: 'livery', label: t('tabs.livery'), icon: FEATURE.livery.icon, count: (m?.livery ?? []).filter(Boolean).length, content: <PartLivery part={only} /> },
+        { id: 'layers', label: t('tabs.layers'), icon: FEATURE.layer.icon, count: (m?.layers ?? []).filter(Boolean).length, content: <PartLayers part={only} /> },
+      ]}
+    />
+  );
+}
+
+/** A part as a whole (or one of its original pieces): where it sits, its model, and what is mounted on it; its materials are rows of
+ *  the left tree, listed here too. */
+function PartPage({ part }: { part: CatalogPart }) {
+  const doc = useStore((s) => s.doc);
+  const sub = useStore((s) => (s.selection?.kind === 'part' ? (s.selection.sub ?? null) : null));
+  const { select } = useStore.getState();
+  return (
     <>
-      <InspectorTabs
-        id="part"
-        tabs={[
-          { id: 'texture', label: t('tabs.texture'), icon: FEATURE.texture.icon, color: FEATURE.texture.color, count: textures, content: textureTab },
-          { id: 'livery', label: t('tabs.livery'), icon: FEATURE.livery.icon, color: FEATURE.livery.color, count: liveries, content: <PartLivery part={part} /> },
-          { id: 'layers', label: t('tabs.layers'), icon: FEATURE.layer.icon, color: FEATURE.layer.color, count: layers, content: <PartLayers part={part} /> },
-          {
-            id: 'attach',
-            label: t('tabs.attach'),
-            icon: FEATURE.attachment.icon,
-            color: FEATURE.attachment.color,
-            count: attachments,
-            content: (
-              <>
-                <PartAttachments part={part.id} />
-                <PartModel part={part.id} />
-              </>
-            ),
-          },
-          { id: 'place', label: t('tabs.place'), icon: IconArrowsMove, content: <SelectionLayout /> },
-        ]}
-      />
+      {!sub && (
+        <Section title={t('skinInspector.materials')}>
+          <div className="list">
+            {part.materials.map((m) => (
+              <UnstyledButton key={m} className="item mat-item" onClick={() => select({ kind: 'part', id: part.id, material: m })}>
+                <Text size="sm" truncate>
+                  {materialName(doc, part, m)}
+                </Text>
+                <Text size="xs" c="dimmed" truncate>
+                  {m}
+                </Text>
+                <IconChevronRight size={14} />
+              </UnstyledButton>
+            ))}
+          </div>
+        </Section>
+      )}
+      <SelectionLayout />
+      <PartModel part={part.id} />
+      {!sub && <PartAttachments part={part.id} />}
     </>
   );
 }
@@ -835,7 +830,7 @@ function GunLook({ liveries }: { liveries: number }) {
         </Tooltip>
       </div>
       {unmatched.length > 0 && (
-        <Section title={`${t('skinInspector.k45')} ${unmatched.length}`} icon={IconX} color="var(--bad)" info={t('skinInspector.k46')}>
+        <Section title={`${t('skinInspector.k45')} ${unmatched.length}`} color="var(--bad)" info={t('skinInspector.k46')}>
           <div className="list">
             {unmatched.map((f) => (
               <Text key={f} size="xs" c="dimmed" truncate title={f}>
@@ -848,7 +843,6 @@ function GunLook({ liveries }: { liveries: number }) {
       {pending.length > 0 && (
         <Section
           title={`${t('skinInspector.k47')} ${pending.length}`}
-          icon={IconCheck}
           color="var(--warn)"
           actions={
             <Button size="compact-xs" variant="light" color="yellow" onClick={confirmAllPending}>
@@ -896,7 +890,8 @@ function GunInfo({ counts }: { counts: Record<'texture' | 'livery' | 'attachment
   const { edit, select, setPrefs } = useStore.getState();
   const item = useItem();
   const doc = useStore((s) => s.doc);
-  const openPart = (part: CatalogPart | undefined, tab: string) => part && (select({ kind: 'part', id: part.id }), showTab('part', tab));
+  const openPart = (part: CatalogPart | undefined, tab: string) =>
+    part && (tab === 'attach' ? select({ kind: 'part', id: part.id }) : (select({ kind: 'part', id: part.id, material: part.materials[0] }), showTab('material', tab)));
   const mats = (part: CatalogPart) => part.materials.map((m) => materialOf(doc, m));
   const hasAttachment = (part: CatalogPart, hologram: boolean) => (doc.attachments ?? []).some((a) => a?.part === part.id && !!a.hologram === hologram);
   // Texture, livery and layers live on a part: with none yet, the tile asks which part, then opens it.
@@ -918,7 +913,7 @@ function GunInfo({ counts }: { counts: Record<'texture' | 'livery' | 'attachment
     );
   return (
     <>
-      <Section title={t('skinInspector.infoTitle')} icon={IconId} color="var(--flare)">
+      <Section title={t('skinInspector.infoTitle')} color="var(--flare)">
         <Field label={t('skinInspector.skinName')}>
           <TextInput size="xs" aria-label={t('skinInspector.skinName')} value={name ?? ''} onChange={(e) => edit((d) => void (d.name = e.currentTarget.value), 'skin-name')} />
         </Field>
@@ -926,7 +921,7 @@ function GunInfo({ counts }: { counts: Record<'texture' | 'livery' | 'attachment
           <TextInput size="xs" aria-label={t('skinInspector.author')} value={author ?? ''} onChange={(e) => edit((d) => void (d.author = e.currentTarget.value), 'skin-author')} />
         </Field>
       </Section>
-      <Section title={t('skinInspector.overview')} icon={IconPlus} color="var(--flare)" info={t('skinInspector.tilesInfo')}>
+      <Section title={t('skinInspector.overview')} color="var(--flare)" info={t('skinInspector.tilesInfo')}>
         <div className="tiles">
           {onPart(
             <FeatureTile feature="texture" title={t('addMenu.texture')} count={counts.texture} />,
@@ -978,7 +973,7 @@ function GunInfo({ counts }: { counts: Record<'texture' | 'livery' | 'attachment
           <FeatureTile feature="sound" title={t('skinInspector.k31')} count={counts.sound} onClick={() => (counts.sound ? showTab('skin', 'sounds') : void pickSound())} />
         </div>
       </Section>
-      <Section title={t('skinInspector.missingTitle')} icon={IconAdjustmentsHorizontal} color="var(--dust)">
+      <Section title={t('skinInspector.missingTitle')} color="var(--dust)">
         <Group gap={6} wrap="nowrap">
           <Switch size="sm" label={t('topBar.k53')} checked={allowMissing} onChange={(e) => setPrefs({ allowMissing: e.currentTarget.checked })} style={{ flex: 1 }} />
           <Info label={t('skinInspector.missingInfo')} />
@@ -1020,12 +1015,13 @@ function Overview() {
       />
       <InspectorTabs
         id="skin"
+        strip={false}
         tabs={[
-          { id: 'look', label: t('tabs.look'), icon: IconPalette, color: 'var(--paint)', content: <GunLook liveries={counts.livery} /> },
-          // A gun's sight (sight.ts): only guns aim through one.
-          ...(item?.slot === 'main' || item?.slot === 'special' ? [{ id: 'sight', label: t('tabs.sight'), icon: IconFocus2, color: 'var(--scan)', count: sight, content: <SightPanel /> }] : []),
-          soundsTab,
           { id: 'info', label: t('tabs.info'), icon: IconInfoCircle, content: <GunInfo counts={counts} /> },
+          { id: 'look', label: t('tabs.look'), icon: IconPalette, content: <GunLook liveries={counts.livery} /> },
+          // A gun's sight (sight.ts): only guns aim through one.
+          ...(item?.slot === 'main' || item?.slot === 'special' ? [{ id: 'sight', label: t('tabs.sight'), icon: IconFocus2, count: sight, content: <SightPanel /> }] : []),
+          soundsTab,
         ]}
       />
     </>
@@ -1034,19 +1030,37 @@ function Overview() {
 
 export function SkinInspector() {
   const selection = useStore((s) => s.selection);
+  const doc = useStore((s) => s.doc);
   const item = useItem();
   const part = selection?.kind === 'part' ? item?.parts.find((p) => p.id === selection.id) : undefined;
-  if (!part) return <Overview />;
+  if (!part || selection?.kind !== 'part') return <Overview />;
+  const material = selection.material && part.materials.includes(selection.material) ? selection.material : null;
+  const back = () => useStore.getState().select({ kind: 'part', id: part.id });
+  if (material)
+    return (
+      <>
+        <InspHead
+          kind={t('skinInspector.crumb', { v0: partLabel(part), v1: t('skinInspector.material') })}
+          icon={FEATURE.texture.icon}
+          color="var(--flare)"
+          onBack={back}
+          name={{ value: editorOf(doc).matNames?.[material] ?? '', label: t('leftRail.renameMaterial'), placeholder: materialName(doc, part, material), onChange: (v) => renameMaterial(material, v) }}
+          meta={material}
+        />
+        <MaterialPanel key={material} part={part} material={material} />
+      </>
+    );
   return (
     <>
       <InspHead
-        kind={selection?.kind === 'part' && selection.sub ? t('skinInspector.k52', { v0: partLabel(part) }) : t('skinInspector.k53')}
+        kind={selection.sub ? t('skinInspector.k52', { v0: partLabel(part) }) : t('skinInspector.k53')}
         icon={IconComponents}
         color="var(--flare)"
-        title={selection?.kind === 'part' && selection.sub ? pieceLabel(part.id, selection.sub) : partLabel(part)}
+        onBack={selection.sub ? back : undefined}
+        title={selection.sub ? pieceLabel(part.id, selection.sub) : partLabel(part)}
         meta={item ? localName(item) : undefined}
       />
-      <PartPanel key={part.id} part={part} />
+      <PartPage key={part.id} part={part} />
     </>
   );
 }

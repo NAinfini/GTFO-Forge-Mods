@@ -1,6 +1,6 @@
 import { ActionIcon, Group, Select, Text, Textarea, Tooltip, UnstyledButton } from '@mantine/core';
 import { useElementSize } from '@mantine/hooks';
-import { IconArrowsMove, IconEye, IconEyeOff, IconLetterT, IconMovie, IconPhoto, IconPlayerPlay, IconStack2, IconTrash, type Icon } from '@tabler/icons-react';
+import { IconEye, IconEyeOff, IconLetterT, IconMovie, IconPhoto, IconStack2, IconTrash, type Icon } from '@tabler/icons-react';
 import type Konva from 'konva';
 import { useEffect, useRef, useState } from 'react';
 import { Image as KImage, Layer, Stage, Transformer } from 'react-konva';
@@ -281,7 +281,7 @@ function LayerPanel({ material, layer }: { material: string; layer: DynamicLayer
           </>
         }
       />
-      <Section id="dyn-place" title={t('dynamicInspector.k10')} icon={IconArrowsMove} color="var(--scan)" info={t('dynamicInspector.k9')}>
+      <Section id="dyn-place" title={t('dynamicInspector.k10')} color="var(--scan)" info={t('dynamicInspector.k9')}>
         <UvCanvas material={material} layer={layer} />
         <div style={{ height: 12 }} />
         <Field label={t('dynamicInspector.k11')}>
@@ -306,7 +306,6 @@ function LayerPanel({ material, layer }: { material: string; layer: DynamicLayer
       <Section
         id="dyn-play"
         title={t('dynamicInspector.k17')}
-        icon={IconPlayerPlay}
         color={FEATURE.layer.color}
         info={
           layer.trigger && layer.trigger !== 'always'
@@ -321,7 +320,7 @@ function LayerPanel({ material, layer }: { material: string; layer: DynamicLayer
         <Playback x={layer} fps={layer.kind !== 'image' && layer.kind !== 'text' ? (layer.fps ?? 12) : null} up={up} />
       </Section>
       {layer.kind === 'text' && (
-        <Section id="dyn-text" title={t('dynamicInspector.k4')} icon={IconLetterT} color={FEATURE.layer.color}>
+        <Section id="dyn-text" title={t('dynamicInspector.k4')} color={FEATURE.layer.color}>
           <Textarea
             autosize
             minRows={2}

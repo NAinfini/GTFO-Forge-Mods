@@ -26,7 +26,7 @@ public enum InteractionProgress : byte
 /// (<see cref="UIKit.Objectives"/>); lines are broken again only when it changes. Sizes are 1080p pixels. Make it with
 /// <see cref="UIKitMod.AddObjectives"/>.
 /// </summary>
-public sealed class HudObjectives : HudWidget
+public sealed partial class HudObjectives : HudWidget
 {
     internal override UIKitFont DefaultFont => UIKitFont.Tech;
 
@@ -51,7 +51,9 @@ public sealed class HudObjectives : HudWidget
     private bool _primed;
     private HudAlign _align;
 
-    internal HudObjectives() { }
+    // The game sets a level's objectives once as the level starts, before any panel is drawn: the reading's hooks go on when the
+    // element is made, not on its first draw, or the panel stays empty until the game changes an objective.
+    internal HudObjectives() => PatchGroups.Ensure(PatchGroup.Objectives);
 
     public Color HeaderColour { get; set; } = UIKitColors.Faded(UIKitColors.Cockpit, 0.7f);
     public Color MainTagColour { get; set; } = UIKitColors.Orange;
@@ -104,6 +106,11 @@ public sealed class HudObjectives : HudWidget
     public float Width { get; set; } = 400f;
     /// <summary>The objective breaks into at most this many lines, the last cut with "…"; default 2. Every other line is one line.</summary>
     public int MainLines { get; set; } = 2;
+    /// <summary>False: nothing is cut; the objective, its step, the progression line and the header after the tag wrap over as many
+    /// lines as they need (<see cref="MainLines"/> is not used). Default true.</summary>
+    public bool Cut { get; set; } = true;
+    /// <summary>The room a tag takes after its text before the header follows on its line, in layout pixels (a look's tag chip).</summary>
+    internal float TagSpace { get; set; } = TagGap;
 
     internal override void Build(HudElement hud)
     {
@@ -121,6 +128,7 @@ public sealed class HudObjectives : HudWidget
     internal override void Tick(HudElement hud, float now, float dt)
     {
         if (_canvas == null || !_canvas.Begin()) return;
+        if (Look is { } look) { TickLook(hud, look, now); return; }
         var u = _canvas.Unit;
         var objectives = UIKit.Objectives;
         if (objectives.Version != _version || _px != TextPx || _width != Width || _unit != u) { _unit = u; Lay(objectives, now, u); }
@@ -309,14 +317,14 @@ public sealed class HudObjectives : HudWidget
             var layer = objectives.Layer(i);
             if (!layer.Visible) continue;
             var tag = RichText.StripTags(layer.Tag).Trim();
-            var suffix = header;
+            var suffix = WithoutTagEcho(header, tag);
             header = "";
             if (tag.Length > 0 || suffix.Length > 0) AddTag(tag, (byte)(1 + (int)layer.Tier), suffix, u);
             var main = layer.Main.Length > 0 ? layer.Main : layer.Sub;
-            Add(main, 4, TextPx, Math.Max(1, MainLines), u);
-            if (main != layer.Sub) Add(layer.Sub, 5, SubPx, 1, u);
+            Add(main, 4, TextPx, Cut ? Math.Max(1, MainLines) : int.MaxValue, u);
+            if (main != layer.Sub) Add(layer.Sub, 5, SubPx, Cut ? 1 : int.MaxValue, u);
         }
-        if (header.Length > 0) Add(header, 0, HeaderPx, 1, u);
+        if (header.Length > 0) Add(header, 0, HeaderPx, Cut ? 1 : int.MaxValue, u);
         for (var i = 0; i < objectives.ProgressionCount; i++)
         {
             var progression = objectives.Progression(i);
@@ -324,7 +332,7 @@ public sealed class HudObjectives : HudWidget
             var body = Fresh(progression.Text) ? progression.Text : "";
             var line = head.Length > 0 && body.Length > 0 ? head + " · " + body : head + body;
             if (line.Length == 0) continue;
-            Add(line, 5, SubPx, 1, u);
+            Add(line, 5, SubPx, Cut ? 1 : int.MaxValue, u);
             break;
         }
         // Lines new since the last layout slide in; steps that went away are struck through. The first layout is shown as it is.
@@ -348,19 +356,37 @@ public sealed class HudObjectives : HudWidget
         _primed = true;
     }
 
+    /// <summary>The header without a last " - …" part that only repeats the tag (the game's "… - Main Objective" after the MAIN tag).</summary>
+    private static string WithoutTagEcho(string header, string tag)
+    {
+        if (header.Length == 0 || tag.Length == 0) return header;
+        var plain = RichText.StripTags(header);
+        var cut = plain.LastIndexOf(" - ", StringComparison.Ordinal);
+        if (cut <= 0 || !plain.Substring(cut + 3).TrimStart().StartsWith(tag, StringComparison.OrdinalIgnoreCase)) return header;
+        return plain.Substring(0, cut).TrimEnd();
+    }
+
     private void AddTag(string tag, byte kind, string suffix, float u)
     {
         // The header follows the bold tag on the same line in plain text (the tag already says the tier), cut with "…" to what is
-        // left of the width.
+        // left of the width; uncut (Cut false), the rest of it wraps on header lines under the tag.
+        var more = 0;
         if (suffix.Length > 0)
         {
-            var room = Width - (tag.Length > 0 ? _canvas!.TextWidth(tag, TagPx, true) / u + TagGap : 0f);
-            Wrap(suffix, HeaderPx, Math.Max(0f, room), 1, u);
+            var room = Width - (tag.Length > 0 ? _canvas!.TextWidth(tag, TagPx, true) / u + TagSpace : 0f);
+            Wrap(suffix, HeaderPx, Math.Max(0f, room), Cut ? 1 : int.MaxValue, u);
             suffix = _wrap.Count > 0 ? RichText.Plain(_wrap[0]) : "";
+            more = _wrap.Count;
         }
         _text.Add(RichText.Plain(tag));
         _kind.Add(kind);
         _suffix.Add(suffix);
+        for (var i = 1; i < more; i++)
+        {
+            _text.Add(RichText.Plain(_wrap[i]));
+            _kind.Add(0);
+            _suffix.Add("");
+        }
     }
 
     private void Add(string text, byte kind, float px, int lines, float u)
@@ -434,7 +460,7 @@ public sealed class HudObjectives : HudWidget
 /// inside; and the game's pick-up lines. Content and timing come from the game (<see cref="UIKit.Interaction"/>, <see cref="UIKit.Scan"/>,
 /// <see cref="UIKit.Pickups"/>). Sizes are 1080p pixels. Make it with <see cref="UIKitMod.AddInteraction"/>.
 /// </summary>
-public sealed class HudInteraction : HudWidget
+public sealed partial class HudInteraction : HudWidget
 {
     internal override UIKitFont DefaultFont => UIKitFont.Tech;
 
@@ -487,6 +513,7 @@ public sealed class HudInteraction : HudWidget
     internal override void Tick(HudElement hud, float now, float dt)
     {
         if (_canvas == null || !_canvas.Begin()) return;
+        if (Look is { } look) { TickLook(look); return; }
         var u = _canvas.Unit;
         var game = UIKit.Interaction;
         var highlight = HighlightColour;
@@ -654,7 +681,7 @@ public sealed class HudInteraction : HudWidget
 /// optional chamfered backing with an accent bar at its left; each line slides up into place and fades out when the game's line
 /// ends. Text comes from the game (<see cref="UIKit.Subtitles"/>). Sizes are 1080p pixels. Make it with <see cref="UIKitMod.AddSubtitles"/>.
 /// </summary>
-public sealed class HudSubtitles : HudWidget
+public sealed partial class HudSubtitles : HudWidget
 {
     internal override UIKitFont DefaultFont => UIKitFont.Tech;
 
@@ -691,6 +718,7 @@ public sealed class HudSubtitles : HudWidget
     internal override void Tick(HudElement hud, float now, float dt)
     {
         if (_canvas == null || !_canvas.Begin()) return;
+        if (Look is { } look) { TickLook(hud, look, now); return; }
         var u = _canvas.Unit;
         var game = UIKit.Subtitles;
         if (game.Version != _version || _width != MaxWidth)
@@ -747,7 +775,7 @@ public sealed class HudSubtitles : HudWidget
 /// game's word. Values come from the game (<see cref="UIKit.Teammates"/>). Sizes are 1080p pixels. Make it with
 /// <see cref="UIKitMod.AddTeammates"/>.
 /// </summary>
-public sealed class HudTeammates : HudWidget
+public sealed partial class HudTeammates : HudWidget
 {
     internal override UIKitFont DefaultFont => UIKitFont.Tech;
 
@@ -807,6 +835,7 @@ public sealed class HudTeammates : HudWidget
     internal override void Tick(HudElement hud, float now, float dt)
     {
         if (_canvas == null || !_canvas.Begin()) return;
+        if (Look is { } look) { TickLook(hud, look, now); return; }
         var u = _canvas.Unit;
         var mates = UIKit.Teammates;
         var count = Math.Min(mates.Count, MaxRows);
@@ -1090,6 +1119,24 @@ public sealed partial class UIKitMod
     {
         var id = Full(name, "HUD element");
         return id == null ? null : Hud.Add(id, new HudTeammates(), slot ?? new HudSlot(HudRegion.BottomLeft, 40, 400f, 220f));
+    }
+
+    /// <summary>The local player's own block in <paramref name="look"/> (see <see cref="HudVitals"/>; region <see cref="HudRegion.World"/>).</summary>
+    /// <example><c>ui.AddVitals("Vitals", look);</c></example>
+    public HudVitals? AddVitals(string name, HudLook look)
+    {
+        if (look == null) throw new ArgumentNullException(nameof(look));
+        var id = Full(name, "HUD element");
+        return id == null ? null : Hud.Add(id, new HudVitals(look), new HudSlot(HudRegion.World));
+    }
+
+    /// <summary>The resource packs applied to the local player in <paramref name="look"/> (see <see cref="HudResupply"/>; region <see cref="HudRegion.World"/>).</summary>
+    /// <example><c>ui.AddResupply("Resupply", look);</c></example>
+    public HudResupply? AddResupply(string name, HudLook look)
+    {
+        if (look == null) throw new ArgumentNullException(nameof(look));
+        var id = Full(name, "HUD element");
+        return id == null ? null : Hud.Add(id, new HudResupply(look), new HudSlot(HudRegion.World));
     }
 
     /// <summary>A few short lines of small text (see <see cref="HudLabel"/>). Default slot: top left.</summary>

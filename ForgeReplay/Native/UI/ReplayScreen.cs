@@ -111,8 +111,8 @@ internal static partial class ReplayScreen
         {
             hud.Effects = false;
             _world = new HudCanvas(hud, layer: -3000);
-            _canvas = new HudCanvas(hud, rectOrder: -800, stackPlates: true);
-            _over = new HudCanvas(hud, rectOrder: -800, layer: 3000, stackPlates: true);
+            _canvas = new HudCanvas(hud, rectOrder: -800, effectsOverPlates: true);
+            _over = new HudCanvas(hud, rectOrder: -800, layer: 3000, effectsOverPlates: true);
             _hints = new HintRow(hud);
         });
         if (_hud != null) _hud.Visible = false;

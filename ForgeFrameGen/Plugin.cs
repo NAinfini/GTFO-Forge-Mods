@@ -9,7 +9,7 @@ namespace ForgeFrameGen;
 /// <summary>DLSS and FSR super resolution and DLSS and FSR frame generation for GTFO. The plugin ID, display name, native bridge file name and package
 /// folder are all read from these constants. Every setting is also a row of the game's settings (<see cref="UpscaleMenu"/>).</summary>
 [BepInPlugin(Id, DisplayName, Version)]
-[BepInDependency("NAinfini.ForgeCore", ">=1.0.5")] // package-version: NAinfini-ForgeCore
+[BepInDependency("NAinfini.ForgeCore", ">=1.0.6")] // package-version: NAinfini-ForgeCore
 internal sealed class Plugin : BasePlugin
 {
     internal const string Id = PackageFiles.PluginId, DisplayName = "Forge FrameGen", Version = "1.0.1"; // package-version: NAinfini-ForgeFrameGen

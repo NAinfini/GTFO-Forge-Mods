@@ -1,6 +1,6 @@
 // The skin's colour variants in its overview: pick the one the 3D view shows and colour edits change, add, rename, delete.
 import { ActionIcon, Button, Group, TextInput, Tooltip, UnstyledButton } from '@mantine/core';
-import { IconPlus, IconSwitchHorizontal, IconTrash } from '@tabler/icons-react';
+import { IconPlus, IconTrash } from '@tabler/icons-react';
 import { useStore } from '../store';
 import { activeVariant, addVariant, removeVariant, renameVariant, selectVariant } from '../variants';
 import { Section } from './Features';
@@ -11,7 +11,7 @@ export function Variants() {
   const active = useStore((s) => activeVariant(s.doc));
   const list = (variants ?? []).filter((v) => !!v);
   return (
-    <Section id="variants" title={t('variants.title')} icon={IconSwitchHorizontal} color="var(--paint)" info={t('variants.info')}>
+    <Section id="variants" title={t('variants.title')} color="var(--paint)" info={t('variants.info')}>
       <div className="variant-list">
         <UnstyledButton className="variant" aria-selected={!active} onClick={() => selectVariant(null)}>
           {t('variants.own')}

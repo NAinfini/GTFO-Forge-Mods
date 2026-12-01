@@ -52,11 +52,25 @@ async function helpers() {
       el.click();
       await D.settle(ms);
     },
-    tab: (key) => D.click(document.querySelector(`.rail-tab[aria-label="${CSS.escape(t(`tabs.${key}`))}"]`)),
+    /** A material's page (texture, livery, layers); an attachment is one page, so there is nothing to click. */
+    tab: async (key) => {
+      const el = document.querySelector(`.insp-tab[data-tour="tab-${key}"]`);
+      if (el) await D.click(el);
+    },
+    /** Selects a part on its material, which opens the material's pages. */
+    material: (part, material) => D.ai('select', { kind: 'part', id: part, material }),
+    /** One of the whole gun's pages in the left tree (look, sight, sounds). */
+    whole: (page) => D.click(document.querySelector(`[data-tour=whole-${page}]`)),
+    /** The work library, opened on the left as the work name on the top bar opens it. */
+    works: async () => {
+      await D.ai('panels', { left: 'works' });
+      await D.settle(500);
+      return document.querySelector('.library');
+    },
     /** The inspector section titled `title` (a label of the locale). */
     section: (title) => [...document.querySelectorAll('section.section')].find((s) => D.visible(s) && s.querySelector('h3')?.textContent.trim().startsWith(title)) ?? null,
-    left: () => document.querySelectorAll('.inspector-pane')[0],
-    right: () => [...document.querySelectorAll('.inspector-pane')].pop(),
+    left: () => document.querySelector('.left-body'),
+    right: () => document.querySelector('.inspector'),
     stage: () => document.querySelector('main.stage'),
     menu: () => [...document.querySelectorAll('.mantine-Menu-dropdown')].filter(D.visible).pop() ?? null,
     popover: () => [...document.querySelectorAll('.mantine-Popover-dropdown')].filter(D.visible).pop() ?? null,
@@ -96,6 +110,17 @@ async function helpers() {
       document.body.append(layer);
     },
     unmark: () => document.getElementById('docs-marks')?.remove(),
+    /** One callout round several elements (mark takes anything with a bounding box). */
+    span: (...els) => ({
+      getBoundingClientRect() {
+        const rs = els.map((e) => e.getBoundingClientRect());
+        const x = Math.min(...rs.map((r) => r.x)),
+          y = Math.min(...rs.map((r) => r.y)),
+          right = Math.max(...rs.map((r) => r.right)),
+          bottom = Math.max(...rs.map((r) => r.bottom));
+        return { x, y, left: x, top: y, right, bottom, width: right - x, height: bottom - y };
+      },
+    }),
     escape: async () => {
       document.activeElement?.blur?.();
       for (let i = 0; i < 2; i++) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -296,42 +321,123 @@ const RENDERS = {
 // Each returns the box to keep (CSS pixels); the page is 1280 x 800.
 
 const SHOTS = {
-  'editor-map': async (D) => {
-    await D.ai('select', { kind: 'part', id: 'front' });
+  'editor-map': async (D, { m }) => {
+    await D.material('front', m.F);
     await D.ai('camera', { yaw: -120, pitch: 14, distance: 1.25, target: [0, 0, -0.15] });
     await D.tab('livery');
     D.mark([
       { el: D.left(), n: 1 },
       { el: D.stage().querySelector('.stage-title'), n: 2 },
-      { el: D.find(D.t('stage.simulate', { v0: D.t('trigger.kill') }))?.parentElement ?? D.find(D.t('trigger.kill'))?.parentElement, n: 3 },
+      { el: D.stage().querySelector('.vdock.b .pill'), n: 3 },
       { el: D.right(), n: 4 },
-      { el: [...document.querySelectorAll('.rail-tab')].pop()?.parentElement, n: 5, side: 'right' },
+      { el: document.querySelector('[data-tour=undo-redo]'), n: 5 },
       { el: document.querySelector('[data-tour=export]'), n: 6 },
+      { el: document.querySelector('.abar'), n: 7 },
+      { el: document.querySelector('[data-tour=log]'), n: 8 },
+      { el: document.querySelector('[data-tour=help]'), n: 9, side: 'right' },
     ]);
     return { x: 0, y: 0, w: 1280, h: 800, max: 1200 };
   },
   gallery: async (D) => {
-    await D.click(D.find(D.t('works.tab')), 500);
-    const open = D.find(D.t('works.new'));
+    const open = D.find(D.t('works.new'), 'button', await D.works());
     await D.click(open, 700);
     // The cards' thumbnails are drawn one by one on first use: wait until none says Drawing (up to 2 minutes).
     for (let i = 0; i < 120 && D.modal()?.textContent.includes(D.t('gallery.drawing')); i++) await D.sleep(1000);
     document.activeElement?.blur?.();
+    const picker = D.modal();
+    D.mark([
+      { el: picker.querySelector('.search .mantine-TextInput-root'), n: 1 },
+      { el: picker.querySelector('.search .mantine-Group-root'), n: 2 },
+      { el: picker.querySelector('.weapon'), n: 3 },
+    ]);
     await D.settle(300);
-    return { ...D.top(D.modal(), 600), max: 1000 };
+    return { ...D.top(picker, 600), max: 1000 };
+  },
+  // The left icon bar's 作品库 and the top of the library: the way in to the works, the two categories and 新建.
+  'library-new': async (D) => {
+    const lib = await D.works();
+    const work = document.querySelector('[data-tour=bar-works]');
+    D.mark([
+      { el: work, n: 1 },
+      { el: document.querySelector('[data-tour=mode]'), n: 2 },
+      { el: document.querySelector('[data-tour=new] button'), n: 3 },
+      { el: document.querySelector('[data-tour=new-more]'), n: 4 },
+    ]);
+    return { ...D.union([D.rect(work), D.top(lib, 230)], 16), max: 1000 };
+  },
+  // The title bar's controls, and where the open work's name now is (the top of the work library).
+  topbar: async (D) => {
+    D.mark([
+      { el: document.querySelector('[data-tour=undo-redo]'), n: 1 },
+      { el: document.querySelector('[data-tour=apply]'), n: 2 },
+      { el: document.querySelector('[data-tour=export]'), n: 3 },
+      { el: document.querySelector('[data-tour=help]'), n: 4 },
+      { el: document.querySelector('[data-tour=settings]'), n: 5, side: 'right' },
+    ]);
+    return { x: 0, y: 0, w: 1280, h: 52, max: 1200 };
+  },
+  'work-name': async (D) => {
+    const lib = await D.works();
+    D.mark([{ el: document.querySelector('[data-tour=current-work]'), n: 1 }]);
+    return D.top(lib, 120);
   },
   'skins-panel': async (D) => {
-    await D.click(D.find(D.t('works.tab')), 500);
-    return D.top(D.left(), 430);
+    const lib = await D.works();
+    const card = lib.querySelector('.work[aria-current=true]') ?? lib.querySelector('.work');
+    // ⋯ shows on hover only; the picture shows it.
+    card.querySelector('.more').style.opacity = '1';
+    D.mark([
+      { el: lib.querySelector('[data-tour=profile]'), n: 1 },
+      { el: card.querySelector('.tag'), n: 2 },
+      { el: card.querySelector('.more'), n: 3 },
+      { el: card.querySelector('.foot button'), n: 4 },
+    ]);
+    return D.top(lib, 430);
   },
-  'textures-tab': async (D) => {
-    await D.click(D.find(D.t('works.tabParts')), 300);
+  // Steps 2 to 8 of the worked example: where the buttons the steps name are.
+  'example-tree': async (D, { m, CAM }) => {
+    await D.material('front', m.F);
+    await D.ai('camera', CAM.side);
+    await D.tab('livery');
+    const grid = document.querySelector('.kind-grid');
+    D.mark([
+      { el: D.left().querySelector('[role=option][aria-selected=true]'), n: 1 },
+      { el: document.querySelector('.insp-tab[data-tour="tab-livery"]'), n: 2 },
+      { el: D.find(D.t('livery.fill'), 'button,[role=button]', grid) ?? grid.firstElementChild, n: 3 },
+      { el: D.section(D.t('livery.finish'))?.querySelector('.finishes'), n: 4 },
+    ]);
+    return { x: 0, y: 0, w: 1280, h: 800, max: 1200 };
+  },
+  'example-attach': async (D) => {
     await D.ai('select', { kind: 'part', id: 'receiver' });
+    const sec = D.section(D.t('skinInspector.partAttachments'));
+    const add = D.find(D.t('leftRail.k16'), 'button', sec);
+    await D.click(add, 500);
+    const menu = D.menu();
+    D.mark([
+      { el: add, n: 1 },
+      { el: D.find(D.t('leftRail.k18'), '[role=menuitem]', menu), n: 2 },
+    ]);
+    return D.union([D.rect(sec), D.rect(menu)], 16);
+  },
+  'example-apply': async (D) => {
+    const exp = D.find(D.t('topBar.export'));
+    const menu = await D.dropdown(D.t('topBar.export'));
+    const apply = document.querySelector('[data-tour=apply]');
+    D.mark([
+      { el: exp, n: 1 },
+      { el: D.find(D.t('check.open'), '[role=menuitem]', menu), n: 2 },
+      { el: apply, n: 3 },
+    ]);
+    return D.union([D.rect(apply), D.rect(exp), D.rect(menu)], 16);
+  },
+  'textures-tab': async (D, { m }) => {
+    await D.material('receiver', m.R);
     await D.tab('texture');
     return D.top(D.right(), 560);
   },
-  'livery-tab': async (D) => {
-    await D.ai('select', { kind: 'part', id: 'front' });
+  'livery-tab': async (D, { m }) => {
+    await D.material('front', m.F);
     await D.tab('livery');
     const grid = document.querySelector('.kind-grid');
     const list = grid?.parentElement?.querySelector('.list');
@@ -381,7 +487,7 @@ const SHOTS = {
   'copy-to-parts': async (D, { m }) => {
     const l = await D.layer(m.F, (l) => l.trim?.style === 'panels');
     await D.ai('select', { kind: 'livery', material: m.F, id: l.id });
-    document.querySelector('.inspector-pane')?.scrollTo?.(0, 0);
+    D.right()?.scrollTo?.(0, 0);
     await D.click(D.find(D.t('livery.copyTo')), 500);
     const pop = [...document.querySelectorAll('.mantine-Popover-dropdown')].filter(D.visible).pop();
     return D.union([D.rect(document.querySelector('.insp-head')), D.rect(pop)]);
@@ -440,14 +546,12 @@ const SHOTS = {
   },
   'attach-tab': async (D) => {
     await D.ai('select', { kind: 'part', id: 'receiver' });
-    await D.tab('attach');
-    return D.top(D.right(), 520);
+    return D.union([D.rect(document.querySelector('.insp-head')), D.rect(D.section(D.t('skinInspector.partAttachments')))], 4);
   },
   'hologram-look': async (D) => {
     const a = (await D.doc()).attachments.find((x) => x.hologram && !x.charm);
     await D.ai('select', { kind: 'attachment', id: a.id });
     await D.ai('camera', { yaw: -140, pitch: 10, distance: 0.42, target: [0, 0.07, -0.02] });
-    await D.tab('look');
     const shape = D.section(D.t('shapes.reticle'));
     const holo = D.section(D.t('hologram.title'));
     D.mark([
@@ -459,26 +563,29 @@ const SHOTS = {
   'charm-place': async (D) => {
     const a = (await D.doc()).attachments.find((x) => x.charm);
     await D.ai('select', { kind: 'attachment', id: a.id });
-    await D.tab('place');
-    return D.union([D.rect(document.querySelector('.insp-head')), D.rect(D.section(D.t('charm.title')))], 4);
+    const sec = D.section(D.t('charm.title'));
+    sec.scrollIntoView({ block: 'start' });
+    await D.settle();
+    return D.rect(sec, 4);
   },
   'screen-tab': async (D) => {
     const a = (await D.doc()).attachments.find((x) => x.screen);
     await D.ai('select', { kind: 'attachment', id: a.id });
-    await D.tab('screen');
-    return D.union([D.rect(document.querySelector('.insp-head')), D.rect(D.section(D.t('attachInspector.k19')))], 4);
+    const sec = D.section(D.t('attachInspector.k19'));
+    sec.scrollIntoView({ block: 'start' });
+    await D.settle();
+    return D.rect(sec, 4);
   },
   'screen-look': async (D) => {
     const a = (await D.doc()).attachments.find((x) => x.screen);
     await D.ai('select', { kind: 'attachment', id: a.id });
-    await D.tab('look');
     const sec = D.section(D.t('attachInspector.k34'));
     sec.scrollIntoView({ block: 'start' });
     await D.settle();
     return D.rect(sec, 4);
   },
   overview: async (D) => {
-    await D.ai('select', { clear: true });
+    await D.whole('look');
     const sections = [D.section(D.t('variants.title')), D.section(D.t('palette.title')), D.section(D.t('playerColors.title'))].filter(Boolean);
     sections[0].scrollIntoView({ block: 'start' });
     await D.settle();
@@ -507,18 +614,59 @@ const CHARACTER_SHOTS = {
   'character-map': async (D) => {
     await D.character('bones');
     D.mark([
-      { el: document.querySelector('.rail'), n: 1 },
-      { el: document.querySelector('.overlay.motions'), n: 2 },
-      { el: D.right(), n: 3 },
+      { el: document.querySelector('.abar'), n: 1 },
+      { el: D.left(), n: 2 },
+      { el: document.querySelector('.motions'), n: 3 },
+      { el: D.right(), n: 4 },
     ]);
     return { x: 0, y: 0, w: 1280, h: 800, max: 1200 };
   },
-  'character-import': async (D) => (await D.character('model'), D.top(D.right(), 420)),
-  'character-bones': async (D) => (await D.character('bones'), D.top(D.right(), 760)),
+  'character-import': async (D) => {
+    await D.character('model');
+    const right = D.right();
+    D.mark([
+      { el: right.querySelector(`input[aria-label="${D.t('character.skinName')}"]`), n: 1 },
+      { el: right.querySelector(`input[aria-label="${D.t('character.height')}"]`), n: 2 },
+      { el: D.find(D.t('character.replace'), 'button', right), n: 3 },
+    ]);
+    return D.top(right, 420);
+  },
+  'character-bones': async (D) => {
+    await D.character('bones');
+    const { useCharacter } = await import('/src/renderer/character/state.ts');
+    useCharacter.setState({ joint: 'leftHand' });
+    await D.settle(500);
+    const right = D.right();
+    D.mark([
+      { el: D.find(D.t('character.rematch'), 'button', right), n: 1 },
+      { el: right.querySelector('.char-figure'), n: 2 },
+      { el: D.span(...right.querySelectorAll('.char-fingers')), n: 3 },
+      { el: right.querySelector(`input[aria-label="${D.t('character.boneFor')}"]`), n: 4 },
+    ]);
+    return D.top(right, 760);
+  },
   'character-motion': async (D) => {
     await D.character('bones');
-    await D.click(D.find(D.t('character.motion.walk'), 'button', document.querySelector('.overlay.motions')), 1200);
-    return D.rect(document.querySelector('.overlay.motions'), 8);
+    // The left side closed: the view is then wide enough for the three swings to show as buttons, not in the 试一下 menu.
+    await D.ai('panels', { left: null });
+    // The move is picked from the bar's list; picking it sets the clip as this does.
+    await D.ai('characterPreview', { clip: 'walk', playing: true });
+    await D.settle(1200);
+    const bar = document.querySelector('.motions');
+    const pills = [...bar.querySelectorAll(':scope > .pill')];
+    const own = [...pills.at(-1).querySelectorAll(':scope > button')];
+    D.mark([
+      { el: bar.querySelector('.mantine-Select-root'), n: 1 },
+      { el: D.find(D.t('character.motionPause'), 'button', bar), n: 2 },
+      { el: D.find(D.t('character.motionLoop'), 'button', bar), n: 3 },
+      { el: bar.querySelector('.mantine-SegmentedControl-root'), n: 4 },
+      { el: D.span(...own.slice(0, -1)), n: 5 },
+      { el: own.at(-1), n: 6, side: 'right' },
+    ]);
+    return D.union(
+      pills.map((p) => D.rect(p)),
+      18,
+    );
   },
   'character-springs': async (D) => (await D.character('springs'), D.top(D.right(), 760)),
   // The steps are model, bones, arms, springs, materials and check (character/state.ts STEPS); export is the top bar's
@@ -526,7 +674,15 @@ const CHARACTER_SHOTS = {
   'character-export': async (D) => {
     await D.character('check');
     await D.click(D.find(D.t('actions.exportMod'), '[role=menuitem]', await D.dropdown(D.t('topBar.export'))), 900);
-    return { ...D.rect(D.modal(), 8), max: 1000 };
+    const modal = D.modal();
+    const rows = [...modal.querySelectorAll('.mantine-Modal-body > .mantine-Stack-root > .mantine-Group-root')];
+    D.mark([
+      { el: D.span(rows[0], rows.at(-1)), n: 1 },
+      { el: D.span(modal.querySelector('.mantine-TextInput-root'), D.find(D.t('exportMod.pickIcon'), 'button', modal)), n: 2 },
+      { el: D.find(D.t('character.exportMod'), 'button', modal), n: 3 },
+      { el: D.find(D.t('character.exportPack'), 'button', modal), n: 4 },
+    ]);
+    return { ...D.rect(modal, 14), max: 1000 };
   },
 };
 
@@ -574,9 +730,12 @@ async function tidy(D) {
     done(null);
   }
   const { useCharacter } = await import('/src/renderer/character/state.ts');
-  useCharacter.setState({ mode: 'weapon', clip: null, playing: false });
+  useCharacter.setState({ mode: 'weapon', clip: null, playing: false, joint: null });
+  document.querySelectorAll('.work .more').forEach((b) => (b.style.opacity = ''));
   if ([...document.querySelectorAll('.gallery')].some(D.visible)) await D.click(document.querySelector('.stage-title'));
   await D.escape();
+  // Every picture starts from the usual sides: the parts tree on the left, the properties on the right, the log shut.
+  await D.ai('panels', { left: 'parts', right: 'props', log: false });
   // Menus and popovers close on a press outside them.
   if (D.menu() ?? D.popover()) {
     for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) document.body.dispatchEvent(new MouseEvent(type, { bubbles: true }));

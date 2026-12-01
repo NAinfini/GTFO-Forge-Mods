@@ -147,7 +147,7 @@ public sealed class ImportedModel
 
 /// <summary>
 /// Imported models (a player's uploaded <c>.glb</c> or a geomorph's own model, converted to the Forge model package) built from the
-/// bytes a caller read and checked: the mesh as a Unity mesh with a submesh per material, the PNGs as textures with mip chains, one
+/// bytes a caller read and checked: the mesh as a Unity mesh with a submesh per material, the textures with mip chains (a PNG decoded, a DDS uploaded as it is), one
 /// lit material (<see cref="LitMaterial"/>) per material record. One cache is one level's models: the same descriptor (<see cref="ImportedModelDescriptor.Key"/>,
 /// so two models sharing a mesh with other materials stay apart) is built once, a bad one is refused the same way every time, and <see cref="Dispose"/> destroys every instance, mesh, material and texture it made.
 /// The library reads no file and computes no hash: the caller (ForgeEngine) found the bytes, matched them to the descriptor's hashes and
@@ -159,6 +159,7 @@ public sealed class ImportedModels : IDisposable
     private readonly Dictionary<string, ImportedModelFailure> _failures = new(StringComparer.Ordinal);
     private readonly ImageTextures _images;
     private readonly bool _keep;
+    private static readonly int OutlineNormalsFlag = Shader.PropertyToID("_OutlineNormals");
 
     /// <param name="budgetBytes">The most <see cref="ImportedModelDescriptor.EstimatedBytes"/> the cache may hold at once; 0 for no limit. A model
     /// that would pass it is refused with <see cref="ImportedModelCodes.OverBudget"/> and nothing is built.</param>
@@ -187,7 +188,7 @@ public sealed class ImportedModels : IDisposable
     // frame budget and after the pictures queued before it; Create then makes only the materials.
     private sealed class Staged
     {
-        internal System.Threading.Tasks.Task<(ImportedMesh? Data, ImportedModelFailure Failure, BoneWeight[]? Weights)> Read = null!;
+        internal System.Threading.Tasks.Task<(ImportedMesh? Data, ImportedModelFailure Failure, BoneWeight[]? Weights, float[]? Outline)> Read = null!;
         internal Mesh? Still;
         internal Matrix4x4[]? Rest;
         internal ImportedModelPart[] Facing = Array.Empty<ImportedModelPart>();
@@ -243,9 +244,11 @@ public sealed class ImportedModels : IDisposable
             _staged[d.Key] = s = new Staged();
             s.Read = System.Threading.Tasks.Task.Run(() =>
             {
-                // Managed only: the one file check (ImportedModelDescriptor.CheckFiles) and the weights' layout, no Unity call.
+                // Managed only: the one file check (ImportedModelDescriptor.CheckFiles), the weights' layout and a skinned model's welded
+                // outline normals, no Unity call.
                 var data = d.ReadFiles(mesh, textures, out var failure);
-                return (data, failure, data?.BoneIndices != null ? Weights(data) : null);
+                if (data?.BoneIndices == null) return (data, failure, (BoneWeight[]?)null, (float[]?)null);
+                return (data, failure, Weights(data), OutlineNormals.Smooth(data.Positions, data.Normals));
             });
         }
         if (!s.Read.IsCompleted) return false;
@@ -254,11 +257,11 @@ public sealed class ImportedModels : IDisposable
         {
             // Each step is one Unity mesh. The still part draws the vertices before the facing parts; each facing part is its own mesh over its
             // own vertex run, so it can turn. Collision meshes stay readable: the physics engine cooks a MeshCollider from the CPU copy.
-            var weights = s.Read.Result.Weights;
+            var (weights, outline) = (s.Read.Result.Weights, s.Read.Result.Outline);
             s.Facing = new ImportedModelPart[d.Facing.Count];
             s.Collision = new Mesh[data.Collision.Length];
             s.Waiting = 1 + s.Facing.Length + s.Collision.Length;
-            Step(s, () => s.Still = Kept(s, StillMesh(d, data, weights, out s.Rest)));
+            Step(s, () => s.Still = Kept(s, StillMesh(d, data, weights, outline, out s.Rest)));
             for (var f = 0; f < s.Facing.Length; f++)
             {
                 var index = f;
@@ -343,7 +346,8 @@ public sealed class ImportedModels : IDisposable
             if (staged != null) model = Build(descriptor, data, textures, owned, staged.Still!, staged.Rest, staged.Facing, staged.Collision, out failure);
             else
             {
-                var still = StillMesh(descriptor, data, data.BoneIndices != null ? Weights(data) : null, out var rest);
+                var skinned = data.BoneIndices != null;
+                var still = StillMesh(descriptor, data, skinned ? Weights(data) : null, skinned ? OutlineNormals.Smooth(data.Positions, data.Normals) : null, out var rest);
                 owned.Add(still);
                 var facing = new ImportedModelPart[descriptor.Facing.Count];
                 for (var f = 0; f < facing.Length; f++) owned.Add((facing[f] = FacingPart(descriptor, data, f)).Mesh);
@@ -370,10 +374,23 @@ public sealed class ImportedModels : IDisposable
     }
 
     // The still part's mesh, a skinned one with its bones (the rest poses out in `rest`; null for a still model). The mesh file carries no
-    // tangents: MeshArrays computes them, also for a model without a normal map.
-    private static Mesh StillMesh(ImportedModelDescriptor d, ImportedMesh data, BoneWeight[]? weights, out Matrix4x4[]? rest)
+    // tangents: MeshArrays computes them, also for a model without a normal map. A skinned model's welded outline normals (`outline`, made on
+    // the worker) go into the second UV set in the tangent frame those tangents give (OutlineNormals.Encode); its materials say so.
+    private static Mesh StillMesh(ImportedModelDescriptor d, ImportedMesh data, BoneWeight[]? weights, float[]? outline, out Matrix4x4[]? rest)
     {
         var mesh = Part("Forge imported " + d.MeshSha256[..8], data, 0, d.StillVertices, d.Submeshes);
+        if (outline != null)
+        {
+            var count = d.StillVertices;
+            var read = mesh.tangents;
+            var tangents = new float[count * 4];
+            for (var v = 0; v < count; v++) { var t = read[v]; tangents[v * 4] = t.x; tangents[v * 4 + 1] = t.y; tangents[v * 4 + 2] = t.z; tangents[v * 4 + 3] = t.w; }
+            var normals = data.Normals.Length == count * 3 ? data.Normals : data.Normals[..(count * 3)];
+            var codes = OutlineNormals.Encode(normals, tangents, outline.Length == count * 3 ? outline : outline[..(count * 3)]);
+            var uv2 = new Vector2[count];
+            for (var v = 0; v < count; v++) uv2[v] = new Vector2 { x = codes[v * 2], y = codes[v * 2 + 1] };
+            mesh.uv2 = new Il2CppStructArray<Vector2>(uv2);
+        }
         rest = null;
         if (d.Bones != null)
         {
@@ -468,6 +485,8 @@ public sealed class ImportedModels : IDisposable
                 return null;
             }
             owned.Add(material);
+            // A skinned model's mesh carries the welded outline normals (StillMesh); the toon copies take this flag over (Toon.From).
+            if (rest != null) material.SetFloat(OutlineNormalsFlag, 1f);
             if (spec.NormalTexture >= 0)
             {
                 var normal = Decode(spec, spec.NormalTexture, true, out failure, normal: true);

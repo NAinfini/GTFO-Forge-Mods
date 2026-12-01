@@ -39,7 +39,7 @@ public sealed class HudCanvas
 
     private struct Last
     {
-        internal float A, B, C, D, E, F, R, G, Bl, Al;
+        internal float A, B, C, D, E, F, R, G, Bl, Al, T;
         internal string? Text;
         internal Sprite? Sprite;
         internal byte Align, Face;
@@ -47,9 +47,10 @@ public sealed class HudCanvas
         internal int Typed;
     }
 
-    private enum Fit : byte { Plain, Cut, Lean }
+    private enum Fit : byte { Plain, Cut, Lean, Tile }
 
-    private const byte GameRegular = 1, GameBold = 2, KitRegular = 3, KitBold = 4, Soft = 8;
+    // A face byte: 1 + 2 × font + bold (fonts are UIKitFont, 0 the game's), with Soft (the glow's blurred twin) and Outlined flags.
+    private const byte Soft = 0x40, Outlined = 0x80, Wide = 0x20;
     private static readonly Color FringeRed = new(1f, 0.25f, 0.25f, 1f), FringeBlue = new(0.3f, 0.55f, 1f, 1f);
 
     private UIKitFont? _font;
@@ -76,8 +77,10 @@ public sealed class HudCanvas
     /// <param name="cellOrder">Sorting order of every cell.</param>
     /// <param name="spriteOrder">Sorting order of the first sprite or icon; each later one is one higher.</param>
     /// <param name="layer">Added to every sorting order: a canvas with a higher layer draws wholly over one with a lower layer, plates over texts included (on one canvas every plate is behind every text, whatever the order of the calls). Two thousand apart keeps a full canvas' pieces apart.</param>
-    /// <param name="stackPlates">Each later plate draws over the earlier ones (a button on a panel), from far enough below the rectangles to leave them room for 400 plates; otherwise all plates share one order and overlapping ones have no set order.</param>
-    public HudCanvas(HudElement hud, int rectOrder = -100, int lineOrder = -50, int cellOrder = -5, int spriteOrder = -20, int layer = 0, bool stackPlates = false)
+    /// <param name="effectsOverPlates">The glow and fringe copies draw over the plates instead of under them. Plates always stack: each
+    /// later plate draws over the earlier ones (a chip or button on a panel), from far enough below the rectangles to leave them room for
+    /// 400 plates.</param>
+    public HudCanvas(HudElement hud, int rectOrder = -100, int lineOrder = -50, int cellOrder = -5, int spriteOrder = -20, int layer = 0, bool effectsOverPlates = false)
     {
         _hud = hud ?? throw new ArgumentNullException(nameof(hud));
         _texts = new(layer, 0);
@@ -87,10 +90,10 @@ public sealed class HudCanvas
         _lines = new(layer + lineOrder, 0);
         _cells = new(layer + cellOrder, 0);
         _sprites = new(layer + spriteOrder, 1);
-        _plates = stackPlates ? new(layer + rectOrder - 400, 1) : new(layer + rectOrder - 30, 0);
+        _plates = new(layer + rectOrder - 400, 1);
         _forms = new(layer + lineOrder - 10, 0);
-        _glows = new(layer + rectOrder - 50, 0);
-        _fringes = new(layer + rectOrder - 45, 0);
+        _glows = new(layer + rectOrder - (effectsOverPlates ? 50 : 450), 0);
+        _fringes = new(layer + rectOrder - (effectsOverPlates ? 45 : 445), 0);
         _spritePools = new[] { _rects, _lines, _cells, _sprites, _plates, _forms, _glows, _fringes };
         _textPools = new[] { _texts, _textGlows, _textFringes };
     }
@@ -103,6 +106,35 @@ public sealed class HudCanvas
         get => _font ?? _hud.Font;
         set => _font = value;
     }
+
+    /// <summary>Multiplies the opacity of every piece drawn from now on (1, the default, leaves colours as given): a whole element or row
+    /// fading in or out without each caller fading its colours.</summary>
+    public float Alpha { get; set; } = 1f;
+
+    /// <summary>A thin dark outline round every text drawn from now on: its width as a share of the glyph's distance field (0, the
+    /// default, draws none; about 0.2 reads as a hairline) and its colour. Each width and colour is one material per face, made once.</summary>
+    public float Outline { get; set; }
+
+    public Color OutlineColour { get; set; } = new(0f, 0f, 0f, 0.6f);
+
+    /// <summary>Extra space after every character of the texts drawn and measured from now on, in ems (0, the default, adds none; 0.12
+    /// is CSS's <c>letter-spacing: .12em</c>).</summary>
+    public float Tracking { get; set; }
+
+    /// <summary>Texts use the kit's faces with the wider SDF margin, which leaves room for a visible outline (the looks).</summary>
+    internal bool WideFaces { get; set; }
+
+    /// <summary>Set: every face is sized so its capitals stand as tall as this face's at the same px (a serif and a condensed face side by
+    /// side read as one size), and the outline keeps one thickness on screen at every size (the looks). Null (default): px as given.</summary>
+    internal UIKitFont? CapFace { get; set; }
+
+    /// <summary>Outlined texts carry a soft dark shadow under the outline (darker and softer than the plain underlay), so they keep a rim
+    /// on a bright scene with no plate behind them (the looks without plates).</summary>
+    internal bool Shadowed { get; set; }
+
+    /// <summary>The px the outline width is given for (<see cref="Outline"/>); text at other sizes gets a width scaled by px to keep the rim
+    /// as thick on screen.</summary>
+    private const float OutlinePx = 16f;
 
     /// <summary>Element units per 1080p pixel: multiply a size taken from a 1080p layout by it.</summary>
     public float Unit => _hud.HalfHeight > 0f ? _hud.HalfHeight / 540f : 1f;
@@ -224,6 +256,16 @@ public sealed class HudCanvas
         Effects(UIKitSprites.ChamferLine, Fit.Cut, x, y, width, height, 0f, cut, colour, UIKitSprites.SoftRing);
     }
 
+    /// <summary>A one-unit repeating sprite (<see cref="UIKitSprites.Hatch"/>) tiled over a <paramref name="width"/> × <paramref name="height"/>
+    /// box centred on (<paramref name="x"/>, <paramref name="y"/>), one tile <paramref name="tile"/> across: one piece however long.</summary>
+    internal void Tiled(Sprite sprite, float x, float y, float width, float height, float tile, Color colour)
+    {
+        if (width <= 0f || height <= 0f || tile <= 0f) return;
+        var k = TiltAt(x);
+        y *= k; height *= k;
+        Put(_lines, sprite, Fit.Tile, x, y, width, height, 0f, tile, colour);
+    }
+
     /// <summary>A parallelogram centred on (<paramref name="x"/>, <paramref name="y"/>): its top edge is shifted
     /// <paramref name="lean"/> to the right of its bottom edge (negative leans left; 0 draws a rectangle). The bounding box is
     /// <paramref name="width"/> wide.</summary>
@@ -278,14 +320,15 @@ public sealed class HudCanvas
     public float TextWidth(string text, float px, bool bold = false)
     {
         if (!Sync() || string.IsNullOrEmpty(text)) return 0f;
-        var size = _hud.Px(px);
         var face = Face(bold);
+        var size = _hud.Px(px) * CapScale(face);
         // Elements measure the same few strings every frame; measuring re-lays the text out, so each width is kept.
-        var key = (text, size, face);
+        var key = (text, size, face, Tracking);
         if (_widths.TryGetValue(key, out var known)) return known;
         var label = Take(_texts);
         if (Math.Abs(label.fontSize - size) > 0.001f) label.fontSize = size;
-        Apply(label, face);
+        label.characterSpacing = Tracking * 100f;
+        Apply(label, face, 0f, default);
         // The piece's size and face were changed for the measurement: its next text is applied in full.
         _texts.Last[_texts.Used] = default;
         if (_widths.Count >= MaxWidths) _widths.Clear();
@@ -293,14 +336,14 @@ public sealed class HudCanvas
     }
 
     public const int MaxWidths = 1024;
-    private readonly Dictionary<(string Text, float Size, byte Face), float> _widths = new();
+    private readonly Dictionary<(string Text, float Size, byte Face, float Tracking), float> _widths = new();
 
     /// <summary><paramref name="text"/> as it fits <paramref name="width"/> at <paramref name="px"/>: whole when it does, else cut with an
     /// ellipsis, empty when not even that fits. Each answer is kept, so calling it every frame costs a lookup.</summary>
     public string FitText(string text, float px, bool bold, float width)
     {
         if (string.IsNullOrEmpty(text) || TextWidth(text, px, bold) <= width) return text;
-        var key = (text, px, bold, width);
+        var key = (text, px, bold, width, Tracking);
         if (_cut.TryGetValue(key, out var known)) return known;
         var n = text.Length - 1;
         while (n > 0 && TextWidth(text.Substring(0, n) + "…", px, bold) > width) n--;
@@ -308,7 +351,7 @@ public sealed class HudCanvas
         return _cut[key] = n == 0 && TextWidth("…", px, bold) > width ? "" : text.Substring(0, n) + "…";
     }
 
-    private readonly Dictionary<(string Text, float Px, bool Bold, float Width), string> _cut = new();
+    private readonly Dictionary<(string Text, float Px, bool Bold, float Width, float Tracking), string> _cut = new();
 
     /// <summary>The lines of <paramref name="text"/> no wider than <paramref name="width"/> at <paramref name="px"/> (<see cref="TextWrap"/>), written into <paramref name="into"/> (cleared first).</summary>
     public void Wrap(string text, float px, bool bold, float width, List<string> into) => TextWrap.Lines(text, s => TextWidth(s, px, bold), width, int.MaxValue, into);
@@ -568,6 +611,7 @@ public sealed class HudCanvas
     /// of <paramref name="cut"/>.</summary>
     private void Put(Pool<SpriteRenderer> pool, Sprite sprite, Fit fit, float x, float y, float w, float h, float degrees, float cut, Color colour)
     {
+        if (Alpha < 1f) colour.a *= Math.Max(0f, Alpha);
         if (_revealing)
         {
             var half = Math.Abs(w) / 2f;
@@ -598,6 +642,11 @@ public sealed class HudCanvas
                 t.localScale = new Vector3(cut, 1f, 1f);
                 piece.size = new Vector2(w / Math.Abs(cut), h);
                 break;
+            case Fit.Tile:
+                if (piece.drawMode != SpriteDrawMode.Tiled) piece.drawMode = SpriteDrawMode.Tiled;
+                t.localScale = new Vector3(cut, cut, 1f);
+                piece.size = new Vector2(w / cut, h / cut);
+                break;
             default:
                 if (piece.drawMode != SpriteDrawMode.Simple) piece.drawMode = SpriteDrawMode.Simple;
                 t.localScale = new Vector3(w, h, 1f);
@@ -608,6 +657,12 @@ public sealed class HudCanvas
 
     private float PutText(Pool<TextMeshPro> pool, string text, float x, float y, float px, Color colour, HudAlign align, byte face, float knownWidth)
     {
+        if (Outline > 0f && (face & Soft) == 0 && ReferenceEquals(pool, _texts)) face |= Outlined;
+        var outlined = (face & Outlined) != 0;
+        if (Alpha < 1f) colour.a *= Math.Max(0f, Alpha);
+        var shadow = Shadowed && outlined;
+        var lineKey = outlined ? OutlineKey + (shadow ? 100000f : 0f) : 0f;
+        var lineWidth = outlined ? LineWidth(px) : 0f;
         var label = Take(pool);
         var index = pool.Used++;
         var go = label.gameObject;
@@ -616,14 +671,17 @@ public sealed class HudCanvas
         var before = revived ? default : pool.Last[index];
         var sameText = before.Text != null && (ReferenceEquals(before.Text, text) || string.Equals(before.Text, text, StringComparison.Ordinal));
         if (!_revealing && !revived && sameText && before.Typed == 0 && before.A == x && before.B == y && before.C == px && before.R == colour.r &&
-            before.G == colour.g && before.Bl == colour.b && before.Al == colour.a && before.Align == (byte)align && before.Face == face) return before.D;
+            before.G == colour.g && before.Bl == colour.b && before.Al == colour.a && before.Align == (byte)align && before.Face == face
+            && before.E == lineWidth && before.F == lineKey && before.T == Tracking) return before.D;
         if (!sameText) label.SetText(text);
-        var size = _hud.Px(px);
+        var size = _hud.Px(px) * CapScale(face);
         if (Math.Abs(label.fontSize - size) > 0.001f) label.fontSize = size;
-        if (before.Face != face) Apply(label, face);
+        var spacing = Tracking * 100f;
+        if (label.characterSpacing != spacing) label.characterSpacing = spacing;
+        if (before.Face != face || before.E != lineWidth || before.F != lineKey) Apply(label, face, lineWidth, OutlineColour, shadow);
         if (label.alignment != TextAlignmentOptions.MidlineLeft) label.alignment = TextAlignmentOptions.MidlineLeft;
         if (label.rectTransform.pivot.x != 0f) label.rectTransform.pivot = new Vector2(0f, 0.5f);
-        var width = knownWidth >= 0f ? knownWidth : sameText && before.C == px && before.Face == face ? before.D : Width(label, text);
+        var width = knownWidth >= 0f ? knownWidth : sameText && before.C == px && before.Face == face && before.T == Tracking ? before.D : Width(label, text);
         var left = align == HudAlign.Left ? x : align == HudAlign.Centre ? x - width / 2f : x - width;
         // Coming online: the characters the scan line has passed (typing on), the colour flashing at the lock.
         var typed = 0;
@@ -639,7 +697,7 @@ public sealed class HudCanvas
             colour = Flashed(colour);
         }
         if (label.maxVisibleCharacters != shown) label.maxVisibleCharacters = shown;
-        pool.Last[index] = new Last { A = x, B = y, C = px, D = width, R = colour.r, G = colour.g, Bl = colour.b, Al = colour.a, Align = (byte)align, Face = face, Text = text, Typed = typed };
+        pool.Last[index] = new Last { A = x, B = y, C = px, D = width, E = lineWidth, F = lineKey, R = colour.r, G = colour.g, Bl = colour.b, Al = colour.a, Align = (byte)align, Face = face, Text = text, Typed = typed, T = Tracking };
         label.transform.localPosition = new Vector3(left, y - Lift(label.font) * size, 0f);
         label.color = colour;
         return width;
@@ -661,40 +719,135 @@ public sealed class HudCanvas
         return lift;
     }
 
-    private byte Face(bool bold) =>
-        Font == UIKitFont.Tech && Hud.KitFaces != null ? bold ? KitBold : KitRegular : bold ? GameBold : GameRegular;
+    /// <summary>The outline width at <paramref name="px"/> with <see cref="CapFace"/> set: <see cref="Outline"/> at <see cref="OutlinePx"/>,
+    /// scaled inversely with the size (in steps of 0.02, so the sizes of a look share a few materials).</summary>
+    private float LineWidth(float px)
+    {
+        if (CapFace == null || px <= 0f) return Outline;
+        return Math.Clamp(MathF.Round(Outline * OutlinePx / px / 0.02f) * 0.02f, 0.04f, Outline * 1.5f);
+    }
 
-    private static Material? _gameSoft, _kitRegularSoft, _kitBoldSoft;
+    /// <summary>The size factor that gives <paramref name="face"/> the capital height of the regular weight of <see cref="CapFace"/>; 1 without one.</summary>
+    private float CapScale(byte face)
+    {
+        if (CapFace is not { } reference) return 1f;
+        var own = Cap(FontOf(face));
+        var kit = Hud.Faces(reference, WideFaces);
+        var want = Cap(kit?.Regular);
+        return own > 0f && want > 0f ? want / own : 1f;
+    }
 
-    private static void Apply(TextMeshPro label, byte face)
+    private static TMP_FontAsset? FontOf(byte face)
+    {
+        var bare = (face & ~(Soft | Outlined | Wide)) - 1;
+        var kit = Hud.Faces((UIKitFont)(bare / 2), (face & Wide) != 0);
+        return kit != null ? (bare & 1) == 1 ? kit.Bold : kit.Regular : Hud.GameFace;
+    }
+
+    // The capital height of a face in ems, read from its own metrics once per face (keyed by the native pointer, as Lifts).
+    private static readonly Dictionary<IntPtr, float> Caps = new();
+
+    private static float Cap(TMP_FontAsset? font)
+    {
+        if (font == null) return 0f;
+        if (Caps.TryGetValue(font.Pointer, out var cap)) return cap;
+        var info = font.faceInfo;
+        cap = info.pointSize > 0f ? info.capLine / info.pointSize : 0f;
+        Caps[font.Pointer] = cap;
+        return cap;
+    }
+
+    private byte Face(bool bold)
+    {
+        var kit = Hud.Faces(Font, WideFaces) != null;
+        return (byte)(1 + 2 * (kit ? (int)Font : 0) + (bold ? 1 : 0) + (kit && WideFaces ? Wide : 0));
+    }
+
+    /// <summary>The outline colour packed into one float, to tell outline materials apart cheaply.</summary>
+    private float OutlineKey => OutlineColour.r * 1000f + OutlineColour.g * 100f + OutlineColour.b * 10f + OutlineColour.a;
+
+    private static readonly Dictionary<(IntPtr Material, int Variant), Material> Variants = new();
+
+    private static void Apply(TextMeshPro label, byte face, float outline, Color outlineColour, bool shadow = false)
     {
         var soft = (face & Soft) != 0;
-        var bare = (byte)(face & ~Soft);
-        var kit = bare >= KitRegular ? Hud.KitFaces : null;
-        var font = kit != null ? bare == KitBold ? kit.Bold : kit.Regular : Hud.GameFace;
+        var outlined = (face & Outlined) != 0;
+        var bare = (face & ~(Soft | Outlined | Wide)) - 1;
+        var bold = (bare & 1) == 1;
+        var kit = Hud.Faces((UIKitFont)(bare / 2), (face & Wide) != 0);
+        var font = kit != null ? bold ? kit.Bold : kit.Regular : Hud.GameFace;
         if (font != null)
         {
             var material = kit != null ? font.material : Hud.GameMaterial ?? font.material;
-            if (soft) material = SoftMaterial(material, kit == null ? 0 : bare == KitBold ? 2 : 1);
+            if (soft) material = SoftMaterial(material);
+            else if (outlined) material = OutlineMaterial(material, outline, outlineColour, shadow);
             label.font = font;
             label.fontSharedMaterial = material;
         }
-        var style = bare == GameBold ? FontStyles.Bold : FontStyles.Normal;
+        var style = kit == null && bold ? FontStyles.Bold : FontStyles.Normal;
         if (label.fontStyle != style) label.fontStyle = style;
     }
 
-    /// <summary>The blurred twin of a font material the text glow is drawn with (made once per face): its glyphs are dilated and
+    /// <summary>The blurred twin of a font material the text glow is drawn with (made once per material): its glyphs are dilated and
     /// their edges softened.</summary>
-    private static Material SoftMaterial(Material source, int slot)
+    private static Material SoftMaterial(Material source)
     {
-        ref var cached = ref slot == 0 ? ref _gameSoft : ref slot == 1 ? ref _kitRegularSoft : ref _kitBoldSoft;
-        if (cached != null && !cached.WasCollected) return cached;
+        var key = (source.Pointer, -1);
+        if (Variants.TryGetValue(key, out var cached) && cached != null && !cached.WasCollected) return cached;
         var soft = new Material(source) { name = source.name + " (ForgeUI glow)", hideFlags = HideFlags.HideAndDontSave };
         if (soft.HasProperty("_FaceDilate")) soft.SetFloat("_FaceDilate", 0.35f);
         if (soft.HasProperty("_OutlineSoftness")) soft.SetFloat("_OutlineSoftness", 0.75f);
         if (soft.HasProperty("_UnderlayColor")) soft.SetColor("_UnderlayColor", Color.clear);
-        cached = soft;
+        Variants[key] = soft;
         return soft;
+    }
+
+    private static Shader? _outlineShader;
+    private static bool _outlineShaderAsked;
+
+    /// <summary>A twin of a font material with a dark outline of <paramref name="width"/> (made once per material, width, colour and
+    /// shadow); <paramref name="shadow"/> makes the underlay a wider, darker soft shadow. It is drawn with TextMeshPro's full distance field shader: the game's own text shader is built without its outline
+    /// and underlay variants, so their keywords draw nothing.</summary>
+    private static Material OutlineMaterial(Material source, float width, Color colour, bool shadow)
+    {
+        var key = (source.Pointer, HashCode.Combine(width, colour.r, colour.g, colour.b, colour.a, shadow));
+        if (Variants.TryGetValue(key, out var cached) && cached != null && !cached.WasCollected) return cached;
+        var lined = new Material(source) { name = source.name + " (ForgeUI outline)", hideFlags = HideFlags.HideAndDontSave };
+        if (!_outlineShaderAsked)
+        {
+            _outlineShaderAsked = true;
+            _outlineShader = Shader.Find("TextMeshPro/Distance Field");
+            if (_outlineShader == null)
+                Plugin.Error("ui-hud-text-material-has-no-outline", "The game has no 'TextMeshPro/Distance Field' shader; HUD texts are drawn without an outline.");
+        }
+        if (_outlineShader != null) lined.shader = _outlineShader;
+        if (lined.HasProperty("_OutlineWidth"))
+        {
+            lined.EnableKeyword("OUTLINE_ON");
+            lined.SetFloat("_OutlineWidth", width);
+            lined.SetColor("_OutlineColor", colour);
+            // The outline is centred on the glyph's edge, half of it inside; dilating the face by the outline's width moves the edge out
+            // by that half, so the whole outline lies outside and strokes keep their weight and light face.
+            if (lined.HasProperty("_FaceDilate")) lined.SetFloat("_FaceDilate", width);
+            // A soft dark underlay under the outline: the rim stays readable on a bright wall where a thin outline alone vanishes.
+            if (lined.HasProperty("_UnderlayColor"))
+            {
+                lined.EnableKeyword("UNDERLAY_ON");
+                // A shadowed text (no plate behind it) gets a darker, softer shadow; it scales with the outline width, so it keeps one
+                // thickness on screen at every size too. It reaches no further than the plain one: wider, it runs past the atlas's distance
+                // field and fills each glyph's square.
+                lined.SetColor("_UnderlayColor", new Color(0f, 0f, 0f, shadow ? 0.85f : 0.6f));
+                lined.SetFloat("_UnderlayOffsetX", 0f);
+                lined.SetFloat("_UnderlayOffsetY", 0f);
+                lined.SetFloat("_UnderlayDilate", width);
+                lined.SetFloat("_UnderlaySoftness", shadow ? 0.6f : 0.5f);
+            }
+            // The full shader scales outline, underlay and dilation by ratios worked out from them; the copied ones are the source's.
+            ShaderUtilities.UpdateShaderRatios(lined);
+        }
+        else Plugin.Error("ui-hud-text-material-has-no-outline", "The HUD text material " + source.name + " has no outline; texts are drawn without one.");
+        Variants[key] = lined;
+        return lined;
     }
 
     // The laid-out text: TMP's preferred width, or the glyphs' bounds when they are wider (the game font's capitals), so a box drawn to it
@@ -727,7 +880,8 @@ public sealed class HudCanvas
     {
         if (pool.Used == pool.Pieces.Count)
         {
-            Add(pool, _hud.AddSprite(sprite, pool.Order + pool.Step * pool.Pieces.Count));
+            var piece = _hud.AddSprite(sprite, pool.Order + pool.Step * pool.Pieces.Count);
+            Add(pool, piece);
         }
         return pool.Pieces[pool.Used];
     }
@@ -755,7 +909,8 @@ public sealed class HudCanvas
         var target = pool.Pieces.Count + pool.Pieces.Count / 4 + 4;
         while (pool.Pieces.Count < target)
         {
-            Add(pool, _hud.AddSprite(UIKitSprites.Pixel, pool.Order + pool.Step * pool.Pieces.Count));
+            var piece = _hud.AddSprite(UIKitSprites.Pixel, pool.Order + pool.Step * pool.Pieces.Count);
+            Add(pool, piece);
         }
     }
 

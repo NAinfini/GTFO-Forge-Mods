@@ -10,12 +10,12 @@ namespace ForgeUI;
 /// drawn. The HUD copy is one colour: the game's weapon icons are dark grey renders that a tint can only darken further, so the copy
 /// keeps the picture's shape (its alpha) and its light and dark, drawn in white. The menu copy (lobby cells, picker rows and details)
 /// keeps the picture's own colours, so the player sees what the model is, and is cropped to the drawn shape so every picture fills
-/// its cell alike.
+/// its cell alike. Both copies are cropped to the drawn shape: the game renders its icons with wide transparent margins.
 /// </summary>
 internal static class IconSilhouette
 {
-    /// <summary>The HUD look: white, shading kept from <see cref="HudFloor"/> to 1, the picture's own margins kept.</summary>
-    private static readonly Look Hud = new(true, false, "bright");
+    /// <summary>The HUD look: white, shading kept from <see cref="HudFloor"/> to 1, cropped to the drawn shape.</summary>
+    private static readonly Look Hud = new(true, true, "bright");
 
     /// <summary>The menu look: the picture's own colours, cropped to the drawn shape.</summary>
     private static readonly Look Menu = new(false, true, "menu");

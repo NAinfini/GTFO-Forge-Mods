@@ -174,12 +174,12 @@ export function WeaponTitle() {
   if (!item) return null;
   return (
     <div className="stage-title">
-      <div className="name">{item.name}</div>
-      <div className="sub">
+      <b className="name">{item.name}</b>
+      <span className="sub">
         {categoryOf(item)}
         {lang() === 'zh' && item.nameZh && item.nameZh !== categoryOf(item) ? ` · ${item.nameZh}` : ''}
         {item.calibre ? ` · ${item.calibre}` : ''}
-      </div>
+      </span>
     </div>
   );
 }

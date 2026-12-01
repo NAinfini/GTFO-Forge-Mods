@@ -17,7 +17,13 @@ import { addImageHologram, addShape, MENU_SHAPES, PICTURE_TYPES, SHAPES, type Sh
 import { addHoloSet, HOLO_SETS, type HoloSet } from './holoSets';
 import { hologramEffects } from './hologram';
 import { placeOnSurface } from './viewport/ModalTransform';
-import { useCharacter } from './character/state';
+import { characterProject, importModel, openCharacter, packCharacterMod, refreshCharacters, saveCharacter, setMaterialShader, setToonParam } from './character/model';
+import { matchOf, matchReady, STEPS, useCharacter, type Step } from './character/state';
+import { MOTIONS } from './character/clips';
+import { stageView } from './character/CharacterStage';
+import type { CharmMotion } from './viewport/refs';
+import type { MaterialShader } from './ui/toon';
+import { LEFT_PANELS, logOpen, panelOf, RIGHT_PANELS, setLogOpen, setPanelOpen, showPanel } from './ui/Sidebars';
 
 class AiError extends Error {
   constructor(
@@ -306,6 +312,25 @@ function snapshot() {
   };
 }
 
+/** The open character skin as the character steps show it. */
+function characterSnapshot() {
+  const s = useCharacter.getState();
+  return {
+    skinId: s.skinId,
+    name: s.name,
+    project: characterProject(),
+    credit: s.credit,
+    vertices: s.vertices,
+    materials: s.materials,
+    shaders: s.shaders,
+    bones: matchOf(s),
+    check: s.check,
+    springs: s.springs.map((x) => ({ id: x.id, kind: x.kind, strands: x.strands.length })),
+    capsules: s.capsules?.length ?? null,
+    colliders: s.colliders,
+  };
+}
+
 // ---- commands ----------------------------------------------------------------------------------------------------------------
 
 type Handler = (a: Args) => unknown | Promise<unknown>;
@@ -319,14 +344,20 @@ const partOfMaterial = (material: string): string => {
 const selectionOf = (a: Args): Selection => {
   const kind = need<string>(a, 'kind', isStr);
   const id = need<string>(a, 'id', isStr);
-  return (kind === 'layer' || kind === 'livery' ? { kind, id, material: need<string>(a, 'material', isStr) } : kind === 'part' ? { kind, id, sub: a.sub ?? null } : { kind, id }) as Selection;
+  return (
+    kind === 'layer' || kind === 'livery'
+      ? { kind, id, material: need<string>(a, 'material', isStr) }
+      : kind === 'part'
+        ? { kind, id, sub: a.sub ?? null, ...(a.material ? { material: need<string>(a, 'material', isStr) } : {}) }
+        : { kind, id }
+  ) as Selection;
 };
 /** Id of what the last add selected. */
 const picked = () => (st().selection as { id?: string } | null)?.id ?? null;
 
 const COMMANDS: Record<string, { args: string; run: Handler }> = {
   select: {
-    args: '{kind: part|attachment|layer|livery|sound|fx, id, material? (layer, livery), sub? (part)} or {clear: true}',
+    args: '{kind: part|attachment|layer|livery|sound|fx, id, material? (layer, livery; on a part it opens the pages of that material), sub? (part)} or {clear: true}',
     run: (a) => (st().select(a.clear ? null : selectionOf(a)), { selection: st().selection }),
   },
   listWeapons: {
@@ -469,7 +500,7 @@ const COMMANDS: Record<string, { args: string; run: Handler }> = {
       if (!st().doc.attachments?.some((x) => x?.id === id)) fail('not-found', `no attachment ${id}`);
       let point: Vector3;
       let normal: Vector3;
-      let part: string | null = null;
+      let mount: { part: string; path: string | null } | undefined;
       let right: Vector3;
       let fallback: Vector3;
       if (a.view) {
@@ -477,7 +508,8 @@ const COMMANDS: Record<string, { args: string; run: Handler }> = {
         const canvas = viewRefs.three!().gl.domElement;
         const r = canvas.getBoundingClientRect();
         const at = gearSurfaceAt(canvas, r.left + x * r.width, r.top + y * r.height) ?? fail('no-hit', `nothing of the gear at view (${x}, ${y})`);
-        ({ point, normal, part } = at);
+        ({ point, normal } = at);
+        mount = at;
         right = new Vector3().setFromMatrixColumn(viewRefs.camera!.matrixWorld, 0);
         fallback = new Vector3().setFromMatrixColumn(viewRefs.camera!.matrixWorld, 1);
       } else {
@@ -486,8 +518,9 @@ const COMMANDS: Record<string, { args: string; run: Handler }> = {
         right = new Vector3(...(a.up ? need<number[]>(a, 'up', isVec(3)) : [0, 1, 0])).cross(normal);
         fallback = new Vector3(1, 0, 0).cross(normal);
       }
-      const pose = placeOnSurface(id, point, normal, right, fallback) ?? fail('no-view', `attachment ${id} is not in the 3D view (hidden, or its model is still loading)`);
-      return { position: pose.position, rotation: pose.rotation, worldPoint: point.toArray(), worldNormal: normal.toArray(), part };
+      const pose = placeOnSurface(id, point, normal, right, fallback, mount) ?? fail('no-view', `attachment ${id} is not in the 3D view (hidden, or its model is still loading)`);
+      const placed = st().doc.attachments?.find((x) => x?.id === id);
+      return { position: pose.position, rotation: pose.rotation, worldPoint: point.toArray(), worldNormal: normal.toArray(), part: placed?.part ?? null, transform: placed?.transform ?? null };
     },
   },
   removeAttachment: { args: '{id}', run: (a) => (st().removeAttachment(need(a, 'id', isStr)), {}) },
@@ -620,6 +653,133 @@ const COMMANDS: Record<string, { args: string; run: Handler }> = {
     run: async (a) => ({
       built: await buildPack(need(a, 'out', isStr), typeof a.maxSide === 'number' ? a.maxSide : undefined, a.rdo as PackRdo | undefined),
     }),
+  },
+  character: { args: '{}: the open character skin: id, name, project, materials and shaders, bone match and its check, springs, colliders, credit', run: () => characterSnapshot() },
+  listCharacters: {
+    args: '{}: the saved character skins (their autosaves), newest first: id, name, path',
+    run: async () => ({ characters: (await refreshCharacters()).map((k) => ({ id: k.id, name: k.name, path: k.path })) }),
+  },
+  importCharacter: {
+    args: '{path, name?}: imports a .vrm or .glb (absolute path) as a new character skin, as 导入模型 does: bones matched, springs and colliders filled from VRM data; name renames it; autosaves',
+    run: async (a) => {
+      const path = file(need(a, 'path', isStr));
+      const before = useCharacter.getState().skinId;
+      useCharacter.setState({ mode: 'character' });
+      await importModel(path);
+      const now = useCharacter.getState().skinId;
+      if (!now || now === before) fail('import-failed', 'the model could not be imported (see the editor toast and log)');
+      if (a.name !== undefined) useCharacter.setState({ name: need<string>(a, 'name', isStr) });
+      await saveCharacter();
+      return characterSnapshot();
+    },
+  },
+  openCharacter: {
+    args: '{path}: opens a saved character skin (a path from listCharacters)',
+    run: async (a) => {
+      const path = file(need(a, 'path', isStr));
+      useCharacter.setState({ mode: 'character' });
+      await openCharacter(path);
+      if (characterProject() !== path) fail('not-found', `${path} could not be opened (see the editor toast and log)`);
+      return characterSnapshot();
+    },
+  },
+  exportCharacterMod: {
+    args: "{out, name, version, description, icon?, characters?: [{path, maxSide?}], readme?, files?: {name: path}}: character skins as one Thunderstore mod zip at an absolute path, as 导出模组 does: each of `characters` (paths from listCharacters, opened in turn; maxSide caps its textures' longest side) or the open one; icon defaults to the first one's picture; readme replaces the generated README (credits still added); files go in at the zip's root; refused while a required joint has no bone",
+    run: async (a) => {
+      const out = file(need(a, 'out', isStr));
+      const name = need<string>(a, 'name', (v) => typeof v === 'string' && /^[A-Za-z0-9_]+$/.test(v));
+      const version = need<string>(a, 'version', (v) => typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v));
+      const description = need<string>(a, 'description', (v) => typeof v === 'string' && v.length <= 250);
+      const characters =
+        a.characters === undefined
+          ? [{ path: null }]
+          : need<{ path: string; maxSide?: number }[]>(
+              a,
+              'characters',
+              (v) => Array.isArray(v) && v.length > 0 && v.every((c) => isStr(c?.path) && (c.maxSide === undefined || (Number.isInteger(c.maxSide) && c.maxSide >= 4))),
+            ).map((c) => ({ path: file(c.path), maxSide: c.maxSide }));
+      const files = a.files === undefined ? undefined : need<Record<string, string>>(a, 'files', (v) => !!v && typeof v === 'object' && Object.values(v).every(isStr));
+      const s = useCharacter.getState();
+      if (a.characters === undefined && !s.skinId) fail('not-found', 'no character skin is open');
+      if (a.characters === undefined && !matchReady(s.check)) fail('not-ready', `required joints without a bone: ${s.check?.missing.join(', ') ?? 'not checked'}`);
+      const icon = a.icon === undefined ? null : file(a.icon);
+      const readme = a.readme === undefined ? undefined : file(a.readme);
+      for (const k in files ?? {}) files![k] = file(files![k]);
+      return { mod: await packCharacterMod({ name, version, description, icon, readme, files }, out, characters) };
+    },
+  },
+  setCharacterShader: {
+    args: "{shader: lit|toon, materials?: [name], params?: {name: [numbers]}}: the open character skin's materials (all when omitted) take that shader; params (toon only, e.g. {outlineWidth: [2]}) are written to each of them; autosaves",
+    run: (a) => {
+      const shader = need<MaterialShader>(a, 'shader', (v) => v === 'lit' || v === 'toon');
+      const names = a.materials === undefined ? undefined : need<string[]>(a, 'materials', (v) => Array.isArray(v) && v.every(isStr));
+      const have = useCharacter.getState().materials;
+      if (!have.length) fail('not-found', 'no character skin is open');
+      for (const n of names ?? []) if (!have.includes(n)) fail('not-found', `no material "${n}" (${have.join(', ')})`);
+      setMaterialShader(shader, names);
+      for (const [name, value] of Object.entries((a.params ?? {}) as Record<string, number[]>)) for (const m of names ?? have) setToonParam(m, name, value);
+      return { shaders: useCharacter.getState().shaders, toonParams: useCharacter.getState().toonParams };
+    },
+  },
+  characterPreview: {
+    args: "{clip?: id|null, playing?, loop?, speed?, motion?: shake|run|turn, showBones?, step?, view?: body|arms, camera?: {position, target}}: the open character's 3D preview as the moves bar does: plays a clip (an id of MOTIONS, null stops it) with its spring bones, or a spring motion; showBones the bone, spring and collider marks; step the left panel's step; camera {position, target} (three.js world) places the view's camera; returns the model's box",
+    run: (a) => {
+      if (!useCharacter.getState().skinId) fail('not-found', 'no character skin is open');
+      const set: Partial<ReturnType<typeof useCharacter.getState>> = {};
+      if (a.clip !== undefined) {
+        const clip = a.clip === null ? null : need<string>(a, 'clip', (v) => isStr(v) && MOTIONS.some((m) => m.id === v));
+        set.clip = clip;
+        set.playing = clip !== null;
+      }
+      if (a.playing !== undefined) set.playing = need<boolean>(a, 'playing', (v) => typeof v === 'boolean');
+      if (a.loop !== undefined) set.loop = need<boolean>(a, 'loop', (v) => typeof v === 'boolean');
+      if (a.speed !== undefined) set.speed = need<number>(a, 'speed', (v) => typeof v === 'number' && v > 0 && v <= 4);
+      if (a.motion !== undefined) set.motion = { kind: need<CharmMotion>(a, 'motion', (v) => v === 'shake' || v === 'run' || v === 'turn'), at: performance.now() };
+      if (a.showBones !== undefined) set.showBones = need<boolean>(a, 'showBones', (v) => typeof v === 'boolean');
+      if (a.step !== undefined) set.step = need<Step>(a, 'step', (v) => STEPS.includes(v as Step));
+      if (a.view !== undefined) set.view = need<'body' | 'arms'>(a, 'view', (v) => v === 'body' || v === 'arms');
+      useCharacter.setState(set);
+      if (a.camera !== undefined) {
+        const cam = need<{ position: number[]; target: number[] }>(a, 'camera', (v) => {
+          const c = v as { position?: unknown; target?: unknown };
+          return [c?.position, c?.target].every((p) => Array.isArray(p) && p.length === 3 && p.every((n) => typeof n === 'number' && Number.isFinite(n)));
+        });
+        const controls = stageView.controls;
+        if (!controls) return fail('no-view', 'the character 3D view is not ready');
+        void controls.setLookAt(cam.position[0]!, cam.position[1]!, cam.position[2]!, cam.target[0]!, cam.target[1]!, cam.target[2]!, false);
+      }
+      const s = useCharacter.getState();
+      const box = stageView.box;
+      return {
+        clip: s.clip,
+        playing: s.playing,
+        loop: s.loop,
+        speed: s.speed,
+        motion: s.motion?.kind ?? null,
+        showBones: s.showBones,
+        step: s.step,
+        view: s.view,
+        clips: MOTIONS.map((m) => m.id),
+        box: box ? { min: box.min.toArray(), max: box.max.toArray() } : null,
+      };
+    },
+  },
+  panels: {
+    args: "{left?: works|parts|search|hold|null, right?: props|null, log?: boolean}: the side panels and the log under the 3D view: a name opens that panel (on the character side parts is the step's list), null closes the side, log opens or closes the bottom log; returns each side's panel and whether it is open, and log",
+    run: (a) => {
+      for (const side of ['left', 'right'] as const) {
+        if (a[side] === undefined) continue;
+        const names: readonly string[] = side === 'left' ? LEFT_PANELS : RIGHT_PANELS;
+        if (a[side] === null) {
+          setPanelOpen(side, false);
+          continue;
+        }
+        const known = (v: unknown) => isStr(v) && names.includes(v as string);
+        showPanel(side, need<string>(a, side, known));
+      }
+      if (a.log !== undefined) setLogOpen(need<boolean>(a, 'log', (v) => typeof v === 'boolean'));
+      return { left: panelOf('left'), right: panelOf('right'), log: logOpen() };
+    },
   },
   applyToGame: { args: '{}: builds and installs into the chosen test profile', run: async () => (await applyToGame(), { busy: st().busy }) },
   state: { args: '{}: open item, skin, selection, parts, problems, camera and the whole skin document', run: () => snapshot() },

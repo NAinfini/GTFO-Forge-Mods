@@ -85,6 +85,10 @@ public sealed class GameHudHide
 
     public string Id { get; }
 
+    /// <summary>True while a hide can be taken: in a level with the local player alive. Outside that, setting <see cref="Active"/> is refused
+    /// and the library lets a held hide go.</summary>
+    public static bool CanHold => GameHud.CanHold(out _);
+
     /// <summary>True hides, false releases.</summary>
     public bool Active
     {

@@ -227,13 +227,17 @@ public static class ItemModelIcons
             var onBlack = Shot(cam, target, Color.black);
             var onWhite = Shot(cam, target, Color.white);
             var pixels = new Color32[onBlack.Length];
+            var covered = 0;
             for (var i = 0; i < pixels.Length; i++)
             {
                 Color32 a = onBlack[i], b = onWhite[i];
                 var coverage = Math.Clamp(1f - ((b.r - a.r) + (b.g - a.g) + (b.b - a.b)) / 765f, 0f, 1f);
                 if (coverage < 0.02f) continue;
+                covered++;
                 pixels[i] = new Color32(Channel(a.r, coverage), Channel(a.g, coverage), Channel(a.b, coverage), (byte)Math.Round(coverage * 255f));
             }
+            // A render the camera drew nothing into is not a picture: said once (by the caller) instead of an invisible one.
+            if (covered == 0) throw new InvalidOperationException("the camera drew nothing of the item's model (an empty picture)");
             var picture = new Texture2D(Width, Height, TextureFormat.RGBA32, false) { name = "ForgeUI item " + name, hideFlags = HideFlags.HideAndDontSave };
             Il2CppArrays.Upload(picture, pixels);
             picture.Apply(false, true);

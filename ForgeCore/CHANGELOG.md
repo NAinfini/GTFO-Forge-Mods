@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.0.6
+
+ForgeSkin 1.0.5 needs this version.
+
+- Added: a switch for character cloth and hair physics (`Chains.Enabled`, on by default); off, cloth and hair hang in the model's own shape.
+- Fixed: a skirt no longer passes straight through the legs: the leg capsules are fitted to the skirt in the model's own pose, not in the first game stance.
+- Fixed: cloth bound while a model lies, sits or leans no longer stays held out sideways.
+- Fixed: a weapon charm no longer jumps back and forth while running, and a chain waking from rest no longer pops.
+- Fixed: long tails and hair with small joint limits settle while standing idle; joints the source model holds still give way to the legs and come back.
+- Fixed: the body no longer pushes cloth out of its own shape.
+- Fixed: the toon outline no longer paints black patches on two-layer cloth (a skirt's inner lining, a fold seen at an angle).
+- Fixed: your own character model is no longer seen from the inside in first person.
+- Changed: toon characters in the lobby are lit at the lobby lights' real strength (the red fill no longer drowns the white light), ignore fog left from the last level, and get highlights in their own colour instead of white.
+- Fixed: the skin picker no longer fills the log with red "Could not get a valid path for gearIDChecksum" lines: a gear icon is read only once the game has drawn it (`GearIcons.TryGetDrawn`).
+- Added: character models can carry pre-compressed DDS textures (`Dds`).
+- Added: the HUD parts and fonts ForgeHUD draws with.
+- Changed: toon surfaces under several lights show one shade line: all lights at a point are summed into one equivalent light stepped once, and the light without a common direction is added softly, in both toon lightings and in the lobby. The deferred toon takes that direction from the level's lights where they explain the light it sees, no longer splits its lit side into half-stop bands, and still follows the game's shadows and lights such as flashlights.
+- Changed: toon shade keeps the surface's own colour instead of going grey, with a warmer mid-tone band along the shade line (`_MidTone`, default 0.5); a shade ramp is read in colour.
+- Changed: toon surfaces reflect only where their metal map says metal: metal parts show a reflection made in the shader (no texture) and a highlight whose width follows smoothness; skin, cloth and hair no longer get a highlight. Character packs and weapon skins need no re-export; packs exported before the importer stopped marking toon materials as metal still show those materials as metal until re-exported.
+- Changed: the toon outline of a character model no longer breaks at hard edges, UV seams and where parts meet: the outline is pushed along welded normals computed once when the model is built (`OutlineNormals`, stored in the mesh's second UV set).
+- Added: a chain joint can have its own limit (`ChainLimit`: a cone, a hinge or a spherical range about a centre direction of its own, as VRMC_springBone_limit has them; `ChainShape.Add(..., limit)`, `Chains.Bind(..., limit)`) in place of the preset's, a cone of 0 holding it at its bound bend; character packs use it for the source model's joint ranges, so a joint that may turn only one way (a ponytail that may lift only away from the back) no longer swings every way.
+- Fixed: character spring bones (hair, skirts, sleeves) on lobby figures move: the figures stand in the menu's own space and units, and their chains were skipped as too far from the eye and kept the model's bind shape (sleeves sticking out level). A chain is now skipped by distance only when the eye's camera draws it, and measures that distance in its own metres.
+- Added: `ChainSpec.Scale`: world units per metre of a chain; gravity, the radii and the solver's jump, speed and body limits grow with it, so a chain on a model shown larger moves as at its own size.
+- Fixed: a weapon charm no longer flips back and forth while walking: chains follow the anchor's and the body's velocities through a short smoothing, so uneven frame times and positions read a frame late no longer kick them.
+- Changed: character spring bones: long and short hair are firmer and settle sooner; skirts, sleeves, ribbons and tails keep hanging when the hips or the arm they hang from bend, instead of standing out as if propped up, and bend at most 45 degrees a joint.
+- Fixed: character spring bones (hair, skirts, sleeves, tails) no longer keep moving from small motions: a constraint stops a node instead of throwing it back, a joint past its limit is pulled back rather than snapped, and a chain at rest for 0.3 s falls asleep, held with its anchor at no cost until the anchor or a leg moves. Standing idle, cloth and hair are still within about half a second.
+- Fixed: a fast turn or a dash no longer flings hair, skirts and sleeves apart and a skirt no longer billows: turning faster than the preset's limit carries the chain round whole, the nodes near the roots ride along with the turn, and each node is kept within a reach of its shape that grows down the chain (`ChainSpec.TurnLimit`, `RootFollow`, `Tether`, set by the presets). A charm has none of these three; it starts again without a jump after being put at rest, and its corrections stop it as the others do.
+- Added: `ChainState.Asleep`.
+- Added: `ChainSpec.Upright` and `ChainShape.Bound(x, y, z, w)`: a chain whose bound shape follows only the anchor's turn about the vertical (`Chains.Bind` sets the bound rotation).
+
 ## 1.0.5
 
 This version is not compatible with older ForgeSkin and ForgeReplay; update them with it.

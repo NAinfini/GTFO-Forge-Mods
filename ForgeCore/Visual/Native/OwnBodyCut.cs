@@ -10,7 +10,9 @@ namespace ForgeVisual;
 /// <see cref="Models.LeaveOutInFirstPerson"/> gives the look's renderer a copy of its mesh without the triangles skinned at least half to the
 /// given bones and everything below them (the head with its hair, the upper arms down to the fingers); a vertex at the seam keeps its own
 /// weights, so the shoulders and neck end where the cut runs. <see cref="Models.ShowOwnBody"/> puts the whole mesh back while it shows the
-/// body from outside (a dance seen from behind) and the cut one after. The shadow is cast by what is drawn, as the game's is.
+/// body from outside (a dance seen from behind) and the cut one after. The shadow is cast by what is drawn, as the game's is. The local body
+/// stands a fifth taller than the eye, which is inside the look's chest: the cut also leaves out the reversed back copies of double-sided
+/// surfaces and draws no toon outline hull, so from inside nothing shows, as nothing of the game's own body does.
 /// <see cref="Dispose"/> puts the whole mesh back for good and destroys the copy.</summary>
 public sealed class OwnBodyCut : IDisposable
 {
@@ -50,19 +52,57 @@ public sealed class OwnBodyCut : IDisposable
             weights[v] = new Weights4 { I0 = w.boneIndex0, I1 = w.boneIndex1, I2 = w.boneIndex2, I3 = w.boneIndex3, W0 = w.weight0, W1 = w.weight1, W2 = w.weight2, W3 = w.weight3 };
         }
         var keep = MeshCut.KeepVertices(weights, kept);
+        var vertices = ForgeCore.Il2CppArrays.ToManaged(source.vertices);
+        var positions = new float[vertices.Length * 3];
+        for (var v = 0; v < vertices.Length; v++) (positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2]) = (vertices[v].x, vertices[v].y, vertices[v].z);
+        var normalsIn = ForgeCore.Il2CppArrays.ToManaged(source.normals);
+        var normals = new float[normalsIn.Length * 3];
+        for (var v = 0; v < normalsIn.Length; v++) (normals[v * 3], normals[v * 3 + 1], normals[v * 3 + 2]) = (normalsIn[v].x, normalsIn[v].y, normalsIn[v].z);
         var cut = Object.Instantiate(source);
         cut.name = source.name + ".first-person";
         for (var sub = 0; sub < source.subMeshCount; sub++)
-            cut.SetTriangles(ForgeCore.Il2CppArrays.ToGame(MeshCut.KeepTriangles(ForgeCore.Il2CppArrays.ToManaged(source.GetTriangles(sub)), keep)), sub, true);
+        {
+            var triangles = MeshCut.KeepTriangles(ForgeCore.Il2CppArrays.ToManaged(source.GetTriangles(sub)), keep);
+            cut.SetTriangles(ForgeCore.Il2CppArrays.ToGame(MeshCut.WithoutBackCopies(triangles, positions, normals)), sub, true);
+        }
         return new OwnBodyCut(renderer, source, cut);
     }
 
-    // The renderer and the copies hung under it (a toon overlay) that draw `from`, drawn with `to`.
+    // The renderer and the copies hung under it (a toon overlay) that draw `from`, drawn with `to`; while the cut is drawn, without the
+    // toon outline hull: _OutlineWidth 0 in each material slot's own property block (Unity lets a slot's block override single values of
+    // the renderer's, which stays whoever set it), and that slot block emptied again when the whole mesh is back, so each material
+    // draws its own width. Only this class writes slot blocks (the game's Unity has no slot-block read, so they are written, never read).
     private void Swap(Mesh from, Mesh to)
     {
         if (_renderer == null || _renderer.WasCollected) return;
         foreach (var r in _renderer.GetComponentsInChildren<SkinnedMeshRenderer>(true))
-            if (r.sharedMesh != null && r.sharedMesh.Pointer == from.Pointer) r.sharedMesh = to;
+        {
+            if (r.sharedMesh == null || r.sharedMesh.Pointer != from.Pointer) continue;
+            r.sharedMesh = to;
+            Outline(r, to.Pointer != _cut.Pointer);
+        }
+    }
+
+    private static void Outline(Renderer r, bool drawn)
+    {
+        for (var slot = 0; slot < r.sharedMaterials.Length; slot++) r.SetPropertyBlock(drawn ? Empty : NoOutline, slot);
+    }
+
+    /// <summary>A copy made under `renderer` after its look was cut (a toon overlay built again) draws without the outline as the cut does.</summary>
+    internal static void Made(Renderer renderer, Renderer copy)
+    {
+        if (_views > 0) return;
+        foreach (var c in Live)
+            if (c._renderer != null && !c._renderer.WasCollected && c._renderer.Pointer == renderer.Pointer) Outline(copy, false);
+    }
+
+    private static readonly MaterialPropertyBlock Empty = new(), NoOutline = Blocked(); // Empty is never written
+
+    private static MaterialPropertyBlock Blocked()
+    {
+        var block = new MaterialPropertyBlock();
+        block.SetFloat(Shader.PropertyToID("_OutlineWidth"), 0f);
+        return block;
     }
 
     // Models.ShowOwnBody: every cut look whole while a view shows the body from outside.

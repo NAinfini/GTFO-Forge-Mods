@@ -120,6 +120,7 @@ internal sealed class OptionRows : PageRows
     internal static eSettingsSubMenuId PageOf(SettingsBlock block) => block switch
     {
         SettingsBlock.AdvancedGraphics => eSettingsSubMenuId.Video,
+        SettingsBlock.Hud => eSettingsSubMenuId.HUD,
         _ => throw new ArgumentOutOfRangeException(nameof(block)),
     };
 
@@ -131,6 +132,7 @@ internal sealed class OptionRows : PageRows
         var own = _block switch
         {
             SettingsBlock.AdvancedGraphics => settings.m_settingsAdvancedGraphics,
+            SettingsBlock.Hud => settings.m_settingsHUD,
             _ => null,
         };
         if (own == null || own.Pointer != list) return false;
@@ -191,6 +193,24 @@ internal sealed class OptionRows : PageRows
         foreach (var row in _rows) Show(row, true);
     }
 
+    // A dropdown row of a window the settings page built earlier: a window without dropdowns of its own (the HUD page's has only on/off
+    // rows) copies its choice rows from it. Every window of the settings page shares the page's one popup, so the copy works the same.
+    private static CM_SettingsItem? _seenChoiceRow;
+    private static CM_SettingsEnumDropdownButton? _seenChoice;
+
+    /// <summary>Notes the first dropdown row of a settings window the game is laying out, for a later window that has none.</summary>
+    internal static void Seen(Il2CppSystem.Collections.Generic.List<iScrollWindowContent> content)
+    {
+        if (_seenChoiceRow != null && !_seenChoiceRow.WasCollected && _seenChoice != null && !_seenChoice.WasCollected) return;
+        for (var i = 0; i < content.Count; i++)
+        {
+            var row = content[i]?.TryCast<CM_SettingsItem>();
+            if (row == null || row.GetComponentInChildren<CM_SettingsEnumDropdownButton>(true) is not { } dropdown || dropdown == null) continue;
+            (_seenChoiceRow, _seenChoice) = (row, dropdown);
+            return;
+        }
+    }
+
     internal override void Append(CM_ScrollWindow window, Il2CppSystem.Collections.Generic.List<iScrollWindowContent> content)
     {
         Release();
@@ -204,6 +224,8 @@ internal sealed class OptionRows : PageRows
             if (choice == null && row.GetComponentInChildren<CM_SettingsEnumDropdownButton>(true) is { } dropdown && dropdown != null) (choiceRow, choice) = (row, dropdown);
             else if (toggle == null && row.GetComponentInChildren<CM_SettingsToggleButton>(true) is { } button && button != null) (toggleRow, toggle) = (row, button);
         }
+        if (choice == null && _seenChoiceRow != null && !_seenChoiceRow.WasCollected && _seenChoice != null && !_seenChoice.WasCollected)
+            (choiceRow, choice) = (_seenChoiceRow, _seenChoice);
         var anyRow = toggleRow ?? choiceRow;
         if (anyRow == null)
         {

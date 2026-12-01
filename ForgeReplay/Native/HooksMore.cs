@@ -910,20 +910,10 @@ internal static partial class Hooks
 
     // 57 Supply: U giver slot, U receiver slot, U kind (0 health, 1 ammunition, 2 disinfection). Runs on the giver's machine: the recorder's
     // own gifts and, on the host, the bots'. A gift from another machine reaches here without its giver (ClientInference works those out).
-    [HarmonyPatch]
+    // ForgeCore patches the three gift bodies once (GameHooks.SupplyGiven); the recorder subscribes before the body runs.
     private static class Supply
     {
-        [HarmonyPatch(typeof(PlayerAgent), nameof(PlayerAgent.GiveHealth))]
-        [HarmonyPrefix]
-        private static void Health(PlayerAgent __instance, PlayerAgent giverAgent) => Write(giverAgent, __instance, 0);
-
-        [HarmonyPatch(typeof(PlayerAgent), nameof(PlayerAgent.GiveAmmoRel))]
-        [HarmonyPrefix]
-        private static void Ammo(PlayerAgent __instance, PlayerAgent giverAgent) => Write(giverAgent, __instance, 1);
-
-        [HarmonyPatch(typeof(PlayerAgent), nameof(PlayerAgent.GiveDisinfection))]
-        [HarmonyPrefix]
-        private static void Disinfect(PlayerAgent __instance, PlayerAgent giverAgent) => Write(giverAgent, __instance, 2);
+        internal static void Given(SupplyGift gift) => Write(gift.Giver, gift.Receiver, (ulong)gift.Kind);
 
         private static void Write(PlayerAgent? giver, PlayerAgent receiver, ulong kind)
         {

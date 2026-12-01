@@ -2,9 +2,13 @@
 import type CameraControls from 'camera-controls';
 import type { RootState } from '@react-three/fiber';
 import { useEffect, useSyncExternalStore } from 'react';
-import { Box3, Matrix4, Raycaster, Vector2, Vector3, type Camera, type Group, type Intersection, type Material, type Mesh, type MeshStandardMaterial, type Object3D } from 'three';
+import { Box3, Matrix4, Quaternion, Raycaster, Vector2, Vector3, type Camera, type Group, type Intersection, type Material, type Mesh, type MeshStandardMaterial, type Object3D } from 'three';
 import type { PlayMode, Trigger } from '../protocol';
 import type { ThreeTRS } from '../space';
+
+/** Pixels along the top and the bottom of a 3D view taken by the controls floating there (12 margin, 32 pill, 20 clear): the camera
+ *  frames a gun or a character inside what is left. */
+export const CONTROL_SPACE = 64;
 
 export const viewRefs = {
   root: null as Object3D | null,
@@ -178,7 +182,7 @@ export function hitsAt(canvas: HTMLElement, x: number, y: number, objects: Objec
 
 /** The gear's surface (attachments left out) under a client point of the canvas: the point and the part, with the world
  * normal turned to the camera (a face seen from behind counts from the side it is seen from). */
-export function gearSurfaceAt(canvas: HTMLElement, x: number, y: number): { point: Vector3; normal: Vector3; part: string } | null {
+export function gearSurfaceAt(canvas: HTMLElement, x: number, y: number): { point: Vector3; normal: Vector3; part: string; path: string | null } | null {
   const hit = hitsAt(
     canvas,
     x,
@@ -188,7 +192,33 @@ export function gearSurfaceAt(canvas: HTMLElement, x: number, y: number): { poin
   if (!hit?.face || !viewRefs.camera) return null;
   const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
   if (normal.dot(viewRefs.camera.getWorldPosition(new Vector3()).sub(hit.point)) < 0) normal.negate();
-  return { point: hit.point.clone(), normal, part: pickOf(hit.object)!.id };
+  const part = pickOf(hit.object)!.id;
+  return { point: hit.point.clone(), normal, part, path: mountAt(part, hit.object) };
+}
+
+const SCALE_TOLERANCE = 1e-3;
+
+/**
+ * Where something laid on `obj` (a mesh of `part`) is mounted: the deepest transform of the part above it whose size is the
+ * part's own, so it moves with that piece when the game moves it (a revolver's barrel tipping down, a slide) and keeps its
+ * own size (a piece's model node often carries a scale). Null: the part's root.
+ */
+export function mountAt(part: string, obj: Object3D): string | null {
+  const root = partTarget(part, null);
+  if (!root) return null;
+  root.updateWorldMatrix(true, false);
+  const rootInv = root.matrixWorld.clone().invert();
+  const scale = new Vector3();
+  const chain = pathChain(part, obj);
+  for (let i = chain.length - 1; i >= 0; i--) {
+    const path = chain[i];
+    const t = path === null ? null : partTarget(part, path);
+    if (!t) continue;
+    t.updateWorldMatrix(true, false);
+    new Matrix4().multiplyMatrices(rootInv, t.matrixWorld).decompose(new Vector3(), new Quaternion(), scale);
+    if (Math.abs(scale.x - 1) < SCALE_TOLERANCE && Math.abs(scale.y - 1) < SCALE_TOLERANCE && Math.abs(scale.z - 1) < SCALE_TOLERANCE) return path;
+  }
+  return null;
 }
 
 /** The transform a part layout entry or an attachment anchor names: (part, path) exactly as preview.weapon lists it. */

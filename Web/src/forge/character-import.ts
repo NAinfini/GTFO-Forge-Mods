@@ -1,5 +1,6 @@
 import {composeMatrix, invertAffine, multiplyMatrices, identityMatrix, transformPoint, type Matrix16} from './affine-matrix.ts';
 import {convertGlbModel, splitGlb, type ConvertedGlb, type GlbJson, type ImportedImageCodec} from './imported-model-glb.ts';
+import {sha256Text} from './lib/hash.ts';
 
 // A character model for the ForgeSkin character tab (Docs/forge-skin/PLAN.md §4.10): a `.glb` or `.vrm` turned into the character
 // format's model files by the one converter (imported-model-glb.ts, character mode), with what the file itself says about the
@@ -15,7 +16,8 @@ export interface VrmCharacter {
     humanBones: Record<string, number>;
     springs: {
         name: string;
-        joints: {node: number; hitRadius?: number; stiffness?: number; gravityPower?: number; dragForce?: number}[];
+        /** `limit`: the joint's limit (VRMC_springBone_limit). */
+        joints: {node: number; hitRadius?: number; stiffness?: number; gravityPower?: number; dragForce?: number; limit?: VrmLimit}[];
         colliderGroups: number[];
     }[];
     /** Offsets and tails in the node's own space (glTF axes). */
@@ -28,6 +30,18 @@ export interface VrmCharacter {
     turn: boolean;
 }
 
+/**
+ * A joint's limit as VRMC_springBone_limit has it: a cone (the bone leans at most `angle` from the limit's +Y), a hinge (it turns only
+ * about the limit's +X, at most `angle` either way) or spherical (`angle` about +X, `yaw` about +Z), radians. The limit's frame is the
+ * shortest turn from +Y onto the bone's rest direction in the joint node's space, then `rotation` (xyzw).
+ */
+export interface VrmLimit {
+    kind: 'cone' | 'hinge' | 'spherical';
+    angle: number;
+    yaw?: number;
+    rotation?: [number, number, number, number];
+}
+
 const record = (value: unknown): Record<string, unknown> =>
     value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
@@ -38,6 +52,21 @@ const vec = (value: unknown): Vec3 => {
     const v = record(value);
     return [num(v.x) ?? 0, num(v.y) ?? 0, num(v.z) ?? 0];
 };
+
+/** A VRMC_springBone_limit `limit`: exactly one of cone, hinge or spherical with angles from 0 up; anything else is none. */
+function vrmLimit(limit: Record<string, unknown>): VrmLimit | undefined {
+    const kinds = (['cone', 'hinge', 'spherical'] as const).filter(k => limit[k] !== undefined);
+    if (kinds.length !== 1) return undefined;
+    const kind = kinds[0]!,
+        shape = record(limit[kind]);
+    const angle = num(kind === 'spherical' ? shape.pitch : shape.angle),
+        yaw = num(shape.yaw),
+        r = list(shape.rotation).map(num);
+    if (angle === undefined || angle < 0 || (kind === 'spherical' && (yaw === undefined || yaw < 0))) return undefined;
+    const rotation =
+        r.length === 4 && r.every(x => x !== undefined) && Math.hypot(...(r as number[])) > 0 ? (r as [number, number, number, number]) : undefined;
+    return {kind, angle, ...(kind === 'spherical' ? {yaw} : {}), ...(rotation ? {rotation} : {})};
+}
 
 /** VRM 0.x licence names (meta.licenseName) to the licence page they stand for. */
 const licenceUrls: Record<string, string> = {
@@ -81,7 +110,8 @@ export function upgradeVrm(json: GlbJson): VrmCharacter | null {
                 name: text(record(s).name),
                 joints: list(record(s).joints).flatMap(j => {
                     const joint = record(j),
-                        node = num(joint.node);
+                        node = num(joint.node),
+                        limit = vrmLimit(record(record(record(joint.extensions).VRMC_springBone_limit).limit));
                     return node === undefined
                         ? []
                         : [
@@ -90,7 +120,8 @@ export function upgradeVrm(json: GlbJson): VrmCharacter | null {
                                   hitRadius: num(joint.hitRadius),
                                   stiffness: num(joint.stiffness),
                                   gravityPower: num(joint.gravityPower),
-                                  dragForce: num(joint.dragForce)
+                                  dragForce: num(joint.dragForce),
+                                  ...(limit ? {limit} : {})
                               }
                           ];
                 }),
@@ -212,7 +243,16 @@ export interface CharacterSpringPrefill {
     damping?: number;
     gravity?: number;
     radius?: number;
+    /** Per strand per bone, how far the bone turns (null: the preset's). */
+    limits?: (CharacterSpringLimit | null)[][];
 }
+/**
+ * A bone's own limit as the character document holds it (Mods/ForgeSkin/Core/Character.cs SpringLimit): a bare number is a cone of that
+ * many degrees round the bone's bound direction (0 keeps it); an object is a limit round `centre` (the limit's +Y in the bone's own space,
+ * Unity axes): a cone of `angle` degrees, with `hinge` turning only about `axis` (+X), with `yaw` spherical (`angle` about the axis, `yaw`
+ * about the third).
+ */
+export type CharacterSpringLimit = number | {angle: number; yaw?: number; hinge?: boolean; centre?: Vec3; axis?: Vec3};
 /** A collider as the character document holds it (SpringCapsule): on a canonical joint's bone, ends in that bone's own space (Unity axes). */
 export interface CharacterCapsulePrefill {
     joint: string;
@@ -231,6 +271,20 @@ export interface CharacterImport {
     mtoon: Record<string, unknown>;
     /** The credit the licence asks for, null when it asks none. */
     credit: string | null;
+    /** The model's name and authors as the file gives them (VRM meta), null for a plain glTF: what its skin id is made from. */
+    identity: {name: string; authors: string[]} | null;
+}
+
+/**
+ * The skin id a character imported from this file gets: `char-` and the first 12 hex digits of SHA-256 over its authors and its name
+ * (VRM meta; the file's name without extension when the file names none). The same character imported again, from a reconverted file
+ * too, keeps its id, so a player's choice and an updated pack still find it; the same name by other authors gets another id. Not the
+ * file's content, which a reconversion changes.
+ */
+export function characterSkinId(identity: CharacterImport['identity'], fileName: string): string {
+    const clean = (text: string) => text.normalize('NFC').trim();
+    const name = clean(identity?.name ?? '') || clean(fileName.replace(/\.(glb|vrm)$/i, ''));
+    return 'char-' + sha256Text((identity?.authors ?? []).map(clean).join('\n') + '\u0000' + name).slice(0, 12);
 }
 
 // The character format's radius range (Core/Character.cs).
@@ -261,23 +315,91 @@ function nodeWorld(json: GlbJson): {world: Matrix16[]; parent: number[]} {
 }
 
 /**
- * The springs as chains: springs of one name hang together from the nearest bone above all their roots. A set of three or more strands
+ * The springs as chains: springs of one name whose roots ride the same body bone (the nearest humanoid bone above each root) hang together
+ * from the nearest bone above all their roots; springs of one name on different body bones (ribbons on both ankles) are separate chains,
+ * since a chain's roots are held in its anchor's frame and must move with it. A set of three or more strands
  * whose roots stand round that bone at one height (no gap over 150 degrees) is a skirt, linked side to side and round, one chain per
  * height; a set hanging from the head is hair; anything else a tail. Values: stiffness, damping (VRM drag), gravity and radius averaged
- * over the set's first joints and brought into the format's ranges.
+ * over the set's first joints and brought into the format's ranges. Each joint's limit (VRMC_springBone_limit) is its bone's: a cone
+ * with no rotation as its degrees, any other with its frame (the shortest turn from +Y onto the bone's rest direction, then the limit's
+ * rotation) as centre and axis in the bone's own space; the tail's (which the extension leaves without one) is the joint's above it,
+ * the tail continuing that bone. A joint held at its rest bend (a cone of 0) stays a joint of the chain, the limit 0 kept: it rides its
+ * anchor as modelled and a collider still pushes it aside (MMD's locked joint), so a spring held whole is a chain too.
  */
-function chains(json: GlbJson, vrm: VrmCharacter, named: (node: number) => string, head: number | undefined): CharacterSpringPrefill[] {
+export function chains(json: GlbJson, vrm: VrmCharacter, named: (node: number) => string, head: number | undefined): CharacterSpringPrefill[] {
     const {world, parent} = nodeWorld(json);
     const ancestors = (node: number) => {
         const out: number[] = [];
         for (let at = parent[node]!; at >= 0; at = parent[at]!) out.push(at);
         return out;
     };
-    const byName = new Map<string, VrmCharacter['springs']>();
-    for (const spring of vrm.springs) if (spring.joints.length >= 2) byName.set(spring.name, [...(byName.get(spring.name) ?? []), spring]);
+    const body = new Set(Object.values(vrm.humanBones));
+    const bodyBone = (node: number) => ancestors(node).find(at => body.has(at)) ?? -1;
+    const byName = new Map<string, {name: string; springs: VrmCharacter['springs']}>();
+    // Joint i's limit as the document holds it: the frame from the joint node's space into the bone's own space in Unity's axes (X
+    // mirrored); `from` the joint whose limit it is (the tail takes the one above's, its frame carried over unchanged, the tail continuing it).
+    const docLimit = (joints: VrmCharacter['springs'][number]['joints'], i: number, from: number): CharacterSpringLimit | null => {
+        const limit = joints[from]!.limit;
+        if (!limit) return null;
+        const degrees = (r: number) => Math.round((r * 180 * 1000) / Math.PI) / 1000;
+        if (limit.kind === 'cone' && !limit.rotation) return degrees(limit.angle);
+        const node = joints[from]!.node,
+            rotate = (m: Matrix16, v: Vec3): Vec3 => {
+                const o = transformPoint(m, [0, 0, 0]),
+                    p = transformPoint(m, v);
+                return [p[0] - o[0], p[1] - o[1], p[2] - o[2]];
+            };
+        // The bone's rest direction in the joint node's space: toward the next joint.
+        const next = joints[from + 1]?.node;
+        const inv = invertAffine(world[node]!) ?? identityMatrix();
+        const along = next === undefined ? ([0, 1, 0] as Vec3) : transformPoint(inv, [world[next]![12]!, world[next]![13]!, world[next]![14]!]);
+        const l = Math.hypot(...along) || 1;
+        const [bx, by, bz] = [along[0] / l, along[1] / l, along[2] / l];
+        // The shortest turn from +Y onto it (half a turn about X when it points down -Y), then the limit's own rotation.
+        const q: [number, number, number, number] = by < -0.999999 ? [1, 0, 0, 0] : [bz, 0, -bx, 1 + by];
+        const turn = multiplyMatrices(
+            composeMatrix(
+                [0, 0, 0],
+                q.map(x => x / Math.hypot(...q)),
+                [1, 1, 1]
+            ),
+            composeMatrix([0, 0, 0], limit.rotation ?? [0, 0, 0, 1], [1, 1, 1])
+        );
+        const unit = (v: Vec3): Vec3 => {
+            const n = Math.hypot(...v) || 1;
+            return [v[0] / n, v[1] / n, v[2] / n];
+        };
+        // Into the world, then into joint i's own space (the same joint, or the tail).
+        const toBone = (v: Vec3): Vec3 => {
+            const w = rotate(world[node]!, rotate(turn, v));
+            const mine = rotate(invertAffine(world[joints[i]!.node]!) ?? identityMatrix(), w);
+            const [x, y, z] = unit(mine);
+            return [Math.round(-x * 1e4) / 1e4 + 0, Math.round(y * 1e4) / 1e4 + 0, Math.round(z * 1e4) / 1e4 + 0];
+        };
+        return {
+            angle: degrees(limit.angle),
+            ...(limit.kind === 'spherical' ? {yaw: degrees(limit.yaw ?? 0)} : {}),
+            ...(limit.kind === 'hinge' ? {hinge: true} : {}),
+            centre: toBone([0, 1, 0]),
+            ...(limit.kind === 'cone' ? {} : {axis: toBone([1, 0, 0])})
+        };
+    };
+    const docLimits = new Map<VrmCharacter['springs'][number], (CharacterSpringLimit | null)[]>();
+    for (const whole of vrm.springs) {
+        const last = whole.joints.length - 1;
+        const all = whole.joints.map((j, i) => docLimit(whole.joints, i, i > 0 && i === last && !j.limit && whole.joints[i - 1]!.limit ? i - 1 : i));
+        const spring = {
+            ...whole,
+            joints: whole.joints.map((j, i) => (i > 0 && i === last && !j.limit && whole.joints[i - 1]!.limit ? {...j, limit: whole.joints[i - 1]!.limit} : j))
+        };
+        if (spring.joints.length < 2) continue;
+        docLimits.set(spring, all);
+        const key = spring.name + '\u0000' + bodyBone(spring.joints[0]!.node);
+        byName.set(key, {name: spring.name, springs: [...(byName.get(key)?.springs ?? []), spring]});
+    }
     const out: CharacterSpringPrefill[] = [];
     const at = (node: number): Vec3 => [world[node]![12]!, world[node]![13]!, world[node]![14]!];
-    for (const [name, springs] of byName) {
+    for (const {name, springs} of byName.values()) {
         const roots = springs.map(s => s.joints[0]!.node);
         // The nearest bone above every root.
         let anchor = parent[roots[0]!]!;
@@ -305,6 +427,9 @@ function chains(json: GlbJson, vrm: VrmCharacter, named: (node: number) => strin
             };
         };
         const strand = (s: VrmCharacter['springs'][number]) => s.joints.map(j => named(j.node));
+        // Each joint's limit as the document holds it; none when no joint of the set has one (the preset's).
+        const limits = (set: VrmCharacter['springs']) =>
+            set.some(s => s.joints.some(j => j.limit !== undefined)) ? {limits: set.map(s => docLimits.get(s) ?? s.joints.map(() => null))} : {};
         // Skirt layers: a root standing on another one's place (within 2 cm) starts the next layer (a coat over a skirt).
         const layers: VrmCharacter['springs'][] = [];
         const near = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= 0.02;
@@ -326,17 +451,19 @@ function chains(json: GlbJson, vrm: VrmCharacter, named: (node: number) => strin
             return Math.max(...gaps) < (150 * Math.PI) / 180;
         };
         if (layers.length && layers.every(round)) {
-            layers.forEach((layer, index) =>
+            layers.forEach((layer, index) => {
+                const sorted = [...layer].sort((a, b) => angle(a) - angle(b));
                 out.push({
                     id: (name || 'skirt') + (layers.length > 1 ? ' ' + (index + 1) : ''),
                     kind: 'skirt',
                     anchor: named(anchor),
-                    strands: [...layer].sort((a, b) => angle(a) - angle(b)).map(strand),
+                    strands: sorted.map(strand),
                     linkSide: true,
                     loop: true,
-                    ...values(layer)
-                })
-            );
+                    ...values(layer),
+                    ...limits(sorted)
+                });
+            });
             continue;
         }
         const strands = springs.map(strand);
@@ -354,7 +481,8 @@ function chains(json: GlbJson, vrm: VrmCharacter, named: (node: number) => strin
             strands,
             linkSide: kind === 'skirt' && strands.length > 1,
             loop: false,
-            ...values(springs)
+            ...values(springs),
+            ...limits(springs)
         });
     }
     // Unique ids.
@@ -475,6 +603,7 @@ export async function importCharacter(bytes: Uint8Array, codec: ImportedImageCod
         springs: vrm ? chains(json, vrm, named, vrm.humanBones.head) : [],
         capsules: vrm ? capsules(json, vrm, jointOf) : [],
         mtoon,
-        credit: vrm ? credit(vrm.meta) : null
+        credit: vrm ? credit(vrm.meta) : null,
+        identity: vrm ? {name: vrm.meta.name, authors: vrm.meta.authors} : null
     };
 }

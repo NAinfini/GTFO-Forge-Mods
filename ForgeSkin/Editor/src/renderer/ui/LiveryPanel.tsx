@@ -22,14 +22,12 @@ import {
 } from '@mantine/core';
 import {
   IconArrowDown,
-  IconArrowsMove,
   IconArrowUp,
   IconBorderCorners,
   IconBrush,
   IconBrushOff,
   IconBucketDroplet,
   IconCircle,
-  IconCircleHalf2,
   IconColorFilter,
   IconCopy,
   IconDice5,
@@ -39,9 +37,7 @@ import {
   IconLayoutGrid,
   IconLine,
   IconMask,
-  IconPalette,
   IconPhoto,
-  IconPlayerPlay,
   IconPlus,
   IconScribble,
   IconShare3,
@@ -89,8 +85,8 @@ import { Playback } from './DynamicInspector';
 import { baseName, fileUrl, type BlendMode, type CatalogPart, type LiveryKind, type LiveryLayer } from '../protocol';
 import { ensureMaterial, materialOf, ownerOf, useItem, useStore } from '../store';
 import { useBrush, useLiverySelection, type BrushShape } from '../viewport/LiveryTool';
-import { Color, Field, Num, Slider, Vec } from './fields';
-import { Empty, FEATURE, Info, InspHead, KindGrid, Section } from './Features';
+import { Color, Field, Num, resetTo, Slider, Vec } from './fields';
+import { Advanced, Empty, FEATURE, Info, InspHead, KindGrid, Section } from './Features';
 import { partLabel, t } from '../i18n';
 
 export const LIVERY_KINDS: { id: LiveryKind; label: () => string; icon: Icon }[] = [
@@ -193,6 +189,9 @@ function LayerRow({ material, layer, index, count }: { material: string; layer: 
   const stop = (fn: () => void) => (e: React.MouseEvent) => (e.stopPropagation(), fn());
   return (
     <UnstyledButton
+      component="div"
+      role="button"
+      tabIndex={0}
       className={`item livery-item ${layer.visible === false ? 'off' : ''}`}
       aria-selected={selected}
       onClick={() => useStore.getState().select({ kind: 'livery', material, id: layer.id! })}
@@ -254,7 +253,7 @@ export function PartLivery({ part }: { part: Pick<CatalogPart, 'id' | 'materials
             {!layers.length && <Empty>{t('livery.empty')}</Empty>}
           </div>
         </Section>
-        <Section id="livery-finish" title={of(t('livery.finish'))} icon={IconCircleHalf2} color="var(--paint)" info={t('livery.finishInfo')}>
+        <Section id="livery-finish" title={of(t('livery.finish'))} color="var(--paint)" info={t('livery.finishInfo')}>
           <FinishPicker material={mat} part={part.id} />
           <TextureSizeField material={mat} part={part.id} />
         </Section>
@@ -270,7 +269,7 @@ function MaskSection({ material, layer }: { material: string; layer: LiveryLayer
   const fade = layer.maskGradient;
   const stops = gradientStops(fade);
   return (
-    <Section id="livery-mask" title={t('livery.mask')} icon={IconMask} color="var(--violet)" info={t('livery.maskInfo')}>
+    <Section id="livery-mask" title={t('livery.mask')} color="var(--violet)" info={t('livery.maskInfo')}>
       <div className="switch-row">
         <Switch label={t('livery.paintMask')} checked={mask} onChange={(e) => useBrush.setState({ mask: e.currentTarget.checked })} />
         <span className="grow" />
@@ -402,7 +401,7 @@ function GradientSection({ material, layer, up }: { material: string; layer: Liv
   const stops = gradientStops(g);
   const set = (next: { at: number; color: number[] }[], key?: string) => up((l) => void (l.gradient = { ...g, stops: next }), key);
   return (
-    <Section id="livery-kind" title={t('livery.gradient')} icon={IconColorFilter} color="var(--paint)">
+    <Section id="livery-kind" title={t('livery.gradient')} color="var(--paint)">
       <div className="gradient-ramp">
         <i style={{ background: `linear-gradient(90deg, ${stops.map((x) => `${cssA(x.color)} ${x.at * 100}%`).join(', ')})` }} />
       </div>
@@ -501,7 +500,7 @@ function TrimSection({ layer, up }: { layer: LiveryLayer; up: (fn: (l: LiveryLay
     </Field>
   );
   return (
-    <Section id="livery-kind" title={t('livery.trim')} icon={IconBorderCorners} color="var(--paint)" info={t('livery.trimInfo')}>
+    <Section id="livery-kind" title={t('livery.trim')} color="var(--paint)" info={t('livery.trimInfo')}>
       <div className="trim-presets">
         {TRIM_PRESETS.map((p, i) => (
           <Tooltip key={p.id} label={t(`livery.trimPreset.${p.id}`)}>
@@ -550,7 +549,7 @@ function TextSection({ layer, up }: { layer: LiveryLayer; up: (fn: (l: LiveryLay
     up((l) => void (l.size = [(h * c.width) / c.height, h]), key);
   };
   return (
-    <Section id="livery-kind" title={t('livery.text')} icon={IconTypography} color="var(--paint)">
+    <Section id="livery-kind" title={t('livery.text')} color="var(--paint)">
       <Textarea
         autosize
         minRows={1}
@@ -600,7 +599,7 @@ function ImageField({ layer, pick, up }: { layer: LiveryLayer; pick: () => Promi
 /** Tile layer: its picture, repeat size and turn. */
 function TileSection({ layer, up }: { layer: LiveryLayer; up: (fn: (l: LiveryLayer) => void, key?: string) => void }) {
   return (
-    <Section id="livery-kind" title={t('livery.tile')} icon={IconLayoutGrid} color="var(--paint)" info={t('livery.tileInfo')}>
+    <Section id="livery-kind" title={t('livery.tile')} color="var(--paint)" info={t('livery.tileInfo')}>
       <ImageField layer={layer} pick={pickTileImage} up={up} />
       <Field label={t('livery.tileScale')}>
         <Slider value={(layer.scale ?? 0.03) * 1000} min={2} max={300} step={1} unit=" mm" onChange={(v) => up((l) => void (l.scale = v / 1000), 'scale')} />
@@ -618,11 +617,11 @@ function TileSection({ layer, up }: { layer: LiveryLayer; up: (fn: (l: LiveryLay
   );
 }
 
-/** Where a decal, trim or text sits on its part, by number (dragging in the 3D view sets the same values), and its mirror copy. */
+/** Where a decal, trim or text sits on its part, by number (dragging in the 3D view sets the same values). */
 function PlacementSection({ layer, up }: { layer: LiveryLayer; up: (fn: (l: LiveryLayer) => void, key?: string) => void }) {
   const [w, h] = layer.size ?? [0.04, 0.04];
   return (
-    <Section id="livery-place" title={t('livery.placement')} icon={IconArrowsMove} color="var(--scan)" info={`${t('livery.placementInfo')} ${t('livery.placeHint')}`}>
+    <Section id="livery-place" title={t('livery.placement')} color="var(--scan)" info={`${t('livery.placementInfo')} ${t('livery.placeHint')}`}>
       {!layer.position && (
         <Alert color="pink" variant="light" p="xs" mb="sm">
           {t('livery.notPlaced')}
@@ -643,10 +642,18 @@ function PlacementSection({ layer, up }: { layer: LiveryLayer; up: (fn: (l: Live
           <Vec value={[w ?? 0.04, h ?? 0.04]} labels={['W', 'H']} scale={1000} step={1} decimalScale={1} min={1} onChange={(v) => up((l) => void (l.size = v), 'size')} />
         </Field>
       )}
-      <Field label={t('livery.angle')}>
+    </Section>
+  );
+}
+
+/** The less used part of a projected layer's placement: its turn on the surface, how deep it projects, its mirror copy. */
+function PlacementMore({ layer, up }: { layer: LiveryLayer; up: (fn: (l: LiveryLayer) => void, key?: string) => void }) {
+  return (
+    <>
+      <Field label={t('livery.angle')} {...resetTo(layer.angle ?? 0, 0, (v) => up((l) => void (l.angle = v), 'angle'))}>
         <Slider value={layer.angle ?? 0} min={-180} max={180} step={1} unit="°" onChange={(v) => up((l) => void (l.angle = v), 'angle')} />
       </Field>
-      <Field label={t('livery.depth')}>
+      <Field label={t('livery.depth')} {...resetTo(layer.depth ?? 0.01, 0.01, (v) => up((l) => void (l.depth = v), 'depth'))}>
         <Group gap={6} wrap="nowrap">
           <Num style={{ flex: 1 }} value={layer.depth ?? 0.01} scale={1000} step={1} decimalScale={1} min={0.5} onChange={(v) => up((l) => void (l.depth = v), 'depth')} />
           <Info label={t('livery.depthInfo')} />
@@ -675,7 +682,7 @@ function PlacementSection({ layer, up }: { layer: LiveryLayer; up: (fn: (l: Live
           />
         </Tooltip>
       </div>
-    </Section>
+    </>
   );
 }
 
@@ -746,7 +753,7 @@ function DecalPlayback({ material, layer }: { material: string; layer: LiveryLay
   const s = gif && gif.path === layer.image ? gif.frames : null;
   if (!s || s.frames.length < 2) return null;
   return (
-    <Section id="livery-play" title={t('livery.playback')} icon={IconPlayerPlay} color="var(--violet)" info={t('livery.playbackHint', { v0: s.frames.length })}>
+    <Section id="livery-play" title={t('livery.playback')} color="var(--violet)" info={t('livery.playbackHint', { v0: s.frames.length })}>
       <Playback x={layer} fps={layer.fps || +s.fps.toFixed(1)} up={(fn, key) => updateLivery(material, layer.id!, fn, key)} />
     </Section>
   );
@@ -776,7 +783,7 @@ function Seed({ value, onChange }: { value: number; onChange: (v: number) => voi
 function PatternSection({ layer, up }: { layer: LiveryLayer; up: (fn: (l: LiveryLayer) => void, key?: string) => void }) {
   const colors = layer.colors ?? PATTERN_PRESETS[0].colors;
   return (
-    <Section id="livery-kind" title={t('livery.pattern')} icon={IconTexture} color="var(--paint)">
+    <Section id="livery-kind" title={t('livery.pattern')} color="var(--paint)">
       <div className="presets">
         {PATTERN_PRESETS.map((p) => (
           <Tooltip key={p.id} label={t(`livery.preset.${p.id}`)}>
@@ -829,26 +836,26 @@ function PatternSection({ layer, up }: { layer: LiveryLayer; up: (fn: (l: Livery
 /** Wear layer: how much, where (edges, patches, scratches), the bare metal and growth with kills. */
 function WearSection({ layer, up }: { layer: LiveryLayer; up: (fn: (l: LiveryLayer) => void, key?: string) => void }) {
   return (
-    <Section id="livery-kind" title={t('livery.wear')} icon={IconBrushOff} color="var(--paint)" info={t('livery.wearInfo')}>
-      <Field label={t('livery.wearAmount')}>
+    <Section id="livery-kind" title={t('livery.wear')} color="var(--paint)" info={t('livery.wearInfo')}>
+      <Field label={t('livery.wearAmount')} {...resetTo(layer.amount ?? 0.4, 0.4, (v) => up((l) => void (l.amount = v), 'amount'))}>
         <Slider value={layer.amount ?? 0.4} onChange={(v) => up((l) => void (l.amount = v), 'amount')} />
       </Field>
-      <Field label={t('livery.wearEdges')}>
+      <Field label={t('livery.wearEdges')} {...resetTo(layer.edgeWeight ?? 0.7, 0.7, (v) => up((l) => void (l.edgeWeight = v), 'edges'))}>
         <Slider value={layer.edgeWeight ?? 0.7} onChange={(v) => up((l) => void (l.edgeWeight = v), 'edges')} />
       </Field>
-      <Field label={t('livery.wearScratches')}>
+      <Field label={t('livery.wearScratches')} {...resetTo(layer.scratches ?? 0.3, 0.3, (v) => up((l) => void (l.scratches = v), 'scratches'))}>
         <Slider value={layer.scratches ?? 0.3} onChange={(v) => up((l) => void (l.scratches = v), 'scratches')} />
       </Field>
-      <Field label={t('livery.wearScale')}>
+      <Field label={t('livery.wearScale')} {...resetTo(layer.scale ?? 0.03, 0.03, (v) => up((l) => void (l.scale = v), 'scale'))}>
         <Slider value={(layer.scale ?? 0.03) * 1000} min={3} max={200} step={1} unit=" mm" onChange={(v) => up((l) => void (l.scale = v / 1000), 'scale')} />
       </Field>
-      <Field label={t('livery.metalColor')}>
+      <Field label={t('livery.metalColor')} {...resetTo(layer.color ?? [0.78, 0.78, 0.8, 1], [0.78, 0.78, 0.8, 1], (c) => up((l) => void (l.color = c), 'color'))}>
         <Color value={layer.color ?? [1, 1, 1, 1]} onChange={(c) => up((l) => void (l.color = [c[0], c[1], c[2], 1]), 'color')} />
       </Field>
-      <Field label={t('livery.wearMetallic')}>
+      <Field label={t('livery.wearMetallic')} {...resetTo(layer.metallic ?? 0.85, 0.85, (v) => up((l) => void (l.metallic = v), 'metal'))}>
         <Slider value={layer.metallic ?? 0.85} onChange={(v) => up((l) => void (l.metallic = v), 'metal')} />
       </Field>
-      <Field label={t('livery.wearSmoothness')}>
+      <Field label={t('livery.wearSmoothness')} {...resetTo(layer.smoothness ?? 0.55, 0.55, (v) => up((l) => void (l.smoothness = v), 'smooth'))}>
         <Slider value={layer.smoothness ?? 0.55} onChange={(v) => up((l) => void (l.smoothness = v), 'smooth')} />
       </Field>
       <Field label={t('livery.seed')}>
@@ -912,7 +919,7 @@ export function LiveryInspector() {
         }
       />
       {layer.kind === 'decal' && (
-        <Section id="livery-kind" title={t('livery.decal')} icon={IconSticker} color="var(--paint)">
+        <Section id="livery-kind" title={t('livery.decal')} color="var(--paint)">
           <ImageField layer={layer} pick={pickDecalImage} up={up} />
         </Section>
       )}
@@ -923,23 +930,28 @@ export function LiveryInspector() {
       {layer.kind === 'pattern' && <PatternSection layer={layer} up={up} />}
       {layer.kind === 'wear' && <WearSection layer={layer} up={up} />}
       {layer.kind === 'brush' && (
-        <Section id="livery-kind" title={t('livery.brush')} icon={IconBrush} color="var(--paint)">
+        <Section id="livery-kind" title={t('livery.brush')} color="var(--paint)">
           <p className="hint">{t('livery.brushHint')}</p>
           <Button mt={8} size="compact-xs" variant="light" color="gray" disabled={!(layer.strokes ?? []).length} onClick={() => up((l) => void (l.strokes = []))}>
             {t('livery.clearStrokes')}
           </Button>
         </Section>
       )}
-      <Section id="livery-look" title={t('livery.look')} icon={IconPalette} color="var(--paint)">
+      <Section id="livery-look" title={t('livery.look')} color="var(--paint)">
         {layer.kind !== 'pattern' && layer.kind !== 'wear' && layer.kind !== 'gradient' && (
           <Field label={layer.kind === 'decal' || layer.kind === 'tile' ? t('livery.tint') : t('livery.color')}>
             <Color value={layer.color ?? [1, 1, 1, 1]} onChange={(c) => up((l) => void (l.color = [c[0], c[1], c[2], 1]), 'color')} />
           </Field>
         )}
-        <Field label={t('livery.opacity')}>
+        <Field label={t('livery.opacity')} {...resetTo(layer.opacity ?? 1, 1, (v) => up((l) => void (l.opacity = v), 'op'))}>
           <Slider value={layer.opacity ?? 1} onChange={(v) => up((l) => void (l.opacity = v), 'op')} />
         </Field>
-        <Field label={t('livery.blend')}>
+      </Section>
+      {isProjected(layer) && <PlacementSection layer={layer} up={up} />}
+      {isGifDecal(layer) && <DecalPlayback material={material} layer={layer} />}
+      <MaskSection material={material} layer={layer} />
+      <Advanced id="livery">
+        <Field label={t('livery.blend')} {...resetTo<BlendMode>(layer.blend ?? 'normal', 'normal', (v) => up((l) => void (l.blend = v)))}>
           <Group gap={6} wrap="nowrap">
             <Select style={{ flex: 1 }} value={layer.blend ?? 'normal'} data={blendData()} allowDeselect={false} onChange={(v) => v && up((l) => void (l.blend = v as BlendMode))} />
             <Info label={t('livery.blendInfo')} />
@@ -964,10 +976,8 @@ export function LiveryInspector() {
             <Slider value={glow} min={0} max={10} step={0.05} onChange={(v) => useStore.getState().setParams(material, { emissiveIntensity: v }, `glow-${material}`)} />
           </Field>
         )}
-      </Section>
-      {isProjected(layer) && <PlacementSection layer={layer} up={up} />}
-      {isGifDecal(layer) && <DecalPlayback material={material} layer={layer} />}
-      <MaskSection material={material} layer={layer} />
+        {isProjected(layer) && <PlacementMore layer={layer} up={up} />}
+      </Advanced>
     </>
   );
 }

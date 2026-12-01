@@ -440,7 +440,7 @@ public static class AssetPatch
                     }
                     var tex = Encode(template, e.Pack.ReadBytes(e.Override.Textures[channel]), channel, $"{name} {channel}", warningsOf(e.Skin));
                     tex["m_Name"].AsString = $"{name}_{channel}_{e.Skin}";
-                    if (!own) tex["m_ColorSpace"].AsInt = Dds.Linear(channel) ? 0 : 1;
+                    if (!own) tex["m_ColorSpace"].AsInt = channel.IsLinear() ? 0 : 1;
                     var texInfo = AssetFileInfo.Create(inst.file, next, (int)AssetClassID.Texture2D, am.ClassDatabase)
                         ?? throw new BackendException("internal", "Texture2D type missing from the class database");
                     texInfo.SetNewData(tex);
@@ -458,7 +458,8 @@ public static class AssetPatch
                     env["second.m_Texture.m_PathID"].AsLong = next++;
                 }
                 var hdr = Unity.HdrColours(shader);
-                foreach (var e in group) Params(mat, e.Override, name, hdr, warningsOf(e.Skin));
+                var display = MaterialParams.IsDisplay(shader["m_ParsedForm.m_Name"].AsString);
+                foreach (var e in group) Params(mat, e.Override, name, hdr, display, warningsOf(e.Skin));
                 info.SetNewData(mat);
             }
             using var w = new AssetsFileWriter(outPath);
@@ -480,7 +481,7 @@ public static class AssetPatch
     }
 
     // The plugin's parameter rules (SkinnedGear.Params): a property the Material does not hold is reported, not added.
-    static void Params(AssetTypeValueField mat, MaterialOverride o, string name, HashSet<string> hdr, List<string> warnings)
+    static void Params(AssetTypeValueField mat, MaterialOverride o, string name, HashSet<string> hdr, bool display, List<string> warnings)
     {
         var props = mat["m_SavedProperties"];
         var p = o.Params;
@@ -503,14 +504,17 @@ public static class AssetPatch
         }
 
         if (o.Textures.ContainsKey(TextureChannel.Emissive) && p.EmissiveEnabled != false) Emissive(true);
-        if (p.EmissiveEnabled is bool on) Emissive(on);
+        if (p.EmissiveEnabled == false && display) warnings.Add($"{name}: a display screen's glow is the game's picture; left on");
+        else if (p.EmissiveEnabled is bool on) Emissive(on);
         if (p.EmissiveColor != null || p.EmissiveIntensity != null)
         {
             var current = Entry("m_Colors", "_EmissiveColor");
             float k = p.EmissiveIntensity ?? 1;
             // The skin's colour is in "as itself" units (ForgeVisual.ColourSpace.EmissionPerUnit); the material's own is in the game's.
             const float u = ForgeVisual.ColourSpace.EmissionPerUnit;
-            float[]? c = p.EmissiveColor is { } e ? [.. ForgeVisual.ColourSpace.Glow(e, u * k, hdr.Contains("_EmissiveColor")), 1]
+            // A display's screen in its own units (MaterialParams.DisplayGlow), its alpha kept.
+            float[]? c = display && current is { } now ? [.. MaterialParams.DisplayGlow(p.EmissiveColor, k, [now["r"].AsFloat, now["g"].AsFloat, now["b"].AsFloat], hdr.Contains("_EmissiveColor")), now["a"].AsFloat]
+                : p.EmissiveColor is { } e ? [.. ForgeVisual.ColourSpace.Glow(e, u * k, hdr.Contains("_EmissiveColor")), 1]
                 : current is { } cur ? [cur["r"].AsFloat * k, cur["g"].AsFloat * k, cur["b"].AsFloat * k, cur["a"].AsFloat * k] : null;
             if (c != null)
             {
@@ -578,7 +582,7 @@ public static class AssetPatch
             (w, h) = (Math.Max(4, (w + 2) / 4 * 4), Math.Max(4, (h + 2) / 4 * 4));
             warnings.Add($"{what}: {decoded.Width}x{decoded.Height} resized to {w}x{h} (block formats need a multiple of 4)");
         }
-        using var bmp = Images.Resize(decoded, w, h);
+        using var bmp = Images.Resize(decoded, w, h, coverage: channel.IsReticle()); // a game material's alpha is not known to be coverage; a reticle's is
         var rgba = bmp.Bytes;
         if (channel != TextureChannel.Normal && unity is 10 or 3 or 26 or 27 or 63 && Enumerable.Range(0, rgba.Length / 4).Any(i => rgba[i * 4 + 3] < 250))
             warnings.Add($"{what}: the game stores this texture without alpha (format {unity}); the image's alpha is dropped");

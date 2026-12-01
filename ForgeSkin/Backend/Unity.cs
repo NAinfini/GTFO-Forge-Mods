@@ -68,6 +68,7 @@ public sealed class MaterialData
     public string Name = "";
     public string Shader = "";
     public HashSet<string> Hdr = new(); // its shader's [HDR] colour properties (ForgeVisual.ColourSpace)
+    public HashSet<string> BlackTextures = new(); // its shader's texture properties that default to black (a slot the material leaves empty reads black)
     public Dictionary<string, TexRef> Textures = new();
     public Dictionary<string, float> Floats = new();
     public Dictionary<string, float[]> Colors = new();
@@ -189,7 +190,7 @@ public static class Unity
         var f = g.Field(m.File, m.PathId);
         var data = new MaterialData { Name = f["m_Name"].AsString };
         var shader = g.Resolve(m.File, f["m_Shader"]);
-        if (shader.PathId != 0) (data.Shader, data.Hdr) = (g.Field(shader)["m_ParsedForm.m_Name"].AsString, HdrColours(g.Field(shader)));
+        if (shader.PathId != 0) (data.Shader, data.Hdr, data.BlackTextures) = (g.Field(shader)["m_ParsedForm.m_Name"].AsString, HdrColours(g.Field(shader)), BlackTextures(g.Field(shader)));
         data.RenderQueue = f["m_CustomRenderQueue"].AsInt;
         data.Keywords = f["m_ShaderKeywords"].AsString.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
         var props = f["m_SavedProperties"];
@@ -235,6 +236,9 @@ public static class Unity
     // The colour properties a shader marks [HDR], which Unity passes to it as they are set (ForgeVisual.ColourSpace).
     public static HashSet<string> HdrColours(AssetTypeValueField shader) =>
         shader["m_ParsedForm.m_PropInfo.m_Props.Array"].Children.Where(p => (p["m_Flags"].AsUInt & 16) != 0).Select(p => p["m_Name"].AsString).ToHashSet();
+
+    static HashSet<string> BlackTextures(AssetTypeValueField shader) =>
+        shader["m_ParsedForm.m_PropInfo.m_Props.Array"].Children.Where(p => p["m_DefTexture.m_DefaultName"].AsString == "black").Select(p => p["m_Name"].AsString).ToHashSet();
 
     // Decoded RGBA8, top row first.
     public static (int Width, int Height, byte[] Rgba, string Name) ReadTexture(GameAssets g, TexRef t) => DecodeTexture(LoadTexture(g, t));

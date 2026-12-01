@@ -21,8 +21,9 @@ public sealed record SkinsImport(List<SkinsImported> Skins, List<SkinsNote> Note
 
 // How the game draws one material of a gear, as the Skins library sees it: its shader and the name of the texture in each
 // texture slot (Skins' match_groups compare these names).
-// Hdr: the shader's [HDR] colour properties (ForgeVisual.ColourSpace).
-public sealed record GameMaterial(string Shader, Dictionary<string, string> Textures, HashSet<string> Hdr);
+// Hdr: the shader's [HDR] colour properties (ForgeVisual.ColourSpace). Glow: its own _EmissiveColor RGBA, null without one (a display's
+// screen glows in units of it, MaterialParams.DisplayGlow).
+public sealed record GameMaterial(string Shader, Dictionary<string, string> Textures, HashSet<string> Hdr, float[]? Glow = null);
 
 // A model of a gear as a part layout names it (PartTransform Part and Path), with its mesh's name and its renderer's first material
 // (what a Skins mesh target matches) and whether a SkinnedMeshRenderer draws it (neither Skins nor the plugin swaps those).
@@ -69,7 +70,8 @@ public static class SkinsFormat
             {
                 if (m.PathId == 0 || result.ContainsKey(m.Name)) continue;
                 var data = Unity.ReadMaterial(g, m);
-                result[m.Name] = new GameMaterial(data.Shader, data.Textures.ToDictionary(t => t.Key, t => g.Field(t.Value.File, t.Value.PathId)["m_Name"].AsString), data.Hdr);
+                result[m.Name] = new GameMaterial(data.Shader, data.Textures.ToDictionary(t => t.Key, t => g.Field(t.Value.File, t.Value.PathId)["m_Name"].AsString), data.Hdr,
+                    data.Colors.TryGetValue("_EmissiveColor", out var glow) ? glow : null);
             }
         return result;
     });
@@ -145,7 +147,13 @@ public static class SkinsFormat
                     Params = JsonSerializer.Deserialize<MaterialParams>(JsonSerializer.Serialize(t.Params))!,
                 };
                 if (t.Glow is var (property, v))
-                    (o.Params.EmissiveColor, o.Params.EmissiveIntensity) = MaterialParams.GlowFromGame(v[0], v[1], v[2], materials(gear)[t.Material].Hdr.Contains(property));
+                {
+                    var gm = materials(gear)[t.Material];
+                    bool hdr = gm.Hdr.Contains(property);
+                    // A display's screen in its own units: the Skins colour's hue, at its brightness over the game's (MaterialParams.DisplayGlow).
+                    (o.Params.EmissiveColor, o.Params.EmissiveIntensity) = MaterialParams.IsDisplay(gm.Shader) && gm.Glow is { } own
+                        ? MaterialParams.DisplayFromGame(v, own, hdr) : MaterialParams.GlowFromGame(v[0], v[1], v[2], hdr);
+                }
                 foreach (var (channel, file) in t.Files) o.Textures[channel] = file;
                 var textures = Path.Combine(root, gear.Id, doc.Id + ".textures");
                 foreach (var (channel, macro) in t.Macros)
@@ -497,11 +505,15 @@ public static class SkinsFormat
                 }
                 var p = o.Params;
                 bool emissive = o.Textures.ContainsKey(TextureChannel.Emissive);
-                if (p.EmissiveEnabled != null || emissive) properties["_EnableEmissive"] = Property("Float", new JsonObject { ["value"] = (p.EmissiveEnabled ?? true) ? 1 : 0 });
+                // A display's screen keeps its glow on and glows in its own units, its alpha kept (MaterialParams.DisplayGlow).
+                var display = MaterialParams.IsDisplay(game?.Shader) ? game!.Glow : null;
+                if (p.EmissiveEnabled != null || emissive) properties["_EnableEmissive"] = Property("Float", new JsonObject { ["value"] = (p.EmissiveEnabled ?? true) || display != null ? 1 : 0 });
                 if (p.EmissiveColor != null || p.EmissiveIntensity != null)
                 {
-                    var c = ForgeVisual.ColourSpace.Glow(p.EmissiveColor ?? [1, 1, 1], (p.EmissiveIntensity ?? 1) * ForgeVisual.ColourSpace.EmissionPerUnit, game?.Hdr.Contains("_EmissiveColor") ?? true); // the game's units
-                    properties["_EmissiveColor"] = Property("Color", new JsonObject { ["r"] = c[0], ["g"] = c[1], ["b"] = c[2], ["a"] = 1 });
+                    bool hdr = game?.Hdr.Contains("_EmissiveColor") ?? true;
+                    var c = display != null ? MaterialParams.DisplayGlow(p.EmissiveColor, p.EmissiveIntensity ?? 1, display, hdr)
+                        : ForgeVisual.ColourSpace.Glow(p.EmissiveColor ?? [1, 1, 1], (p.EmissiveIntensity ?? 1) * ForgeVisual.ColourSpace.EmissionPerUnit, hdr); // the game's units
+                    properties["_EmissiveColor"] = Property("Color", new JsonObject { ["r"] = c[0], ["g"] = c[1], ["b"] = c[2], ["a"] = display != null ? display[3] : 1 });
                 }
                 if (p.Metallic is float metal) properties["_Metallic"] = Property("Float", new JsonObject { ["value"] = metal });
                 if (p.Smoothness is float smooth) properties["_Glossiness"] = Property("Float", new JsonObject { ["value"] = smooth });

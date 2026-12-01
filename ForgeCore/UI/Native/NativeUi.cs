@@ -49,7 +49,15 @@ public static class UIKitSprites
     /// <summary>One unit across: a soft round blob (behind a number).</summary>
     public static Sprite GlowBlob => _glowBlob ??= NativeUi.Build("ForgeUI.GlowBlob", 64, 64, 64, (x, y) => ScreenPatterns.GlowBlob(x / 63f, y / 63f));
 
-    private static Sprite? _glowBand, _glowRing, _glowBlob, _chamfer, _chamferLine, _skew, _softBox, _softRing;
+    private static Sprite? _glowBand, _glowRing, _glowBlob, _chamfer, _chamferLine, _skew, _softBox, _softRing, _shade;
+
+    /// <summary>One unit across: a soft round shade, opaque at its centre and clear at 72 % of its radius in a straight fall (CSS's
+    /// <c>radial-gradient(… , transparent 72%)</c>); stretched into an ellipse it darkens a screen corner.</summary>
+    internal static Sprite Shade => _shade ??= NativeUi.Build("ForgeUI.Shade", 128, 128, 128, (x, y) =>
+    {
+        float dx = (x + 0.5f) / 64f - 1f, dy = (y + 0.5f) / 64f - 1f;
+        return Math.Clamp(1f - MathF.Sqrt(dx * dx + dy * dy) / 0.72f, 0f, 1f);
+    });
 
     /// <summary>The infinity sign, two units wide and one tall (<see cref="ShapePatterns.Infinity"/>).</summary>
     public static Sprite Infinity => _infinity ??= NativeUi.Build("ForgeUI.Infinity", ShapePatterns.InfinityWidth, ShapePatterns.InfinityHeight, ShapePatterns.InfinityHeight,
@@ -64,7 +72,11 @@ public static class UIKitSprites
         return Math.Clamp(d - 16f / 1.41421356f + 0.5f, 0f, 1f) * Math.Clamp(32f / 1.41421356f - d + 0.5f, 0f, 1f);
     });
 
-    private static Sprite? _infinity, _cornerBand, _gear, _tick;
+    private static Sprite? _infinity, _cornerBand, _gear, _tick, _hatch;
+
+    /// <summary>A repeating tile of one 45° stripe a little over a third of the tile wide, drawn tiled (<c>HudCanvas.Tiled</c>) as a
+    /// hatched track: one piece per bar.</summary>
+    internal static Sprite Hatch => _hatch ??= NativeUi.BuildTile("ForgeUI.Hatch", 16, (x, y) => ((x - y) % 16 + 16) % 16 < 6 ? 1f : 0f);
 
     /// <summary>A gear (eight teeth round a ring), one unit across: a settings button.</summary>
     public static Sprite Gear => _gear ??= NativeUi.Build("ForgeUI.Gear", 64, 64, 64, (x, y) =>
@@ -293,6 +305,17 @@ internal static class NativeUi
         Il2CppArrays.Upload(texture, pixels);
         texture.Apply(false, true);
         return texture;
+    }
+
+    /// <summary>A square one-unit sprite that repeats (wrap mode Repeat, a full-rect mesh) for tiled drawing.</summary>
+    internal static Sprite BuildTile(string name, int size, Func<int, int, float> alpha)
+    {
+        var texture = BuildTexture(name, size, size, alpha);
+        texture.wrapMode = TextureWrapMode.Repeat;
+        var sprite = Sprite.Create(texture, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), size, 0u, SpriteMeshType.FullRect);
+        sprite.name = name;
+        sprite.hideFlags = HideFlags.HideAndDontSave;
+        return sprite;
     }
 
     /// <summary>A square nine-sliced sprite: <paramref name="border"/> (left, bottom, right, top texels) keeps its shape at any drawn

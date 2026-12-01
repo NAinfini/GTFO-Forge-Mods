@@ -21,6 +21,7 @@ Shader "ForgeVisual/LitCutout"
         [Enum(Normal,0,Translucent,1,Skin,2,Cloth,3,NormalWarm,4,SkinCold,5)] _ShadingType ("Shading type", Float) = 4
         _IsCustomGearMaterial ("Gear material", Float) = 1
         _SupportsFPSRendering ("Supports first person", Float) = 0
+        [HideInInspector] _OutlineNormals ("Welded outline normals in UV2", Float) = 0
     }
     SubShader
     {
@@ -44,7 +45,6 @@ Shader "ForgeVisual/LitCutout"
             #pragma enable_d3d11_debug_symbols
             #include "ForgeToon.hlsl"
 
-            sampler2D _MetallicGlossMap;
             float _ShadingType;
 
             void frag(ToonV2F i, out float4 diffuse : SV_Target0, out float4 specular : SV_Target1, out float4 normal : SV_Target2,
@@ -86,7 +86,6 @@ Shader "ForgeVisual/LitCutout"
             #pragma enable_d3d11_debug_symbols
             #include "ForgeToon.hlsl"
 
-            sampler2D _MetallicGlossMap;
 
             float4 frag(ToonV2F i) : SV_Target
             {

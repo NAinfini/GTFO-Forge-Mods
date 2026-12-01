@@ -1,5 +1,7 @@
 import { ActionIcon, Button, Group, Menu, Popover, SegmentedControl, Stack, Switch, Text, Tooltip } from '@mantine/core';
 import {
+  IconArrowBackUp,
+  IconArrowForwardUp,
   IconBox,
   IconGridDots,
   IconChevronDown,
@@ -23,9 +25,10 @@ import { useStore } from '../store';
 import { t, useLang, type Lang } from '../i18n';
 import { Info } from './Features';
 import { exportGameFiles, ReplaceModal, RestoreModal } from './GameFiles';
-import { HelpButton } from './HelpDocs';
 import { useCharacter } from '../character/state';
 import { CharacterExportModal } from '../character/CharacterPanels';
+import { HelpButton } from './HelpDocs';
+import { ApplyCurrent } from './Library';
 
 /** A settings section: its title (with what it is for) over its controls. */
 function Section({ title, info, children }: { title: string; info?: string; children: React.ReactNode }) {
@@ -212,9 +215,32 @@ function ExportMenu() {
   );
 }
 
-/** The editor's controls, in the slot of the shell's title bar (Desktop/shell, which draws the name and the window buttons). */
+/** Undo and redo, always on the bar. */
+function UndoRedo() {
+  const undo = useStore((s) => s.undo.length);
+  const redo = useStore((s) => s.redo.length);
+  const { undoEdit, redoEdit } = useStore.getState();
+  return (
+    <>
+      <Tooltip label={t('app.undo')}>
+        <ActionIcon variant="subtle" color="gray" disabled={!undo} onClick={undoEdit} aria-label={t('app.undo')}>
+          <IconArrowBackUp size={17} />
+        </ActionIcon>
+      </Tooltip>
+      <Tooltip label={t('app.redo')}>
+        <ActionIcon variant="subtle" color="gray" disabled={!redo} onClick={redoEdit} aria-label={t('app.redo')}>
+          <IconArrowForwardUp size={17} />
+        </ActionIcon>
+      </Tooltip>
+    </>
+  );
+}
+
+/** The editor's controls on the shell's title bar (Desktop/shell, which draws the name and the window buttons): undo and redo right
+ * after the name, where they stay whatever panels are open; 应用到档案, 导出, the tutorial and the settings in the bar's slot. */
 export function TopBar() {
   const [slot, setSlot] = useState(() => document.getElementById(TITLEBAR_SLOT));
+  const [history, setHistory] = useState<HTMLElement | null>(null);
   useEffect(() => {
     if (slot) return;
     const found = () => setSlot(document.getElementById(TITLEBAR_SLOT));
@@ -222,13 +248,29 @@ export function TopBar() {
     found();
     return () => window.removeEventListener(TITLEBAR_READY, found);
   }, [slot]);
+  useEffect(() => {
+    const brand = slot?.parentElement?.querySelector('.ftb-brand');
+    if (!brand) return;
+    const host = document.createElement('div');
+    host.className = 'topbar undo-redo';
+    host.dataset.tour = 'undo-redo';
+    brand.after(host);
+    setHistory(host);
+    return () => host.remove();
+  }, [slot]);
   if (!slot) return null;
-  return createPortal(
-    <div className="topbar">
-      <HelpButton />
-      <SettingsMenu />
-      <ExportMenu />
-    </div>,
-    slot,
+  return (
+    <>
+      {history && createPortal(<UndoRedo />, history)}
+      {createPortal(
+        <div className="topbar">
+          <ApplyCurrent />
+          <ExportMenu />
+          <HelpButton />
+          <SettingsMenu />
+        </div>,
+        slot,
+      )}
+    </>
   );
 }

@@ -2,7 +2,7 @@
 // the whole part (its root hidden and the model hung on it, as the whole-gun model is). A part root is often an empty node with
 // its models on the nodes under it, so a node without a model of its own offers those; what the game cannot swap says why.
 import { Button, Group, Stack, Text } from '@mantine/core';
-import { IconArrowBackUp, IconBox, IconBulb, IconReplace } from '@tabler/icons-react';
+import { IconArrowBackUp, IconBulb, IconReplace } from '@tabler/icons-react';
 import { Vector3, type Object3D } from 'three';
 import { importMesh } from '../actions';
 import { placePoint } from '../gunSwap';
@@ -150,7 +150,7 @@ export function PartModel({ part }: { part: string }) {
   const state = modelState(part, path);
   const pieces = state === 'empty' ? modelPieces(part, path) : [];
   return (
-    <Section title={t('partModel.title')} icon={IconBox} color="var(--scan)" info={t('partModel.info')}>
+    <Section title={t('partModel.title')} color="var(--scan)" info={t('partModel.info')}>
       <Stack gap={6}>
         {(state !== 'empty' || !pieces.length) && <ModelRow part={part} path={path} state={state} />}
         {pieces.map((p) => (

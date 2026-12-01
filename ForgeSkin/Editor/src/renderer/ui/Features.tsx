@@ -1,7 +1,23 @@
 // What a skin can contain, each with one colour and icon used wherever it appears (tiles, section heads, tree rows).
-import { Collapse, TextInput, Tooltip, UnstyledButton } from '@mantine/core';
-import { IconBrush, IconChevronLeft, IconChevronRight, IconDeviceDesktop, IconInfoCircle, IconMovie, IconPhoto, IconSparkles, IconSphere, IconVolume, type Icon } from '@tabler/icons-react';
-import { useState, type ComponentProps, type ReactNode } from 'react';
+import { Checkbox, Collapse, TextInput, Tooltip, UnstyledButton } from '@mantine/core';
+import {
+  IconBrush,
+  IconChevronLeft,
+  IconChevronRight,
+  IconDeviceDesktop,
+  IconInfoCircle,
+  IconMovie,
+  IconPhoto,
+  IconPlus,
+  IconSearch,
+  IconSparkles,
+  IconSphere,
+  IconVolume,
+  type Icon,
+} from '@tabler/icons-react';
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { create } from 'zustand';
+import { t } from '../i18n';
 
 export type Feature = 'texture' | 'attachment' | 'layer' | 'sound' | 'livery' | 'hologram' | 'fx';
 
@@ -33,30 +49,33 @@ const stored = (id: string) => {
   }
 };
 
-/** An inspector section: a heading (icon in its feature's colour, title, info tooltip, actions on the right) over its
- *  controls. With an `id` the heading folds the section away, and the choice is kept for the next time it shows. */
+/** An inspector section: a heading (title, info tooltip, actions on the right) over its
+ *  controls. With an `id` the heading folds the section away, and the choice is kept for the next time it shows. `add` is
+ *  for a section with nothing in it yet: one line, its title, a hint and a 「+」 that adds the first thing. */
 export function Section({
   id,
   title,
   feature,
-  icon,
   color,
   info,
   actions,
+  closed,
+  add,
   children,
 }: {
   id?: string;
   title: ReactNode;
   feature?: Feature;
-  icon?: Icon;
   color?: string;
   info?: ReactNode;
   actions?: ReactNode;
+  /** Folded until the author opens it (a section with an `id`). */
+  closed?: boolean;
+  add?: { label: string; hint?: ReactNode; onClick: () => void };
   children?: ReactNode;
 }) {
-  const [open, setOpen] = useState(() => !id || stored(id) !== 'closed');
+  const [open, setOpen] = useState(() => !id || (stored(id) ?? (closed ? 'closed' : 'open')) !== 'closed');
   const F = feature && FEATURE[feature];
-  const Ico = icon ?? F?.icon;
   const toggle = () => {
     setOpen(!open);
     try {
@@ -68,12 +87,23 @@ export function Section({
   const head = (
     <>
       {id && <IconChevronRight size={13} className="chev" data-open={open || undefined} />}
-      {Ico && <Ico size={15} stroke={1.8} className="ico" />}
       <h3>{title}</h3>
     </>
   );
+  if (add)
+    return (
+      <section className="section empty-section" data-section={id} data-title={typeof title === 'string' ? title.toLowerCase() : undefined}>
+        <UnstyledButton className="section-head" aria-label={add.label} onClick={add.onClick}>
+          <IconChevronRight size={13} className="chev" />
+          <h3>{title}</h3>
+          <span className="grow" />
+          {add.hint && <span className="section-hint">{add.hint}</span>}
+          <IconPlus size={14} />
+        </UnstyledButton>
+      </section>
+    );
   return (
-    <section className="section" data-section={id} style={{ ['--accent' as string]: color ?? F?.color ?? 'var(--dust)' }}>
+    <section className="section" data-section={id} data-title={typeof title === 'string' ? title.toLowerCase() : undefined} style={{ ['--accent' as string]: color ?? F?.color ?? 'var(--dust)' }}>
       {(title || actions) && (
         <div className="section-head">
           {id ? (
@@ -88,10 +118,96 @@ export function Section({
           {actions}
         </div>
       )}
-      <Collapse in={open} transitionDuration={120}>
+      <Collapse className="section-fold" in={open} transitionDuration={120}>
         <div className="section-body">{children}</div>
       </Collapse>
     </section>
+  );
+}
+
+/** A panel's less used settings, folded under 高级 at its end; the folded heading names what is inside. */
+export function Advanced({ id, children }: { id: string; children: ReactNode }) {
+  const body = useRef<HTMLDivElement>(null);
+  const [names, setNames] = useState('');
+  useEffect(() => {
+    const el = body.current;
+    if (!el) return;
+    const read = () =>
+      setNames(
+        [...el.querySelectorAll('h3, .field-label, .switch-row')]
+          .map((e) => e.textContent?.trim())
+          .filter(Boolean)
+          .join(' · '),
+      );
+    read();
+    const watch = new MutationObserver(read);
+    watch.observe(el, { subtree: true, childList: true, characterData: true });
+    return () => watch.disconnect();
+  }, []);
+  return (
+    <Section
+      id={`adv-${id}`}
+      closed
+      title={t('fields.advanced')}
+      actions={
+        <span className="adv-names" title={names}>
+          {names}
+        </span>
+      }
+    >
+      <div ref={body}>{children}</div>
+    </Section>
+  );
+}
+
+/** The right panel's property search and 只看已改, shared by every inspector (they sit under its header). The panel itself
+ *  (App) hides what they leave out, from the fields' `data-label` and `data-changed`. */
+export const usePropFilter = create<{ query: string; onlyChanged: boolean }>(() => ({ query: '', onlyChanged: false }));
+
+function PropFilter() {
+  const { query, onlyChanged } = usePropFilter();
+  const box = useRef<HTMLDivElement>(null);
+  const [changed, setChanged] = useState(0);
+  useEffect(() => {
+    const panel = box.current?.closest('.inspector');
+    if (!panel) return;
+    const count = () => setChanged(panel.querySelectorAll('.field[data-changed]').length);
+    count();
+    const watch = new MutationObserver(count);
+    watch.observe(panel, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-changed'] });
+    return () => watch.disconnect();
+  }, []);
+  return (
+    <div className="prop-filter" ref={box}>
+      <TextInput
+        size="xs"
+        leftSection={<IconSearch size={13} />}
+        placeholder={t('fields.search')}
+        aria-label={t('fields.search')}
+        value={query}
+        onChange={(e) => usePropFilter.setState({ query: e.currentTarget.value })}
+      />
+      <Checkbox
+        size="xs"
+        label={`${t('fields.onlyChanged')}${changed ? ` ${changed}` : ''}`}
+        checked={onlyChanged}
+        onChange={(e) => usePropFilter.setState({ onlyChanged: e.currentTarget.checked })}
+      />
+    </div>
+  );
+}
+
+/** The right panel: the selected thing's inspector, less what the property search and 只看已改 leave out. */
+export function InspectorPanel({ children }: { children: ReactNode }) {
+  const { query, onlyChanged } = usePropFilter();
+  const q = JSON.stringify(query.trim().toLowerCase());
+  return (
+    <aside className="inspector" data-filter={query.trim() || onlyChanged ? '' : undefined} data-only={onlyChanged || undefined}>
+      {query.trim() && (
+        <style>{`.inspector .section:not([data-title*=${q} i]) .field:not([data-label*=${q} i]), .inspector .section:not([data-title*=${q} i]) .switch-row, .inspector .section:not([data-title*=${q} i]):not(:has(.field[data-label*=${q} i])) { display: none; }`}</style>
+      )}
+      {children}
+    </aside>
   );
 }
 
@@ -143,6 +259,7 @@ export function InspHead({
       </div>
       {meta && <div className="meta">{meta}</div>}
       {children}
+      <PropFilter />
     </header>
   );
 }

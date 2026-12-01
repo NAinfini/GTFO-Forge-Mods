@@ -5,8 +5,8 @@
 //   ## Heading           a section of the page, listed under "On this page" and found by the search
 //   ![caption](shot:x)   a picture from docs/images (<lang>/x.webp, else common/x.webp), with its caption; click to zoom
 //   > [!TIP] / [!NOTE] / [!WARNING]   a callout box
-//   [text](editor:livery)   closes the tutorial and opens that tab of the right panel (any tab id of InspectorTabs)
-//   [text](editor:character-bones)   closes the tutorial and opens that step of the 人物模型 side (any step of character/state)
+//   [text](editor:livery)   closes the tutorial and opens that tab of the properties on the right (any tab id of InspectorTabs), its part in the tree
+//   [text](editor:character-bones)   closes the tutorial and opens that step of the 人物模型 side, its list on the left (any step of character/state)
 //   <!-- ... -->         a note for the authors, not shown (a place kept for a part still to be written)
 // The pictures are made by scripts/docs-shots.mjs from the running editor and are not kept in Git (a missing one shows as
 // a placeholder with its caption).
@@ -20,6 +20,8 @@ import en from '../docs/en.md?raw';
 import zh from '../docs/zh.md?raw';
 import { t, useLang, type Lang } from '../i18n';
 import { useStore } from '../store';
+import { showTab } from './InspectorTabs';
+import { showPanel } from './Sidebars';
 import { STEPS as CHARACTER_STEPS, useCharacter } from '../character/state';
 import './help.css';
 
@@ -133,24 +135,34 @@ export function HelpButton() {
   );
 }
 
-/** `editor:<tab>`: shows that tab of the right panel on the 武器 side; a part's tab selects the first part when no part is
- * selected. `editor:character-<step>`: shows that step of the 人物模型 side. */
-const TABS = ['texture', 'livery', 'layers', 'attach', 'place', 'sounds', 'look', 'screen', 'effects', 'overview'] as const;
+/** `editor:<page>` on the 武器 side: a material page (texture, livery, layers) opens on the selected part's first material, else
+ * the first part's; attach and place show that part's page; look and sounds are whole-gun pages. `editor:character-<step>`:
+ * shows that step of the 人物模型 side. */
+const MATERIAL = ['texture', 'livery', 'layers'] as const;
+const PART = ['attach', 'place'] as const;
+const WHOLE = ['look', 'sounds'] as const;
 function openEditorTab(name: string) {
   const step = CHARACTER_STEPS.find((x) => `character-${x}` === name);
   if (step) {
     useHelp.setState({ page: null });
+    showPanel('left', 'parts');
+    showPanel('right', 'props');
     return useCharacter.setState({ mode: 'character', step });
   }
-  const tab = TABS.find((x) => x === name);
-  if (!tab) return;
+  const is = (list: readonly string[]) => list.includes(name);
+  if (!is(MATERIAL) && !is(PART) && !is(WHOLE)) return;
   useHelp.setState({ page: null });
   useCharacter.setState({ mode: 'weapon' });
+  showPanel('left', 'parts');
+  showPanel('right', 'props');
   const s = useStore.getState();
-  const partTab = TABS.indexOf(tab) < 5;
-  const first = s.catalog.find((c) => c.id === s.weaponId)?.parts[0]?.id;
-  if (partTab && s.selection?.kind !== 'part' && first) s.select({ kind: 'part', id: first });
-  setTimeout(() => document.querySelector<HTMLElement>(`.rail-tab[aria-label="${CSS.escape(t(`tabs.${tab}`))}"]`)?.click(), 60);
+  if (is(WHOLE)) return (s.select(null), showTab('skin', name));
+  const parts = s.catalog.find((c) => c.id === s.weaponId)?.parts ?? [];
+  const part = parts.find((p) => s.selection?.kind === 'part' && p.id === s.selection.id) ?? parts.find((p) => p.materials.length) ?? parts[0];
+  if (!part) return;
+  if (is(PART)) return s.select({ kind: 'part', id: part.id });
+  s.select({ kind: 'part', id: part.id, material: part.materials[0] });
+  showTab('material', name);
 }
 
 export function HelpDocs() {

@@ -197,6 +197,16 @@ public static class Projects
         var channels = new Dictionary<string, TextureChannel>();
         foreach (var d in doc.Materials.SelectMany(m => (m.Wear ?? []).Select(w => w.Textures).Prepend(m.Textures)).Concat(doc.Attachments.Where(a => a.Material != null).Select(a => a.Material!.Textures)))
             foreach (var (ch, file) in d) channels.TryAdd(file, ch);
+        // A character model's precompressed textures decode back by the way its materials read them; its descriptor then names the PNGs.
+        var models = new[] { doc.Character?.Model, doc.Character?.Arms?.Model }.OfType<CharacterModelFiles>().ToList();
+        foreach (var m in models)
+        {
+            ForgeVisual.ImportedModelDescriptor? model = null;
+            try { model = ForgeVisual.ImportedModelDescriptor.Parse(System.Text.Encoding.UTF8.GetString(p.ReadBytes(m.Descriptor)), out _); }
+            catch (SkinFormatException) { } // a missing descriptor is "missing" below
+            for (int i = 0; model != null && i < m.Textures.Count; i++)
+                channels.TryAdd(m.Textures[i], PackBuilder.CharacterChannel(model.Reading(i)));
+        }
         var done = new Dictionary<string, string>();
         MapPaths(doc, name =>
         {
@@ -206,7 +216,7 @@ public static class Projects
             try { bytes = p.ReadBytes(name); }
             catch (SkinFormatException) { lost.Add("missing"); return done[name] = to; }
             Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-            if (Dds.IsDds(bytes))
+            if (ForgeVisual.Dds.IsDds(bytes))
             {
                 to = Path.ChangeExtension(to, ".png");
                 bytes = Precompress.Png(bytes, channels.GetValueOrDefault(name, TextureChannel.Albedo), name);
@@ -215,6 +225,15 @@ public static class Projects
             File.WriteAllBytes(to, bytes);
             return done[name] = to;
         });
+        foreach (var m in models.Where(m => File.Exists(m.Descriptor)))
+        {
+            var node = JsonNode.Parse(File.ReadAllText(m.Descriptor))!.AsObject();
+            if (node["textures"] is not JsonArray list || list.Count != m.Textures.Count) continue;
+            for (int i = 0; i < list.Count; i++)
+                if (File.Exists(m.Textures[i]) && list[i] is JsonObject t)
+                    t["sha256"] = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(m.Textures[i]))).ToLowerInvariant();
+            File.WriteAllText(m.Descriptor, node.ToJsonString());
+        }
     }
     // A packed layer made editable again: its atlas cut into frames (final pixels of the target region, base texture included)
     // that become the layer's sources, placed to cover exactly that region unrotated and uncropped, so the editor's bake
@@ -235,7 +254,7 @@ public static class Projects
                 var file = Path.Combine(sources, $"{i:0000}.png");
                 Images.SavePng(frame, file);
                 l.Sources.Add(file);
-                using var full = Images.Resize(frame, w, h);
+                using var full = Images.Resize(frame, w, h, coverage: l.Channel != TextureChannel.Normal); // a layer's alpha is how much of it is drawn
                 Images.SavePng(full, Path.Combine(baked, $"{i:0000}.png"));
             }
         File.WriteAllText(Path.Combine(baked, "rect.json"), JsonSerializer.Serialize(new { x, y, w, h, textureWidth = tw, textureHeight = th, frames = a.FrameCount }, Program.Json));

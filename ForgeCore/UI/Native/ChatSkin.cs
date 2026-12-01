@@ -9,13 +9,17 @@ namespace ForgeUI;
 /// (its plate, input bar and corner sprites) and its help line are not drawn, its texts take the kit's HUD face at these sizes and
 /// colours and end inside the dock, and the cursor is a bar in <see cref="Caret"/>. Colours written in the text itself (the players'
 /// names) are kept. While not typed in, only the newest <see cref="IdleLines"/> lines are drawn, at <see cref="IdleOpacity"/>, on a
-/// faint backing, and they fade out <see cref="IdleSeconds"/> after the newest line came or the chat was closed.</summary>
+/// faint backing, and they fade out <see cref="IdleSeconds"/> after the newest line came or the chat was closed. With a
+/// <see cref="Stripe"/>, each line carries a bar in its sender's colour at its left edge.</summary>
 public sealed class ChatLook
 {
     /// <summary>The chat lines' and the typed line's size, in 1080p pixels like every kit text.</summary>
     public float TextPx { get; set; } = 18f;
 
     public float InputPx { get; set; } = 19f;
+
+    /// <summary>The face of the chat lines and the typed line; default the kit's Tech face.</summary>
+    public UIKitFont Font { get; set; } = UIKitFont.Tech;
 
     /// <summary>Chat messages and game events (any part not coloured in the text itself).</summary>
     public Color Text { get; set; } = UIKitColors.Faded(UIKitColors.Cockpit, 0.88f);
@@ -32,11 +36,16 @@ public sealed class ChatLook
     /// <summary>The newest chat lines drawn while the chat is not typed in (1 .. the move's lines).</summary>
     public int IdleLines { get; set; } = 3;
 
-    /// <summary>How long those lines stay after the newest line came or the chat was closed, seconds; then they fade out.</summary>
+    /// <summary>How long those lines stay after the newest line came or the chat was closed, seconds; then they fade out.
+    /// <see cref="float.PositiveInfinity"/> leaves them to the game's own fade.</summary>
     public float IdleSeconds { get; set; } = 10f;
 
     /// <summary>Those lines' opacity (times the game's own fade).</summary>
     public float IdleOpacity { get; set; } = 0.85f;
+
+    /// <summary>The width of a bar down each chat line's left edge in the colour the game wrote its sender's name in (white for a line
+    /// with no name), in 1080p pixels; 0 (default) draws none and keeps the plate's accent bar.</summary>
+    public float Stripe { get; set; }
 }
 
 /// <summary>
@@ -80,6 +89,7 @@ internal static class ChatSkin
 
     private static readonly Dictionary<IntPtr, TextWas> Texts = new();
     private static readonly Dictionary<IntPtr, LineWas> Lines = new();
+    private static readonly Dictionary<IntPtr, Color> Senders = new();
     private static readonly Dictionary<IntPtr, Renderer> Off = new();
     private static readonly List<AlphaWas> Alphas = new();
     private static PUI_GameEventLog? _log;
@@ -111,12 +121,28 @@ internal static class ChatSkin
                 var text = item.m_text;
                 Skin(text, Size(look.TextPx, scale, line), null, bold: false, right);
                 Recolour(item, look);
-                if (text != null && !text.WasCollected) Track(text);
+                if (text != null && !text.WasCollected)
+                {
+                    Track(text);
+                    if (look.Stripe > 0f) Senders[item.Pointer] = Sender(text.text);
+                }
             }
         _caretWas ??= log.m_blinkSuffix;
         var caret = "<color=#" + ColorUtility.ToHtmlStringRGB(look.Caret) + ">|</color>";
         if (log.m_blinkSuffix != caret) log.m_blinkSuffix = caret;
     }
+
+    /// <summary>The colour of a chat line's bar: the first colour the game wrote into the line (its sender's name), white without one.</summary>
+    private static Color Sender(string? text)
+    {
+        const string tag = "<color=#";
+        var at = text != null ? text.IndexOf(tag, StringComparison.OrdinalIgnoreCase) : -1;
+        if (at >= 0 && at + tag.Length + 6 <= text!.Length && ColorUtility.TryParseHtmlString("#" + text.Substring(at + tag.Length, 6), out var colour)) return colour;
+        return Color.white;
+    }
+
+    /// <summary>The bar colour of a chat line (<see cref="ChatLook.Stripe"/>), read when the look was last put on it.</summary>
+    internal static Color SenderOf(PUI_GameEventLog_Item item) => Senders.TryGetValue(item.Pointer, out var colour) ? colour : Color.white;
 
     private static void TurnOff(Renderer? renderer)
     {
@@ -145,7 +171,7 @@ internal static class ChatSkin
             };
             Texts[key] = was;
         }
-        var kit = Hud.KitFaces;
+        var kit = Hud.Faces(_look?.Font ?? UIKitFont.Tech);
         var font = kit != null ? bold ? kit.Bold : kit.Regular : Hud.GameFace;
         if (font != null && text.font != font)
         {
@@ -278,6 +304,7 @@ internal static class ChatSkin
             item.m_colorPositivePop = line.Positive;
         }
         Lines.Clear();
+        Senders.Clear();
         foreach (var was in Texts.Values)
         {
             var text = was.Text;

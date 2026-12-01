@@ -41,6 +41,7 @@ sealed partial class SkinnedGear
     readonly bool _world, _pickup;
     readonly string? _fixedKey;
     readonly ItemEquippable? _item; // null for the menu preview
+    readonly EnemyScanner? _scanner; // the item when it is the bio tracker
     readonly bool _firstPerson; // _item is the local player's first-person copy (read once: it never changes)
     readonly IntPtr _holderPointer;
     readonly string _label;
@@ -122,6 +123,7 @@ sealed partial class SkinnedGear
         _itemPointer = item?.Pointer ?? IntPtr.Zero;
         _clipSize = item?.ClipSize ?? 0;
         _gun = item != null && ForgeCore.NativeObjects.Is<BulletWeapon>(item);
+        _scanner = item != null && ForgeCore.NativeObjects.Is<EnemyScanner>(item) ? item.TryCast<EnemyScanner>() : null;
         for (int i = 0; i < _on.Length; i++) _on[i] = new List<ITriggered>();
         _label = item == null ? $"{holder!.GearIDRange?.PublicGearName} [{(icon ? "icon" : "menu")}]" : $"{item.PublicName} [{View(item)}{(holder == null ? " item" : "")}{(owner != 0 ? " of player " + owner : dressed != null ? " of a stand-in" : "")}]";
     }
@@ -967,12 +969,33 @@ sealed partial class SkinnedGear
             ForgeSkinPlugin.Info($"{_label}: {o.Material} wears with kills: {Wear.Count(counter)} kills, stage at {stage.Kills}");
         }
         foreach (var (channel, path) in textures)
-            if (!channel.IsReticle()) look.SetTexture(Property(channel), skin.Texture(path, Skin.Linear(channel)));
+            if (!channel.IsReticle()) look.SetTexture(Property(channel), skin.Texture(path, channel.IsLinear()));
         if (o.Textures.ContainsKey(TextureChannel.Emissive) && o.Params.EmissiveEnabled != false) SetEmissive(look, true);
         Params(skin, look, o.Params);
         Reticles(skin, look, o);
         AddLayers(skin, look, o.Layers, source.name);
-        return look;
+        return o.IsToon ? Toonify(look, o) : look;
+    }
+
+    // The look in ForgeCore's toon shader, with the picture, glow, cut-out and first-person drawing it shows now (Toon.From) and the author's
+    // parameters (Toon.Apply, as a character's toon materials). The plugin's toon setting Off draws it lit. Lit by the game's lights in
+    // the forward entry only (a gun's overlay would need a renderer of its own per slot); animated layers and wear changes after this
+    // point are drawn on the lit look, not on the toon one.
+    Material Toonify(Material lit, MaterialOverride o)
+    {
+        if (ForgeSkinPlugin.Toon.Value == ToonMode.Off) return lit;
+        var toon = Toon.From(lit, ToonLighting.Forward);
+        if (toon == null)
+        {
+            ForgeSkinPlugin.Fail("skin-apply-failed", $"{_label}: {o.Material}: ForgeCore's toon shader is not loaded; it draws lit");
+            return lit;
+        }
+        Own(toon);
+        toon.name = lit.name;
+        var unknown = Toon.Apply(toon, o.Toon);
+        if (unknown.Count > 0) ForgeSkinPlugin.Warn($"{_label}: {o.Material}: toon parameters the shader does not have: {string.Join(", ", unknown)}");
+        if (o.Layers.Count > 0) ForgeSkinPlugin.Info($"{_label}: {o.Material}: {o.Layers.Count} layers are not drawn on a toon material");
+        return toon;
     }
 
     // A material's layers, a game material's look or an attachment's model. One line per layer: where it went (AddLayer) or why
@@ -998,10 +1021,23 @@ sealed partial class SkinnedGear
     {
         List<string>? missing = null;
         void Missing(string what) => (missing ??= new()).Add(what);
-        if (p.EmissiveEnabled is bool on) SetEmissive(m, on);
+        bool display = MaterialParams.IsDisplay(m.shader.name);
+        if (p.EmissiveEnabled == false && display)
+        {
+            if (Unset.Add($"{skin.Doc.Id}|{m.name}|display"))
+                ForgeSkinPlugin.Info($"{_label}: material {m.name} is a display screen ({m.shader.name}); its glow is the game's picture and stays on");
+        }
+        else if (p.EmissiveEnabled is bool on) SetEmissive(m, on);
         if (p.EmissiveColor != null || p.EmissiveIntensity != null)
         {
             if (!m.HasProperty(EmissiveColor)) Missing("emissive colour");
+            // A display's screen glows in its own units, the game's colour at intensity 1 (MaterialParams.DisplayGlow).
+            else if (display)
+            {
+                var now = m.GetColor(EmissiveColor);
+                var v = MaterialParams.DisplayGlow(p.EmissiveColor, p.EmissiveIntensity ?? 1f, [now.r, now.g, now.b], Glow.IsHdr(m, Glow.EmissiveColorName));
+                Glow.SetColour(m, new Color(v[0], v[1], v[2], now.a));
+            }
             // The skin's colour is in "as itself" units (ForgeVisual.ColourSpace.EmissionPerUnit); without one the material's own glow
             // colour, already in the game's units, is scaled.
             else Glow.SetColour(m, p.EmissiveColor is { } e ? Glow.Value(m, Glow.EmissiveColorName, new Color(e[0], e[1], e[2]), ForgeVisual.ColourSpace.EmissionPerUnit * (p.EmissiveIntensity ?? 1f))
@@ -1040,7 +1076,7 @@ sealed partial class SkinnedGear
             var l = channel.Layer();
             if (picture && Has(channel.Property()) is var slot and not 0)
             {
-                var texture = skin.Texture(path!, Skin.Linear(channel));
+                var texture = skin.Texture(path!, channel.IsLinear());
                 texture.wrapMode = TextureWrapMode.Clamp; // a layer scaled below 1 shows the picture once, never repeated
                 m.SetTexture(slot, texture);
             }
@@ -1095,7 +1131,7 @@ sealed partial class SkinnedGear
         if (SystemInfo.copyTextureSupport == UnityEngine.Rendering.CopyTextureSupport.None)
             throw new InvalidOperationException($"layer {layer.Id}: this GPU cannot copy textures");
         var a = layer.Atlas!;
-        var atlas = skin.Texture(a.Path, Skin.Linear(layer.Channel));
+        var atlas = skin.Texture(a.Path, layer.Channel.IsLinear());
         var layerTarget = Target(material, layer.Channel);
         var target = layerTarget.Texture;
         int[] r = a.TargetRect;
@@ -1111,7 +1147,7 @@ sealed partial class SkinnedGear
         if (layer.Trigger != Trigger.Always)
         {
             regionBase = Own(new RenderTexture(r[2], r[3], 0, RenderTextureFormat.ARGB32,
-                Skin.Linear(layer.Channel) ? RenderTextureReadWrite.Linear : RenderTextureReadWrite.sRGB)
+                layer.Channel.IsLinear() ? RenderTextureReadWrite.Linear : RenderTextureReadWrite.sRGB)
             { name = layer.Id + " base" });
             regionBase.Create();
             Graphics.CopyTexture(target, 0, 0, x, y, r[2], r[3], regionBase, 0, 0, 0, 0);
@@ -1120,7 +1156,7 @@ sealed partial class SkinnedGear
         if (a.FrameWidth != r[2] || a.FrameHeight != r[3])
         {
             scaled = Own(new RenderTexture(r[2], r[3], 0, RenderTextureFormat.ARGB32,
-                Skin.Linear(layer.Channel) ? RenderTextureReadWrite.Linear : RenderTextureReadWrite.sRGB)
+                layer.Channel.IsLinear() ? RenderTextureReadWrite.Linear : RenderTextureReadWrite.sRGB)
             { name = layer.Id + " scaled" });
             scaled.Create();
         }
@@ -1141,7 +1177,7 @@ sealed partial class SkinnedGear
             if (t.Material == material && t.Property == property) return t;
         var source = material.GetTexture(property);
         if (source == null && channel == TextureChannel.Normal) throw new InvalidOperationException($"{material.name} has no normal map to draw a layer on");
-        var linear = Skin.Linear(channel);
+        var linear = channel.IsLinear();
         var target = Own(new RenderTexture(source?.width ?? 1024, source?.height ?? 1024, 0, RenderTextureFormat.ARGB32,
             linear ? RenderTextureReadWrite.Linear : RenderTextureReadWrite.sRGB)
         { useMipMap = true, autoGenerateMips = false, name = material.name + " layers" });
@@ -1257,7 +1293,11 @@ sealed partial class SkinnedGear
         float reach = (c.Length + 0.25f) * 2 / Math.Max(1e-3f, Math.Min(Math.Abs(a.Scale[0]), Math.Min(scale, Math.Abs(a.Scale[2]))));
         mesh.bounds = new Bounds(default, new Vector3(reach, reach, reach));
         bool live = _item != null && _item.m_isFirstPerson;
-        if (live) _charms.Add(look);
+        if (live)
+        {
+            _charms.Add(look);
+            _charmPass ??= ForgeCore.Frame.OnPreCull(ForgeSkinPlugin.Guid, StepCharms);
+        }
         ForgeSkinPlugin.Info($"{_label}: charm {a.Id} {c.Style}, {c.Segments} segments, {rope.VertexCount} vertices, {rope.Boxes} body boxes, {(live ? "moves while wielded" : "hangs still")}");
     }
 
@@ -1576,7 +1616,7 @@ sealed partial class SkinnedGear
                 gear._worldLooks.TryGetValue(look.Pointer, out var world);
                 foreach (var (channel, path) in stage.Textures)
                 {
-                    var texture = skin.Texture(path, Skin.Linear(channel));
+                    var texture = skin.Texture(path, channel.IsLinear());
                     look.SetTexture(Property(channel), texture);
                     world?.SetTexture(Property(channel), texture);
                 }
@@ -1742,7 +1782,7 @@ sealed partial class SkinnedGear
     // A copy of the anchor part's material keeps the gear shader and its first-person projection.
     Material Surface(Skin skin, AttachmentMaterial spec, Material template, Hologram? hologram)
     {
-        Texture? Tex(TextureChannel c) => spec.Textures.TryGetValue(c, out var p) ? skin.Texture(p, Skin.Linear(c)) : null;
+        Texture? Tex(TextureChannel c) => spec.Textures.TryGetValue(c, out var p) ? skin.Texture(p, c.IsLinear()) : null;
         var color = new Color(spec.Color[0], spec.Color[1], spec.Color[2], spec.Color[3]);
         if (hologram != null)
         {
@@ -1858,6 +1898,7 @@ sealed partial class SkinnedGear
             _aiming = aiming;
         }
         PollSprint(time);
+        PollScan(time);
         for (int i = 0; i < _animated.Count; i++) _animated[i].Update(time);
         UpdateMotions(time);
         UpdateCodeEffects(time);
@@ -1869,11 +1910,25 @@ sealed partial class SkinnedGear
             t.Dirty = false;
             t.Texture.GenerateMips();
         }
-        // The camera is the player's body for the charms (CharmRope: they ride along with most of its move), read only for a gear with charms in hand.
-        if (_itemPointer == _wielded && _charms.Count > 0)
+    }
+
+    // The charms of the gear in hand move once a frame just before the first camera culls (ForgeCore Frame.OnPreCull): by then this
+    // frame's LateUpdates have placed the first-person gun and the camera. Read in Update they were the frame before's places stamped
+    // with this frame's time, a move of one frame's length over another's, which shook the rope front and back at uneven frame times.
+    // The camera is the player's body for the charms (CharmRope: they ride along with most of its move).
+    static IDisposable? _charmPass;
+    static int _charmFrame = -1;
+
+    static void StepCharms(Camera _)
+    {
+        if (ForgeCore.Frame.Count == _charmFrame) return;
+        _charmFrame = ForgeCore.Frame.Count;
+        float time = ForgeCore.Frame.GameTime;
+        foreach (var gear in Live)
         {
-            var eye = _camera != null ? _camera.position : default;
-            for (int i = 0; i < _charms.Count; i++) _charms[i].Update(time, eye);
+            if (gear._itemPointer != _wielded || gear._charms.Count == 0 || gear._root == null) continue;
+            var eye = gear._camera != null ? gear._camera.position : default;
+            for (int i = 0; i < gear._charms.Count; i++) gear._charms[i].Update(time, eye);
         }
     }
 }

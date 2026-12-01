@@ -86,6 +86,10 @@ public static partial class GameHooks
     /// master's health value arriving on a client, and the revive's. The receiver's <c>Health</c> after the call is the value; no source
     /// travels with it.</summary>
     public static readonly Bracket<Dam_SyncedDamageBase> HealthSetReceived = new("GameHooks.HealthSetReceived", typeof(HealthSetReceivedHook));
+    /// <summary>A resource pack given to a player (<c>PlayerAgent.GiveHealth</c>, <c>GiveAmmoRel</c>, <c>GiveDisinfection</c>): run on the
+    /// giver's machine only (a player's own packs, and on the host the bots'), with the giver and the shares the pack gives. The gift then
+    /// travels as the game's own packets (the ammunition one reaches every machine without its giver, the health one only the host).</summary>
+    public static readonly Bracket<SupplyGift> SupplyGiven = new("GameHooks.SupplyGiven", typeof(SupplyGivenHook));
 
     // ---- Weapons: the four firing bodies are four methods and four brackets; a family is the one the game runs.
     public static class Fire
@@ -685,6 +689,59 @@ internal static class HealthSetReceivedHook
         return error;
     }
 }
+
+internal static class SupplyGivenHook
+{
+    [HarmonyPatch(typeof(PlayerAgent), nameof(PlayerAgent.GiveHealth))]
+    [HarmonyPrefix, HarmonyPriority(Priority.First)]
+    private static void HealthBefore(PlayerAgent __instance, PlayerAgent giverAgent, float amountRel) => GameHooks.SupplyGiven.RunBefore(Health(__instance, giverAgent, amountRel));
+    [HarmonyPatch(typeof(PlayerAgent), nameof(PlayerAgent.GiveHealth))]
+    [HarmonyPostfix, HarmonyPriority(Priority.Last)]
+    private static void HealthAfter(PlayerAgent __instance, PlayerAgent giverAgent, float amountRel, bool __runOriginal) => GameHooks.SupplyGiven.RunAfter(Health(__instance, giverAgent, amountRel), __runOriginal);
+    [HarmonyPatch(typeof(PlayerAgent), nameof(PlayerAgent.GiveHealth))]
+    [HarmonyFinalizer, HarmonyPriority(Priority.Last)]
+    private static Exception? HealthFaulted(Exception? __exception, PlayerAgent __instance, PlayerAgent giverAgent, float amountRel) => Faulted(__exception, Health(__instance, giverAgent, amountRel));
+
+    [HarmonyPatch(typeof(PlayerAgent), nameof(PlayerAgent.GiveAmmoRel))]
+    [HarmonyPrefix, HarmonyPriority(Priority.First)]
+    private static void AmmoBefore(PlayerAgent __instance, PlayerAgent giverAgent, float ammoStandardRel, float ammoSpecialRel, float ammoClassRel) =>
+        GameHooks.SupplyGiven.RunBefore(new SupplyGift(__instance, giverAgent, SupplyKind.Ammunition, ammoStandardRel, ammoSpecialRel, ammoClassRel));
+    [HarmonyPatch(typeof(PlayerAgent), nameof(PlayerAgent.GiveAmmoRel))]
+    [HarmonyPostfix, HarmonyPriority(Priority.Last)]
+    private static void AmmoAfter(PlayerAgent __instance, PlayerAgent giverAgent, float ammoStandardRel, float ammoSpecialRel, float ammoClassRel, bool __runOriginal) =>
+        GameHooks.SupplyGiven.RunAfter(new SupplyGift(__instance, giverAgent, SupplyKind.Ammunition, ammoStandardRel, ammoSpecialRel, ammoClassRel), __runOriginal);
+    [HarmonyPatch(typeof(PlayerAgent), nameof(PlayerAgent.GiveAmmoRel))]
+    [HarmonyFinalizer, HarmonyPriority(Priority.Last)]
+    private static Exception? AmmoFaulted(Exception? __exception, PlayerAgent __instance, PlayerAgent giverAgent, float ammoStandardRel, float ammoSpecialRel, float ammoClassRel) =>
+        Faulted(__exception, new SupplyGift(__instance, giverAgent, SupplyKind.Ammunition, ammoStandardRel, ammoSpecialRel, ammoClassRel));
+
+    [HarmonyPatch(typeof(PlayerAgent), nameof(PlayerAgent.GiveDisinfection))]
+    [HarmonyPrefix, HarmonyPriority(Priority.First)]
+    private static void CureBefore(PlayerAgent __instance, PlayerAgent giverAgent, float amountRel) => GameHooks.SupplyGiven.RunBefore(Cure(__instance, giverAgent, amountRel));
+    [HarmonyPatch(typeof(PlayerAgent), nameof(PlayerAgent.GiveDisinfection))]
+    [HarmonyPostfix, HarmonyPriority(Priority.Last)]
+    private static void CureAfter(PlayerAgent __instance, PlayerAgent giverAgent, float amountRel, bool __runOriginal) => GameHooks.SupplyGiven.RunAfter(Cure(__instance, giverAgent, amountRel), __runOriginal);
+    [HarmonyPatch(typeof(PlayerAgent), nameof(PlayerAgent.GiveDisinfection))]
+    [HarmonyFinalizer, HarmonyPriority(Priority.Last)]
+    private static Exception? CureFaulted(Exception? __exception, PlayerAgent __instance, PlayerAgent giverAgent, float amountRel) => Faulted(__exception, Cure(__instance, giverAgent, amountRel));
+
+    private static SupplyGift Health(PlayerAgent receiver, PlayerAgent giver, float rel) => new(receiver, giver, SupplyKind.Health, rel, 0f, 0f);
+    private static SupplyGift Cure(PlayerAgent receiver, PlayerAgent giver, float rel) => new(receiver, giver, SupplyKind.Disinfection, rel, 0f, 0f);
+
+    private static Exception? Faulted(Exception? error, SupplyGift call)
+    {
+        if (error != null) GameHooks.SupplyGiven.RunFaulted(call, error);
+        return error;
+    }
+}
+
+/// <summary>What a resource pack gives (<see cref="GameHooks.SupplyGiven"/>).</summary>
+public enum SupplyKind : byte { Health, Ammunition, Disinfection }
+
+/// <summary>One resource pack gift: the receiver, the giver (null when the game passes none), what it gives and its shares (health or
+/// disinfection in <see cref="Standard"/>; ammunition as the standard, special and tool shares).</summary>
+public readonly record struct SupplyGift(PlayerAgent Receiver, PlayerAgent? Giver, SupplyKind Kind, float Standard, float Special, float Class);
+
 [HarmonyPatch(typeof(PLOC_Downed), nameof(PLOC_Downed.OnPlayerRevived))]
 internal static class PlayerRevivedHook
 {

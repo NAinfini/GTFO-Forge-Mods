@@ -165,7 +165,8 @@ public static class Patches
     private static MethodBase[] Targets(Type patches, HarmonyMethod info)
     {
         if (info.declaringType == null)
-            return ((IEnumerable<MethodBase>)AccessTools.DeclaredMethod(patches, "TargetMethods").Invoke(null, null)!).ToArray();
+            return ((IEnumerable<MethodBase>)(AccessTools.DeclaredMethod(patches, "TargetMethods")
+                ?? throw new MissingMethodException(patches.FullName + " names no game method: no [HarmonyPatch] target and no TargetMethods()")).Invoke(null, null)!).ToArray();
         MethodBase? target = info.methodType == MethodType.Getter
             ? AccessTools.DeclaredPropertyGetter(info.declaringType, info.methodName)
             : info.argumentTypes == null ? AccessTools.DeclaredMethod(info.declaringType, info.methodName)

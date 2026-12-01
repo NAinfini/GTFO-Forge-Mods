@@ -5,14 +5,14 @@
 ForgeSkin is two things:
 
 - **The ForgeSkin plugin** lives in your r2modman game profile and puts skins on your guns, melee weapons, tools and items in game; it can also swap your character for an imported humanoid model.
-- **This editor** makes gun skins and character skins, previews them, installs them into the game in one click and packs them for sharing. **Weapon skins** and **Characters** at the top of the left column switch between the two.
+- **This editor** makes gun skins and character skins, previews them, installs them into the game in one click and packs them for sharing. **Weapon skins** and **Characters** in the work library (on the left icon bar) switch between the two.
 
 ![The finished example skin from this tutorial: Ember Line on the Omneco LRG](shot:example-final)
 
 ## What you need
 
 - GTFO installed. The editor finds the game by itself; if it does not, the 3D view asks for the game folder (the one with `GTFO.exe`).
-- An r2modman profile with **BepInExPack_GTFO** and **GTFO-API** in it (your mod manager installs those). The ForgeSkin plugin and the ForgeCore it needs are installed by the editor the first time you click **Apply** on a work's card; you don't download them yourself. When the profile already has a ForgeSkin or ForgeCore from r2modman that is newer than the editor's, the editor leaves it as it is, says so once and installs the skin as usual.
+- An r2modman profile with **BepInExPack_GTFO** and **GTFO-API** in it (your mod manager installs those). The ForgeSkin plugin and the ForgeCore it needs are installed by the editor the first time you click **Apply** on a work's card; you don't download them yourself. When the profile already has a ForgeSkin or ForgeCore from r2modman that is the same version as the editor's or newer, the editor leaves it as it is, says so once and installs the skin as usual.
 
 ## Good to know
 
@@ -25,20 +25,23 @@ ForgeSkin is two things:
 1. Read [The editor at a glance](#editor) once.
 2. For a gun skin, follow the [worked example](#example): a full sci-fi rifle skin, step by step.
 3. For a character, read [Characters at a glance](#character), then follow [a VRM character](#char-example).
-4. Look things up in the other pages when you need them: textures, livery, colours, moving effects and attachments for gun skins are in the groups further down. The search box at the top left also finds words inside the pages.
+4. Look things up in the other pages when you need them: textures, livery, colours, moving effects and attachments for gun skins are in the groups further down. The search box at the top of the help contents also finds words inside the pages.
 
 # The editor at a glance {#editor}
 
 ![The editor with a part selected. The numbers match the list below.](shot:editor-map)
 
-1. **Left panel.** The **Parts** list of the open item: every part with its paint layers, animated layers, code effects and attachments underneath. The tick fits or leaves off a part, the eye hides a row (also in game), the **+** on a row adds anything to that part. **Works** on the left edge switches to the works list.
-2. **Item name.** The gear the open skin is for. To make a skin for another gear, use **+ New** on the works list.
-3. **Event buttons.** Kill, Hit, Fire, Equip and the rest play the skin's effects, animated layers and sounds the way the game would.
-4. **Right panel.** Settings of whatever is selected. With nothing selected it shows the skin's **Overview**.
-5. **Right edge tabs.** The categories of the right panel. A part has **Textures**, **Livery**, **Layers**, **Attach**, **Place** and **Sounds**; an attachment has **Place**, **Look**, **Screen** (ammo screens only), **Effects** and **Sounds**. A small number on a tab says how many things it holds.
-6. **Export.** Check, export a skin pack or a Thunderstore mod, export models and UV templates, write game files directly.
+1. **The parts tree on the left.** The top row is the whole gun (it shows the work's name), with **Look and colours**, **Sight** and **Sounds** under it; then every part. A part opens to its materials (a readable name with the game's own name in grey beside it; double-click to rename), a material to its **Livery** and **Layers**; a part also has **Attach** and **Effects** groups. The tick fits or leaves off a part, the eye hides a row (also in game), the **+** on a row adds anything to that part.
+2. **Item name.** At the top left of the 3D view: the gear the open skin is for. To make a skin for another gear, use **+ New** in the work library.
+3. **Simulate buttons.** Floating along the bottom middle of the 3D view: the buttons after **Simulate** (Kill, Hit, Fire, Reload start; the other events are under **More**) play the skin's effects, animated layers and sounds the way the game would. Along the top middle are perspective / orthographic and move / rotate / scale; at the top right the view cube, with the light, auto-rotate and frame selection in a column under it. They keep clear of the model: the camera frames it in the space they leave.
+4. **Right panel.** Settings of whatever is selected. The search box under the header keeps only the settings whose names match, **Changed only** only the ones you changed; a changed setting has a dot and a button back to its default. Settings used rarely sit in the folded **Advanced** section, whose heading lists them. Only a material has pages (**Textures**, **Livery**, **Layers**); everything else (part, attachment, layers) is one page. The kind in the header (such as **Front › Material**) is a link back up a level. The button on its title row closes this panel (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>B</kbd> does the same) and selecting anything opens it again.
+5. **Undo and redo.** On the top bar beside the editor's name. The work's name and its state are at the top of the work library on the left.
+6. **Apply to profile and Export.** **Apply to profile** installs the open work into the profile named on the button; **Export** holds the check, exporting a skin pack or a Thunderstore mod, exporting models and UV templates and writing game files directly.
+7. **Left icon bar.** Top to bottom: **Works** (the profile, **+ New** and every work card), **Parts**, **Search** (<kbd>Ctrl</kbd>+<kbd>F</kbd>; finds parts, materials, paint and animated layers, attachments, effects and hold points by name) and **Grip and aim**. Click an icon and the left side shows it; click the one already open and the left side closes, giving the 3D view more room (<kbd>Ctrl</kbd>+<kbd>B</kbd> does the same). A yellow number on **Parts** counts the textures waiting for you to confirm them.
+8. **Log button.** At the bottom left of the status bar: opens the log under the 3D view and the side panels, with the messages of the editor and of the game plugin; click again to close it.
+9. **Book button.** In the top bar: opens this tutorial in a large window, with the five guided tours at the top of its contents. Which panels are open stays the same the next time you open the editor.
 
-This is the window with **Weapon skins** picked at the top of the left column; for **Character**, see [Characters at a glance](#character).
+This is the window while making **Weapon skins**; for **Characters**, see [Characters at a glance](#character).
 
 ## Moving around
 
@@ -57,27 +60,29 @@ This is the window with **Weapon skins** picked at the top of the left column; f
 
 ## Pick an item
 
-1. Click **Works** on the left edge, then **+ New**. (The start screen's **Pick a gear** opens the same list.)
+1. Click **Works** on the left icon bar (figure 1) to open the work library, then **+ New** (figure 3). (The start screen's **Pick a gear** opens the same list.)
 2. Search at the top, or narrow the list with the slot chips (Primary, Special, Melee, Tools and so on).
 3. Click a card. A new work is made on that gear and the 3D view loads it; opening one for the first time takes a few seconds.
 
-![The item gallery](shot:gallery)
+![The top of the work library: 1 Works on the left icon bar, 2 the switch between Weapon skins and Characters, 3 + New, 4 the arrow beside New (copy, open a project, import a skin group)](shot:library-new)
+
+![The item gallery: 1 search box, 2 slot chips, 3 item cards](shot:gallery)
 
 ## Skins of an item
 
-Each item can have several skins. Click **Works** on the left edge to see the work cards; the works of one gear are grouped together.
+Each item can have several skins. Click **Works** on the left icon bar to see the work cards; the works of one gear are grouped together.
 
-![The works list](shot:skins-panel)
+![The works list: 1 the profile to apply to, 2 the state mark, 3 the ⋯ menu, 4 Apply](shot:skins-panel)
 
 - Click a card to switch to that work.
-- **+ New** makes a new work on the gear you pick, and the left panel turns to its parts (to the steps once a character is imported); the arrow beside it holds **Copy the open one**, **Open project or old preset…** (<kbd>Ctrl</kbd>+<kbd>O</kbd>) and **Import a Skins skin group…**.
-- A card's **⋯** menu: **Put in profile**, **Copy**, **Rename**, **Export pack…**, **Snapshots**, **Save to file…**, **Clear current changes**, **Delete work**. Double-click a name to rename it.
-- **Apply** on a card builds the skin, installs it into the profile picked under **Apply to:** at the top of the works list and has your gear wear it in game.
-- A card says what the work is in the chosen profile (Only in the editor, In the profile, In use); see [Install](#save).
+- **+ New** makes a new work on the gear you pick, and the left panel shows its parts (the steps once a character is imported); the arrow beside it holds **Copy the open one**, **Open project or old preset…** (<kbd>Ctrl</kbd>+<kbd>O</kbd>) and **Import a Skins skin group…**.
+- A card's **⋯** menu (figure 3): **Put in profile**, **Copy**, **Rename**, **Export pack…**, **Snapshots**, **Save to file…**, **Clear current changes**, **Delete work**. Double-click a name to rename it.
+- **Apply** (figure 4) on a card builds the skin, installs it into the profile picked under **Apply to:** (figure 1) at the top of the works list and has your gear wear it in game.
+- A card says what the work is in the chosen profile (figure 2: Only in the editor, In the profile, In use); see [Install](#save).
 
 ## Import a Skins skin group
 
-**Import a Skins skin group…** asks for the `manifest.skingroup.json` in the group's folder. Each weapon the group names gets a skin of its own; material settings that fit several weapons go into each, and texture macros (such as `@NORMAL` or `@CHECKER(...)`) become small images. A group that names no weapon id goes on no weapon in Skins, so the editor asks which weapon to put it on (or you cancel). After the import a list opens of what did not come across or was changed; open it to see each one.
+**Import a Skins skin group…** asks for the `manifest.skingroup.json` in the group's folder. Each weapon the group names gets a skin of its own; material settings that fit several weapons go into each, and texture macros (such as `@NORMAL` or `@CHECKER(...)`) become small images. A mesh replacement the group names is read from its Unity bundle and becomes that part's replacement model; one that cannot come across (a model that bends with bones, a missing or unreadable bundle, a mesh the weapon does not have) is listed in the report instead. A group that names no weapon id goes on no weapon in Skins, so the editor asks which weapon to put it on (or you cancel). After the import a list opens of what did not come across or was changed; open it to see each one.
 
 #! Make a gun skin
 
@@ -89,21 +94,23 @@ This page makes one gun skin from start to finish: **Ember Line**, a clean sci-f
 
 ## 1. Open the rifle and make a new skin
 
-1. Click **Works** on the left edge, pick **Weapon skins** and click **+ New**.
-2. Type `LRG` in the search box and click the **Omneco LRG**. Once the new work is made, the left panel turns to its parts.
-3. Click **Info** on the right edge and rename it **Ember Line**.
+1. Click **Works** on the left icon bar, pick **Weapon skins** and click **+ New**.
+2. Type `LRG` in the search box and click the **Omneco LRG**. Once the new work is made, the left panel shows its parts.
+3. Click the top row of the parts tree on the left (it shows the work's name) and rename it **Ember Line** on the right.
 
 ## 2. Base coats and finishes
 
 Palette: white-grey `#949699`, grey `#5C6166`, black `#0D0E0F`, orange `#FF6B14`.
 
-1. Select **Front**, open [Livery](editor:livery), click **Base coat**. Colour `#949699`, **Opacity** 0.85 so the game's texture details show through. Under **Finish** pick **Painted steel**.
+1. Open **Front** on the left, click its material (figure 1), open [Livery](editor:livery) (figure 2), click **Base coat** (figure 3). Colour `#949699`, **Opacity** 0.85 so the game's texture details show through. Under **Finish** (figure 4) pick **Painted steel**.
 2. Do the same on **Receiver**. (Or select the base coat and use **Apply to other parts**.)
 3. **Stock**: base coat `#5C6166`, opacity 0.92, finish **Satin**.
 4. **Magazine** and **Sight**: base coat `#0D0E0F`, opacity 0.92; finish **Rubber** on the magazine, **Satin** on the sight.
 
+![Where the step 2 buttons are: 1 the material, 2 the Livery page, 3 Base coat, 4 Finish](shot:example-tree)
+
 > [!TIP]
-> Save the four colours as a palette now: **Overview** → **Palettes**, type `Ember`, click save. Then click it, and every colour picker offers the four colours.
+> Save the four colours as a palette now: the whole gun's **Look and colours** → **Palettes**, type `Ember`, click save. Then click it, and every colour picker offers the four colours.
 
 ![After step 2](shot:example-base)
 
@@ -127,18 +134,20 @@ Palette: white-grey `#949699`, grey `#5C6166`, black `#0D0E0F`, orange `#FF6B14`
 
 ## 5. Ammo screen
 
-1. Select **Receiver**, **Attach** → **Add** → **Ammo screen**.
-2. Move it onto the left side of the receiver, below the rail, and turn it to face out (<kbd>R</kbd>, or **Rotation °** 0, 90, 0 under **Place**).
+1. Select **Receiver**, **Attach** → **Add** (figure 1) → **Ammo screen** (figure 2).
+2. Move it onto the left side of the receiver, below the rail, and turn it to face out (<kbd>R</kbd>, or **Rotation °** 0, 90, 0 under **Position & size**).
 3. **Screen**: **Show** Rounds in mag, **Digits** 2, size 40 × 18 mm.
 4. **Look** → **Colour**: text orange, background black at 90 %, border orange, **Border style** **Corners**. Keep **Low ammo colour** on.
 5. Click **Fire** under the view a few times to watch it count down.
+
+![Step 5: 1 Add, 2 Ammo screen](shot:example-attach)
 
 ## 6. Hologram reticle ring
 
 1. Select **Sight**, **Attach** → **Add** → **Shapes** → **Reticle ring**. It is orange already (the skin's first colourful layer).
 2. Move it just in front of the scope lens.
 3. **Look**: **Radius** 16 mm, **Ticks** 36.
-4. **Hologram**: **Flicker** 0.15, **Brightness** 0.9, **Two-colour fade** on with a warm white top colour, **Scanlines** 0.5, **Edge glow** 0.6.
+4. **Hologram**: **Flicker** 0.15, **Brightness** 0.9; open **Advanced**, **Two-colour fade** on with a warm white top colour, **Scanlines** 0.5, **Edge glow** 0.6.
 
 ![The reticle ring: flicker only (left) and with fade, scanlines and edge glow (right)](shot:hologram-before-after)
 
@@ -148,16 +157,18 @@ Palette: white-grey `#949699`, grey `#5C6166`, black `#0D0E0F`, orange `#FF6B14`
 ## 7. A small hologram charm
 
 1. Select **Front**, **Attach** → **Add** → **Charm** → **Hex shield**. It hangs from the underside of the front part.
-2. In **Place**, set the rope: **Chain**, **Length** 3.5 cm, dark grey colour. Click **Run** and **Turn** to see it swing.
-3. Open **Look** and turn on **Hologram** (flicker 0.3) so it glows like the reticle.
+2. In **Charm**, set the rope: **Chain**, **Length** 3.5 cm; its colour (dark grey) is under **Advanced**. Click **Run** and **Turn** to see it swing.
+3. On the same page turn on **Hologram** (flicker 0.3) so it glows like the reticle.
 
 ![Close-up of the sight with the reticle ring and the ammo screen](shot:example-sight)
 
 ## 8. Check and put it in the game
 
-1. **Export** → **Check**: it should say there is nothing to fix.
-2. Click **Apply** on Ember Line's card. Start the game: the rifle already wears Ember Line, and a running game changes within seconds. More in [Save, snapshots and install](#save).
-3. Take a **Snapshot** (card **More** → **Snapshots**) before trying other ideas, such as a night colour variant.
+1. **Export** (figure 1) → **Check** (figure 2): it should say there is nothing to fix.
+2. Click **Apply to profile** at the top right (figure 3). Start the game: the rifle already wears Ember Line, and a running game changes within seconds. More in [Save, snapshots and install](#save).
+3. Take a **Snapshot** (card **More** → **Snapshots**, figure 3 of the works list under [Pick an item](#start)) before trying other ideas, such as a night colour variant.
+
+![Step 8: 1 Export, 2 Check, 3 Apply to profile](shot:example-apply)
 
 ## 9. Share it
 
@@ -170,18 +181,20 @@ Palette: white-grey `#949699`, grey `#5C6166`, black `#0D0E0F`, orange `#FF6B14`
 
 Besides guns, you can swap your whole character in the game for an imported humanoid model. In game it walks, runs, crouches, jumps, holds the gun and goes down with the game's own moves, and the original character is hidden; where you can be hit stays the original's, the model only changes the look. A character skin is like a gun skin: one skin in one pack, which you can try on in the game or export as a Thunderstore mod.
 
-![The character side: 1 the six steps on the left, 2 the move bar, 3 the settings of the step you are on](shot:character-map)
+![The character side: 1 the six steps on the left icon bar, 2 the list of that step, 3 the move bar, 4 the settings of the step you are on](shot:character-map)
 
 ## Switch to characters
 
-Click **Characters** at the top of the left column (next to **Weapon skins**). The window changes to the character side; **Weapon skins** takes you back to gun skins. The two sides do not touch each other.
+Click **Works** on the left icon bar (figure 1), then **Characters** (figure 2, next to **Weapon skins**). The window changes to the character side; **Weapon skins** takes you back to gun skins. The two sides do not touch each other.
+
+![Switching: 1 Works on the left icon bar, 2 the switch between Weapon skins and Characters](shot:library-new)
 
 ## What is in the window
 
-- **Left**: six steps, top to bottom: **Import model**, **Bones**, **First-person arms**, **Hair and skirt**, **Materials**, **Check**. The mark beside a step: a tick means it is done, a red number is how many things still need fixing, the number beside **Hair and skirt** is how many sets of bones swing, and a step marked **Later** cannot be used in this version yet.
-- **Middle**: the 3D view. Drag to turn the model, scroll to zoom, right-drag to pan. Under it is the [move bar](#char-motion); **Show bones** at the bottom left draws the skeleton on the model.
+- **Left**: the icon bar holds six steps, top to bottom: **Import model**, **Bones**, **First-person arms**, **Hair and skirt**, **Materials**, **Check**. Click a step and the left side lists it: **Import model** the model's bone, vertex and material counts, **Bones** the joints that have no bone yet (click one to pick its bone on the right), **First-person arms** and **Materials** the materials, **Hair and skirt** the sets that swing, **Check** each check and whether it passes. The corner of an icon shows the step's number, orange on the step you are on and a green tick once a step is done; a red dot means a required bone is missing or a check fails. Click the open step again to close the left side.
+- **Middle**: the 3D view. Drag to turn the model, scroll to zoom, right-drag to pan. The [move bar](#char-motion) floats along its bottom middle; the top left switches between **Whole model** and **First-person arms**, and **Show bones** at the top right draws the skeleton on the model.
 - **Right**: the settings of the step picked on the left.
-- **Work cards in the left column**: **Apply** on a character's card installs the character skin, not a gun skin.
+- **Work cards in the work library**: **Apply** on a character's card installs the character skin, not a gun skin.
 
 Changes save by themselves. The next time you switch to **Character**, the character you worked on last opens again.
 
@@ -211,9 +224,9 @@ The first time, the [worked example](#char-example) is the quickest way through.
 3. Wait a few seconds. On success the bottom right says how many bones came in; for a `.vrm` it also says how many swinging sets and colliders it filled in from the file.
 4. The editor moves on to **Bones** by itself.
 
-![The Import model step after an import](shot:character-import)
+![The Import model step after an import: 1 skin name, 2 height, 3 use another model](shot:character-import)
 
-Done right: your model stands in the 3D view and **Import model** on the left has a tick.
+Done right: your model stands in the 3D view and **Import model** on the left icon bar has a tick.
 
 ## What the Import model step holds
 
@@ -221,6 +234,7 @@ Done right: your model stands in the 3D view and **Import model** on the left ha
 | --- | --- |
 | Skin name | The name of this character skin; the mod name on export starts from it. |
 | Credit | Only there when the model's licence asks for credit. Export writes it into the pack's CREDITS.txt and the mod description. |
+| Height | In game the model is first scaled to the player's height, then by this number. 1 is the player's height; 1.1 is a tenth taller. |
 | Bones, Vertices, Materials | How many the model has. |
 | Use another model | Swap in another file. |
 
@@ -240,12 +254,12 @@ The bottom right says why. The usual ones:
 
 Your character follows the game's own body, so the editor needs to know which bone of your model is the hips, which the hand. The import already matched them by name; this step only deals with what it missed or got wrong. Open [Bones](editor:character-bones).
 
-![Bones: the figure, the finger grids and the bone for a joint](shot:character-bones)
+![Bones: 1 Match again, 2 the figure, 3 the finger grids, 4 the bone for the picked joint](shot:character-bones)
 
 ## The figure
 
-- Every dot on the little figure on the right is a joint: **green** has a bone, **grey** has none, **red** must be fixed (only the hips can be red).
-- The two grids below are the 15 finger joints of each hand; beside each it says whether that hand's fingers **Move**, how many move, or **Still**. Match each finger from its first joint to the tip: from the first joint without a bone on, that finger stays still.
+- Every dot on the little figure (figure 2) on the right is a joint: **green** has a bone, **grey** has none, **red** must be fixed (only the hips can be red).
+- The two grids below (figure 3) are the 15 finger joints of each hand; beside each it says whether that hand's fingers **Move**, how many move, or **Still**. Match each finger from its first joint to the tip: from the first joint without a bone on, that finger stays still.
 - In the 3D view the matched joints are green dots too; click one to pick it.
 
 ## What must have a bone
@@ -267,20 +281,20 @@ The grey lines above the figure say these same things. They tell you what the ga
 ## Pick a joint's bone yourself
 
 1. Click the joint on the figure or in a finger grid.
-2. In the drop-down of the **Pick a joint** box below, choose the model's bone for it; you can type to search. A bone serves one part only: pick a bone another part uses, and that part is left without one.
+2. In the drop-down (figure 4) of the **Pick a joint** box below, choose the model's bone for it; you can type to search. A bone serves one part only: pick a bone another part uses, and that part is left without one.
 3. To leave this part without a bone, click **Leave this part out**.
-4. To take back just this one, click **Use the automatic match**; to start over, click **Match again** at the top.
+4. To take back just this one, click **Use the automatic match**; to start over, click **Match again** (figure 1) at the top.
 
-Done right: the top says **Ready to use.** and **Bones** on the left has a tick. Until the hips have a bone the move bar is grey and you cannot try the character on or export it.
+Done right: the top says **Ready to use.** and **Bones** on the left icon bar has no red dot. Until the hips have a bone the move bar is grey and you cannot try the character on or export it.
 
 > [!NOTE]
 > When the whole model faces backwards, a line says the game turns it round. Nothing to do.
 
 # Move preview {#char-motion}
 
-The move bar under the 3D view makes the model move, so you can see whether it is rigged right.
+The move bar along the bottom of the 3D view makes the model move, so you can see whether it is rigged right.
 
-![The move bar: in-game moves on top, try-out moves below](shot:character-motion)
+![The move bar: 1 the move list (in-game moves and try-out moves in two groups), 2 play or pause, 3 loop, 4 speed, 5 Jolt, Run and Turn, 6 rest pose](shot:character-motion)
 
 ## Two sets of moves
 
@@ -291,11 +305,11 @@ The move bar under the 3D view makes the model move, so you can see whether it i
 
 ## Playing
 
-1. Click a move and it starts right away.
-2. **Play** / **Pause** stops on the current frame so you can look closely.
-3. **Loop** on repeats the move; off plays it once.
-4. **Speed** 0.25×, 0.5× or 1× slows it down to watch hands and feet.
-5. **Rest pose** stops the move and the model goes back to the pose it was imported in.
+1. Click a move in the move list (figure 1) and it starts right away.
+2. **Play** / **Pause** (figure 2) stops on the current frame so you can look closely.
+3. **Loop** (figure 3) on repeats the move; off plays it once.
+4. **Speed** (figure 4) 0.25×, 0.5× or 1× slows it down to watch hands and feet.
+5. **Rest pose** (figure 6) stops the move and the model goes back to the pose it was imported in.
 
 While the hips have no bone the whole bar is grey; hover it to see that the bones come first.
 
@@ -308,7 +322,7 @@ While the hips have no bone the whole bar is grey; hover it to see that the bone
 
 ## Jolt, Run, Turn
 
-Under the 3D view, and next to the title of the **Hair and skirt** step, the **Jolt**, **Run** and **Turn** buttons give the model a push by hand to see how hair and skirt swing. They work once at least one set of bones swings.
+Under the 3D view (figure 5 of the move bar), and next to the title of the **Hair and skirt** step, the **Jolt**, **Run** and **Turn** buttons (in the move bar's **Try** menu when the view is narrow) give the model a push by hand to see how hair and skirt swing. They work once at least one set of bones swings.
 
 # Hair, skirt and body colliders {#char-springs}
 
@@ -356,15 +370,26 @@ Done right: on **Run** and **Turn**, hair and skirt swing and slide along the bo
 
 ## Materials
 
-Open [Materials](editor:character-materials): one row per material of the model, and **Shader** decides how it takes light. For now there is one, **Game lighting**, lit the same way as the game's gear.
+Open [Materials](editor:character-materials): one row per material of the model (named **Hair**, **Clothes**, **Face** and so on when the file's own names say what it is), and **Shader** decides how it takes light:
 
-<!-- To do: once the toon shader is in the editor, add its entry in the Shader drop-down and its settings here. -->
+- **Game lighting** (default): lit the same way as the game's gear.
+- **Toon**: stepped shading with an outline and rim light. Its settings show under the row; a setting you leave alone uses the shader's own default, and the arrow beside one you moved puts it back.
+
+| Group | Settings |
+| --- | --- |
+| Stepped shading | **Shade colour**, **Shade threshold** (where light turns to shade), **Shade softness** (how hard that edge is) |
+| Outline | **Outline colour**, **Outline width (px at 1080p)** |
+| Rim light | **Rim colour**, **Rim power** (higher keeps the glow to the edge), **Rim strength** |
+
+At the top, **All toon** and **All game lighting** switch every material at once.
+
+The 3D view here always draws game lighting, so toon shows only in the game. Each player can switch toon off or change how it is drawn for themselves; see [Toon rendering setting](#char-export).
 
 ## First-person arms
 
 The game makes the arms you see in first person from your model itself: it keeps what is skinned to the upper arms and below (forearms, hands, fingers, sleeves) and puts each joint on the game's own arm, so the hands hold every weapon where the original hands do. You do not make a second model. Open the **First-person arms** step (it works once both upper arms have a bone; a model without them shows the game's own arms in first person):
 
-1. Click **Show the first-person arms**, or switch **Whole model** to **First-person arms** above the 3D view. The view keeps only the part the game keeps, cut by the same code as in the game.
+1. Click **Show the first-person arms**, or switch **Whole model** to **First-person arms** at the top left of the 3D view. The view keeps only the part the game keeps, cut by the same code as in the game.
 2. For a material that would cover the sights (a wide cuff, say), switch on **Left out in first person** in its row below; it disappears from the arms view at once, and the game leaves it out too.
 3. The moves below play in the arms view as well, to check fingers and sleeves while holding and reloading.
 
@@ -374,8 +399,8 @@ When nothing of the model is skinned to the arms the step says so, and first per
 
 ## Try it on in the game
 
-1. Once the hips have a bone, click **Apply** on the character's card in the left column.
-2. The editor packs the character, installs it into the profile picked under **Apply to:** and has you wear it in game; the card turns **In use**.
+1. Once the hips have a bone, click **Apply to profile** at the top right (or **Apply** on the character's card in the work library).
+2. The editor packs the character, installs it into the profile named on the button (picked under **Apply to:** in the work library) and has you wear it in game; the card turns **In use**.
 3. If the game is running, it shows from the next level.
 4. To go back to the original character, change the **CHARACTER** cell of the lobby's **SKINS**; the pack stays in the profile.
 
@@ -393,31 +418,33 @@ Each player picks for themselves how materials marked toon (`toon`) in a charact
 
 A change applies at once to every character already worn (the lobby figures too), is written to `ForgeSkin.cfg` and kept for the next game. It only changes your own screen and is not sent to teammates; each picks their own. Deferred is the default because with Forward the thermal sight does not show the toon parts on teammates.
 
+A gun's toon materials are always drawn the Forward way; for them only **Off** changes anything, and they are lit like any other surface.
+
 > [!WARNING]
 > Applying writes real files into that profile. Use a profile meant for testing.
 
 ## Export
 
-On the character side, click **Export** → **Export as Thunderstore skin mod…** in the top bar. The last step on the left, [Check](editor:character-check), lists the same checks.
+On the character side, click **Export** → **Export as Thunderstore skin mod…** in the top bar. The last step on the left icon bar, [Check](editor:character-check), lists the same checks.
 
-![Export: the checks and the mod details](shot:character-export)
+![Export: 1 the checks, 2 mod name, version, description and icon, 3 Export Thunderstore mod, 4 Export skin pack only](shot:character-export)
 
-1. The check at the top needs a tick: **The hips have a bone**.
+1. The check at the top (figure 1) needs a tick: **The hips have a bone**.
 2. A model with a credit gets a line saying the pack carries it.
-3. Fill in **Mod name** (English letters, digits and underscores only; it starts from the skin name), **Version** (like 1.0.0) and **Description** (up to 250 characters). The **Icon** starts as a picture of the 3D view; **Choose image…** uses one of your own.
-4. Click **Export Thunderstore mod…** and pick where to save: you get a zip ready for Thunderstore. For the skin pack alone, click **Export skin pack only…** and you get a `.forgeskin`.
+3. Fill in **Mod name** (English letters, digits and underscores only; it starts from the skin name), **Version** (like 1.0.0) and **Description** (up to 250 characters). The **Icon** starts as a picture of the 3D view; **Choose image…** uses one of your own (all in figure 2).
+4. Click **Export Thunderstore mod…** (figure 3) and pick where to save: you get a zip ready for Thunderstore. For the skin pack alone, click **Export skin pack only…** (figure 4) and you get a `.forgeskin`.
 5. You upload it to Thunderstore yourself. Teammates see your character once they install the mod; players without it see the original character.
 
 # Worked example: a VRM character {#char-example}
 
 This page takes a `.vrm` character made in VRoid all the way into the game.
 
-1. **Switch.** Click **Characters** at the top of the left column.
+1. **Switch.** Click **Works** on the left icon bar, then **Characters**.
 2. **Import.** Drag the `.vrm` into the window. The bottom right says how many bones came in and how many swinging sets and colliders were filled in; the editor moves on to **Bones**.
 3. **Check the bones.** A VRM's bones are usually all green, and the top says **Ready to use.** For a red dot or a wrong bone, see [Bones](#char-bones).
 4. **Play moves.** On the move bar click **Walk**, **Run**, **Hold gun** and **Reload** to check feet and hands; then a few **Try-out moves** to see that big movements do not tear the model. Click **Rest pose**.
-5. **Tune hair and skirt.** Click **Hair and skirt** on the left, then **Run** and **Turn**. Hair too floppy: raise **Stiffness** a little. Skirt going into the legs: make the thigh and shin colliders thicker.
-6. **Name it.** Click **Import model** on the left and change the **Skin name**.
+5. **Tune hair and skirt.** Click **Hair and skirt** on the left icon bar, then **Run** and **Turn**. Hair too floppy: raise **Stiffness** a little. Skirt going into the legs: make the thigh and shin colliders thicker.
+6. **Name it.** Click **Import model** on the left icon bar and change the **Skin name**.
 7. **Try it on.** Click **Apply** on the character's card; in game you wear it.
 8. **Export.** **Export** → **Export as Thunderstore skin mod…** in the top bar, fill in the mod name and version, and click **Export Thunderstore mod…**.
 
@@ -427,7 +454,7 @@ This page takes a `.vrm` character made in VRoid all the way into the game.
 
 # Textures {#textures}
 
-Select a part (in the **Parts** list, or click it in the 3D view), then [Textures](editor:texture) on the right edge.
+Select a part (in the tree on the left, or click it in the 3D view) and click its material; the right side shows the [Textures](editor:texture) page.
 
 ![Textures tab of the receiver: four slots, glow and material settings](shot:textures-tab)
 
@@ -438,7 +465,10 @@ Select a part (in the **Parts** list, or click it in the 3D view), then [Texture
 | Metal/Smooth | How metallic and glossy it looks: metallic in red, smoothness in green (the game's gear shader layout). |
 | Emissive | What glows. Once replaced, set the glow **Colour** and **Strength**; **Apply to all parts** sets the whole gun at once. |
 
-A part with several materials shows a **Material** list at the top of the tab; pick which one you are editing.
+A part with several materials lists them in the tree and on the part's page; each material has its own **Textures**, **Livery** and **Layers** pages.
+
+> [!NOTE]
+> The game cannot show a base colour much brighter than its own gear without it washing out. When a skin is applied or exported, the brightest range of a lit part's base colour (picture, paint and livery) is eased down to the game's own limit with the hue kept, and the 3D view shows it the same way: a near-white colour comes out light grey. Glowing colours, light cones, decals, glass, lenses and hologram attachments are not changed.
 
 ## Replace one texture
 
@@ -449,7 +479,7 @@ Several files at once, or a file that is not an image, turn the slot red and say
 
 ## Replace the whole gun at once
 
-Drop a folder of textures (for example a Substance Painter export) anywhere in the window, or click **Whole-gun folder**. Files with the part and channel in the name, such as `Receiver_BaseColor.png`, are matched by themselves. Matches the editor is unsure of turn yellow; click **Correct** on each, or **All correct** in **Overview**. Files it could not match are listed in **Overview**.
+Drop a folder of textures (for example a Substance Painter export) anywhere in the window, or click **Whole-gun folder**. Files with the part and channel in the name, such as `Receiver_BaseColor.png`, are matched by themselves. Matches the editor is unsure of turn yellow; click **Correct** on each, or **All correct** in the whole gun's **Look and colours**. Files it could not match are listed there too.
 
 Save an image again in Photoshop or Substance Painter and the editor reads it again by itself.
 
@@ -457,23 +487,27 @@ Save an image again in Photoshop or Substance Painter and the editor reads it ag
 
 Under **Material settings**: **Metallic**, **Smoothness** and **Colour tint**, where the game's material has them. Some materials have none; use a finish or paint layers under [Livery](#livery) for those.
 
+## Shader
+
+Below **Material settings**, **Shader** picks how the material takes light: **Game lighting** (default, the game's own gear shader) or **Toon**, which draws it with stepped shading, an outline and rim light. The toon settings are the ones of a character material (see [Materials](#char-materials)). Toon draws the material's picture and glow; animated layers and wear changes are not drawn on it. Each player can switch toon off for themselves, and the 3D view draws it with one lamp while the game's own lights decide the rest.
+
 ## Sight reticle
 
 Select the sight part and pick its lens material (only a holographic lens has this): below the texture slots is **Reticle**. A reticle has up to three layers, each with:
 
-- A picture slot: a PNG with a transparent background, whose lines are the reticle; transparent parts show nothing. A picture on a layer the game leaves off switches it on.
+- A picture slot: a PNG with a transparent background, whose lines are the reticle; transparent parts show nothing. A picture on a layer the game leaves off switches it on. A layer's colour multiplies its picture, so a picture put on a layer whose **Colour** you have not set makes it white and shows in its own colours; pick another colour to tint it.
 - A **Show** switch, **Colour** and **Strength** (the reticle glows by itself), **Scale** (larger draws it smaller) and **Depth** (how far beyond the lens it seems).
 
 The 3D view draws the three layers on the lens with these values (depth is not shown there). In game only you see it, when you aim down the sight; teammates with the same skin never look through your lens.
 
 ## A sight on your own model {#sight}
 
-A model you imported (a replaced part or an attachment) can be a sight too, with the game's own lens, reticle and zoom. Select **Whole gun** and click **Sight** on the right edge. Four sections:
+A model you imported (a replaced part or an attachment) can be a sight too, with the game's own lens, reticle and zoom. Click **Sight** under the whole gun on the left. Four sections:
 
 - **Lens**: **From model**, then click the lens mesh in the 3D view (clicking an attachment uses the whole attachment); when the model has no separate lens mesh, **Add a lens** puts a small pane in front of the aim point, which you place and size with **Move and size**. **Lens style** picks a game sight whose lens it looks like. **Remove lens** takes it off.
 - **Reticle**: the same as the sight reticle above, starting with the chosen style's reticle.
 - **Zoom**: one of the game sights' zoom steps, used when you aim in game; **Unchanged** keeps the gun's own. It works without a lens too.
-- **Aim**: **Aim preview** looks out from the aim point at the chosen zoom, to check that the reticle is centred and the sight body does not block the view; click again to leave. **Line up with lens** moves the aim point right behind the lens; **Select aim point** lets you drag it yourself.
+- **Aim**: **Aim preview** shows the view the game gives when you aim (the eye at the aim point's height, centred on the barrel and looking straight ahead) at the chosen zoom, or the gun's own with **Unchanged**, to check that the reticle is centred and the sight body does not block the view; click again to leave. Aim sway, recoil and the aim transition are not shown. **Line up with lens** puts the aim point at the height of the lens centre; **Select aim point** lets you drag it up or down yourself.
 
 Teammates see the lens on your gun; the zoom is only in your own view.
 
@@ -486,7 +520,7 @@ The **Export** menu has **Export OBJ model (by part)…**, **Export OBJ model (m
 - Image types: png, jpg, jpeg, tga, tif, tiff, bmp, webp. They are converted when packed.
 - Each part's **Texture resolution** (under the texture slots on the **Textures** tab, and under the finish on the **Livery** tab: one setting) sets how large the part's textures are in game: **Auto**, 256, 512, 1024, 2048, 4096 (longest side, aspect always kept). The editor preview, the pack and the game all use this size. **Auto** gives a painted part at least 2048 (so text and panel lines stay sharp even on small parts such as a magazine, whose game texture is 256) and keeps the image's own size on a part without paint. Beside it is about how much video memory the part's textures take in game. Only a part with its own textures or paint has the setting.
 - **The game cannot read an image over 16384 pixels on a side**, and rejects the whole pack. Prefer power-of-two sizes (1024, 2048 and so on).
-- Bigger textures use more video memory. **Overview** shows the skin's estimate after a build: up to 256 MB is light, over 512 MB can make the game stutter.
+- Bigger textures use more video memory. After a build the header of the whole gun's pages shows the skin's estimate: up to 256 MB is light, over 512 MB can make the game stutter.
 
 # Livery: finish and paint layers {#livery}
 
@@ -498,7 +532,7 @@ You can colour a part without painting textures yourself. Select a part and open
 
 1. Click a kind in the grid (or use the part's **+** in the left list, **Livery** submenu).
 2. The new layer is selected and its settings open on the right. Its row shows up in the stack and in the left list under the part.
-3. Click the part row again (or the arrow next to the layer kind at the top of the right panel) to go back to the part.
+3. Click the material row again (or the kind at the top of the right panel, which is a link) to go back to the material.
 
 | Kind | What it does | Page |
 | --- | --- | --- |
@@ -771,9 +805,9 @@ Every paint layer has a **Mask** section: wherever the mask is painted, the laye
 
 # Colour variants, palettes and player colours {#colors}
 
-With nothing selected, **Overview** on the right has three sections for the skin's colours.
+**Look and colours** under the whole gun on the left has sections for the skin's colours: colour variants, palettes, player colours and [colour changes](#colour-changes).
 
-![Overview: colour variants, palettes and player colours](shot:overview)
+![Look and colours: player colours, colour changes, colour variants and palettes](shot:overview)
 
 ## Colour variants
 
@@ -803,6 +837,16 @@ You can let players change your skin's colours themselves in game.
 
 One player colour can drive tint, glow, attachment colour, screen digits, panel, border, low-ammo colour and effect flash colours. In game, the colour page of the lobby SKINS picker shows your colour schemes as cards that players switch with one click, and under each player colour its default and a row of hues.
 
+## Colour changes {#colour-changes}
+
+Colours that change on game events, for example a glow that flares red on every kill. In the whole gun's **Look and colours**, **Colour changes** → **Add** makes a row. It needs at least one player colour, material or attachment to change; until then it says to add one first.
+
+1. **What changes**: a player colour, a material's glow or an attachment's glow.
+2. Pick the trigger (a state such as While aiming, or an event such as Kill), **Once**, **Loop** or **Back and forth**, **Speed** and **Fade in / out**; they work as an attachment's [Motion](#attach).
+3. Set the clip's **Length** in seconds. Each colour key has a **Time**, a colour, a **Brightness (a glow may go above 1)** and an **Ease** (**Linear**, **Ease in**, **Ease out**, **Ease in and out**). **Add a key** adds one; the **×** removes one.
+
+The change fades in from the player's colour and back to it when it ends. Only glow changes: tints, screen colours, attachment colours and flash colours stay as they are in game (the log says so). **Check** reports a row the game cannot play, such as a key outside the clip's length.
+
 #! Moving effects
 
 # Animated layers {#layers}
@@ -815,7 +859,7 @@ Animated layers are moving textures on a part: **Image**, **Sequence** (several 
 
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
-| Trigger | Always, or an event | Always | Events: Kill, Hit, Miss, Fire, Dry fire, Reload start and end, Equip, Unequip, Aim, Aim end, Low ammo, Clip empty, Ammo pickup, Flashlight on and off, Downed, Revived; items have Use, Take out and Put away. Melee weapons and tools list only what they can do. |
+| Trigger | Always, or an event | Always | Events: Kill, Hit, Miss, Fire, Dry fire, Reload start and end, Equip, Unequip, Aim, Aim end, Low ammo, Clip empty, Ammo pickup, Flashlight on and off, Downed, Revived, Sprint starts and stops (only on your own gear in hand); items have Use, Take out and Put away; the bio tracker has Scan (when the tag goes out). Melee weapons and tools list only what they can do. |
 | Play | Loop, Play once, Loop N s | Loop | For an event: shows the normal texture until the event, then plays; a repeat event restarts it. |
 | Loop N s | at least 0.1 s | 3 s | |
 | Mag below | 5 to 90 % | 20 % | For Low ammo. |
@@ -824,7 +868,7 @@ Animated layers are moving textures on a part: **Image**, **Sequence** (several 
 Text layers have **Font**, **Font size px** (at least 8, default 64), **Colour** and letter spacing.
 
 > [!WARNING]
-> Frames cost video memory in game. Many frames and large layers take the most; **Overview** shows the estimate after a build.
+> Frames cost video memory in game. Many frames and large layers take the most; the header of the whole gun's pages shows the estimate after a build.
 
 # Code effects {#codefx}
 
@@ -880,7 +924,7 @@ Attachments are extra things mounted on the gun: ammo screens, your own models, 
 - **Hologram sets**: several matching holograms at once, placed on the gun's parts; see [Hologram sets](#holo-sets).
 - **Charm**: an imported model or a shape hung on a cord; see [Charms](#charms).
 
-![The Attach tab of the receiver](shot:attach-tab)
+![The attachments on the receiver's page](shot:attach-tab)
 
 The same items are in the **+** menu of a part row in the left list:
 
@@ -888,10 +932,10 @@ The same items are in the **+** menu of a part row in the left list:
 
 ## Move, turn, scale
 
-A new attachment mounts just above the selected part; **Mount** → **On part** moves it to another part later.
+A new attachment mounts just above the selected part; **Mount** → **On part** moves it to another part or one of its pieces later, and it stays where it is. An attachment on a piece moves with that piece in game (a revolver breaking open, a slide recoiling); one on a part does not.
 
 - In the 3D view press <kbd>G</kbd> to move, <kbd>R</kbd> to rotate, <kbd>S</kbd> to scale, or drag the handles. While moving, <kbd>X</kbd>, <kbd>Y</kbd>, <kbd>Z</kbd> lock an axis; click or <kbd>Enter</kbd> confirms, right-click or <kbd>Esc</kbd> cancels.
-- Turn on **Snap to surface** (in the bar over the view) and click the gun: the selected attachment lies flush on the surface you clicked, its back on the surface, its front facing out, upright as the view sees it. Ammo screens, hologram shapes and picture holograms all place this way. Clicking an attachment does not select it then; <kbd>Esc</kbd> or the button again leaves the mode.
+- Turn on **Snap to surface** (in the bar over the view) and click the gun: the selected attachment lies flush on the surface you clicked, its back on the surface, its front facing out, upright as the view sees it, mounted on the piece you clicked. Ammo screens, hologram shapes and picture holograms all place this way. Clicking an attachment does not select it then; <kbd>Esc</kbd> or the button again leaves the mode.
 - **Place** has the numbers: **Position mm**, **Rotation °**, **Scale ×** (the lock keeps it uniform). Drag a number left or right to change it (<kbd>Shift</kbd> fine, <kbd>Ctrl</kbd> snap). **Always face the camera** turns it towards the viewer.
 - **Duplicate** on an attachment's row in the left list copies it; the bin on the right panel deletes it.
 
@@ -900,17 +944,35 @@ A new attachment mounts just above the selected part; **Mount** → **On part** 
 - **Look** → **Model look**: **Colour** and **Unlit (glows by itself)**.
 - **Effects** → **Add effect**: **Flash** lights the attachment up in a colour and **Brightness** for a moment; **Show** shows it only for a while (for example only while aiming). Each effect has its event and its seconds (at least 0.05; a new one flashes for 0.4 s on Kill, brightness 4).
 
+## Motion
+
+**Motion** on an attachment's page moves it on game events with built-in motions, relative to where you placed it. Click **Add**: each row is one **Motion**, a trigger, and how it plays.
+
+| Motion | Settings |
+| --- | --- |
+| Spin about an axis | **Axis**, **Turn rate** (°/s) |
+| Orbit in a circle | **Axis**, **Turn rate**, **Radius**, **Start angle** |
+| Bob up and down | **Direction**, **Amount**, **Frequency** |
+| Pulse in size | **Amount** (%), **Frequency** |
+| Push out and back | **Direction**, **Distance**, **Out / back** (seconds each) |
+
+Every row also has the trigger, **Once**, **Loop** or **Back and forth**, **Speed**, **Fade in / out** (seconds) and, for the low-ammo state, **Low-ammo fraction**. The trigger list has two groups: **States** (Always, While aiming, While reloading, While sprinting, While low on ammo), which hold for as long as they are true, and **Events** (the same events as for animated layers), which play once each time they happen. The play button beside the trigger shows it in the 3D view.
+
+- Rows set to **Always** are the base: they all run at once and add up (offsets add, turns combine, sizes multiply).
+- On top of them one more row runs. An event interrupts the other states and hands back to the state that holds when it is done; when several states hold, the upper row wins; the same event again restarts it.
+- An attachment moves only while its gear is held.
+
 ## Change a part itself
 
-A part's [Place](editor:place) tab moves, turns, scales or hides the part (**Hide (also in game)**); **Reset all** and **Restore original** put it back. A part with its own model shows **Replace model…** under **Attach** → **Model**: your .glb replaces only that part's model; child parts stay, textures and materials still apply, and position, rotation and scale stay editable. **Restore original model** undoes it. Many parts are an empty node with their models on the pieces under it (a flashlight's **Lamp body** and **Lens**, say): then **Model** lists those pieces one by one, and the **+** menu on the part's row has **Replace model ›**, so each piece can be replaced on its own. A part's root also offers **Replace the whole part…**: the original part is hidden and your model hangs on the part the way a whole-gun model does, to be placed under Attach. Pieces that cannot be replaced are still listed, greyed out with the reason: a node without a model, or a deforming model the game cannot replace. Hiding a part hides only the game's own model; your attachments on it stay visible.
+**Position & size** on a part's [page](editor:place) moves, turns, scales or hides the part (**Hide (also in game)**); **Reset all** and **Restore original** put it back. A part with its own model shows **Replace model…** under **Model** on the part's page: your .glb replaces only that part's model; child parts stay, textures and materials still apply, and position, rotation and scale stay editable. **Restore original model** undoes it. Many parts are an empty node with their models on the pieces under it (a flashlight's **Lamp body** and **Lens**, say): then **Model** lists those pieces one by one, and the **+** menu on the part's row has **Replace model ›**, so each piece can be replaced on its own. A part's root also offers **Replace the whole part…**: the original part is hidden and your model hangs on the part the way a whole-gun model does, to be placed under Attach. Pieces that cannot be replaced are still listed, greyed out with the reason: a node without a model, or a deforming model the game cannot replace. Hiding a part hides only the game's own model; your attachments on it stay visible.
 
-Under a flashlight is a **Light point** row; in the game the light shines from there along its direction. After you replace or move the lamp body the light stays where it was, so the editor says so (after a replacement it selects the light point for you; after a move the Place tab offers **Select the light point**): drag it onto the new lamp head in 3D (it has a direction line, like the muzzle). If your model has a node named `light`, the light point goes there by itself. Replacing the lamp body also asks whether to hide the old lens with it.
+Under a flashlight is a **Light point** row; in the game the light shines from there along its direction. After you replace or move the lamp body the light stays where it was, so the editor says so (after a replacement it selects the light point for you; after a move **Position & size** offers **Select the light point**): drag it onto the new lamp head in 3D (it has a direction line, like the muzzle). If your model has a node named `light`, the light point goes there by itself. Replacing the lamp body also asks whether to hide the old lens with it.
 
 ## Whole-gun model
 
 The look page of a main or special weapon starts with **Whole-gun model**. **Import whole-gun model** takes one .glb (muzzle to the front as glTF expects, which is -Y in Blender before export) that replaces the whole gun: every part of the original gun is hidden, the model hangs on the receiver, and the right hand, left hand, muzzle and sight line are placed for you; drag them in 3D afterwards. Nodes named `RightHand`, `LeftHand`, `muzzle` and `SightLook` in the model are used as they are; a hand without its node goes where that hand sits within the original gun's bounds, at the same share of the model's bounds; without muzzle and sight nodes, the original gun's are kept. The model is an ordinary attachment you can scale and paint under **Attach**; after changing its size, press **Place again**. **Remove whole-gun model** brings back the original parts and hold points. The sight page's pick-from-model also works on the whole-gun model, to place a lens on it.
 
-The **Grip and aim** group at the end of the parts list has this gun's right-hand grip, left-hand grip, muzzle and aim line. The game puts both hands on the grip points, shots leave from the muzzle point, and aiming looks along the aim line; when resizing or moving parts leaves the hands off the gun or the aim off, click a row and drag that point into place in the 3D view (while one is selected all four show as coloured dots, the muzzle and the aim line with a line along their direction, and the game's own hand is drawn on each grip point: its wrist on the point, its fingers the way that hand holds this gun). The arrow on a row puts it back where the game has it. Points this gun does not have are not listed. Under the grip points, **Right hand shape** and **Left hand shape** change how the fingers hold: pick the grip of another of the game's guns (listed by the guns that use it), and the hand stays on this gun's grip point. Only you see a hand shape, in first person. While a grip point is selected, every finger segment of that hand has a dot at its far end in the 3D view: drag a dot and the segment turns about its joint to follow the pointer; click a dot and rings appear on its joint, to turn the segment about any axis (to twist it, say). A hand whose fingers were moved gets a **Fingers** row under its grip point, and the arrow on it puts all its fingers back on the hand shape; every step can be undone. You and other players both see the finger changes; while the gun reloads the hands go to the magazine, so the changes fade out and come back afterwards.
+**Grip and aim** on the left icon bar lists this gun's right-hand grip, left-hand grip, muzzle and aim line. The game puts both hands on the grip points, shots leave from the muzzle point, and aiming looks along the aim line; when resizing or moving parts leaves the hands off the gun or the aim off, click a row and drag that point into place in the 3D view (while one is selected all four show as coloured dots, the muzzle and the aim line with a line along their direction, and the game's own hand is drawn on each grip point: its wrist on the point, its fingers the way that hand holds this gun). The arrow on a row puts it back where the game has it. Points this gun does not have are not listed. Under the grip points, **Right hand shape** and **Left hand shape** change how the fingers hold: pick the grip of another of the game's guns (listed by the guns that use it), and the hand stays on this gun's grip point. Only you see a hand shape, in first person. While a grip point is selected, every finger segment of that hand has a dot at its far end in the 3D view: drag a dot and the segment turns about its joint to follow the pointer; click a dot and rings appear on its joint, to turn the segment about any axis (to twist it, say). A hand whose fingers were moved gets a **Fingers** row under its grip point, and the arrow on it puts all its fingers back on the hand shape; every step can be undone. You and other players both see the finger changes; while the gun reloads the hands go to the magazine, so the changes fade out and come back afterwards.
 
 ## Sounds
 
@@ -929,7 +991,7 @@ Shapes are built-in models made from a few numbers: lines, rings, reticles, grid
 
 ## Add a hologram shape
 
-1. Select a part, then [Attach](editor:attach), **Add**, **Shapes**, and a shape. (Or **Hologram shapes** in **Overview**.)
+1. Select a part, then [Attach](editor:attach), **Add**, **Shapes**, and a shape. (Or **Hologram shapes** on the whole gun's **Info** page.)
 2. Move it into place with <kbd>G</kbd> / <kbd>R</kbd> / <kbd>S</kbd> or the **Place** numbers.
 3. Open **Look**: set the shape's numbers, then the **Hologram** settings.
 
@@ -996,7 +1058,7 @@ The game draws holograms with its own hologram shader, which has no colour ramp,
 
 A charm hangs an attachment on a cord, chain or beads from a point on the gun. In game it sways with gravity and swings as you run, turn, jump and shoot, only on the gun in your own hands.
 
-![Charm settings in the Place tab](shot:charm-place)
+![Charm settings on the attachment's page](shot:charm-place)
 
 ## Hang a charm
 
@@ -1023,7 +1085,7 @@ A charm hangs an attachment on a cord, chain or beads from a point on the gun. I
 
 An ammo screen is a small screen on the gun that shows a live number or a bar. Add one with **Attach** → **Add** → **Ammo screen**, then set it up under **Screen** and **Look**.
 
-![The Screen tab of an ammo screen](shot:screen-tab)
+![The screen settings of an ammo screen](shot:screen-tab)
 
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
@@ -1062,9 +1124,10 @@ In game the background and border are only shown or hidden: below 1 % opacity th
 
 The 3D view is the preview; every change shows right away.
 
-- The event buttons under the view (Kill, Hit, Miss, Fire, Reload start, Equip, Aim, Low ammo and so on) play animated layers, attachment effects, code effects and sounds by the game's rules.
-- The sun button at the bottom left sets **Ambient** light (0 shows only glow), the **Key light colour** and **Bright glowing pixels bloom**; the arrow button turns **Auto-rotate** on.
-- **Perspective** / **Orthographic** and **Frame selection** sit at the bottom right.
+- The event buttons along the bottom middle of the view (Kill, Hit, Fire, Reload start; Miss, Equip, Aim, Low ammo and the rest under **More**) play animated layers, attachment effects, code effects and sounds by the game's rules.
+- The sun button under the view cube at the top right sets **Ambient** light (0 shows only glow), the **Key light colour** and **Bright glowing pixels bloom**; the arrow button under it turns **Auto-rotate** on, and **Frame selection** is under that.
+- **Perspective** / **Orthographic** sit along the top middle of the view with move, rotate and scale; on a narrow view those three keep only their icons and keys.
+- Opening or closing a side panel frames the gun again, clear of the buttons on the view, as long as you have not moved the camera yourself.
 
 The preview stays close to the game, but the game has the last word. After installing, **Check against game** at the bottom of **Export** → **Check** compares the gun the game assembled with the preview (turn on Readback in the profile's ForgeSkin settings and take each weapon out once in game first).
 
@@ -1082,7 +1145,7 @@ A snapshot keeps the skin as it is now; you can go back to it any time, even aft
 
 ## Install into the game
 
-1. Choose the profile under **Apply to:** at the top of the works list on the left (an r2modman profile with BepInExPack_GTFO). If it is not listed, add it with **Choose folder…**.
+1. Choose the profile under **Apply to:** at the top of the work library (the first icon on the left bar) (an r2modman profile with BepInExPack_GTFO). If it is not listed, add it with **Choose folder…**.
 2. Click **Apply** on the work's card (for the open work, <kbd>Ctrl</kbd>+<kbd>Enter</kbd> does the same). The editor installs the plugin when needed, packs the skin, installs it into the profile and makes it the skin the game uses for this item.
 3. With the game running, the change shows within seconds; otherwise next time the game starts.
 4. In game, click **SKINS in the lobby** to see and switch skins.
@@ -1096,7 +1159,7 @@ The top left of each work's picture says where it stands in this profile (in eac
 
 Only one work per gear is in use; applying another puts the one before back to "In the profile". Point at a card and **⋯** shows at the top right of its picture; a right click on the card opens the same menu, which also has **Put in profile**, which puts it in without wearing it, and **Take out of profile**.
 
-Packs by others in this profile are folded into one bar at the top of the list (it says how many; open it to see their cards); **Move all** makes them your works. Character packs move too, with their bone match and settings; the model itself cannot be imported again. To install a pack someone sent you, use **Add packs…** under the arrow next to **New**. Drag the left column's right edge to widen it.
+Packs by others in this profile are folded into one bar at the top of the list (it says how many; open it to see their cards); **Move all** makes them your works. Character packs move too, with their bone match and settings; the model itself cannot be imported again. To install a pack someone sent you, use **Add packs…** under the arrow next to **New**.
 
 **Apply automatically** in **Settings** (off by default): on, while the game runs, the work in use is applied 2 seconds after each change, speaking up only when something goes wrong.
 
@@ -1113,7 +1176,10 @@ Packs by others in this profile are folded into one bar at the top of the list (
   - **ForgeSkin**: every effect, applied by the ForgeSkin plugin.
   - **Skins: a group per skin**: for players with the Skins library. Each skin is its own skin group; a weapon may get several, and players pick in game.
   - **Skins gun pack**: the whole mod is one skin group; pick one skin per weapon (or "Not in the pack").
-  - Skins carries still textures and material settings only. Animated layers, attachments, sounds, part changes, wear stages, code effects and player colours are left out, item skins are skipped, and everything left out or changed is listed after the export.
+  - Skins carries still textures and material settings only. Animated layers, attachments, sounds, part changes, wear stages, code effects, colour changes and player colours are left out, item skins are skipped, and everything left out or changed is listed after the export.
+  - **Texture size limit**: **As is**, 2048, 1024 or 512. No texture in the mod is larger than that on its longest side (smaller ones are not enlarged). Smaller makes the mod smaller and close-ups blurrier; the game's own gear textures are at most 2048.
+  - **Smaller texture encoding (slower to export)**: packs the same textures into less space with a barely visible loss of quality. It is greyed out when this copy of the editor does not include it.
+  - Both choices are remembered for next time. Click **Export…** to pick where to save the zip.
 - **Export OBJ model (by part)…**, **Export OBJ model (merged)…**, **Export UV templates…**: for painting in other programs.
 
 ## Edit game files directly
@@ -1147,8 +1213,8 @@ A pack the game cannot read does nothing; the right side of the SKINS picker lis
 
 ## I clicked Apply and nothing changed
 
-- Check that the profile under **Apply to:** at the top of the left column is the one you play with.
-- When the profile's plugin needs an update while the game runs, the left column says the update is pending: close the game, the editor installs it by itself, then click **Apply** again.
+- Check that the profile named on **Apply to profile** at the top right is the one you play with.
+- When the profile's plugin needs an update while the game runs, the work library's profile row says the update is pending: close the game, the editor installs it by itself, then click **Apply** again.
 - Each item wears one skin at a time: see whether the card says **In use**, and click **Apply** if not.
 
 ## Apply on a character's card says the bones are not matched
@@ -1181,11 +1247,20 @@ When the editor opens, when you switch profiles, and after the game starts or cl
 
 ![Settings: language, apply automatically, game and data folders](shot:settings-menu)
 
-The log button in the status bar at the bottom left opens the log panel, with the messages of the editor and of the game plugin. While the game runs, problems in game (a part left without the skin, a pack that did not load, a code effect that was skipped) go into the log and pop up at the bottom right.
+The log button at the bottom left of the status bar opens the log under the 3D view, with the messages of the editor and of the game plugin. While the game runs, problems in game (a part left without the skin, a pack that did not load, a code effect that was skipped) go into the log and pop up at the bottom right.
+
+## Updating the editor
+
+The installed editor checks for a new version when it starts. When there is one, a message asks whether to download it; click **Download**. Until you do, you stay on this version. While it downloads, the status bar at the bottom shows the progress. When it is done, a message asks whether to install it: click **Install**, and the editor restarts on the new version. Your data folder is not touched.
+
+- To check by hand, open **Settings** (the gear in the top bar) and click **Check for updates**; if a newer version is out, **Download** appears under it.
+- If the download did not finish, check the network and click **Download** again. If the install failed, the downloaded package is still there: click **Install** again, and the log has the details.
+- The portable copy does not update itself: the message points to the releases page; download the new zip and unzip it over the same folder.
+- A copy run from the source code does not check for updates.
 
 ## Guided tours
 
-The book button in the top bar holds five guided tours: **Make your first skin**, **Character models**, **Profiles**, **Hot reload** and **Colour schemes**, each opened on its own; click where it lights up. The button at the bottom left of this tutorial restarts the first one, which makes a new practice work and deletes it (and takes it out of the profile) when the guide ends or you leave it; your other works are not touched.
+The book button in the top bar opens this tutorial in a large window; the top of its contents holds five guided tours: **Make your first skin**, **Character models**, **Profiles**, **Hot reload** and **Colour schemes**, each opened on its own; click where it lights up. **Make your first skin** makes a new practice work and deletes it (and takes it out of the profile) when the guide ends or you leave it; your other works are not touched.
 
 # Control the editor with AI {#ai}
 

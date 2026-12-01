@@ -227,4 +227,18 @@ sealed partial class SkinnedGear
         _sprinting = running;
         Raise(running ? Trigger.Sprint : Trigger.SprintEnd, _on[(int)(running ? Trigger.Sprint : Trigger.SprintEnd)], time);
     }
+
+    // The bio tracker's Fire (Scan): the moment the held tag completes and the tags go out. EnemyScanner.UpdateTagProgress enters
+    // m_recharging only there (tag time over: tag sound, WantToTagEnemy for each target, "Recharging.."), whether or not it found a
+    // target to tag; letting go early ends the tag with neither flag, so it never raises. Read as the game's own flag, once per scan.
+    bool _scanRecharging;
+
+    void PollScan(float time)
+    {
+        if (_scanner == null || !_firstPerson || Remote || _on[(int)Trigger.Fire].Count == 0) return;
+        bool recharging = _scanner.m_recharging;
+        bool held = _itemPointer == _wielded;
+        if (recharging && !_scanRecharging && held) Raise(Trigger.Fire, _on[(int)Trigger.Fire], time);
+        _scanRecharging = recharging;
+    }
 }

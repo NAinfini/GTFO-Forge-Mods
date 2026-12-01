@@ -393,16 +393,20 @@ public class FormatTests
         foreach (var (channel, alpha, format) in new[] { (TextureChannel.Albedo, false, "bc1"), (TextureChannel.Emissive, true, "bc3"), (TextureChannel.Normal, false, "bc3") })
         {
             var source = Picture(alpha);
-            using var bmp = ForgeSkin.Backend.Images.FromRgba(w, h, source);
-            var png = bmp.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100).ToArray();
+            // Through the build's file read (Images.Load), which must keep the colour under transparent texels.
+            var file = Path.Combine(Path.GetTempPath(), $"forgeskin-roundtrip-{Guid.NewGuid():N}.png");
+            using (var bmp = ForgeSkin.Backend.Images.FromRgba(w, h, source)) ForgeSkin.Backend.Images.SavePng(bmp, file);
+            byte[] png;
+            using (var loaded = ForgeSkin.Backend.Images.Load(file)) png = loaded.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100).ToArray();
+            File.Delete(file);
             var name = $"textures/t_{channel}.dds";
             var (doc, files) = (Doc(), Files());
             doc.Materials[0].Textures[channel] = name;
             files[name] = ForgeSkin.Backend.Precompress.Encode(png, channel, name)!;
             using var pack = SkinPack.Open(Write(doc, files));
             var bytes = pack.ReadBytes(pack.Manifest.Materials[0].Textures[channel]);
-            var dds = Dds.Read(bytes, channel, name);
-            Assert.Equal((w, h, Dds.Mips(w, h), format == "bc3", !Dds.Linear(channel)), (dds.Width, dds.Height, dds.MipCount, dds.Alpha, dds.Srgb));
+            var dds = channel.ReadDds(bytes, name);
+            Assert.Equal((w, h, ForgeVisual.Dds.Mips(w, h), format == "bc3", !channel.IsLinear()), (dds.Width, dds.Height, dds.MipCount, dds.Alpha, dds.Srgb));
 
             using var back = ForgeSkin.Backend.Precompress.Pixels(bytes, channel, name);
             var top = back.Bytes;
@@ -412,6 +416,25 @@ public class FormatTests
                 for (int k = 0; k < compared; k++) error += Math.Pow(top[i + k] - source[i + k], 2);
             var psnr = 10 * Math.Log10(255.0 * 255 / (error / (w * h * compared)));
             Assert.True(psnr > 30, $"{channel}: PSNR {psnr:F1} dB");
+        }
+
+        // A texture the build shrinks (Images.Resize) keeps its colour every way alpha is used. An opaque material's alpha is an
+        // unrelated mask (coverage false): its colour comes out the same whatever the mask, also where the mask is partly non-zero
+        // between two colours. A cut-out's alpha is coverage: colour under all-transparent texels is kept, and soft edges (white
+        // lines, black under transparent texels) do not darken.
+        static SkiaSharp.SKBitmap Texels(Func<int, int, byte[]> texel) =>
+            ForgeSkin.Backend.Images.FromRgba(24, 24, [.. Enumerable.Range(0, 24 * 24).SelectMany(i => texel(i % 24, i / 24))]);
+        static byte[] Halves(int x) => x < 12 ? [200, 100, 50] : [20, 40, 220];
+        using (var masked = Texels((x, _) => [.. Halves(x), (byte)(x < 6 ? 0 : x < 12 ? 40 : 255)]))
+        using (var bare = Texels((x, _) => [.. Halves(x), 255]))
+        using (var shrunk = ForgeSkin.Backend.Images.Resize(masked, 16, 16, coverage: false))
+        using (var reference = ForgeSkin.Backend.Images.Resize(bare, 16, 16, coverage: false))
+        using (var hidden = ForgeSkin.Backend.Images.Resize(Texels((x, _) => [200, 100, 50, (byte)(x < 12 ? 0 : 255)]), 16, 16, coverage: true))
+        using (var cutout = ForgeSkin.Backend.Images.Resize(Texels((x, _) => x % 6 == 0 ? [255, 255, 255, 255] : new byte[4]), 16, 16, coverage: true))
+        {
+            Assert.Equal(reference.Pixels.Select(p => p.WithAlpha(0)), shrunk.Pixels.Select(p => p.WithAlpha(0)));
+            Assert.All(hidden.Pixels, p => Assert.True(Math.Abs(p.Red - 200) + Math.Abs(p.Green - 100) + Math.Abs(p.Blue - 50) <= 3, $"hidden colour {p}"));
+            Assert.All(cutout.Pixels.Where(p => p.Alpha >= 8), p => Assert.True(Math.Min(p.Red, Math.Min(p.Green, p.Blue)) >= 250, $"cut-out edge {p}"));
         }
 
         // The albedo ceiling a pack's albedo goes in under: white comes out at the ceiling in linear light, grey and hue kept; a
@@ -433,10 +456,10 @@ public class FormatTests
     [MemberData(nameof(BrokenDds))]
     public void BrokenDdsIsRejected(string what, Func<byte[], byte[]> breakIt)
     {
-        var levels = Enumerable.Range(0, Dds.Mips(8, 8)).Select(i => new byte[Math.Max(1, (8 >> i) / 4) * Math.Max(1, (8 >> i) / 4) * 8]).ToArray();
-        var good = Dds.Write(8, 8, false, false, levels);
-        Dds.Read(good, TextureChannel.MetallicSmoothness, "good");
-        Assert.Equal("bad-image", Assert.Throws<SkinFormatException>(() => Dds.Read(breakIt(good), TextureChannel.MetallicSmoothness, what)).Code);
+        var levels = Enumerable.Range(0, ForgeVisual.Dds.Mips(8, 8)).Select(i => new byte[Math.Max(1, (8 >> i) / 4) * Math.Max(1, (8 >> i) / 4) * 8]).ToArray();
+        var good = ForgeVisual.Dds.Write(8, 8, false, false, levels);
+        TextureChannel.MetallicSmoothness.ReadDds(good, "good");
+        Assert.Equal("bad-image", Assert.Throws<SkinFormatException>(() => TextureChannel.MetallicSmoothness.ReadDds(breakIt(good), what)).Code);
     }
 
     [Fact]
@@ -460,8 +483,9 @@ public class FormatTests
         JsonSerializer.SerializeToNode(ForgeSkin.Backend.Methods.Call(method, JsonSerializer.SerializeToNode(args, ForgeSkin.Backend.Program.Json)!.AsObject(), 1), ForgeSkin.Backend.Program.Json)!;
 
     // A character pack: the descriptor (ImportedModels format 2) with a hair strand under the head, its mesh and texture.
-    // A PNG header of 4x4 (what ForgeCore's file check reads; decoding is the game's).
-    static readonly byte[] Png4 = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, (byte)'I', (byte)'H', (byte)'D', (byte)'R', 0, 0, 0, 4, 0, 0, 0, 4, 8, 6, 0, 0, 0];
+    // A 4x4 opaque PNG.
+    static readonly byte[] Png4 = ForgeSkin.Backend.Images.FromRgba(4, 4, [.. Enumerable.Range(0, 64).Select(i => (byte)(i % 4 == 3 ? 255 : i * 4))])
+        .Encode(SkiaSharp.SKEncodedImageFormat.Png, 100).ToArray();
 
     // A format-2 mesh of one triangle (normals up, every vertex on bone 0) whose indices are `indices`.
     static byte[] CharacterMesh(params uint[] indices)
@@ -529,6 +553,19 @@ public class FormatTests
             Assert.Equal(ForgeVisual.ClipRig.Count, links.Length);
             Assert.Equal("L_Hand", links[13].Model);
             Assert.Equal(0.5, person.Springs.Chains[0].Spec().Damping, 6);
+            // A chain without joint limits (an older pack) bends by its preset; one with the source model's limits keeps each bone's own
+            // (a cone of 0: it keeps its bound bend; a hinge off centre: a joint free one way about one axis), and they travel with the
+            // pack, a plain cone still as its bare number.
+            Assert.Null(person.Springs.Chains[0].Limit(0, 1));
+            var limited = SkinJson.Read(SkinJson.Write(pack.Manifest));
+            limited.Character!.Springs.Chains[0].Limits = [[new SpringLimit(), new SpringLimit { Angle = 25, Hinge = true, Centre = [0, -0.9f, 0.4f], Axis = [1, 0, 0] }]];
+            var json = SkinJson.Write(limited);
+            var written = System.Text.Json.JsonDocument.Parse(json).RootElement.GetProperty("character").GetProperty("springs").GetProperty("chains")[0].GetProperty("limits")[0];
+            Assert.Equal((System.Text.Json.JsonValueKind.Number, System.Text.Json.JsonValueKind.Object), (written[0].ValueKind, written[1].ValueKind));
+            var limits = SkinJson.Read(json).Character!.Springs.Chains[0];
+            var (keep, hinge) = (limits.Limit(0, 0)!.Value, limits.Limit(0, 1)!.Value);
+            Assert.Equal((ForgeVisual.ChainLimitKind.Cone, 0.0), (keep.Kind, keep.Angle));
+            Assert.Equal((ForgeVisual.ChainLimitKind.Hinge, 25.0, -0.9, 1.0), (hinge.Kind, hinge.Angle, Math.Round(hinge.CentreY, 4), hinge.AxisX));
 
             // The skeleton with its sides swapped is no longer refused (a creature's sides need not match), but the editor's check still
             // notes it for the author; a mesh other than the descriptor's is caught.
@@ -566,7 +603,8 @@ public class FormatTests
         }
 
         // The editor's export: the converted model's files on disk built into a pack (PackBuilder) and a skin mod (ModExport), the pack
-        // read back as the plugin reads it, the model licence's credit carried into the mod's README; a bone map the skeleton lacks is refused.
+        // read back as the plugin reads it, its texture compressed for the way the material reads it (the descriptor naming the DDS; one
+        // compressed for another use is refused), the model licence's credit carried into the mod's README; a bone map the skeleton lacks is refused.
         var dir = Directory.CreateTempSubdirectory("forgeskin-character-").FullName;
         try
         {
@@ -589,8 +627,14 @@ public class FormatTests
             using (var pack = SkinPack.Open(packPath))
             {
                 ForgeSkin.Backend.PackBuilder.CheckCharacter(pack);
-                Assert.Equal(("character/model.json", "character/t0.png", "character/picture.png"), (pack.Manifest.Character!.Model.Descriptor, pack.Manifest.Character.Model.Textures[0], pack.Manifest.Character.Picture));
+                Assert.Equal(("character/model.json", "character/t0.dds", "character/picture.png"), (pack.Manifest.Character!.Model.Descriptor, pack.Manifest.Character.Model.Textures[0], pack.Manifest.Character.Picture));
                 Assert.Equal(Png4, pack.ReadBytes("character/picture.png"));
+                var built = ForgeVisual.ImportedModelDescriptor.Parse(System.Text.Encoding.UTF8.GetString(pack.ReadBytes("character/model.json")), out _)!;
+                var dds = ForgeVisual.Dds.TryRead(pack.ReadBytes("character/t0.dds"), false, false, out var why);
+                Assert.True(dds is { Width: 4, Height: 4, Alpha: false, Srgb: true }, why);
+                var numbers = ForgeSkin.Backend.Precompress.Encode(Png4, TextureChannel.MetallicSmoothness, "t0")!;
+                Assert.False(built.CheckFiles(pack.ReadBytes("character/model.forgemesh"), [numbers], out var refused));
+                Assert.Equal("imported-model-texture-decode-failed", refused.Code);
                 Assert.Null(pack.Manifest.Editor);
             }
             // 搬到我的作品: the pack back as a work, its converted model unpacked beside it with the match kept, that builds a pack the
@@ -598,7 +642,7 @@ public class FormatTests
             string name;
             using (var pack = SkinPack.Open(packPath)) name = pack.Manifest.Name;
             var moved = JsonSerializer.SerializeToNode(ForgeSkin.Backend.Projects.Adopt(packPath, Path.Combine(dir, "works"), [name], (_, _, _) => null, _ => new Dictionary<string, string>()))!;
-            Assert.Equal(["source"], moved["lost"]!.AsArray().Select(n => (string)n!));
+            Assert.Equal(["compressed", "source"], moved["lost"]!.AsArray().Select(n => (string)n!));
             Assert.Equal($"{name} 2", (string)moved["name"]!);
             Assert.Equal(Png4, File.ReadAllBytes((string)moved["picture"]!));
             var work = ForgeSkin.Backend.Projects.Load((string)moved["path"]!, []);
@@ -651,6 +695,7 @@ public class FormatTests
         {
             ("bad-character-bones", d => d.Character!.Bones.Remove("hip")),
             ("bad-character-spring", d => d.Character!.Springs.Chains[0].Weight = 9),
+            ("bad-character-spring", d => d.Character!.Springs.Chains[0].Limits = [[new SpringLimit { Angle = 10 }]]),
             ("bad-character-target", d => d.Target.GearId = 45),
         })
         {

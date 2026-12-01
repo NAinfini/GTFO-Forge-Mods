@@ -1,4 +1,4 @@
-// The work library at the top of the left column: the game profile the works are seen in, weapon skins or characters, and every
+// The work library, opened from the work's name on the top bar: the game profile the works are seen in, weapon skins or characters, and every
 // work as a card with its state in that profile (in use in game, installed, changed since). The cards switch, make, copy, rename,
 // export and delete works, put one into use or take it out of the profile, and the profile's skins from others show read only.
 import { ActionIcon, Button, Group, Menu, Modal, ScrollArea, SegmentedControl, Text, TextInput, Tooltip, UnstyledButton } from '@mantine/core';
@@ -39,7 +39,7 @@ import { call, fileUrl, type InstalledPack, type Profile, type ProjectEntry } fr
 import { useStore } from '../store';
 import { requestItemThumbs, skinThumbMissing, skinThumbnail, skinThumbOf, thumbOf } from '../viewport/thumbnails';
 import { Info } from './Features';
-import { showTab } from './InspectorTabs';
+import { PanelHead, showPanel } from './Sidebars';
 import { SnapshotsModal } from './Snapshots';
 import { GearGallery, useThumbs } from './WeaponGallery';
 
@@ -97,9 +97,10 @@ async function uninstallPlugin() {
   }
 }
 
-/** After a work is opened or made: the whole gun selected. The left column stays on the works, where another may be picked next; the parts are a click on their tab away. */
+/** After a work is opened or made: the whole gun selected and the left side on its parts tree (a character's: the step's list). */
 export function wholeGun() {
   useStore.getState().select(null);
+  showPanel('left', 'parts');
 }
 
 /** The game's state as a dot: running, found, not found. */
@@ -238,8 +239,8 @@ function ProfileBanner() {
   return problem ? <div className="lib-banner bad">{problem}</div> : null;
 }
 
-/** The work being edited, on top of both left pages: its name, gear and state; a click shows the works. */
-export function CurrentWork() {
+/** The open work (weapon skin or character): its id and name, whether one is open, and its state in the chosen profile. */
+function useCurrentWork() {
   const character = useCharacter((s) => s.mode === 'character');
   const weaponName = useStore((s) => s.doc.name);
   const skinId = useStore((s) => s.doc.id);
@@ -248,15 +249,29 @@ export function CurrentWork() {
   const characterId = useCharacter((s) => s.skinId);
   const installed = useStore((s) => s.installed);
   const open = character ? !!characterId : !!gear;
-  const id = character ? characterId : skinId;
-  const status = statusOf(installed, id ?? '', null);
+  const id = (character ? characterId : skinId) ?? '';
+  const name = (character ? characterName : weaponName) || t('works.nothingOpen');
+  return { character, gear, open, id, name, status: statusOf(installed, id, null) };
+}
+
+/** The open work at the top of the work library: its name, its gear and its state (not a button; the library opens from the left icon bar). */
+function CurrentWork() {
+  const w = useCurrentWork();
   return (
-    <UnstyledButton className="current-work" onClick={() => showTab('left', 'works')} data-tour="current-work">
-      <span className="name">{open ? (character ? characterName : weaponName) || t('works.nothingOpen') : t('works.nothingOpen')}</span>
-      {open && <span className="sub">{character ? t('works.characters') : gear ? localName(gear) : ''}</span>}
-      {open && <Tags status={status} />}
-    </UnstyledButton>
+    <div className="current-work" data-tour="current-work">
+      <span className="name">{w.open ? w.name : t('works.nothingOpen')}</span>
+      {w.open && <span className="sub">{w.character ? t('works.characters') : w.gear ? localName(w.gear) : ''}</span>}
+      {w.open && <Tags status={w.status} />}
+    </div>
   );
+}
+
+/** 应用到档案 · <profile> on the top bar: builds the open work into the chosen profile and puts it in use. */
+export function ApplyCurrent() {
+  const w = useCurrentWork();
+  const profile = useProfile();
+  if (!w.open) return null;
+  return <UseButtons id={w.id} name={w.name} status={w.status} tour always label={t('topBar.applyTo', { v0: profile?.name ?? '—' })} />;
 }
 
 /** A work's state in the chosen profile, always one of three (only in the editor, in the profile, in use), and whether it changed
@@ -335,7 +350,7 @@ function WorkCard({
       className={['work', tall && 'tall', status.state === 'inUse' && 'in-use'].filter(Boolean).join(' ')}
       role="button"
       aria-current={current}
-      onClick={() => !current && onOpen?.()}
+      onClick={() => (current ? wholeGun() : onOpen?.())}
       onContextMenu={(e) => (e.preventDefault(), actions.length && (setMenu(false), setAt({ x: e.clientX, y: e.clientY })))}
     >
       <div className="thumb">
@@ -400,7 +415,8 @@ function WorkCard({
 /** 应用 on a card (§ the works list): puts the work into use in the chosen profile. An installed, unchanged one only becomes the
  * game's choice; otherwise it is opened (when it is not the edited one) and applied, which builds and installs it. In use, the
  * card offers 应用 only while it has changes not applied; going back to the original look is done in game. */
-function UseButtons({ id, name, status, open, tour }: { id: string; name: string; status: WorkStatus; open?: () => Promise<void>; tour?: boolean }) {
+/** 应用 for one work. `always` keeps the button (greyed) when the work is in use and unchanged; `label` replaces its text. */
+function UseButtons({ id, name, status, open, tour, always, label }: { id: string; name: string; status: WorkStatus; open?: () => Promise<void>; tour?: boolean; always?: boolean; label?: string }) {
   const blocked = useStore((s) => (s.profiles.length ? profileProblem(s.profiles.find((p) => p.path === s.prefs.profilePath)) : null));
   const busy = useStore((s) => !!s.busy);
   const apply = async () => {
@@ -408,11 +424,12 @@ function UseButtons({ id, name, status, open, tour }: { id: string; name: string
     if (open) await open();
     await applyToGame();
   };
-  if (status.state === 'inUse' && !status.changed) return null;
+  const done = status.state === 'inUse' && !status.changed;
+  if (done && !always) return null;
   return (
-    <Tooltip label={blocked ?? t('works.applyInfo')} multiline w={260}>
-      <Button size="compact-xs" color="flare" disabled={!!blocked || busy} onClick={(e) => (e.stopPropagation(), void apply())} data-tour={tour ? 'apply' : undefined}>
-        {t('works.apply')}
+    <Tooltip label={blocked ?? (done ? t('works.inUse') : t('works.applyInfo'))} multiline w={260}>
+      <Button size="compact-xs" color="flare" disabled={!!blocked || busy || done} onClick={(e) => (e.stopPropagation(), void apply())} data-tour={tour ? 'apply' : undefined}>
+        {label ?? t('works.apply')}
       </Button>
     </Tooltip>
   );
@@ -544,7 +561,7 @@ function SkinWork({ weaponId, k, onDelete }: { weaponId: string; k: ProjectEntry
       onOpen={() => void open().then(wholeGun)}
       renaming={renaming}
       onRename={(v) => (setRenaming(false), v && edit((d) => void (d.name = v)))}
-      use={<UseButtons id={k.id} name={name} status={status} open={current ? undefined : open} tour={current} />}
+      use={<UseButtons id={k.id} name={name} status={status} open={current ? undefined : open} />}
       actions={ownActions(k.id, name, status, open, {
         copy: () => void newSkin(true),
         rename: () => setRenaming(true),
@@ -590,7 +607,7 @@ function CharacterWork({ k, onDelete }: { k: ProjectEntry; onDelete: (d: Deletin
       onOpen={() => void open().then(wholeGun)}
       renaming={renaming}
       onRename={(v) => (setRenaming(false), v && useCharacter.setState({ name: v }))}
-      use={<UseButtons id={k.id} name={name} status={status} open={current ? undefined : open} tour={current} />}
+      use={<UseButtons id={k.id} name={name} status={status} open={current ? undefined : open} />}
       actions={ownActions(k.id, name, status, open, {
         copy: () => useStore.getState().toast('info', t('works.noCharacterCopy')),
         rename: () => setRenaming(true),
@@ -815,6 +832,8 @@ export function Library() {
   const others = installed.filter((p) => !mine.has(p.id) && (p.weapon === 'character') === character && !p.error);
   return (
     <section className="library" data-tour="library">
+      <PanelHead side="left" title={t('side.works')} />
+      <CurrentWork />
       <ProfileRow />
       <ProfileBanner />
       <div className="lib-tools">

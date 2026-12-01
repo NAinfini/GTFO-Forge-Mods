@@ -2,7 +2,7 @@
 // X/Y/Z fields. Shows the resulting local values; the caller stores only the delta. Axis letters scrub (Shift fine,
 // Ctrl snaps); typed values commit on Enter or blur; each commit or scrub gesture is one undo step.
 import { ActionIcon, Group, NumberInput, Text, Tooltip } from '@mantine/core';
-import { IconArrowsMove, IconEye, IconEyeOff, IconLink, IconLinkOff, IconRestore } from '@tabler/icons-react';
+import { IconEye, IconEyeOff, IconLink, IconLinkOff, IconRestore } from '@tabler/icons-react';
 import { useEffect, useRef, useState } from 'react';
 import type { UnityPose, Vec3 } from '../space';
 import { newGesture } from '../viewport/ModalTransform';
@@ -143,7 +143,6 @@ export function TransformBlock({
   return (
     <Section
       title={title}
-      icon={IconArrowsMove}
       color="var(--scan)"
       info={t('transformBlock.k11')}
       actions={

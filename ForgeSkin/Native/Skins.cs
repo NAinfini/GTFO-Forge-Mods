@@ -68,7 +68,6 @@ sealed class Skin
     public Mesh Mesh(string path) => _meshes[path];
     public AudioCue Sound(string path) => _sounds!.Cue(_cues[path]);
 
-    public static bool Linear(TextureChannel channel) => Dds.Linear(channel);
 
     // The manifest only, checked as the pack format requires (every referenced file present and of its kind).
     public static Skin Read(string file, DateTime stamp)
@@ -85,7 +84,7 @@ sealed class Skin
     {
         // Packed: the texture the editor compressed when it built the pack (Bytes is then not read). Shared: its key in the mod's
         // shared store (SkinPack.SharedKey), loaded once for every skin that names it; null for the pack's own file.
-        public readonly List<(string Path, TextureChannel Channel, bool Compress, byte[]? Bytes, Dds? Packed, string? Shared)> Textures = new();
+        public readonly List<(string Path, TextureChannel Channel, bool Compress, byte[]? Bytes, ForgeVisual.Dds? Packed, string? Shared)> Textures = new();
         public readonly Dictionary<string, ForgeSkinMesh> Meshes = new();
         public readonly Dictionary<string, byte[]> Sounds = new(StringComparer.OrdinalIgnoreCase);
         // A character skin's model, its files checked against its descriptor and its skeleton against the bone map.
@@ -131,10 +130,10 @@ sealed class Skin
         // already compressed (Dds), uploaded as they are; a PNG or JPEG (a pack made by hand) is decoded.
         void Texture(string path, TextureChannel channel, bool compress)
         {
-            if (!seen.Add((Linear(channel) ? "L:" : "S:") + path)) return;
+            if (!seen.Add((channel.IsLinear() ? "L:" : "S:") + path)) return;
             var bytes = pack.ReadBytes(path);
-            var packed = compress && Dds.IsDds(bytes) ? Dds.Read(bytes, channel, path) : null;
-            var shared = pack.SharedKey(path) is { } key ? $"{(Linear(channel) ? "L:" : "S:")}{(compress ? "C:" : "R:")}{key}" : null;
+            var packed = compress && ForgeVisual.Dds.IsDds(bytes) ? channel.ReadDds(bytes, path) : null;
+            var shared = pack.SharedKey(path) is { } key ? $"{(channel.IsLinear() ? "L:" : "S:")}{(compress ? "C:" : "R:")}{key}" : null;
             c.Textures.Add((path, channel, compress, packed == null ? bytes : null, packed, shared));
         }
         void Mesh(string? path)
@@ -213,15 +212,15 @@ sealed class Skin
                 // Another loaded skin of the mod uploaded these bytes already: this one uses that texture.
                 if (key != null && SharedTextures.Use(key) is { } had)
                 {
-                    _textures[(Linear(ch) ? "L:" : "S:") + p] = had;
-                    _held[(Linear(ch) ? "L:" : "S:") + p] = key;
+                    _textures[(ch.IsLinear() ? "L:" : "S:") + p] = had;
+                    _held[(ch.IsLinear() ? "L:" : "S:") + p] = key;
                     _decoding--;
                     continue;
                 }
                 Action<Texture2D?, string> done = (texture, failure) => Decoded(load, p, ch, comp, key, texture, failure);
                 _jobs.Add(packed != null
-                    ? ForgeCore.Images.QueueRaw(packed.Data, Dds.HeaderSize, packed.Width, packed.Height, packed.Alpha ? TextureFormat.DXT5 : TextureFormat.DXT1, true, !packed.Srgb, done)
-                    : ForgeCore.Images.Queue(bytes!, done, Linear(channel), mipChain: compress, normalMap: channel == TextureChannel.Normal && compress, compress: compress, maxSide: Dds.MaxSide));
+                    ? ForgeCore.Images.QueueRaw(packed.Data, ForgeVisual.Dds.HeaderSize, packed.Width, packed.Height, packed.Alpha ? TextureFormat.DXT5 : TextureFormat.DXT1, true, !packed.Srgb, done)
+                    : ForgeCore.Images.Queue(bytes!, done, channel.IsLinear(), mipChain: compress, normalMap: channel == TextureChannel.Normal && compress, compress: compress, maxSide: ForgeVisual.Dds.MaxSide));
             }
         }
         if (_failure is { } failed) { _failure = null; return Abort(failed, out finished); }
@@ -279,7 +278,7 @@ sealed class Skin
         _decoding--;
         if (texture == null) { _failure ??= new SkinFormatException("bad-image", $"{path}: {failure}"); return; }
         texture.name = "ForgeSkin " + path;
-        var key = (Linear(channel) ? "L:" : "S:") + path;
+        var key = (channel.IsLinear() ? "L:" : "S:") + path;
         texture = ForgeCore.Assets.Keep(texture);
         if (shared != null)
         {

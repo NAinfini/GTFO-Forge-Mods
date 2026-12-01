@@ -33,6 +33,21 @@ internal static class ChatDock
     private static float _nextCheck, _nextSkin, _top;
     private const float SkinRecheck = 0.25f;
     private static readonly Dictionary<IntPtr, Renderer> Overflow = new();
+
+    /// <summary>A chat line shown now, for its bar (<see cref="ChatLook.Stripe"/>): its bottom and top in HUD units, its text (whose
+    /// opacity the bar follows) and its sender's colour.</summary>
+    internal struct LineBar
+    {
+        internal float Bottom, Top;
+        internal TMPro.TextMeshPro Text;
+        internal Color Colour;
+    }
+
+    /// <summary>The lines shown now, with a look that draws bars; empty otherwise.</summary>
+    internal static readonly List<LineBar> Bars = new();
+
+    /// <summary>The width of those bars in HUD units (0: the look draws none).</summary>
+    internal static float Stripe { get; private set; }
     private static readonly List<IntPtr> Back = new();
     private static bool _subscribed;
     private static bool _typing, _idle, _failed, _missingLogged;
@@ -71,6 +86,8 @@ internal static class ChatDock
         HudBox? plate = null;
         Idle = null;
         var moved = false;
+        Stripe = owner?.Look is { Stripe: > 0f } striped ? striped.Stripe : 0f;
+        if (Stripe <= 0f) Bars.Clear();
         if (owner != null && owner.Space.HudElement is { State: LayoutState.Placed } element)
         {
             Size(owner);
@@ -238,6 +255,7 @@ internal static class ChatDock
     private static float Lines(float ceiling)
     {
         var top = float.MinValue;
+        Bars.Clear();
         var items = _log?.m_logItems;
         if (items != null)
             for (var i = 0; i < items.Count; i++)
@@ -259,6 +277,8 @@ internal static class ChatDock
                     else if (Overflow.Remove(key)) renderer.enabled = true;
                 }
                 if (!over && lineTop > top) top = lineTop;
+                if (!over && Stripe > 0f && renderer != null && ToHud(item.transform.position, out _, out var lineBottom))
+                    Bars.Add(new LineBar { Bottom = lineBottom, Top = lineTop, Text = text!, Colour = ChatSkin.SenderOf(item) });
             }
         // Lines the game dropped since: forget them (they are gone with their renderers).
         Back.Clear();
@@ -352,10 +372,25 @@ internal sealed class ChatPlate : HudWidget
             _canvas.Rect(x, bottom + band / 2f + u, box.Width - 4f * u, band - 2f * u, UIKitColors.Faded(accent, 0.16f * alpha));
             _canvas.Rect(x, bottom + band, box.Width - 24f * u, u, UIKitColors.Faded(accent, 0.55f * alpha));
             _canvas.Frame(x, y, box.Width, box.Height, cut, UIKitColors.Faded(UIKitColors.Bright, 0.95f * alpha));
-            _canvas.Rect(x - box.Width / 2f + 6.5f * u, y, 3f * u, box.Height - 12f * u, UIKitColors.Faded(accent, 0.95f * alpha));
+            if (ChatDock.Stripe <= 0f) _canvas.Rect(x - box.Width / 2f + 6.5f * u, y, 3f * u, box.Height - 12f * u, UIKitColors.Faded(accent, 0.95f * alpha));
+            else Bars(box.Left);
         }
         else if (ChatDock.Idle is { } idle) Idle(idle, ChatDock.IdleAlpha, ChatDock.Accent);
         _canvas.End();
+    }
+
+    /// <summary>Each shown chat line's bar in its sender's colour, at <paramref name="left"/> (HUD units), as opaque as the line.</summary>
+    private void Bars(float left)
+    {
+        var width = ChatDock.Stripe * _canvas!.Unit;
+        foreach (var bar in ChatDock.Bars)
+        {
+            var text = bar.Text;
+            if (text == null || text.WasCollected || !text.renderer.enabled) continue;
+            var alpha = text.color.a;
+            if (alpha <= 0.01f) continue;
+            _canvas.Rect(left - HudScreen.CentreX + width / 2f, (bar.Bottom + bar.Top) / 2f - HudScreen.CentreY, width, bar.Top - bar.Bottom, UIKitColors.Faded(bar.Colour, alpha));
+        }
     }
 
     /// <summary>The lines shown while not typed in: a dark backing from the plate's left edge that thins out towards the right (stacked
@@ -374,6 +409,7 @@ internal sealed class ChatPlate : HudWidget
             var width = box.Width * (strips - i) / strips;
             _canvas.Rect(left + width / 2f, y, width, top - bottom, UIKitColors.Faded(UIKitColors.Plate, 0.14f * alpha));
         }
-        _canvas.Rect(left + 3.5f * u, y, 2f * u, top - bottom, UIKitColors.Faded(accent, 0.7f * alpha));
+        if (ChatDock.Stripe <= 0f) _canvas.Rect(left + 3.5f * u, y, 2f * u, top - bottom, UIKitColors.Faded(accent, 0.7f * alpha));
+        else Bars(box.Left);
     }
 }

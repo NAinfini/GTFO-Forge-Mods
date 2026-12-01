@@ -4,7 +4,8 @@ using UnityEngine;
 
 namespace ForgeVisual;
 
-/// <summary>Decoded PNG images, one texture per key (the content hash the caller names it by), kept until <see cref="Dispose"/>.
+/// <summary>Decoded PNG images, or DDS files uploaded as they are (<see cref="Dds"/>: compressed ahead of time for the way the caller reads
+/// them, so nothing decodes or compresses), one texture per key (the content hash the caller names it by), kept until <see cref="Dispose"/>.
 /// A key whose bytes failed to decode stays failed, so a broken image is refused the same way every time instead of being
 /// decoded again.</summary>
 public sealed class ImageTextures : IDisposable
@@ -21,8 +22,8 @@ public sealed class ImageTextures : IDisposable
         _keep = keep;
     }
 
-    /// <summary>The texture of <paramref name="png"/> (expected <paramref name="width"/> x <paramref name="height"/>, checked against the PNG
-    /// header before anything decodes); on failure <paramref name="code"/> names why (<c>image-decode-failed</c>) and <paramref name="error"/> is the exception the decoder threw, if it threw.
+    /// <summary>The texture of <paramref name="png"/>, a PNG or a DDS (expected <paramref name="width"/> x <paramref name="height"/>, checked against its
+    /// header before anything decodes; a DDS also against <paramref name="linear"/> and <paramref name="normalMap"/>); on failure <paramref name="code"/> names why (<c>image-decode-failed</c>) and <paramref name="error"/> is the exception the decoder threw, if it threw.
     /// <paramref name="linear"/> keeps the pixels as they are (a metal map's numbers are not colours); the default reads them as sRGB colour.
     /// <paramref name="normalMap"/> reads a normal map (OpenGL +Y) into the game's DXT5nm layout (<see cref="Decode"/>). One picture read two ways is two textures.</summary>
     public bool TryGet(string key, byte[] png, int width, int height, out Texture2D? texture, out string code, out Exception? error, bool linear = false, bool normalMap = false)
@@ -31,8 +32,13 @@ public sealed class ImageTextures : IDisposable
         var slot = normalMap ? key + "|normal" : linear ? key + "|linear" : key;
         if (_failures.TryGetValue(slot, out var prior)) { texture = null; code = prior; return false; }
         if (_textures.TryGetValue(slot, out texture)) return true;
+        string failure;
+        if (Dds.IsDds(png))
+            texture = Packed(png, width, height, linear, normalMap, out failure) is { } dds
+                ? ForgeCore.Images.UploadRaw(png, Dds.HeaderSize, width, height, Format(dds), true, !dds.Srgb, out failure)
+                : null;
         // ForgeCore reads the header first, so a PNG of another size is refused before it decodes, and destroys a texture the game could not decode.
-        texture = ForgeCore.Images.Decode(png, out var failure, linear, readable: _surface, mipChain: _surface, maxSide: Math.Max(width, height), width: width, height: height, normalMap: normalMap);
+        else texture = ForgeCore.Images.Decode(png, out failure, linear, readable: _surface, mipChain: _surface, maxSide: Math.Max(width, height), width: width, height: height, normalMap: normalMap);
         texture = Adopt(slot, texture, failure, width, height, out code, out error);
         return texture != null;
     }
@@ -45,13 +51,32 @@ public sealed class ImageTextures : IDisposable
         var slot = normalMap ? key + "|normal" : linear ? key + "|linear" : key;
         if (_textures.ContainsKey(slot) || _failures.ContainsKey(slot)) return true;
         if (_queued.ContainsKey(slot)) return false;
-        _queued[slot] = ForgeCore.Images.Queue(png, (texture, failure) =>
+        void Done(Texture2D? texture, string failure)
         {
             _queued.Remove(slot);
             Adopt(slot, texture, failure, width, height, out _, out _);
-        }, linear, _surface, Math.Max(width, height), normalMap);
+        }
+        if (!Dds.IsDds(png))
+            _queued[slot] = ForgeCore.Images.Queue(png, Done, linear, _surface, Math.Max(width, height), normalMap);
+        else if (Packed(png, width, height, linear, normalMap, out var refused) is { } dds)
+            _queued[slot] = ForgeCore.Images.QueueRaw(png, Dds.HeaderSize, width, height, Format(dds), true, !dds.Srgb, Done);
+        else
+        {
+            Adopt(slot, null, refused, width, height, out _, out _);
+            return true;
+        }
         return false;
     }
+
+    // A DDS (compressed ahead of time, Dds) checked for this use and size: uploaded as it is, with its own full mip chain, never decoded.
+    private static Dds? Packed(byte[] file, int width, int height, bool linear, bool normalMap, out string failure)
+    {
+        var dds = Dds.TryRead(file, linear || normalMap, normalMap, out failure);
+        if (dds != null && (dds.Width != width || dds.Height != height)) { failure = "the DDS is " + dds.Width + " x " + dds.Height + ", not " + width + " x " + height; return null; }
+        return dds;
+    }
+
+    private static TextureFormat Format(Dds dds) => dds.Alpha ? TextureFormat.DXT5 : TextureFormat.DXT1;
 
     private readonly Dictionary<string, ForgeCore.ImageJob> _queued = new(StringComparer.Ordinal);
 

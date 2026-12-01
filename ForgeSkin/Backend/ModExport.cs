@@ -15,18 +15,27 @@ namespace ForgeSkin.Backend;
 public static class ModExport
 {
     // Thunderstore ids of the libraries the skin mods depend on; the base library is this release of the ForgeSkin plugin.
-    const string BaseVersion = "1.0.4"; // package-version: NAinfini-ForgeSkin
+    const string BaseVersion = "1.0.5"; // package-version: NAinfini-ForgeSkin
     const string BaseLibrary = "NAinfini-ForgeSkin-" + BaseVersion, SkinsLibrary = "food-Skins-0.12.0";
 
     public static object Export(string[] packs, string output, string name, string version, string description, string icon,
         string format, bool gunPack, Func<List<CatalogItem>> catalog, Func<CatalogItem, Dictionary<string, GameMaterial>> materials,
-        string? readme = null)
+        string? readme = null, IReadOnlyDictionary<string, string>? extra = null)
     {
         if (!Regex.IsMatch(name, "^[A-Za-z0-9_]+$")) throw new BackendException("bad-request", "Mod name: letters, digits and _ only");
         if (!Regex.IsMatch(version, @"^\d+\.\d+\.\d+$")) throw new BackendException("bad-request", "Version must look like 1.0.0");
         if (description.Length > 250) throw new BackendException("bad-request", "Description: at most 250 characters");
         if (packs.Length == 0) throw new BackendException("bad-request", "No skin packs to export");
         var docs = packs.Select(p => { using var pack = SkinPack.Open(p); return pack.Manifest; }).ToList();
+        // `extra`: the author's own files at the zip's root (a model's readme or usage rules), by the name they go in under.
+        var own = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "manifest.json", "icon.png", "README.md", SkinFolders.ModMarker };
+        own.UnionWith(packs.Select(Path.GetFileName)!);
+        foreach (var (entry, file) in extra ?? new Dictionary<string, string>())
+        {
+            if (entry.Length == 0 || entry != Path.GetFileName(entry) || entry.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || !own.Add(entry))
+                throw new BackendException("bad-request", $"Extra file name {entry}: a plain file name, not one the mod already has");
+            if (!File.Exists(file)) throw new BackendException("bad-request", $"Extra file {file} not found");
+        }
         bool skins = format == "skins";
         var dropped = new List<SkinsNote>();
 
@@ -42,6 +51,7 @@ public static class ModExport
                 dependencies = new[] { skins ? SkinsLibrary : BaseLibrary },
             }, new JsonSerializerOptions { WriteIndented = true }));
             using (var s = zip.CreateEntry("icon.png").Open()) Icon(icon, s);
+            foreach (var (entry, file) in extra ?? new Dictionary<string, string>()) zip.CreateEntryFromFile(file, entry);
             if (skins)
             {
                 var items = catalog();

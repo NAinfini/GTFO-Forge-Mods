@@ -31,6 +31,8 @@ internal enum PatchGroup : byte
     Intel,
     Boosters,
     Pickups,
+    /// <summary>The resource packs applied to the local player (<see cref="UIKit.Resupplies"/>).</summary>
+    Resupplies,
     /// <summary>A teammate tag drawn above the teammate's name marker.</summary>
     Markers,
 }

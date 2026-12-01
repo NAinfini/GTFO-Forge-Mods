@@ -239,7 +239,7 @@ public sealed class SkinPack : IDisposable
             if (path == null) return;
             RequirePath(path, where);
             var bytes = head(path) ?? throw new SkinFormatException("missing-file", $"{where}: {path} missing");
-            if (image && !IsImage(bytes) && !(packed && Dds.IsDds(bytes)))
+            if (image && !IsImage(bytes) && !(packed && ForgeVisual.Dds.IsDds(bytes)))
                 throw new SkinFormatException("bad-image", $"{where}: {path} is not a PNG or JPEG{(packed ? " or DDS" : "")}");
             if (audio && !IsOgg(bytes))
                 throw new SkinFormatException("bad-audio", $"{where}: {path} is not an Ogg Vorbis file");
@@ -278,6 +278,8 @@ public sealed class SkinPack : IDisposable
                 throw new SkinFormatException("bad-material-target", $"{m.Material}: names no attachment with a model, or has textures of its own (they belong to the attachment's material)");
             foreach (var t in m.Textures.Values.Concat(m.Wear?.SelectMany(w => w.Textures.Values) ?? [])) File(t, m.Material, true, packed: true);
             Params(m.Params, m.Material);
+            if (m.Shader is not (null or CharacterMaterial.Lit or CharacterMaterial.Toon) || (m.Toon ?? new()).Values.Any(v => v.Length is < 1 or > 4 || !v.All(float.IsFinite)))
+                throw new SkinFormatException("bad-material-shader", $"{m.Material}: shader lit or toon, each toon parameter one to four finite numbers");
             foreach (var l in m.Layers)
             {
                 if (l.Play == PlayMode.LoopFor && !(l.PlaySeconds > 0))
@@ -413,7 +415,7 @@ public sealed class SkinPack : IDisposable
                 File(m.Descriptor, where);
                 File(m.Mesh, where);
                 if (head(m.Mesh) is { } mesh && !ForgeVisual.ImportedModelDescriptor.IsMeshFile(mesh)) Bad("bad-character-model", $"{where}: {m.Mesh} is not a Forge model mesh");
-                foreach (var t in m.Textures) File(t, where, image: true);
+                foreach (var t in m.Textures) File(t, where, image: true, packed: true); // the descriptor checks each against its use (CheckFiles)
             }
             Model(c.Model, "character model");
             Model(c.Arms?.Model, "character arms");
@@ -435,6 +437,10 @@ public sealed class SkinPack : IDisposable
                     Bad("bad-character-spring", $"spring {s.Id}: one or more strands of two or more bones");
                 if (!In(s.Weight, 0.1f, 3) || !In(s.Damping, 0, 1) || !In(s.Stiffness, 0, 1) || !In(s.Gravity, 0, 3) || !In(s.Radius, 0, CharacterSkin.MaxRadius))
                     Bad("bad-character-spring", $"spring {s.Id}: weight 0.1 to 3, damping and stiffness 0 to 1, gravity 0 to 3, radius 0 to {CharacterSkin.MaxRadius}");
+                if (s.Limits is { } limits && (limits.Count != s.Strands.Count || limits.Where((l, k) => l is null || l.Count != s.Strands[k].Count).Any()))
+                    Bad("bad-character-spring", $"spring {s.Id}: limits, one list per strand as long as it");
+                else if (s.Limits?.SelectMany(l => l).Select(d => d?.Fault()).FirstOrDefault(f => f != null) is { } fault)
+                    Bad("bad-character-spring", $"spring {s.Id}: each limit {fault}");
             }
             foreach (var k in c.Springs.Capsules)
             {

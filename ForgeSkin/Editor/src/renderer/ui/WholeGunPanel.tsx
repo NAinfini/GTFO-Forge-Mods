@@ -12,7 +12,7 @@ export function WholeGunPanel() {
     return w ? (s.doc.attachments?.find((a) => a?.id === w.attachment) ?? null) : null;
   });
   return (
-    <Section id="whole-gun" title={t('wholeGun.title')} icon={IconReplace} color="var(--flare)" info={t('wholeGun.info')}>
+    <Section id="whole-gun" title={t('wholeGun.title')} color="var(--flare)" info={t('wholeGun.info')}>
       {model && (
         <Text size="xs" mb={8} truncate>
           {t('wholeGun.current', { v0: model.name || model.id })}

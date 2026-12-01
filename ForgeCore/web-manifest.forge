@@ -3,7 +3,7 @@
   "schemaVersion": "1.0.0",
   "library": "ForgeCore",
   "packageName": "NAinfini-ForgeCore",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "parts": [
     {
       "id": "core",
@@ -1484,6 +1484,50 @@
               ],
               "details": {
                 "returns": "HudTeammates"
+              }
+            },
+            {
+              "id": "AddVitals(string, HudLook)",
+              "summary": "The local player's own block in look (see HudVitals; region World).",
+              "name": "AddVitals",
+              "parameters": [
+                {
+                  "name": "name",
+                  "type": "string",
+                  "summary": "",
+                  "required": true
+                },
+                {
+                  "name": "look",
+                  "type": "HudLook",
+                  "summary": "",
+                  "required": true
+                }
+              ],
+              "details": {
+                "returns": "HudVitals"
+              }
+            },
+            {
+              "id": "AddResupply(string, HudLook)",
+              "summary": "The resource packs applied to the local player in look (see HudResupply; region World).",
+              "name": "AddResupply",
+              "parameters": [
+                {
+                  "name": "name",
+                  "type": "string",
+                  "summary": "",
+                  "required": true
+                },
+                {
+                  "name": "look",
+                  "type": "HudLook",
+                  "summary": "",
+                  "required": true
+                }
+              ],
+              "details": {
+                "returns": "HudResupply"
               }
             },
             {

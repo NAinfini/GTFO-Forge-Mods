@@ -7,7 +7,7 @@ using ForgeEmote.Api;
 namespace ForgeEmote;
 
 [BepInPlugin(Id, "Forge Emote", Version)]
-[BepInDependency("NAinfini.ForgeCore", ">=1.0.5")] // package-version: NAinfini-ForgeCore
+[BepInDependency("NAinfini.ForgeCore", ">=1.0.6")] // package-version: NAinfini-ForgeCore
 internal sealed class Plugin : BasePlugin
 {
     internal const string Id = "NAinfini.ForgeEmote", Version = "1.0.4"; // package-version: NAinfini-ForgeEmote

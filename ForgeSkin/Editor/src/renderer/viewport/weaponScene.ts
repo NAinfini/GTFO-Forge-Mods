@@ -24,6 +24,7 @@ import { CHANNELS, RETICLES, type DynamicLayer, type MaterialOverride, type Skin
 import { glowOf, materialOf, reticleOf } from '../store';
 import { walkGear } from './refs';
 import { capAlbedo, capsAlbedo, loadTexture, textureKey } from './textures';
+import { patchToon, TOON_KEY, toonUniforms } from './toonPreview';
 
 const SLOT: Partial<Record<TextureChannel, 'map' | 'normalMap' | 'metalnessMap' | 'emissiveMap'>> = {
   albedo: 'map',
@@ -126,15 +127,18 @@ export function paintMaterial(
   const surface = { metallic: lacks(info?.metallic) ? (override?.params?.metallic ?? null) : null, smoothness: lacks(info?.smoothness) ? (override?.params?.smoothness ?? null) : null };
   const put = (ch: TextureChannel, t: Texture | null) => setSlot(mat, ch, t, surface);
   const layers = (override?.layers ?? []).filter((l): l is DynamicLayer => !!l && l.visible !== false);
+  let glowPicture = false;
   for (const ch of CHANNELS) {
     const path = baseTexturePath(doc, preview, name, ch);
     const chLayers = layers.filter((l) => (l.channel ?? 'albedo') === ch);
+    if (ch === 'emissive') glowPicture = !!path || (!!chLayers.length && !!layered);
     if (chLayers.length && layered) {
       put(ch, layered(ch, path, chLayers));
       continue;
     }
     const painted = livery?.(ch);
     if (painted) {
+      if (ch === 'emissive') glowPicture = true;
       put(ch, painted);
       continue;
     }
@@ -148,13 +152,13 @@ export function paintMaterial(
     // A picture of the skin's own that cannot be read shows the game's in its place (the caller marks it).
     const vanilla = preview.textures[name]?.[ch];
     loads.push(
-      loadTexture(path, ch, size).then(
+      loadTexture(path, ch, size, preview.wraps?.[path]).then(
         (t) => !cancelled() && put(ch, t),
         () => {
           onError(path);
           if (!vanilla || vanilla === path) return;
           keep.add(textureKey(vanilla, ch));
-          return loadTexture(vanilla, ch).then(
+          return loadTexture(vanilla, ch, null, preview.wraps?.[vanilla]).then(
             (t) => !cancelled() && put(ch, t),
             () => undefined,
           );
@@ -173,7 +177,9 @@ export function paintMaterial(
   const on = params.emissiveEnabled ?? !!mat.emissiveMap;
   const glow = glowOf(info, own);
   mat.emissive = new Color().setRGB(glow.color[0], glow.color[1], glow.color[2], SRGBColorSpace);
-  mat.emissiveIntensity = on ? glow.intensity : 0;
+  // A glow the game draws through a picture this material lacks (a display's screen gets its picture from the game at run time, the backend's
+  // glowPictureMissing) shows none here, as in game without that picture: the screen shows its albedo, not a flat light.
+  mat.emissiveIntensity = on && (glowPicture || !info?.glowPictureMissing) ? glow.intensity : 0;
   // Blend mode as the game's shader draws it (the backend's PreviewMaterial kind): lenses see-through with a slight reflection;
   // blended surfaces (decals) by their picture's alpha times the tint's; additive ones (light cones, holograms) unlit and added
   // onto what is behind; multiplying ones (darkening decals) unlit, what is behind times their colour; cutouts alpha-tested;
@@ -187,7 +193,15 @@ export function paintMaterial(
   // the game's stays as it is.
   const capped = capsAlbedo(kind) && (!!override?.textures?.albedo || layers.some((l) => (l.channel ?? 'albedo') === 'albedo') || !!livery?.('albedo'));
   // Transparency, blending, the unlit program and the albedo ceiling are part of the shader (alphaTest rebuilds it by itself).
-  if (mat.transparent !== seeThrough || mat.premultipliedAlpha !== multiply || (mat.userData.unlit === true) !== (additive || multiply) || (mat.userData.albedoCap === true) !== capped)
+  // A toon material (its shader is the author's choice; a see-through surface stays as the game blends it) takes the toon lighting and no metal.
+  const toon = override?.shader === 'toon' && !seeThrough;
+  if (
+    mat.transparent !== seeThrough ||
+    mat.premultipliedAlpha !== multiply ||
+    (mat.userData.unlit === true) !== (additive || multiply) ||
+    (mat.userData.albedoCap === true) !== capped ||
+    (mat.userData.toon === true) !== toon
+  )
     mat.needsUpdate = true;
   mat.transparent = seeThrough;
   mat.opacity = glass ? (tint[3] ?? 0.2) : seeThrough ? (tint[3] ?? 1) : 1;
@@ -195,7 +209,11 @@ export function paintMaterial(
   mat.blending = additive ? AdditiveBlending : multiply ? MultiplyBlending : NormalBlending;
   mat.premultipliedAlpha = multiply; // three's multiply blend takes a premultiplied colour
   mat.alphaTest = kind === 'cutout' ? 0.5 : 0;
-  shade(mat, additive ? UNLIT_SURFACE : multiply ? UNLIT_MULTIPLY : null, capped);
+  shade(mat, additive ? UNLIT_SURFACE : multiply ? UNLIT_MULTIPLY : null, capped, undefined, toon ? toonUniforms(mat, override?.toon) : undefined);
+  if (toon) {
+    mat.metalness = 0;
+    mat.roughness = 1;
+  }
   if (glass) {
     mat.metalness = 0;
     mat.roughness = 0.05;
@@ -214,10 +232,17 @@ const UNLIT_MULTIPLY = 'outgoingLight = diffuseColor.rgb;\ndiffuseColor.a = 1.0;
  * the scene's environment at scene.environmentIntensity whatever its envMapIntensity, which drew the room's reflection on the
  * game's unlit glass as a grey pane.
  */
-function shade(mat: MeshStandardMaterial, outgoing: string | null, capped: boolean, extend?: (s: { fragmentShader: string; uniforms: Record<string, unknown> }) => void) {
+function shade(
+  mat: MeshStandardMaterial,
+  outgoing: string | null,
+  capped: boolean,
+  extend?: (s: { fragmentShader: string; uniforms: Record<string, unknown> }) => void,
+  toon?: ReturnType<typeof toonUniforms>,
+) {
   mat.userData.unlit = outgoing != null;
   mat.userData.albedoCap = capped;
-  if (outgoing == null && !capped) {
+  mat.userData.toon = !!toon;
+  if (outgoing == null && !capped && !toon) {
     mat.onBeforeCompile = () => undefined;
     mat.customProgramCacheKey = () => '';
     return;
@@ -225,9 +250,10 @@ function shade(mat: MeshStandardMaterial, outgoing: string | null, capped: boole
   mat.onBeforeCompile = (s) => {
     extend?.(s);
     if (capped) s.fragmentShader = capAlbedo(s.fragmentShader);
+    if (toon) patchToon(s, toon);
     if (outgoing != null) s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', `${outgoing}\n#include <opaque_fragment>`);
   };
-  mat.customProgramCacheKey = () => `forgeskin|${outgoing ?? 'lit'}|${capped ? 'albedo-cap' : ''}|${extend ? 'reticle' : ''}`;
+  mat.customProgramCacheKey = () => `forgeskin|${outgoing ?? 'lit'}|${capped ? 'albedo-cap' : ''}|${extend ? 'reticle' : ''}|${toon ? TOON_KEY : ''}`;
 }
 
 /** A layer without a picture adds nothing. */

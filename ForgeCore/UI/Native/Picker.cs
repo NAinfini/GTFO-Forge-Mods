@@ -1045,7 +1045,8 @@ internal sealed class Picker
         if (_settings && Source.Settings is { } settings)
         {
             _info = Source.SettingsInfo;
-            _panel = new PickerPanel { Controls = settings };
+            // A few switches with no picture over them: rows drawn large, so they read before the lines saying what they do.
+            _panel = new PickerPanel { Controls = settings, RowScale = 1.6f };
         }
         else
         {

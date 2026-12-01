@@ -2,6 +2,7 @@
 // non-document results of the backend methods.
 import type { SkinDocument as GenDoc } from './generated/skin-document';
 import type { ForgeApi } from '../preload/preload';
+import type { CharacterSpringLimit } from '../../../../Web/src/forge/character-import';
 import { t } from './i18n';
 
 declare global {
@@ -178,8 +179,8 @@ export const TRIGGERS: { value: Trigger; label: string; simulate?: boolean }[] =
 
 /** Events a melee weapon raises in the game. */
 const MELEE_TRIGGERS = new Set<Trigger>(['always', 'kill', 'hit', 'fire', 'equip', 'unequip', 'downed', 'revived', 'sprint', 'sprintEnd']);
-/** The bio tracker never fires or reloads. */
-const NO_SHOT = new Set<Trigger>(['fire', 'dryFire', 'reloadStart', 'reloadEnd', 'miss']);
+/** The bio tracker never reloads; its Fire is the scan (when the tag goes out). */
+const NO_SHOT = new Set<Trigger>(['dryFire', 'reloadStart', 'reloadEnd', 'miss']);
 
 /** Items (packs, consumables, objective items): used (applied, thrown, placed, inserted), taken out, put away or dropped. */
 const ITEM_TRIGGERS: { value: Trigger; label: string; simulate?: boolean }[] = [
@@ -255,7 +256,17 @@ export interface SightInfo {
 export function triggersFor(item: { slot: Slot; id: string; itemId?: number | null } | null | undefined) {
   if (item?.itemId != null) return ITEM_TRIGGERS;
   if (item?.slot === 'melee') return TRIGGERS.filter((x) => MELEE_TRIGGERS.has(x.value));
-  if (item?.id === 'bio_tracker') return TRIGGERS.filter((x) => !NO_SHOT.has(x.value));
+  if (item?.id === 'bio_tracker')
+    return TRIGGERS.filter((x) => !NO_SHOT.has(x.value)).map((x) =>
+      x.value === 'fire'
+        ? {
+            ...x,
+            get label() {
+              return t('trigger.scan');
+            },
+          }
+        : x,
+    );
   // Only a gun's shot can miss.
   if (item?.slot === 'tool') return TRIGGERS.filter((x) => x.value !== 'miss');
   return TRIGGERS;
@@ -357,6 +368,9 @@ export interface PreviewMaterial extends MaterialParams {
    *  its colour, a darkening decal); reticle (holo sight: only its reticle layers, additive). */
   kind: 'opaque' | 'cutout' | 'glass' | 'blend' | 'additive' | 'multiply' | 'reticle';
   /* `reticles`: a sight's reticle layers as the game has them, every value set (their pictures are in `textures`). */
+  /** The material glows through a glow picture it does not hold (black by default): the game gives it one at run time (a display's
+   *  screen, drawn by the game), which the preview lacks, so without a picture of the skin's no glow is shown. */
+  glowPictureMissing?: boolean | null;
 }
 
 export interface WeaponPreview {
@@ -366,6 +380,8 @@ export interface WeaponPreview {
   parts: { id: string; nodes: string[]; transforms: PreviewTransform[]; ammo: { node: string; offset: [number, number, number]; hidden: string[] } | null }[];
   textures: Record<string, Partial<Record<TextureChannel, string>>>;
   params: Record<string, PreviewMaterial>;
+  /** The game's own wrap of a texture file in `textures`, Unity's [WrapU, WrapV] (0 repeat, 1 clamp, 2 mirror, 3 mirror once); a file left out is Repeat. */
+  wraps?: Record<string, [number, number]> | null;
   /** Some game textures could not be read (a game file was rewritten outside the game); those show as untextured. */
   damaged: boolean;
   /** Some game textures are not the game's own (another mod rewrote the game files); they show and bake as rewritten. */
@@ -650,10 +666,14 @@ export interface Methods {
         weight?: number;
         gravity?: number;
         radius?: number;
+        limits?: (CharacterSpringLimit | null)[][];
       };
-      nodes: { parent: number; at: number[] }[];
+      /** `limit`: the bone above the node's own limit (the set's `limits`), its centre and axis in the anchor's frame. */
+      nodes: { parent: number; at: number[]; limit?: CharacterSpringLimit }[];
       strands?: number[][];
       frames: { time: number; m: number[]; body: number[]; capsules: number[][] }[];
+      /** The anchor's world rotation (xyzw) the nodes were taken at, which an upright set keeps its bound shape against. */
+      bound?: [number, number, number, number];
     },
     { frames: string[] },
   ];
@@ -710,7 +730,18 @@ export interface Methods {
   ];
   'pack.activate': [{ profile: string; skinId: string }, unknown];
   'pack.exportMod': [
-    { packs: string[]; out: string; name: string; version: string; description: string; icon: string; format: 'forgeskin' | 'skins'; gunPack: boolean; readme?: string },
+    {
+      packs: string[];
+      out: string;
+      name: string;
+      version: string;
+      description: string;
+      icon: string;
+      format: 'forgeskin' | 'skins';
+      gunPack: boolean;
+      readme?: string;
+      files?: Record<string, string>;
+    },
     { mod: string; dropped: SkinsNote[] },
   ];
   'assets.apply': [{ pack: string }, { skin: string; buildId: string; files: string[]; materials: string[]; warnings: string[] }];

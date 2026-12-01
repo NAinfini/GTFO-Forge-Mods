@@ -15,16 +15,16 @@ public static class Precompress
     // Part of the cache key: raise it when the output changes.
     public const string Version = "dds2";
 
-    // The Dds of `image` (a PNG or JPEG) read as `channel`; null when a side is not a multiple of 4 or above Dds.MaxSide
+    // The Dds of `image` (a PNG or JPEG) read as `channel`; null when a side is not a multiple of 4 or above ForgeVisual.Dds.MaxSide
     // (the plugin then decodes the image and leaves it uncompressed, as it always did).
     // `rdo`: blocks chosen by rate-distortion (Rdo below) instead of BCnEncoder's best.
     public static byte[]? Encode(byte[] image, TextureChannel channel, string what, Rdo? rdo = null)
     {
         using var bmp = Images.Decode(image, what);
         int w = bmp.Width, h = bmp.Height;
-        if (w % 4 != 0 || h % 4 != 0 || w > Dds.MaxSide || h > Dds.MaxSide) return null;
+        if (w % 4 != 0 || h % 4 != 0 || w > ForgeVisual.Dds.MaxSide || h > ForgeVisual.Dds.MaxSide) return null;
         var rgba = bmp.Bytes;
-        bool normal = channel == TextureChannel.Normal, srgb = !Dds.Linear(channel);
+        bool normal = channel == TextureChannel.Normal, srgb = !channel.IsLinear();
         if (normal)
             for (int i = 0; i < rgba.Length; i += 4) (rgba[i], rgba[i + 2], rgba[i + 3]) = (255, 255, rgba[i]);
         bool alpha = normal;
@@ -38,24 +38,24 @@ public static class Precompress
         encoder.OutputOptions.Quality = CompressionQuality.BestQuality;
         var levels = new List<byte[]>();
         int lw = w, lh = h;
-        for (int i = 0, n = Dds.Mips(w, h); i < n; i++)
+        for (int i = 0, n = ForgeVisual.Dds.Mips(w, h); i < n; i++)
         {
             levels.Add(rdo != null && lw >= Rdo.MinSide && lh >= Rdo.MinSide
                 ? rdo.Encode(level, lw, lh, alpha, normal, what)
                 : encoder.EncodeToRawBytes(level, lw, lh, PixelFormat.Rgba32)[0]);
             if (i + 1 < n) (level, lw, lh) = Half(level, lw, lh, srgb);
         }
-        return Dds.Write(w, h, alpha, srgb, levels);
+        return ForgeVisual.Dds.Write(w, h, alpha, srgb, levels);
     }
 
     // A pack texture of `channel` as straight RGBA rows from the top, in the layout an author paints (a normal map with x in
     // red, y in green and z rebuilt in blue): a PNG or JPEG decoded, a Dds's top level decoded back (lossy, as compressed).
     public static SkiaSharp.SKBitmap Pixels(byte[] bytes, TextureChannel channel, string what)
     {
-        if (!Dds.IsDds(bytes)) return Images.Decode(bytes, what);
-        var dds = Dds.Read(bytes, channel, what);
+        if (!ForgeVisual.Dds.IsDds(bytes)) return Images.Decode(bytes, what);
+        var dds = channel.ReadDds(bytes, what);
         int w = dds.Width, h = dds.Height;
-        var px = new BCnEncoder.Decoder.BcDecoder().DecodeRaw(bytes.AsSpan(Dds.HeaderSize, (int)Dds.BlockBytes(w, h, 1, dds.Alpha)).ToArray(), w, h,
+        var px = new BCnEncoder.Decoder.BcDecoder().DecodeRaw(bytes.AsSpan(ForgeVisual.Dds.HeaderSize, (int)ForgeVisual.Dds.BlockBytes(w, h, 1, dds.Alpha)).ToArray(), w, h,
             dds.Alpha ? CompressionFormat.Bc3 : CompressionFormat.Bc1);
         var rgba = new byte[w * h * 4];
         for (int y = 0; y < h; y++)
@@ -76,7 +76,7 @@ public static class Precompress
     // A pack texture as PNG bytes (for a format that only reads pictures): a PNG or JPEG as it is, a Dds decoded back.
     public static byte[] Png(byte[] bytes, TextureChannel channel, string what)
     {
-        if (!Dds.IsDds(bytes)) return bytes;
+        if (!ForgeVisual.Dds.IsDds(bytes)) return bytes;
         using var bmp = Pixels(bytes, channel, what);
         using var data = bmp.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
         return data.ToArray();
@@ -86,7 +86,7 @@ public static class Precompress
     // plugin folder, never in a game profile; why and how to replace it: Docs/forge-skin/PLAN.md §4.1): each block may take a
     // slightly worse fit that repeats nearby bytes, so the pack's deflate stores it smaller. `Colour` and `Normal` are its
     // lambda for colour textures and normal maps (0 keeps its best fit). The blocks are standard BC1 / BC3 in the same Core
-    // Dds. Levels under MinSide a side keep BCnEncoder's blocks (a few hundred bytes, nothing for the tool to win).
+    // ForgeVisual.Dds. Levels under MinSide a side keep BCnEncoder's blocks (a few hundred bytes, nothing for the tool to win).
     public sealed record Rdo(string Encoder, float Colour, float Normal)
     {
         public const int MinSide = 64;
@@ -137,7 +137,7 @@ public static class Precompress
                 var error = p.StandardError.ReadToEnd();
                 p.WaitForExit();
                 var dds = Path.Combine(dir.FullName, "level.dds");
-                long blocks = Dds.BlockBytes(w, h, 1, alpha);
+                long blocks = ForgeVisual.Dds.BlockBytes(w, h, 1, alpha);
                 if (p.ExitCode != 0 || !File.Exists(dds) || new FileInfo(dds).Length != Dx10Header + blocks)
                     throw new BackendException("bad-request", $"{what}: the RDO encoder failed on a {w}x{h} level (exit {p.ExitCode}{(p.ExitCode == -1073741515 ? ", a Microsoft Visual C++ runtime DLL is missing: install the Visual C++ 2015-2022 x64 redistributable" : "")}): {error.Trim()} {output.Result.Trim()}");
                 return File.ReadAllBytes(dds)[Dx10Header..];

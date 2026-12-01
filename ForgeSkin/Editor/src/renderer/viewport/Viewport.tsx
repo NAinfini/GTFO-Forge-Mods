@@ -4,7 +4,7 @@ import { Bloom, EffectComposer, Outline, ToneMapping } from '@react-three/postpr
 import { ToneMappingMode, type OutlineEffect } from 'postprocessing';
 import CameraControlsImpl from 'camera-controls';
 import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Box3, CanvasTexture, Object3D, SRGBColorSpace, Sphere, Vector3, type Mesh } from 'three';
+import { CanvasTexture, Object3D, PerspectiveCamera as PerspectiveCameraImpl, SRGBColorSpace, Sphere, Vector3, type Mesh } from 'three';
 import { unityDirToThree, type Vec3 } from '../space';
 import { persistAutosave, sameSelection, useItem, useStore, type Selection } from '../store';
 import { attachedOf } from '../protocol';
@@ -17,7 +17,22 @@ import { ModalTransform, modalState, newGesture, placeOnSurface, selectedTarget,
 import { useFinger } from './gameHands';
 import { HoldPointMarks } from './HoldPointMarks';
 import { AimCamera, SightLens } from './SightLens';
-import { AID_LAYER, ATTACHMENT_EVENT, gearSurfaceAt, Loading, outlinedMeshes, pathChain, pickAt, quiet, SCENE_EVENT, selectedObjects, useSceneVersion, viewRefs, type Pick } from './refs';
+import {
+  AID_LAYER,
+  ATTACHMENT_EVENT,
+  CONTROL_SPACE,
+  gearSurfaceAt,
+  Loading,
+  outlinedMeshes,
+  pathChain,
+  pickAt,
+  quiet,
+  SCENE_EVENT,
+  selectedObjects,
+  useSceneVersion,
+  viewRefs,
+  type Pick,
+} from './refs';
 import { liveryLayer, placed } from '../livery';
 import { useSightView } from '../sight';
 import type { CatalogItem, SkinDocument } from '../protocol';
@@ -66,34 +81,116 @@ export function useModal() {
   );
 }
 
-function weaponBounds(): Box3 | null {
-  if (!viewRefs.root) return null;
-  const b = new Box3();
-  viewRefs.root.traverse((o) => {
-    if ((o as Mesh).isMesh && o.visible) b.expandByObject(o);
-  });
-  return b.isEmpty() ? null : b;
+// The framed thing keeps the current view direction. How much of the canvas it takes: its width up to 65 % of the canvas width and
+// clear of the view cube's column on the right (SIDE_SPACE pixels, mirrored on the left so it stays centred), its height clear of
+// the controls along the top and the bottom (CONTROL_SPACE).
+const FIT_WIDTH = 0.65;
+const SIDE_SPACE = 90;
+
+/** Calls `fn` with every vertex, in world space, of the visible meshes under `roots` (a box's corners overstate a long gun seen at an
+ *  angle by a third, so framing goes by the vertices). */
+function eachVertex(roots: Object3D[], fn: (p: Vector3) => void) {
+  const p = new Vector3();
+  for (const root of roots) {
+    root.updateWorldMatrix(true, true);
+    root.traverseVisible((o) => {
+      const pos = (o as Mesh).isMesh ? (o as Mesh).geometry.getAttribute('position') : null;
+      if (pos) for (let i = 0; i < pos.count; i++) fn(p.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld));
+    });
+  }
 }
 
-// fitToSphere keeps the current view direction (fitToBox would snap it to an axis).
-const fit = (box: Box3, animate = true) => void viewRefs.controls?.fitToSphere(box.getBoundingSphere(new Sphere()), animate);
+/** What was framed last, until the camera is moved by hand: a resized view (a side panel opened or closed) frames it again. */
+let framed: Object3D[] | null = null;
+
+/** Frames the visible meshes under `roots` in the space the floating controls leave, whichever of width and height is tighter. */
+const fit = (roots: Object3D[], animate = true, dir?: Vector3): boolean => {
+  const c = viewRefs.controls;
+  const cam = viewRefs.camera;
+  if (!c || !cam) return false;
+  const look = cam.position.clone().sub(c.getTarget(new Vector3()));
+  const back = (dir ?? (look.lengthSq() ? look : new Vector3(1, 1, 1))).clone().normalize(); // from the target towards the camera
+  const right = new Vector3().crossVectors(new Vector3(0, 1, 0), back);
+  if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
+  right.normalize();
+  const up = new Vector3().crossVectors(back, right).normalize();
+  const axes = [right, up, back];
+  const lo = [Infinity, Infinity, Infinity];
+  const hi = [-Infinity, -Infinity, -Infinity];
+  eachVertex(roots, (p) => {
+    for (let k = 0; k < 3; k++) {
+      const d = p.dot(axes[k]!);
+      if (d < lo[k]!) lo[k] = d;
+      if (d > hi[k]!) hi[k] = d;
+    }
+  });
+  if (!(hi[0]! >= lo[0]!)) return false;
+  framed = roots;
+  const mid = new Vector3();
+  for (let k = 0; k < 3; k++) mid.addScaledVector(axes[k]!, (lo[k]! + hi[k]!) / 2);
+  const size = viewRefs.three?.().size;
+  const aspect = size && size.height ? size.width / size.height : 1;
+  const fitWidth = size?.width ? Math.min(FIT_WIDTH, 1 - (2 * SIDE_SPACE) / size.width) : FIT_WIDTH;
+  const fitHeight = size?.height ? Math.max(0.3, 1 - (2 * CONTROL_SPACE) / size.height) : 0.85;
+  if (cam instanceof PerspectiveCameraImpl) {
+    // The nearest camera distance at which every vertex projects inside the allowed part of the canvas: a vertex `z` nearer the
+    // camera than the middle and `x` aside of it needs (distance - z) * tan(half view) * share >= x.
+    // Perspective makes the near side bigger, so the middle is then moved until the picture's margins match and the distance worked
+    // out again (three rounds settle it).
+    const tanV = Math.tan((cam.fov * Math.PI) / 360) * fitHeight;
+    const tanH = Math.tan((cam.fov * Math.PI) / 360) * aspect * fitWidth;
+    let cx = mid.dot(right);
+    let cy = mid.dot(up);
+    const cz = mid.dot(back);
+    let distance = 0;
+    const reach = () => {
+      distance = 0;
+      eachVertex(roots, (p) => {
+        const z = p.dot(back) - cz;
+        distance = Math.max(distance, z + Math.abs(p.dot(right) - cx) / tanH, z + Math.abs(p.dot(up) - cy) / tanV);
+      });
+    };
+    for (let round = 0; round < 3; round++) {
+      reach();
+      const span = [Infinity, -Infinity, Infinity, -Infinity];
+      eachVertex(roots, (p) => {
+        const depth = distance - (p.dot(back) - cz);
+        const u = (p.dot(right) - cx) / depth;
+        const v = (p.dot(up) - cy) / depth;
+        span[0] = Math.min(span[0]!, u);
+        span[1] = Math.max(span[1]!, u);
+        span[2] = Math.min(span[2]!, v);
+        span[3] = Math.max(span[3]!, v);
+      });
+      cx += ((span[0]! + span[1]!) / 2) * distance;
+      cy += ((span[2]! + span[3]!) / 2) * distance;
+    }
+    reach();
+    const target = right.clone().multiplyScalar(cx).addScaledVector(up, cy).addScaledVector(back, cz);
+    const eye = target.clone().addScaledVector(back, distance);
+    void c.setLookAt(eye.x, eye.y, eye.z, target.x, target.y, target.z, animate);
+  } else {
+    // An orthographic view has no perspective: fitToSphere fits the sphere into the canvas's smaller side, so this radius makes that
+    // side show what the tighter of width and height needs.
+    const visibleHeight = Math.max((hi[1]! - lo[1]!) / fitHeight, (hi[0]! - lo[0]!) / (aspect * fitWidth));
+    void c.fitToSphere(new Sphere(mid, Math.min(visibleHeight, visibleHeight * aspect) / 2), animate);
+  }
+  return true;
+};
 
 export function setView(name: ViewName, animate = true) {
   const c = viewRefs.controls;
-  const box = weaponBounds();
-  if (!c || !box) return;
+  if (!c || !viewRefs.root) return;
   const d = unityDirToThree(VIEW_DIRS[name]).normalize();
-  void c.rotateTo(Math.atan2(d.x, d.z), Math.acos(Math.min(1, Math.max(-1, d.y))), animate);
-  fit(box, animate);
+  fit([viewRefs.root], animate, d);
 }
 
 export function focusSelection() {
   const s = useStore.getState().selection;
-  const objs = s?.kind === 'attachment' ? [viewRefs.attachments.get(s.id)] : s?.kind === 'part' ? selectedObjects(s.id, s.sub) : [];
-  const box = new Box3();
-  objs.forEach((o) => o && box.expandByObject(o));
-  const target = box.isEmpty() ? weaponBounds() : box;
-  if (target) fit(target);
+  const objs = (s?.kind === 'attachment' ? [viewRefs.attachments.get(s.id)] : s?.kind === 'part' ? selectedObjects(s.id, s.sub) : []).filter((o): o is Object3D => !!o);
+  const roots = objs.length ? objs : viewRefs.root ? [viewRefs.root] : [];
+  // A selection with nothing visible (a hidden part) frames the whole gun instead.
+  if (roots.length && !fit(roots) && viewRefs.root) fit([viewRefs.root]);
 }
 
 /**
@@ -163,6 +260,12 @@ function CameraRig() {
     viewRefs.three = get;
   }, [camera, get]);
 
+  const width = useThree((s) => s.size.width);
+  const height = useThree((s) => s.size.height);
+  useEffect(() => {
+    if (framed) fit(framed, false);
+  }, [width, height]);
+
   // Frame the weapon from the iso view once its parts are mapped.
   useEffect(() => {
     const onScene = () => setTimeout(() => setView('iso'), 0);
@@ -211,17 +314,29 @@ function CameraRig() {
       ) : (
         <PerspectiveCamera makeDefault position={[0.4, 0.3, -0.4]} fov={35} near={0.005} far={50} onUpdate={(c) => c.layers.enable(AID_LAYER)} />
       )}
-      <CameraControls key={view.ortho ? 'o' : 'p'} makeDefault ref={(c) => void (viewRefs.controls = c)} smoothTime={0.15} minDistance={0.02} maxDistance={10} dollyToCursor />
-      <GizmoHelper alignment="top-right" margin={[64, 64]} renderPriority={2}>
-        <GizmoViewcube
-          faces={cubeFaces()}
-          font={`bold ${lang() === 'zh' ? 56 : 30}px 'Microsoft YaHei UI', sans-serif`}
-          color="#3a3f46"
-          textColor="#e9e4d8"
-          strokeColor="#565c64"
-          hoverColor="#ff7a2f"
-          opacity={0.95}
-        />
+      <CameraControls
+        key={view.ortho ? 'o' : 'p'}
+        makeDefault
+        ref={(c) => void (viewRefs.controls = c)}
+        smoothTime={0.15}
+        minDistance={0.02}
+        maxDistance={10}
+        dollyToCursor
+        onStart={() => void (framed = null)}
+      />
+      {/* 48 from the corner: the whole cube shows, 12 px in from the view's edges like the other controls (.vside sits under it). */}
+      <GizmoHelper alignment="top-right" margin={[48, 48]} renderPriority={2}>
+        <group scale={0.7}>
+          <GizmoViewcube
+            faces={cubeFaces()}
+            font={`bold ${lang() === 'zh' ? 56 : 30}px 'Microsoft YaHei UI', sans-serif`}
+            color="#3a3f46"
+            textColor="#e6e6e6"
+            strokeColor="#565c64"
+            hoverColor="#ff7a2f"
+            opacity={0.95}
+          />
+        </group>
       </GizmoHelper>
     </>
   );
@@ -308,10 +423,10 @@ function Picking() {
       if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4 || quiet()) return;
       const s = useStore.getState();
       if (s.snapToSurface && s.selection?.kind === 'attachment') {
-        // 贴到表面: the click lays the selected attachment on the gear there, upright as the camera sees it.
+        // 贴到表面: the click lays the selected attachment on the gear there, upright as the camera sees it, mounted on the piece it lies on.
         const at = gearSurfaceAt(el, e.clientX, e.clientY);
         const cam = viewRefs.camera!.matrixWorld;
-        if (at) placeOnSurface(s.selection.id, at.point, at.normal, new Vector3().setFromMatrixColumn(cam, 0), new Vector3().setFromMatrixColumn(cam, 1));
+        if (at) placeOnSurface(s.selection.id, at.point, at.normal, new Vector3().setFromMatrixColumn(cam, 0), new Vector3().setFromMatrixColumn(cam, 1), at);
         return;
       }
       s.select(target(e.clientX, e.clientY));

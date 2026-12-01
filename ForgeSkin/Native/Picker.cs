@@ -403,14 +403,16 @@ sealed class Picker : PickerSource
                 _settings.Add(new UIToggle(T(label), () => entry().Value, v => entry().Value = v));
             _settings.Add(new UIChoice(T("settings.toon"), new[] { T("settings.toonForward"), T("settings.toonDeferred"), T("settings.toonOff") },
                 () => (int)ForgeSkinPlugin.Toon.Value, v => ForgeSkinPlugin.Toon.Value = (ToonMode)v));
+            _settings.Add(new UIToggle(T("settings.cloth"), () => ForgeSkinPlugin.ClothPhysics.Value, v => ForgeSkinPlugin.ClothPhysics.Value = v));
             return _settings;
         }
     }
 
-    // What each switch does, under the settings' title; no picture, so the text has the room.
+    // One short line per row under the settings' title, in the rows' order, then once what holds for all of them.
     public override PickerInfo SettingsInfo => new()
     {
         Title = T("settings.all"),
-        Body = string.Join("\n\n", PluginSettings.Select(s => T(s.Key + "Body")).Append(T("settings.toonBody"))),
+        Body = string.Join("\n", PluginSettings.Select(s => T(s.Key + "Body")).Append(T("settings.toonBody")).Append(T("settings.clothBody")))
+            + "\n\n" + T("settings.footer"),
     };
 }

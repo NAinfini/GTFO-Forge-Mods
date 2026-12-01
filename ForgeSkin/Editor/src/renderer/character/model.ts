@@ -31,7 +31,7 @@ import {
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { matchHumanBones, matchHumanFingers } from '../../../../../Web/src/forge/animation-bone-match';
-import { aimFollow, upgradeVrm, vrmJoints, type CharacterImport } from '../../../../../Web/src/forge/character-import';
+import { aimFollow, characterSkinId, upgradeVrm, vrmJoints, type CharacterImport, type CharacterSpringLimit } from '../../../../../Web/src/forge/character-import';
 import { characterBlend, characterBlendCutoff } from '../../../../../Web/src/forge/imported-model-glb';
 import { readImportedModelDescriptor } from '../../../../../Web/src/forge/imported-model-format';
 import { buildImportedScene } from '../../../../../Web/src/shared/render/imported-model-build';
@@ -40,12 +40,27 @@ import { friendly } from '../errors';
 import { t } from '../i18n';
 import { call, fileUrl, type Methods, type ProjectEntry, type SkinDocument } from '../protocol';
 import { autosaveRoot, useStore } from '../store';
-import { showTab } from '../ui/InspectorTabs';
+import { showPanel } from '../ui/Sidebars';
+import { showToon } from '../viewport/toonPreview';
+import type { MaterialShader } from '../ui/toon';
 import { motionMatrix, MOTION_SECONDS, PREVIEW_FPS, SETTLE_SECONDS } from '../viewport/motion';
 import { hash, THUMB_EVENT } from '../viewport/thumbnails';
 import type { CharmMotion } from '../viewport/refs';
 import type { ImportReply } from './import-worker';
-import { COLLIDER_JOINTS, COLLIDER_RADIUS, matchOf, useCharacter, type BoneRow, type Capsule, type CharacterState, type ColliderJoint, type RigCheck, type Spring, type SpringKind } from './state';
+import {
+  COLLIDER_JOINTS,
+  COLLIDER_RADIUS,
+  matchOf,
+  matchReady,
+  useCharacter,
+  type BoneRow,
+  type Capsule,
+  type CharacterState,
+  type ColliderJoint,
+  type RigCheck,
+  type Spring,
+  type SpringKind,
+} from './state';
 
 /** Every canonical joint, body then fingers (the site's rig, the same table as ForgeCore's ClipRig). */
 export const BODY_JOINTS = HumanJoints;
@@ -71,13 +86,78 @@ export function onModel(listener: () => void) {
 }
 export const boneOf = (name: string | undefined | null) => (name ? byName.get(name) : undefined);
 
+/** A view material's place in the character's material list (`materials`), so a click on the model and the list's highlight find
+ * each other even where two materials share a name; undefined for one the list does not have. */
+export const materialSlot = (m: Material): number | undefined => (typeof m.userData.slot === 'number' ? m.userData.slot : undefined);
+
+const pixel = Object.assign(document.createElement('canvas'), { width: 1, height: 1 });
+/** Each listed material's colour in the view (its base colour, the map's tint), as CSS, for the list's squares. */
+export function materialColors(): string[] {
+  const out: string[] = [];
+  scene?.traverse((o) => {
+    const mesh = o as SkinnedMesh;
+    if (!mesh.isMesh) return;
+    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      const slot = materialSlot(m);
+      const { color, map } = m as MeshStandardMaterial;
+      if (slot === undefined || !color || out[slot]) continue;
+      const c = color.clone();
+      // A textured material: its picture's average colour (drawn down to one pixel), tinted.
+      const image = map?.image as CanvasImageSource | undefined;
+      if (image) {
+        const g = pixel.getContext('2d', { willReadFrequently: true });
+        try {
+          g?.clearRect(0, 0, 1, 1);
+          g?.drawImage(image, 0, 0, 1, 1);
+          const [r, gr, b] = g?.getImageData(0, 0, 1, 1).data ?? [255, 255, 255];
+          c.multiply(c.clone().setRGB(r / 255, gr / 255, b / 255, SRGBColorSpace));
+        } catch {
+          // an image the canvas cannot read keeps the tint alone
+        }
+      }
+      out[slot] = `#${c.getHexString()}`;
+    }
+  });
+  return out;
+}
+
+/** Gives each of the view's materials its place in the list. The converter numbers materials in the order a depth-first walk meets
+ * them (skipping the ones it drops), so `order` (the walk's key for a material: its index in the file) is numbered the same way;
+ * where that disagrees with the list's names, a material takes the list entry of its name instead, in the order the walk meets it. */
+function tagSlots(model: Object3D, names: string[], order: (m: Material) => number | undefined) {
+  const seen = new Map<number, number>();
+  const all: Material[] = [];
+  model.traverse((o) => {
+    const mesh = o as SkinnedMesh;
+    if (!mesh.isMesh) return;
+    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      if (all.includes(m)) continue;
+      all.push(m);
+      const key = order(m);
+      if (key === undefined || !m.visible) continue;
+      if (!seen.has(key)) seen.set(key, seen.size);
+      m.userData.slot = seen.get(key);
+    }
+  });
+  if (!names.length || all.every((m) => materialSlot(m) === undefined || names[materialSlot(m)!] === m.name)) return;
+  const taken = new Map<string, number>();
+  for (const m of all) {
+    const k = taken.get(m.name) ?? 0;
+    m.userData.slot = names.flatMap((n, i) => (n === m.name ? [i] : []))[k];
+    taken.set(m.name, k + 1);
+  }
+  useStore.getState().log('character: the view did not list its materials in the converter order; they were matched by name');
+}
+
 const toast = (kind: 'ok' | 'error' | 'info', text: string) => useStore.getState().toast(kind, text);
 
 /** Reads the model's copy into three.js for the view (turned round when the file faces the other way); its bones, null with a toast
  * when it has no skin or two bones share a name. */
-async function loadScene(source: string, turned: boolean): Promise<{ rows: BoneRow[]; vertices: number } | null> {
+async function loadScene(source: string, turned: boolean, names: string[]): Promise<{ rows: BoneRow[]; vertices: number } | null> {
   const gltf = await new GLTFLoader().loadAsync(fileUrl(source));
   if (!hasSkin(gltf.scene)) return null;
+  const fileIndex = new Map<object, number>();
+  gltf.parser.associations.forEach((a, o) => void (a && 'materials' in a && a.materials !== undefined && fileIndex.set(o, a.materials)));
   // A see-through material is drawn as the game draws it (characterBlend), not blended: blended layers in one place draw over each other.
   const json = gltf.parser.json as { materials?: { alphaMode?: string }[] };
   gltf.parser.associations.forEach((a, o) => {
@@ -100,8 +180,9 @@ async function loadScene(source: string, turned: boolean): Promise<{ rows: BoneR
     if (o && to && !o.getObjectById(to.id)) to.attach(o);
   });
   const vrm = upgradeVrm(gltf.parser.json);
-  const names = (gltf.parser.json as { nodes?: { name?: string }[] }).nodes ?? [];
-  fileJoints = Object.fromEntries(vrm ? vrmJoints(vrm).map(([joint, node]) => [joint, names[node]?.name ?? '']) : []);
+  const nodes = (gltf.parser.json as { nodes?: { name?: string }[] }).nodes ?? [];
+  fileJoints = Object.fromEntries(vrm ? vrmJoints(vrm).map(([joint, node]) => [joint, nodes[node]?.name ?? '']) : []);
+  tagSlots(gltf.scene, names, (m) => fileIndex.get(m));
   return showScene(gltf.scene, turned);
 }
 
@@ -111,6 +192,11 @@ async function loadScene(source: string, turned: boolean): Promise<{ rows: BoneR
 async function loadPacked(files: PackedFiles): Promise<{ rows: BoneRow[]; vertices: number } | null> {
   const built = await buildPacked(files);
   fileJoints = {};
+  // The packed model's meshes take the list itself as their materials.
+  built.traverse((o) => {
+    const mesh = o as SkinnedMesh;
+    if (mesh.isMesh && Array.isArray(mesh.material)) mesh.material.forEach((m, i) => void (m.userData.slot = i));
+  });
   return hasSkin(built) ? showScene(built, false) : null;
 }
 
@@ -159,6 +245,7 @@ function showScene(model: Object3D, turned: boolean): { rows: BoneRow[]; vertice
   root.add(model);
   root.updateMatrixWorld(true);
   scene = root;
+  paintToon();
   sceneVersion++;
   listeners.forEach((l) => l());
   return { rows, vertices: meshes.reduce((n, m) => n + m.geometry.getAttribute('position').count, 0) };
@@ -204,9 +291,15 @@ export async function importModel(path: string) {
       return toast('error', refusal(e));
     }
     if (r.model.descriptor.format !== 2) return toast('error', t('character.notSkinned'));
+    // The id comes from who made the model and its name, so importing it again keeps the id players chose; a work already holding
+    // that id (this character imported before, or another by the same authors and name) is never written over.
+    const skinId = characterSkinId(r.identity, path.split(/[\\/]/).pop()!);
+    if (await window.forge.exists(projectOf(skinId))) {
+      const held = (await refreshCharacters()).find((k) => k.id === skinId);
+      return toast('error', t('character.alreadyImported', { v0: held?.name ?? skinId }));
+    }
     editedAt = new Date().toISOString();
     adopted = false;
-    const skinId = `char-${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
     const dir = `${characterDir()}\\${skinId}.character`;
     const files = {
       descriptor: `${dir}\\model.json`,
@@ -218,9 +311,9 @@ export async function importModel(path: string) {
     await window.forge.writeFile(files.mesh, r.model.mesh);
     for (const [i, png] of r.model.textures.entries()) await window.forge.writeFile(files.textures[i], png);
     await window.forge.writeFile(files.source, bytes);
-    const loaded = await loadScene(files.source, r.turned);
-    if (!loaded) return;
     const materials = r.model.descriptor.materials.map((m) => m.name);
+    const loaded = await loadScene(files.source, r.turned, materials);
+    if (!loaded) return;
     useCharacter.setState({
       skinId,
       name: path
@@ -239,6 +332,10 @@ export async function importModel(path: string) {
       auto: autoMatch(),
       picked: {},
       joint: null,
+      mats: [],
+      matNames: {},
+      matGroups: {},
+      springSel: [],
       springs: r.springs.map((x) => ({
         id: x.id,
         kind: x.kind,
@@ -250,10 +347,12 @@ export async function importModel(path: string) {
         damping: x.damping,
         gravity: x.gravity,
         radius: x.radius,
+        limits: x.limits,
       })),
       spring: null,
       check: null,
       shaders: Object.fromEntries(materials.map((m) => [m, 'lit' as const])),
+      toonParams: {},
       hide: [],
       height: 1,
       view: 'body',
@@ -262,7 +361,7 @@ export async function importModel(path: string) {
       playing: false,
     });
     toast('ok', t(r.vrm ? 'character.importedVrm' : 'character.imported', { v0: loaded.rows.length, v1: r.springs.length, v2: r.capsules.length }));
-    showTab('left', 'parts'); // the steps go on from the bones
+    showPanel('left', 'parts'); // the steps go on from the bones
     await checkMatch();
     await saveCharacter();
     void stageIcon();
@@ -309,6 +408,56 @@ interface Saved {
   capsules: Capsule[] | null;
   mtoon: Record<string, unknown>;
   vertices: number;
+  /** The author's names and groups for the material list (by material index). */
+  matNames?: Record<number, string>;
+  matGroups?: ReturnType<typeof useCharacter.getState>['matGroups'];
+}
+
+/** The view's materials in the shader each is set to: toon ones with their parameters, the others lit. */
+function paintToon() {
+  const s = useCharacter.getState();
+  scene?.traverse((o) => {
+    const mesh = o as SkinnedMesh;
+    if (!mesh.isSkinnedMesh) return;
+    for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      const m = material as MeshStandardMaterial;
+      if (m.isMeshStandardMaterial) showToon(m, s.shaders[m.name] === 'toon', s.toonParams[m.name]);
+    }
+  });
+}
+
+/** Whether the file's MToon settings draw no outline round the material: VRM 1.0's `outlineWidthMode` (absent means "none"), VRM 0's
+ * `_OutlineWidthMode` of a VRM/MToon material (absent means 0, none). A material without MToon settings says nothing. */
+function fileOutlineOff(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object') return false;
+  const m = raw as { outlineWidthMode?: unknown; shader?: unknown; floatProperties?: Record<string, unknown> };
+  if (typeof m.shader === 'string') return m.shader === 'VRM/MToon' && (m.floatProperties?._OutlineWidthMode ?? 0) === 0;
+  return (m.outlineWidthMode ?? 'none') === 'none';
+}
+
+/** Sets the shader of the materials named `names` (every material when omitted); a toon material keeps the parameters it had. A
+ * material turned toon whose file draws no outline round it (an eye, a lash, an inner lining: PMX's edge flag off, carried by the
+ * converter as MToon) gets outline width 0 unless the author already set one. */
+export function setMaterialShader(shader: MaterialShader, names?: string[]) {
+  const s = useCharacter.getState();
+  const changed = (names ?? s.materials).filter((m) => s.shaders[m] !== shader);
+  useCharacter.setState({ shaders: { ...s.shaders, ...Object.fromEntries((names ?? s.materials).map((m) => [m, shader])) } });
+  if (shader !== 'toon') return;
+  const off = changed.filter((m) => fileOutlineOff(s.mtoon[m]) && !s.toonParams[m]?.outlineWidth);
+  if (off.length) setToonParam(off, 'outlineWidth', [0]);
+}
+
+/** Sets one toon parameter of a material (the document's `params`, by name over the shader's defaults); null puts the default back. */
+export function setToonParam(materials: string | string[], name: string, value: number[] | null) {
+  const all = { ...useCharacter.getState().toonParams };
+  for (const material of typeof materials === 'string' ? [materials] : materials) {
+    const next = { ...all[material] };
+    if (value) next[name] = value;
+    else delete next[name];
+    if (Object.keys(next).length) all[material] = next;
+    else delete all[material];
+  }
+  useCharacter.setState({ toonParams: all });
 }
 
 /** The colliders as the document holds them: the file's own, else the automatic ones switched on, each on its joint's bone. */
@@ -341,6 +490,8 @@ export function characterDoc(): SkinDocument | null {
     capsules: s.capsules,
     mtoon: s.mtoon,
     vertices: s.vertices,
+    ...(Object.keys(s.matNames).length ? { matNames: s.matNames } : {}),
+    ...(Object.keys(s.matGroups).length ? { matGroups: s.matGroups } : {}),
   };
   return {
     schema: 1,
@@ -357,7 +508,7 @@ export function characterDoc(): SkinDocument | null {
       model: { descriptor: s.files.descriptor, mesh: s.files.mesh, textures: s.files.textures },
       bones: oneJointPerBone(matchOf(s)),
       springs: { chains: s.springs.map(springEntry), capsules: capsuleEntries() },
-      materials: s.materials.map((name) => ({ name, shader: 'lit' })),
+      materials: s.materials.map((name) => (s.shaders[name] === 'toon' ? { name, shader: 'toon', ...(s.toonParams[name] ? { params: s.toonParams[name] } : {}) } : { name, shader: 'lit' })),
       ...(s.hide.length ? { hide: s.hide } : {}),
       height: s.height,
     },
@@ -394,6 +545,8 @@ let editedAt: string | null = null;
 let adopted = false;
 // Every change the author makes autosaves after a pause, as a weapon skin does.
 useCharacter.subscribe((s, before) => {
+  // The view follows the shaders at once, also while a work is being opened.
+  if (s.shaders !== before.shaders || s.toonParams !== before.toonParams) paintToon();
   if (!s.skinId || s.loading) return;
   if (
     s.name === before.name &&
@@ -403,7 +556,11 @@ useCharacter.subscribe((s, before) => {
     s.colliders === before.colliders &&
     s.capsules === before.capsules &&
     s.hide === before.hide &&
-    s.height === before.height
+    s.height === before.height &&
+    s.shaders === before.shaders &&
+    s.toonParams === before.toonParams &&
+    s.matNames === before.matNames &&
+    s.matGroups === before.matGroups
   )
     return;
   editedAt = new Date().toISOString();
@@ -479,7 +636,13 @@ export async function openCharacter(path: string) {
       textures: (c.model.textures ?? []).filter((x): x is string => !!x),
       source: saved.source ? `${c.model.descriptor.replace(/[\\/][^\\/]*$/, '')}\\${saved.source}` : '',
     };
-    const loaded = files.source ? await loadScene(files.source, saved.turned) : await loadPacked(files);
+    const loaded = files.source
+      ? await loadScene(
+          files.source,
+          saved.turned,
+          (c.materials ?? []).map((m) => m?.name ?? ''),
+        )
+      : await loadPacked(files);
     if (!loaded) return;
     editedAt = (doc.editor as { editedAt?: string } | null)?.editedAt ?? null;
     adopted = (doc.editor as { adopted?: boolean } | null)?.adopted === true;
@@ -499,7 +662,13 @@ export async function openCharacter(path: string) {
       picked: saved.picked,
       springs: saved.springs,
       colliders: saved.colliders,
-      shaders: Object.fromEntries((c.materials ?? []).map((m) => [m?.name ?? '', 'lit' as const])),
+      matNames: saved.matNames ?? {},
+      matGroups: saved.matGroups ?? {},
+      mats: [],
+      spring: null,
+      springSel: [],
+      shaders: Object.fromEntries((c.materials ?? []).map((m) => [m?.name ?? '', m?.shader === 'toon' ? ('toon' as const) : ('lit' as const)])),
+      toonParams: Object.fromEntries((c.materials ?? []).flatMap((m) => (m?.shader === 'toon' && m.params ? [[m.name ?? '', m.params as Record<string, number[]>]] : []))),
       hide: (c.hide ?? []).filter((x): x is number => typeof x === 'number'),
       height: c.height ?? 1,
       view: 'body',
@@ -518,7 +687,7 @@ export async function openCharacter(path: string) {
 }
 
 /** Builds the character skin's pack at `out` (the backend copies the model files in and reads the pack back as the plugin does). */
-export async function buildCharacterPack(out: string): Promise<string> {
+export async function buildCharacterPack(out: string, maxSide?: number): Promise<string> {
   await saveCharacter();
   const doc = characterDoc();
   const projectPath = characterProject();
@@ -526,7 +695,7 @@ export async function buildCharacterPack(out: string): Promise<string> {
   // The 3D view goes in as the card picture: the game's skin page shows it without loading the model.
   const picture = await stageIcon();
   if (picture) doc.character.picture = picture;
-  return (await call('pack.build', { project: doc, projectPath, out })).pack;
+  return (await call('pack.build', { project: doc, projectPath, out, maxSide })).pack;
 }
 
 // The character's picture (PICTURE wide by tall, the pack's and the mod icon's), drawn offscreen with only the model in it: no bones,
@@ -735,15 +904,42 @@ export async function exportCharacterPack() {
   }
 }
 
+/** One character skin of a mod: its autosave (null for the open one), its textures' longest side (none: as imported). */
+export interface ModCharacter {
+  path: string | null;
+  maxSide?: number;
+}
+
+/** Builds each character skin's pack (opening it in turn; the open one when `characters` is left out) and one Thunderstore mod zip of
+ * them all at `out`. `files`: extra files at the zip's root (name to path), such as each model's own readme. A skin whose required
+ * joints lack a bone stops it. `icon` null: the first character's picture. Returns the zip's path, throws when it cannot. */
+export async function packCharacterMod(
+  info: { name: string; version: string; description: string; icon: string | null; readme?: string; files?: Record<string, string> },
+  out: string,
+  characters: ModCharacter[] = [{ path: null }],
+): Promise<string> {
+  const packs: string[] = [];
+  let icon = info.icon;
+  for (const c of characters) {
+    if (c.path) await openCharacter(c.path);
+    const s = useCharacter.getState();
+    if (!s.skinId || (c.path && characterProject() !== c.path)) throw new Error(`${c.path ?? 'the open character'} could not be opened`);
+    if (!matchReady(s.check)) throw new Error(`${s.name}: required joints without a bone: ${s.check?.missing.join(', ') ?? 'not checked'}`);
+    packs.push(await buildCharacterPack(`${useStore.getState().dataDir}\\packs\\${s.skinId}.forgeskin`, c.maxSide));
+    icon ??= await stageIcon();
+  }
+  if (!icon) throw new Error('the picture could not be drawn; give an icon');
+  return (await call('pack.exportMod', { packs, out, ...info, icon, format: 'forgeskin', gunPack: false })).mod;
+}
+
 /** Packs the character skin as a Thunderstore mod through the same export as weapon skins (ForgeSkin format). */
 export async function exportCharacterMod(info: { name: string; version: string; description: string; icon: string }): Promise<boolean> {
   const st = useStore.getState();
   const out = await window.forge.saveDialog(`${info.name}-${info.version}.zip`, [{ name: 'Thunderstore', extensions: ['zip'] }]);
   if (!out) return false;
   try {
-    const pack = await buildCharacterPack(`${st.dataDir}\\packs\\${useCharacter.getState().skinId}.forgeskin`);
-    const r = await call('pack.exportMod', { packs: [pack], out, ...info, format: 'forgeskin', gunPack: false });
-    st.toast('ok', t('exportMod.done'), { label: t('actions.k18'), run: () => void window.forge.showInFolder(r.mod) });
+    const mod = await packCharacterMod(info, out);
+    st.toast('ok', t('exportMod.done'), { label: t('actions.k18'), run: () => void window.forge.showInFolder(mod) });
     return true;
   } catch (e) {
     st.fail(e, t('exportMod.failed'));
@@ -985,6 +1181,7 @@ export function springEntry(spring: Spring) {
     stiffness: spring.stiffness,
     gravity: spring.gravity,
     radius: spring.radius,
+    limits: spring.limits,
   };
 }
 
@@ -1040,7 +1237,9 @@ interface Chain {
   spring: Spring;
   anchor: Object3D;
   strands: { bones: Bone[]; nodes: number[]; tip: Vector3 }[];
-  nodes: { parent: number; at: number[] }[];
+  nodes: { parent: number; at: number[]; limit?: CharacterSpringLimit }[];
+  /** The anchor's world rotation (xyzw) the nodes were taken at (ChainShape.Bound). */
+  bound: [number, number, number, number];
 }
 
 function chainOf(spring: Spring): Chain | null {
@@ -1053,11 +1252,22 @@ function chainOf(spring: Spring): Chain | null {
   anchor.matrixWorld.decompose(pos, rot, scl);
   const inverse = rot.clone().invert();
   const local = (w: Vector3) => w.clone().sub(pos).applyQuaternion(inverse).toArray();
+  // A bone's limit with its centre and axis (the bone's own space, the game's X mirrored back) in the anchor's frame.
+  const limitIn = (limit: CharacterSpringLimit, bone: Bone): CharacterSpringLimit => {
+    if (typeof limit === 'number') return limit;
+    const turn = bone.getWorldQuaternion(new Quaternion()).premultiply(inverse);
+    const into = (v?: number[]) => (v ? (new Vector3(-v[0], v[1], v[2]).applyQuaternion(turn).toArray() as [number, number, number]) : undefined);
+    const centre = into(limit.centre),
+      axis = into(limit.axis);
+    return { ...limit, ...(centre ? { centre } : {}), ...(axis ? { axis } : {}) };
+  };
   const nodes: Chain['nodes'] = [];
   const strands: Chain['strands'] = [];
-  for (const names of spring.strands) {
-    const bones = names.map((n) => byName.get(n)).filter((b): b is Bone => !!b);
-    if (!bones.length) continue;
+  spring.strands.forEach((names, s) => {
+    // Each bone's own limit goes on the node below it (the piece it turns).
+    const found = names.flatMap((n, i) => (byName.get(n) ? [{ bone: byName.get(n) as Bone, limit: spring.limits?.[s]?.[i] ?? undefined }] : []));
+    const bones = found.map((x) => x.bone);
+    if (!bones.length) return;
     const at = bones.map((b) => b.getWorldPosition(new Vector3()));
     const last = at[at.length - 1];
     const before = at.length > 1 ? at[at.length - 2] : (bones[0].parent?.getWorldPosition(new Vector3()) ?? last.clone().add(new Vector3(0, 0.05, 0)));
@@ -1066,11 +1276,12 @@ function chainOf(spring: Spring): Chain | null {
     const ids: number[] = [];
     [...at, tip].forEach((w, i) => {
       ids.push(nodes.length);
-      nodes.push({ parent: i === 0 ? -1 : nodes.length - 1, at: local(w) });
+      const limit = i > 0 && found[i - 1].limit !== undefined ? limitIn(found[i - 1].limit!, found[i - 1].bone) : undefined;
+      nodes.push({ parent: i === 0 ? -1 : nodes.length - 1, at: local(w), ...(limit !== undefined ? { limit } : {}) });
     });
     strands.push({ bones, nodes: ids, tip: bones[bones.length - 1].worldToLocal(tip.clone()) });
-  }
-  return strands.length ? { spring, anchor, strands, nodes } : null;
+  });
+  return strands.length ? { spring, anchor, strands, nodes, bound: rot.toArray() as [number, number, number, number] } : null;
 }
 
 /** A set's preview: node positions per frame in the still pose's space, played from `started`. */
@@ -1131,6 +1342,7 @@ export async function simulate(motion: CharmMotion | null, clip?: { count: numbe
         nodes: chain.nodes,
         strands: chain.strands.length > 1 ? chain.strands.map((x) => x.nodes) : undefined,
         frames,
+        bound: chain.bound,
       });
       const back = new Matrix4();
       const still = r.frames.map((b64, i) => {
@@ -1168,9 +1380,35 @@ const from = new Vector3(),
   world = new Quaternion(),
   parentWorld = new Quaternion();
 
-/** Turns each bone of a set so it points at the next node of frame `f`, root first. */
-export function pose(set: SpringFrames, f: number) {
-  const p = set.frames[Math.min(f, set.frames.length - 1)];
+// The nodes shown this frame and a seam's two ends (grown as needed).
+let shown = new Float32Array(0),
+  seamStart = new Float32Array(0),
+  seamEnd = new Float32Array(0);
+
+/** Node positions of a set at frame `f`, between the two frames around it (a clip played slower than the frames were worked out at
+ * moves the strands every frame, not in steps), held at the first and the last frame, into `out`. */
+function nodesAt(set: SpringFrames, f: number, out: Float32Array) {
+  const last = set.frames.length - 1;
+  const at = Math.min(Math.max(f, 0), last);
+  const i = Math.floor(at),
+    k = at - i;
+  const a = set.frames[i],
+    b = set.frames[Math.min(i + 1, last)];
+  for (let j = 0; j < a.length; j++) out[j] = a[j] + (b[j] - a[j]) * k;
+}
+
+/** Turns each bone of a set so it points at the next node of frame `f` (fractional), root first; `seam` moves the nodes by `share` of
+ * their move from frame `start` to frame `end` (a replayed round closing on itself). */
+export function pose(set: SpringFrames, f: number, seam?: { start: number; end: number; share: number }) {
+  const n = set.frames[0].length;
+  if (shown.length < n) [shown, seamStart, seamEnd] = [new Float32Array(n), new Float32Array(n), new Float32Array(n)];
+  const p = shown;
+  nodesAt(set, f, p);
+  if (seam && seam.share > 0) {
+    nodesAt(set, seam.start, seamStart);
+    nodesAt(set, seam.end, seamEnd);
+    for (let j = 0; j < n; j++) p[j] += (seamEnd[j] - seamStart[j]) * seam.share;
+  }
   set.chain.anchor.updateWorldMatrix(true, false);
   for (const strand of set.chain.strands) {
     strand.bones.forEach((bone, i) => {

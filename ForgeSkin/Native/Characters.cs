@@ -39,6 +39,7 @@ static class Characters
         public PersonHide? Hide; // the body's own person
         public FirstPersonWear? Arms; // the local player's own arms in first person
         public OwnBodyCut? Cut; // the local player's model without head and arms in first person
+        public string Bound = ""; // where, when and in what pose the chains were bound (Chains below)
         public bool Released;
 
         public void Release()
@@ -331,7 +332,9 @@ static class Characters
             var bones = new Dictionary<string, Transform>(StringComparer.Ordinal);
             foreach (var bone in renderer.bones) if (bone != null) bones.TryAdd(bone.name, bone);
             // Bound at rest, before the first pose copy: each chain's shape is the model's own.
-            // The chains step in the world: their radii and gravity, given in the model's metres, grow with the model's world size.
+            // The chains step in the world at the model's world size (ChainSpec.Scale: a lobby figure stands in the menu's units): their
+            // radii, gravity and limits, given in the model's metres, grow with it; the capsules are set in the world here.
+            worn.Bound = $"bound {where} at {Time.time:0.0} s in {GameStateManager.CurrentStateName}, the body tilted {Vector3.Angle(body.transform.up, Vector3.up):0} deg from upright, playing {Playing(body)}";
             var capsules = new List<ChainCapsule>();
             foreach (var k in character.Springs.Capsules)
                 if (target.Bone(Array.IndexOf(ClipRig.Names, k.Joint)) is { } on)
@@ -339,10 +342,9 @@ static class Characters
             foreach (var chain in character.Springs.Chains)
             {
                 var spec = chain.Spec();
-                spec.Radius *= size;
-                spec.Gravity *= size;
+                spec.Scale = size;
                 worn.Chains.Add(Chains.Bind(bones[chain.Anchor], chain.Strands.Select(s => s.Select(n => bones[n]).ToArray()).ToList(), spec, capsules,
-                    chain.LinkSide, chain.Loop, agent != null ? agent.transform : body.transform, renderer));
+                    chain.LinkSide, chain.Loop, agent != null ? agent.transform : body.transform, renderer, chain.Limit));
             }
             worn.Copy = Models.CopyPose(body, target, HumanRig.ArmReach, label) ?? throw new InvalidOperationException("the body's pose cannot be copied (ForgeCore logged why)");
             worn.Copy.Follow();
@@ -369,7 +371,9 @@ static class Characters
                 var leftOut = new[] { "head", "leftUpperArm", "rightUpperArm" }.Select(j => target.Bone(Array.IndexOf(ClipRig.Names, j))).OfType<Transform>().ToList();
                 worn.Cut = Models.LeaveOutInFirstPerson(renderer, leftOut);
             }
-            ForgeSkinPlugin.Info($"character {skin.Doc.Id} worn {where}:{target.Links.Count} links, {worn.Chains.Count} spring chains, scale {worn.Copy.Scale:0.###} (height {character.Height:0.###}), layer {worn.Model.layer} from {(original != null ? original.name : "none")}{(worn.Arms != null ? ", own first-person arms" : "")}");
+            // The local player's eye against the model's head (both above the feet): an eye well below the head sits inside the model's chest.
+            var eye = agent != null && agent.Owner is { IsLocal: true } ? $", eye {agent.EyePosition.y - agent.Position.y:0.00} m against the model's head {CharacterRig.Stature(character, skin.Character!.Descriptor) * size:0.00} m above the feet" : "";
+            ForgeSkinPlugin.Info($"character {skin.Doc.Id} worn {where}:{target.Links.Count} links, {worn.Chains.Count} spring chains, scale {worn.Copy.Scale:0.###} (height {character.Height:0.###}), layer {worn.Model.layer} from {(original != null ? original.name : "none")}{(worn.Arms != null ? ", own first-person arms" : "")}{eye}");
             return worn;
         }
         catch (Exception e)
@@ -423,6 +427,42 @@ static class Characters
         });
         arms?.Activate();
         return arms;
+    }
+
+    // What the body's animator plays on its first layer, for the chains' dump.
+    static string Playing(Animator body)
+    {
+        try
+        {
+            var clips = body.GetCurrentAnimatorClipInfo(0);
+            if (clips == null || clips.Length == 0) return "no clip";
+            var names = new List<string>();
+            foreach (var clip in clips) if (clip.clip != null) names.Add($"{clip.clip.name} ({clip.weight:0.00})");
+            return names.Count == 0 ? "no clip" : string.Join(", ", names);
+        }
+        catch (Exception e) { return "unknown (" + e.Message + ")"; }
+    }
+
+    /// <summary>Every worn character's spring chains, one line each, to the log and returned, read on demand (never per frame): where and in
+    /// what pose they were bound, then ForgeCore's ChainBinding.Describe
+    /// (<c>drive_cli.py call static:ForgeSkin.Plugin.Characters SpringChains</c>).</summary>
+    internal static string SpringChains()
+    {
+        var lines = new List<string>();
+        void Add(string who, Worn worn)
+        {
+            if (worn.Released) return;
+            var chains = worn.Skin.Doc.Character!.Springs.Chains;
+            lines.Add($"character {worn.Skin.Doc.Id} {who}: {worn.Bound}");
+            for (int i = 0; i < worn.Chains.Count; i++)
+                lines.Add($"  chain {(i < chains.Count ? chains[i].Id : i.ToString())}: {worn.Chains[i].Describe()}");
+        }
+        foreach (var (agent, worn) in ByAgent.Values) Add(agent != null && agent.Owner != null ? "on " + agent.Owner.NickName : "on a player", worn);
+        foreach (var (_, worn) in InLobby.Values) Add("in the lobby", worn);
+        foreach (var dressed in StandIns) if (!dressed.Released && dressed.Person is { } person) Add("on a stand-in", person);
+        var text = lines.Count == 0 ? "no character wears spring chains" : string.Join("\n", lines);
+        ForgeSkinPlugin.Info("chains:\n" + text);
+        return text;
     }
 
     // The player changed the toon setting: everyone wearing a character is drawn the new way at once.

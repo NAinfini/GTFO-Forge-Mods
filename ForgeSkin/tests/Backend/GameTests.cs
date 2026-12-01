@@ -93,7 +93,7 @@ public class GameTests
             Assert.Equal(45u, p.Manifest.Target.GearId);
             // The albedo compressed for the plugin to upload as it is, at the pack size, and no PNG of it beside.
             Assert.Equal("textures/Front_UZI_2_Albedo.dds", p.Manifest.Materials[0].Textures[TextureChannel.Albedo]);
-            var packed = Dds.Read(p.ReadBytes("textures/Front_UZI_2_Albedo.dds"), TextureChannel.Albedo, "albedo");
+            var packed = TextureChannel.Albedo.ReadDds(p.ReadBytes("textures/Front_UZI_2_Albedo.dds"), "albedo");
             Assert.Equal(1024, Math.Max(packed.Width, packed.Height));
             Assert.Throws<SkinFormatException>(() => p.ReadBytes("textures/Front_UZI_2_Albedo.png"));
             Assert.True(ForgeSkinMesh.Read(p.ReadBytes(p.Manifest.Attachments[0].Mesh!)).Indices.Length > 0);
@@ -529,10 +529,17 @@ public class GameTests
                 foreach (var twice in part!["transforms"]!.AsArray().GroupBy(t => (string?)t!["path"]).Where(g => g.Count() > 1))
                     missing.Add($"{id}/{part["id"]}: path {twice.Key ?? "."} listed {twice.Count()} times");
             var textures = preview["textures"]!.AsObject();
+            // The game's own wrap of a texture (a texture left out is Repeat) names a texture file of the preview, as Unity's two wrap numbers.
+            var files = textures.SelectMany(m => m.Value!.AsObject().Select(c => (string)c.Value!)).ToHashSet();
+            foreach (var (file, wrap) in preview["wraps"]?.AsObject() ?? [])
+                if (!files.Contains(file) || wrap!.AsArray().Count != 2 || wrap.AsArray().All(w => (int)w! == 0)) missing.Add($"{id}: wraps of {file}");
             foreach (var material in item["parts"]!.AsArray().SelectMany(p => p!["materials"]!.AsArray()).Select(m => (string)m!).Distinct())
             {
                 var kind = (string?)preview["params"]![material]?["kind"];
                 if (kind == null) { missing.Add($"{id}/{material}: no params"); continue; }
+                // A material with a glow picture of its own never reads as lacking one (the editor would put its glow out).
+                if (textures[material]?["emissive"] != null && (bool?)preview["params"]![material]!["glowPictureMissing"] == true)
+                    missing.Add($"{id}/{material}: has a glow picture yet reads as lacking one");
                 if (kind is not ("opaque" or "cutout")) continue;
                 var png = (string?)textures[material]?["albedo"];
                 if (png == null || !File.Exists(png)) missing.Add($"{id}/{material}");
@@ -540,5 +547,28 @@ public class GameTests
             }
         }
         Assert.Empty(missing);
+        // A display's screen glows only through the picture the game gives it at run time: its preview says it lacks one, so the
+        // editor draws no flat light there.
+        var screen = Call("preview.weapon", new { id = "bio_tracker" })["params"]!["Screen_2_Display"]!;
+        Assert.Equal(("Cell/Player/Display_GearShader", true), ((string)screen["shader"]!, (bool?)screen["glowPictureMissing"]));
+        // Its glow is in the screen's own units: the game's value is intensity 1, and a skin's colour at intensity i gives the shader
+        // the game's linear Rec.709 luminance times i in the skin's hue, the same for a plain and an [HDR] property; both ways invert.
+        Assert.Equal(1f, (float)screen["emissiveIntensity"]!, 3);
+        float[] game = [0.45f, 0.50f, 0.43f], skin = [0.2f, 0.8f, 1f];
+        foreach (var hdr in new[] { false, true })
+        {
+            float Shader(float v) => hdr ? v : ForgeVisual.ColourSpace.ToLinear(v);
+            float Luma(float[] v) => 0.2126f * Shader(v[0]) + 0.7152f * Shader(v[1]) + 0.0722f * Shader(v[2]);
+            var (colour, intensity) = MaterialParams.DisplayFromGame(game, game, hdr);
+            Assert.Equal(1f, intensity, 4);
+            var back = MaterialParams.DisplayGlow(colour, intensity, game, hdr);
+            for (int i = 0; i < 3; i++) Assert.Equal(game[i], back[i], 4);
+            var written = MaterialParams.DisplayGlow(skin, 1.1f, game, hdr);
+            Assert.Equal(Luma(game) * 1.1f, Luma(written), 4);
+            Assert.Equal(ForgeVisual.ColourSpace.ToLinear(0.2f) / ForgeVisual.ColourSpace.ToLinear(1f), Shader(written[0]) / Shader(written[2]), 3);
+            var (hue, again) = MaterialParams.DisplayFromGame(written, game, hdr);
+            Assert.Equal(1.1f, again, 4);
+            for (int i = 0; i < 3; i++) Assert.Equal(skin[i], hue[i], 3);
+        }
     }
 }

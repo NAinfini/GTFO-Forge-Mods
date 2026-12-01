@@ -159,14 +159,18 @@ public static class Images
         return swizzled;
     }
 
-    static unsafe Texture2D? Upload(ImageJob job, out string failure)
+    static Texture2D? Upload(ImageJob job, out string failure) =>
+        UploadRaw(job.Image, job.Offset, job.Width, job.Height, job.Format, job.MipChain, job.Linear, out failure);
+
+    /// <summary><see cref="QueueRaw"/>'s upload at once, on the main thread.</summary>
+    internal static unsafe Texture2D? UploadRaw(byte[] data, int offset, int width, int height, TextureFormat format, bool mipChain, bool linear, out string failure)
     {
         failure = "";
-        if ((uint)job.Offset > (uint)job.Image.Length) { failure = "the offset " + job.Offset + " is outside the " + job.Image.Length + " bytes of data"; return null; }
-        var texture = new Texture2D(job.Width, job.Height, job.Format, job.MipChain, job.Linear);
+        if ((uint)offset > (uint)data.Length) { failure = "the offset " + offset + " is outside the " + data.Length + " bytes of data"; return null; }
+        var texture = new Texture2D(width, height, format, mipChain, linear);
         try
         {
-            fixed (byte* p = job.Image) texture.LoadRawTextureData((IntPtr)(p + job.Offset), job.Image.Length - job.Offset);
+            fixed (byte* p = data) texture.LoadRawTextureData((IntPtr)(p + offset), data.Length - offset);
             texture.Apply(false, true);
             return texture;
         }

@@ -21,15 +21,17 @@ public enum ToonLighting
 /// ForgeVisual's one toon shader, for any model with normals and UVs: an author gives textures and parameters, never a shader of their own.
 /// The material properties are the shader's parameter list: <c>_MainTex</c> (base colour, sRGB) and <c>_Color</c>, <c>_BumpMap</c> with
 /// <c>_UseNormalMap</c> 1, <c>_ShadeColor</c>, <c>_ShadeThreshold</c> and <c>_ShadeSoftness</c> or a ramp <c>_ShadeRamp</c> with
-/// <c>_UseShadeRamp</c> 1, <c>_OutlineWidth</c> (pixels at 1080 lines) and <c>_OutlineColor</c>, <c>_RimColor</c>, <c>_RimPower</c>,
-/// <c>_RimStrength</c>, <c>_HighlightColor</c>, <c>_HighlightSize</c>, <c>_HighlightSoftness</c> (forward only); glow through <c>Glow.Write</c>
+/// <c>_UseShadeRamp</c> 1 (its colour per channel), <c>_MidTone</c> (the terminator's warm band, 0 to 1), <c>_OutlineWidth</c> (pixels at
+/// 1080 lines) and <c>_OutlineColor</c>, <c>_RimColor</c>, <c>_RimPower</c>, <c>_RimStrength</c>, the surface map <c>_MetallicGlossMap</c>
+/// (metal parts reflect a matcap and the highlight <c>_HighlightColor</c>, <c>_HighlightSize</c>, <c>_HighlightSoftness</c>; dielectrics
+/// nothing); glow through <c>Glow.Write</c>
 /// (the gear shader's <c>_EmissiveColor</c>, <c>_EmissiveMap</c>, <c>_EnableEmissive</c>, so <c>ColourSpace.EmissionPerUnit</c> holds). A
 /// first-person copy is made with <c>LitMaterial.FirstPersonCopy</c> as for the gear shader. The caller owns what it gets.
 /// </summary>
 public static class Toon
 {
     private static readonly int MainTex = Shader.PropertyToID("_MainTex"), BumpMap = Shader.PropertyToID("_BumpMap"), UseNormalMap = Shader.PropertyToID("_UseNormalMap"),
-        Cutoff = Shader.PropertyToID("_Cutoff");
+        Cutoff = Shader.PropertyToID("_Cutoff"), MetallicGlossMap = Shader.PropertyToID("_MetallicGlossMap"), OutlineNormals = Shader.PropertyToID("_OutlineNormals");
     private const string AlphaTest = "_ALPHATEST_ON";
 
     /// <summary>A toon material with the shader's default parameters, or null when ForgeVisual's shaders could not be loaded (logged once).</summary>
@@ -40,7 +42,8 @@ public static class Toon
     }
 
     /// <summary>A toon material showing what the lit (gear shader) material <paramref name="lit"/> shows: its base colour, its normal map, its
-    /// glow (<c>Glow.Preserve</c>) and its first-person drawing; null when the shaders are not loaded.</summary>
+    /// surface map (metal parts reflect), its glow (<c>Glow.Preserve</c>), its first-person drawing and its mesh's welded outline normals
+    /// (<c>_OutlineNormals</c>); null when the shaders are not loaded.</summary>
     public static Material? From(Material lit, ToonLighting lighting)
     {
         var toon = Create(lighting, lit.name + " (toon)");
@@ -48,6 +51,11 @@ public static class Toon
         if (lit.HasProperty(MainTex)) toon.SetTexture(MainTex, lit.GetTexture(MainTex));
         var normal = lit.HasProperty(BumpMap) ? lit.GetTexture(BumpMap) : null;
         if (normal != null) { toon.SetTexture(BumpMap, normal); toon.SetFloat(UseNormalMap, 1f); }
+        // The surface map (metal in red, smoothness in green): only metal parts reflect in the toon look.
+        var surface = lit.HasProperty(MetallicGlossMap) ? lit.GetTexture(MetallicGlossMap) : null;
+        if (surface != null) toon.SetTexture(MetallicGlossMap, surface);
+        // The mesh's welded outline normals (ImportedModels marks a skinned model's materials).
+        if (lit.HasProperty(OutlineNormals)) toon.SetFloat(OutlineNormals, lit.GetFloat(OutlineNormals));
         Glow.Preserve(lit, toon);
         if (LitMaterial.IsFirstPerson(lit)) LitMaterial.SetFirstPerson(toon, true);
         // A cut-out (LitMaterial's cut-out shader) stays cut out at the same threshold.
@@ -215,6 +223,8 @@ public sealed class ToonDress : IDisposable
         copy.shadowCastingMode = _renderer.shadowCastingMode == ShadowCastingMode.ShadowsOnly ? ShadowCastingMode.ShadowsOnly : ShadowCastingMode.Off;
         copy.receiveShadows = false;
         copy.sharedMaterials = materials;
+        // A first-person body's cut draws no outline (OwnBodyCut), on the overlay too.
+        OwnBodyCut.Made(_renderer, copy);
     }
 
     private void Clear()

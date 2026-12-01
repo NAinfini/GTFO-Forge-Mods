@@ -1,6 +1,6 @@
 // Texture loading for the preview: downscaled for display, MetallicSmoothness repacked for three.js, and freed when no
 // material uses them any more (replacing large textures over and over otherwise fills GPU memory until the page dies).
-import { CanvasTexture, LinearSRGBColorSpace, NoColorSpace, ShaderChunk, SRGBColorSpace, Texture } from 'three';
+import { CanvasTexture, ClampToEdgeWrapping, LinearSRGBColorSpace, MirroredRepeatWrapping, NoColorSpace, RepeatWrapping, ShaderChunk, SRGBColorSpace, Texture } from 'three';
 import { fileUrl, type TextureChannel } from '../protocol';
 
 /**
@@ -66,7 +66,20 @@ async function decode(path: string, premultiply = false, max = MAX): Promise<Ima
   return small;
 }
 
-function finish(t: Texture, channel: TextureChannel): Texture {
+/** Unity's TextureWrapMode (0 repeat, 1 clamp, 2 mirror, 3 mirror once, shown as mirror) as three.js has it. */
+const WRAP = [RepeatWrapping, ClampToEdgeWrapping, MirroredRepeatWrapping, MirroredRepeatWrapping];
+/** What a sight reticle picture is given: the plugin sets Clamp on it (SkinnedGear), so a layer scaled below 1 shows once. */
+const RETICLE_WRAP = [1, 1] as const;
+
+/**
+ * The one wrap rule for every preview texture, as the game has it. `wrap` is the game's own [WrapU, WrapV] of a game texture
+ * (WeaponPreview.wraps; most are Repeat, some Clamp, which it keeps). A skin's picture is a new Texture2D the plugin never gives a
+ * wrap mode, so it is Repeat: UVs past 0-1 (a mirrored half) show the picture again. The game's layer textures are
+ * RenderTextures, Clamp by Unity's default (Unity 2019.4.21f1: Texture2D Repeat, RenderTexture Clamp), as the preview's canvases are.
+ */
+function finish(t: Texture, channel: TextureChannel, wrap: readonly number[] = [0, 0]): Texture {
+  t.wrapS = WRAP[wrap[0]] ?? RepeatWrapping;
+  t.wrapT = WRAP[wrap[1]] ?? RepeatWrapping;
   t.flipY = false; // glTF UV convention
   t.colorSpace = channel === 'albedo' || channel === 'emissive' ? SRGBColorSpace : channel === 'normal' ? NoColorSpace : LinearSRGBColorSpace;
   t.anisotropy = 8;
@@ -112,7 +125,7 @@ export function textureKey(path: string, channel: TextureChannel | 'reticle', si
  * colour multiplied by alpha (`reticle` key in the same cache). `size`: the longest side the texture has in game (its
  * material's textureSize), shown no larger than that.
  */
-export function loadTexture(path: string, channel: TextureChannel | 'reticle', size?: number | null): Promise<Texture> {
+export function loadTexture(path: string, channel: TextureChannel | 'reticle', size?: number | null, wrap?: readonly number[]): Promise<Texture> {
   const key = textureKey(path, channel, size);
   let p = cache.get(key);
   if (!p) {
@@ -120,12 +133,12 @@ export function loadTexture(path: string, channel: TextureChannel | 'reticle', s
       if (channel === 'reticle') {
         const t = new Texture(img);
         t.addEventListener('dispose', () => img.close());
-        return finish(t, 'emissive');
+        return finish(t, 'emissive', RETICLE_WRAP);
       }
-      if (channel === 'metallicSmoothness') return finish(metallicSmoothness(img), channel);
+      if (channel === 'metallicSmoothness') return finish(metallicSmoothness(img), channel, wrap);
       const t = new Texture(img);
       t.addEventListener('dispose', () => img.close());
-      return finish(t, channel);
+      return finish(t, channel, wrap);
     });
     p.catch(() => cache.delete(key));
     cache.set(key, p);

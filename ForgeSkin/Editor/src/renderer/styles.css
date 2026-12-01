@@ -4,20 +4,21 @@
 
 /* Layout and the few bespoke surfaces; every control comes from Mantine (theme.ts). */
 :root {
-  --ground: #141619;
-  --panel: #1a1d21;
-  --raised: #23272c;
-  --line: #2d3238;
-  --line-soft: #24282d;
-  --bone: #e9e4d8;
-  --dust: #9a958b;
-  --ash: #6c6963;
+  --ground: #161616;
+  --panel: #1c1c1c;
+  --raised: #262626;
+  --line: #313131;
+  --line-soft: #262626;
+  --bone: #e6e6e6;
+  --dust: #9c9c9c;
+  --ash: #6e6e6e;
   --flare: #ff7a2f;
   --flare-soft: rgba(255, 122, 47, 0.14);
-  --scan: #63d2e4;
-  --violet: #b48cf2;
-  --paint: #f08bb4;
-  --holo: #6ff3d6;
+  /* Feature hues: one neutral grey, so the accent (--flare) is the only colour that is not a state. */
+  --scan: var(--dust);
+  --violet: var(--dust);
+  --paint: var(--dust);
+  --holo: var(--dust);
   --warn: #f2c14e;
   --warn-soft: rgba(242, 193, 78, 0.12);
   --bad: #ec5b52;
@@ -56,12 +57,184 @@ body {
 
 /* ---------- shell ---------- */
 .shell {
-  display: grid;
-  grid-template-rows: 1fr 28px;
+  display: flex;
+  flex-direction: column;
   height: 100%;
 }
-.panes {
+/* The two icon bars with the panels and the 3D view between them. */
+.workspace {
+  display: flex;
+  flex: 1;
   min-height: 0;
+}
+.panes {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+/* The icon bar at the window's left edge (ui/Sidebars.tsx): each icon opens its panel; the open one is bright with an accent on the
+   outer edge. A corner mark carries a step's number or tick or a count, a red dot what needs fixing. */
+.abar {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  width: 40px;
+  padding: var(--sp-1) 0;
+  background: var(--ground);
+  border-right: 1px solid var(--line-soft);
+}
+.abar-group + .abar-group {
+  margin-top: var(--sp-1);
+  padding-top: var(--sp-1);
+  border-top: 1px solid var(--line-soft);
+}
+.abar-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 40px;
+  color: var(--ash);
+}
+.abar-icon:hover,
+.abar-icon[aria-pressed='true'] {
+  color: var(--bone);
+}
+.abar-icon[aria-pressed='true']::before {
+  content: '';
+  position: absolute;
+  top: var(--sp-2);
+  bottom: var(--sp-2);
+  width: 2px;
+  background: var(--flare);
+}
+.abar-icon::before {
+  left: 0;
+}
+.abar-badge {
+  position: absolute;
+  right: 4px;
+  bottom: 5px;
+  display: grid;
+  place-items: center;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--line);
+  color: var(--dust);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.abar-badge[data-tone='done'] {
+  background: var(--ok);
+  color: var(--ground);
+}
+.abar-badge[data-tone='current'] {
+  background: var(--flare);
+  color: var(--ground);
+}
+.abar-badge[data-tone='warn'] {
+  background: var(--warn);
+  color: var(--ground);
+}
+.abar-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--bad);
+  box-shadow: 0 0 0 2px var(--ground);
+}
+.abar-note {
+  font-size: 11px;
+  color: var(--dust);
+}
+/* A side panel's title row. */
+.side-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-2);
+  height: 28px;
+  padding: 0 var(--sp-1) 0 var(--inset);
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--panel);
+}
+.side-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--bone);
+  white-space: nowrap;
+}
+.side-meta {
+  overflow: hidden;
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ash);
+}
+.side-head .grow {
+  flex: 1;
+}
+.right-body {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--panel);
+}
+.right-body > .inspector {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+/* The log under the 3D view and the side panels, above the status bar. */
+.log-dock {
+  flex: none;
+  height: 240px;
+  border-top: 1px solid var(--line-soft);
+  background: var(--panel);
+}
+.log-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.log-scroll {
+  flex: 1;
+  min-height: 0;
+}
+/* A step's facts (the model) or its checks, under the step's note. */
+.side-facts dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--sp-1) var(--sp-3);
+  margin: 0;
+  padding: var(--sp-2) var(--inset);
+  font-size: 13px;
+}
+.side-facts dt {
+  color: var(--dust);
+}
+.side-facts dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.side-ok {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: var(--sp-2) var(--inset);
+  font-size: 13px;
+  color: var(--ok);
 }
 .sep-v {
   width: 1px;
@@ -134,11 +307,14 @@ body {
 
 /* ---------- left rail ---------- */
 .rail {
-  display: grid;
-  grid-template-rows: auto auto auto 1fr;
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   height: 100%;
   background: var(--panel);
+}
+.rail > :last-child {
+  flex: 1;
+  min-height: 0;
 }
 .picker {
   display: grid;
@@ -213,7 +389,7 @@ body {
 }
 .weapon .t2 {
   overflow: hidden;
-  font-size: 11.5px;
+  font-size: 11px;
   white-space: nowrap;
   text-overflow: ellipsis;
   color: var(--dust);
@@ -226,45 +402,51 @@ body {
   font: 10px var(--mantine-font-family-monospace);
   color: var(--scan);
 }
-/* Left panel heading: icon, title, count, info and what needs attention. */
-.parts-head {
+/* Over the tree: its search and what waits for a check. */
+.tree-top {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  min-height: 44px;
-  padding: var(--sp-3) var(--inset) var(--sp-2);
-  font-size: 13px;
-  font-weight: 650;
-  color: var(--bone);
-}
-.parts-head .ico {
-  flex: none;
-  color: var(--flare);
-}
-.parts-head .title {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.parts-head .count {
-  flex: none;
-  min-width: 20px;
-  padding: 0 6px;
-  border-radius: 9px;
-  background: var(--raised);
-  color: var(--dust);
-  font-size: 11px;
-  line-height: 18px;
-  text-align: center;
-  letter-spacing: 0;
+  padding: var(--sp-2) var(--inset);
+  border-bottom: 1px solid var(--line-soft);
 }
 .tree-search {
-  padding: 0 var(--inset) var(--sp-2);
-  border-bottom: 1px solid var(--line-soft);
+  flex: 1;
+}
+/* A plain heading between the whole gun and the parts. */
+.tree-head {
+  display: flex;
+  align-items: center;
+  min-height: 26px;
+  margin-top: var(--sp-2);
+  padding: 0 var(--sp-2);
+  font-size: 11px;
+  color: var(--ash);
+}
+.tree-head .meta,
+.part .meta {
+  margin-left: auto;
+  overflow: hidden;
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ash);
+}
+.part .label .raw {
+  margin-left: 6px;
+  font: 11px var(--mantine-font-family-monospace);
+  color: var(--ash);
+}
+.part.group-row,
+.part.material-row {
+  grid-template-columns: 16px minmax(0, 1fr) auto auto;
+}
+.part.group-row .label {
+  color: var(--dust);
 }
 /* The whole gun: selects nothing in particular, so the right panel shows the gear itself. */
 .part.whole {
-  grid-template-columns: 22px minmax(0, 1fr);
+  grid-template-columns: 22px auto minmax(0, 1fr);
   margin: var(--sp-1) 6px 0;
 }
 .part.whole .ico {
@@ -287,7 +469,7 @@ body {
   grid-template-columns: 22px 20px minmax(0, 1fr) auto auto auto;
   align-items: center;
   gap: 4px;
-  min-height: 30px;
+  min-height: 26px;
   padding: 0 4px 0 2px;
   border-radius: var(--mantine-radius-sm);
   font-size: 13px;
@@ -303,11 +485,11 @@ body {
 .part.child {
   --depth: 0;
   grid-template-columns: 16px minmax(0, 1fr) auto;
-  gap: 7px;
-  min-height: 27px;
+  gap: 8px;
+  min-height: 26px;
   padding-left: calc(32px + var(--depth) * 14px);
-  font-size: 12.5px;
-  color: #c9c4b8;
+  font-size: 12px;
+  color: #c8c8c8;
 }
 .part.child::before {
   content: '';
@@ -374,7 +556,7 @@ body {
 .hand-pick .dim {
   flex: none;
   color: var(--ash);
-  font-size: 11.5px;
+  font-size: 11px;
   white-space: nowrap;
 }
 .hand-pick .mantine-Select-root {
@@ -473,39 +655,40 @@ body {
 .stage {
   container-type: inline-size;
 }
-/* Top left of the 3D view: the item (opens the gallery) and its skins. */
-.stage-head {
+/* The picture fills the view; the controls float over it (.vdock, .pill) and the camera frames the model clear of them. */
+.stage-canvas {
   position: absolute;
-  left: 18px;
-  top: 12px;
-  right: 140px;
+  inset: 0;
+}
+/* The item's name top left of the view, its type, model and calibre under it. */
+.stage-title {
   display: grid;
-  justify-items: start;
-  gap: 10px;
+  align-content: start;
+  min-width: 0;
+  padding: 2px 4px;
+  white-space: nowrap;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7);
   pointer-events: none;
 }
-.stage-head > * {
-  pointer-events: auto;
-}
-.stage-title {
-  padding: 4px 8px;
-  border-radius: 8px;
+.stage-title > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .stage-title .name {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font: 30px/1 var(--stencil);
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-  color: rgba(233, 228, 216, 0.95);
-  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--bone);
 }
 .stage-title .sub {
-  margin-top: 4px;
-  font-size: 12.5px;
-  color: #c9c4b8;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dust);
+}
+/* A view too narrow for the gizmo's words keeps their icons and keys. */
+@container (max-width: 760px) {
+  .pill .gz-text {
+    display: none;
+  }
 }
 .gallery {
   display: grid;
@@ -543,74 +726,17 @@ body {
   background: rgba(20, 22, 25, 0.78);
   backdrop-filter: blur(8px);
 }
-.overlay.views {
-  right: 14px;
-  bottom: 14px;
-}
 /* Toasts stand above the view's bottom controls (camera switch, events) and the status bar instead of covering them. Only the
    bottom containers: a top one given a bottom too would stretch down the window and take every click under it. */
 .toasts[data-position^='bottom'] {
   bottom: 88px;
 }
-.overlay.tools {
-  right: 14px;
-  top: 130px;
-}
-.overlay.events {
-  left: 150px;
-  right: 150px;
-  bottom: 14px;
-  width: fit-content;
-  margin-inline: auto;
-  justify-content: center;
-}
-/* Narrow 3D view: the event buttons get their own row above the light and view controls. */
-@container (max-width: 900px) {
-  .overlay.events {
-    bottom: 58px;
-    left: 14px;
-    right: 14px;
-  }
-  .modal-hint {
-    bottom: 120px;
-  }
-}
-.overlay.light {
-  left: 14px;
-  bottom: 14px;
-}
-/* The character tab's moves (two labelled rows and the play controls) with the spring swings under them, one column centred on the
-   bottom row where the weapon view has its event buttons; a narrow view lifts it above the view controls, as it lifts those. */
-.stage-moves {
-  position: absolute;
-  left: 14px;
-  right: 14px;
-  bottom: 14px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  pointer-events: none;
-}
-@container (max-width: 900px) {
-  .stage-moves {
-    bottom: 58px;
-  }
-}
-.stage-moves > * {
-  position: static;
-  max-width: 100%;
-  pointer-events: auto;
-}
-.overlay.motions {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
+/* Over the events pill along the bottom of the view. */
 .modal-hint {
   position: absolute;
+  z-index: 3;
   left: 50%;
-  bottom: 64px;
+  bottom: 56px;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -619,7 +745,7 @@ body {
   border: 1px solid var(--flare);
   border-radius: 8px;
   background: rgba(20, 22, 25, 0.9);
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--bone);
 }
 .axis-x {
@@ -671,35 +797,6 @@ body {
 }
 
 /* ---------- inspector ---------- */
-.inspector-pane {
-  display: flex;
-  height: 100%;
-}
-.inspector-pane .inspector {
-  flex: 1;
-  min-width: 0;
-}
-/* The right side panel: one icon per category of the selected thing; hidden when it has none. */
-.insp-rail {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 58px;
-  padding: 10px 5px;
-  border-left: 1px solid var(--line-soft);
-  background: var(--ground);
-}
-.insp-rail:empty {
-  display: none;
-}
-/* The left panel's bar sits on the window's left edge. */
-.insp-rail.left {
-  border-left: 0;
-  border-right: 1px solid var(--line-soft);
-}
-.insp-rail.left .rail-tab[aria-selected='true'] {
-  box-shadow: inset -2px 0 0 var(--accent);
-}
 .left-body {
   display: flex;
   flex-direction: column;
@@ -712,19 +809,22 @@ body {
   flex: 1;
   min-height: 0;
 }
-/* The work being edited, on top of both left pages. */
-.current-work {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: var(--sp-2);
-  align-items: center;
-  flex: none;
-  min-height: 48px;
-  padding: var(--sp-2) var(--inset);
-  border-bottom: 1px solid var(--line);
+/* Undo and redo on the title bar right after the editor's name, apart from it by a line. */
+.undo-redo {
+  -webkit-app-region: no-drag;
+  gap: 2px;
+  margin-left: var(--sp-3);
+  padding-left: var(--sp-2);
+  border-left: 1px solid var(--line);
 }
-.current-work:hover {
-  background: var(--raised);
+/* The open work at the top of the work library (not a button). */
+.current-work {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  height: 28px;
+  padding: 0 var(--sp-3);
 }
 .current-work .name {
   overflow: hidden;
@@ -735,54 +835,42 @@ body {
   color: var(--bone);
 }
 .current-work .sub {
-  grid-row: 2;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--dust);
 }
-.current-work .tags {
-  grid-row: 1 / span 2;
-  grid-column: 2;
+/* A part's materials, listed on its page: the name, then the game's name for it. */
+.item.mat-item {
+  grid-template-columns: auto minmax(0, 1fr) 14px;
 }
-.rail-tab {
-  position: relative;
+/* A material's pages (贴图 / 涂装 / 动态), a row of tabs under its header. */
+.insp-tabs {
   display: flex;
-  flex-direction: column;
+  gap: var(--sp-4);
+  padding: 0 var(--sp-4);
+  border-bottom: 1px solid var(--line-soft);
+}
+.insp-tab {
+  display: flex;
   align-items: center;
-  gap: 3px;
-  padding: 8px 2px 6px;
-  border-radius: var(--mantine-radius-sm);
+  gap: var(--sp-1);
+  height: 32px;
+  font-size: 12px;
   color: var(--dust);
+  box-shadow: inset 0 -2px 0 transparent;
 }
-.rail-tab:hover {
+.insp-tab:hover {
   color: var(--bone);
-  background: var(--line-soft);
 }
-.rail-tab[aria-selected='true'] {
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  box-shadow: inset 2px 0 0 var(--accent);
+.insp-tab[aria-selected='true'] {
+  color: var(--bone);
+  box-shadow: inset 0 -2px 0 var(--flare);
 }
-.rail-label {
-  font-size: 10.5px;
-  line-height: 1.15;
-  text-align: center;
-}
-.rail-count {
-  position: absolute;
-  top: 3px;
-  right: 5px;
-  min-width: 15px;
-  padding: 0 4px;
-  border-radius: 8px;
-  background: var(--accent);
-  color: #111;
-  font-size: 9.5px;
-  font-weight: 700;
-  line-height: 15px;
-  text-align: center;
+.insp-tab .cnt {
+  font-size: 11px;
+  color: var(--ash);
 }
 .inspector {
   height: 100%;
@@ -831,7 +919,7 @@ body {
   gap: 2px;
   max-width: 100%;
   overflow: hidden;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
   white-space: nowrap;
@@ -843,7 +931,7 @@ body {
 }
 .insp-head .title {
   overflow: hidden;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 650;
   line-height: 1.35;
   white-space: nowrap;
@@ -856,7 +944,7 @@ body {
   padding: 0 6px;
   border-color: transparent;
   background: transparent;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 650;
 }
 .insp-name .mantine-Input-input:hover {
@@ -891,7 +979,7 @@ body {
 
 /* A section: a heading (fold chevron, icon in the feature colour, title, info, actions) over its controls. */
 .section {
-  padding: 12px 16px 14px;
+  padding: 12px 16px;
   border-bottom: 1px solid var(--line-soft);
 }
 .section-head {
@@ -946,7 +1034,7 @@ button.section-toggle:hover .chev {
 /* A label above a group of rows inside a section. */
 .sub-head {
   margin: 12px 0 6px;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--dust);
 }
@@ -954,8 +1042,8 @@ button.section-toggle:hover .chev {
   display: grid;
   grid-template-columns: var(--label-w, 80px) minmax(0, 1fr);
   align-items: center;
-  gap: 4px 10px;
-  min-height: 30px;
+  gap: 4px 12px;
+  min-height: 26px;
 }
 .field + .field,
 .field + .switch-row,
@@ -964,7 +1052,7 @@ button.section-toggle:hover .chev {
   margin-top: 8px;
 }
 .field-label {
-  font-size: 12.5px;
+  font-size: 12px;
   line-height: 1.25;
   color: var(--dust);
   overflow-wrap: anywhere;
@@ -991,11 +1079,102 @@ button.section-toggle:hover .chev {
   gap: 8px 16px;
   min-height: 28px;
 }
-.slider-row {
-  display: grid;
-  grid-template-columns: minmax(40px, 1fr) 64px;
+/* A number and its slider in one bar (fields.tsx Slider): the input's background fills to the value. */
+.numbar {
+  cursor: ew-resize;
+  touch-action: none;
+}
+.numbar .mantine-NumberInput-input {
+  height: 26px;
+  min-height: 26px;
+  text-align: right;
+  cursor: inherit;
+  background: linear-gradient(to right, color-mix(in srgb, var(--bone) 14%, var(--mantine-color-dark-6)) calc(var(--fill) * 100%), var(--mantine-color-dark-6) 0);
+}
+.numbar .mantine-NumberInput-input:focus {
+  cursor: text;
+}
+/* A changed value: the dot before its label and the reset after it. */
+.field-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.field-reset {
+  display: inline-flex;
+  flex: none;
+  color: var(--ash);
+}
+.field-reset:hover {
+  color: var(--bone);
+}
+/* The right panel's property search and 只看已改, under the selected thing's header. */
+.prop-filter {
+  display: flex;
   align-items: center;
   gap: 10px;
+  margin-top: 8px;
+}
+.prop-filter .mantine-TextInput-root {
+  flex: 1;
+}
+.prop-filter .mantine-Checkbox-label {
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--dust);
+}
+/* What the search and 只看已改 leave out (InspectorPanel); folded sections open while they filter. */
+.inspector[data-only] .field:not([data-changed]),
+.inspector[data-only] .switch-row,
+.inspector[data-only] .section:not(:has(.field[data-changed])) {
+  display: none;
+}
+.inspector[data-filter] .section-fold {
+  display: block !important;
+  height: auto !important;
+  opacity: 1 !important;
+}
+/* A section with nothing in it yet: one line with its 「+」; and the folded 高级 that names what it holds. */
+.empty-section {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.empty-section .section-head {
+  display: flex;
+  width: 100%;
+  margin: 0;
+  color: var(--dust);
+}
+.empty-section .section-head:hover {
+  color: var(--bone);
+}
+.empty-section h3 {
+  flex: none;
+  color: inherit;
+  font-weight: 500;
+}
+.section-hint,
+.adv-names {
+  overflow: hidden;
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ash);
+}
+.adv-names {
+  min-width: 0;
+  max-width: 60%;
+}
+.section .section {
+  padding: 6px 0 0;
+  border-bottom: 0;
+}
+.section[data-section^='adv-'] .section-head {
+  min-width: 0;
+}
+.section[data-section^='adv-'] h3 {
+  font-weight: 500;
+  color: var(--dust);
 }
 .vec {
   display: grid;
@@ -1032,7 +1211,7 @@ button.section-toggle:hover .chev {
   border-radius: var(--mantine-radius-sm);
   background: color-mix(in srgb, var(--accent) 7%, var(--ground));
   color: var(--accent);
-  font-size: 11.5px;
+  font-size: 11px;
   line-height: 1.2;
   text-align: center;
 }
@@ -1148,7 +1327,7 @@ button.section-toggle:hover .chev {
   border: 1.5px dashed color-mix(in srgb, var(--flare) 45%, var(--line));
   border-radius: 10px;
   background: color-mix(in srgb, var(--flare) 5%, transparent);
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--flare);
 }
 /* Overview: one tile per kind of content. */
@@ -1168,7 +1347,7 @@ button.section-toggle:hover .chev {
   color: var(--bone);
 }
 .drop-card b {
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
   line-height: 1.3;
   color: var(--bone);
@@ -1272,7 +1451,7 @@ button.section-toggle:hover .chev {
   gap: 6px;
   padding: 6px 8px;
   background: var(--warn-soft);
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--warn);
 }
 .confirm span {
@@ -1287,11 +1466,29 @@ button.section-toggle:hover .chev {
   line-height: 0;
 }
 
+/* A closed right side leaves this narrow strip at the window's edge to open it again. */
+.edge-open {
+  flex: none;
+  display: grid;
+  place-items: start center;
+  width: 24px;
+  padding-top: var(--sp-2);
+  color: var(--ash);
+  background: var(--panel);
+  border-left: 1px solid var(--line-soft);
+}
+.edge-open:hover {
+  color: var(--bone);
+  background: var(--raised);
+}
+
 /* ---------- status ---------- */
 .status {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 14px;
+  height: 26px;
   padding: 0 10px;
   border-top: 1px solid var(--line-soft);
   font-size: 12px;
@@ -1680,11 +1877,7 @@ button.section-toggle:hover .chev {
   color: var(--bone);
 }
 
-/* 人物模型 tab: the step rows, the joint figure, finger squares, problem rows and spring cards. */
-.part.char-step {
-  grid-template-columns: 20px minmax(0, 1fr) auto;
-  padding-left: 8px;
-}
+/* 人物模型 tab: the joint figure, finger squares and problem rows. */
 .char-figure {
   display: block;
   width: 100%;
@@ -1730,12 +1923,6 @@ button.section-toggle:hover .chev {
 .char-problem:hover {
   background: #ff5d5d2e;
 }
-.char-spring {
-  padding: 8px;
-  border-radius: 8px;
-  border: 1px solid color-mix(in srgb, var(--violet) 40%, transparent);
-  background: color-mix(in srgb, var(--violet) 7%, transparent);
-}
 .bone-tip {
   padding: 1px 6px;
   border-radius: 6px;
@@ -1743,13 +1930,6 @@ button.section-toggle:hover .chev {
   white-space: nowrap;
   color: #fff;
   background: rgba(11, 15, 20, 0.85);
-}
-.char-spring[data-hover],
-.char-spring[data-selected] {
-  border-color: #ff9a3c;
-}
-.char-spring[data-selected] {
-  background: color-mix(in srgb, #ff9a3c 12%, transparent);
 }
 
 .topbar .apply-name {
@@ -1777,7 +1957,7 @@ button.section-toggle:hover .chev {
   align-items: center;
   gap: var(--sp-2);
   padding: var(--sp-1) var(--sp-3);
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--dust);
 }
 /* The dot takes the width of an icon, so the two lines start where the menu's item text does. */
@@ -1920,7 +2100,7 @@ button.section-toggle:hover .chev {
   gap: 6px;
   width: 100%;
   padding: 5px 10px;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--bone);
 }
@@ -2071,7 +2251,7 @@ button.section-toggle:hover .chev {
   white-space: nowrap;
   text-overflow: ellipsis;
   line-height: 1.3;
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--bone);
 }
 .work[aria-current='true'] .name {
@@ -2092,7 +2272,7 @@ button.section-toggle:hover .chev {
 .tag {
   padding: 0 6px;
   border-radius: 8px;
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 16px;
   white-space: nowrap;
 }
@@ -2172,4 +2352,230 @@ button.section-toggle:hover .chev {
 .start-choice:hover {
   border-color: var(--flare);
   box-shadow: 0 8px 24px -12px rgba(255, 122, 47, 0.7);
+}
+
+/* ---------- the character tab's left panel and the grouped lists (ui/GroupList.tsx) ---------- */
+.char-left {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.glist {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.glist-head {
+  display: flex;
+  gap: 6px;
+  padding: var(--sp-2) var(--inset);
+  border-bottom: 1px solid var(--line-soft);
+}
+.glist-head .grow {
+  flex: 1;
+  min-width: 0;
+}
+.glist-note {
+  margin: 0;
+  padding: 6px var(--inset);
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 11px;
+  color: var(--dust);
+}
+.glist-note:empty {
+  display: none;
+}
+.glist-rows {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 0 var(--sp-3);
+}
+.glist-group,
+.glist-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 var(--sp-2) 0 var(--sp-2);
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--bone);
+}
+.glist-group .name {
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--bone);
+}
+.glist-group[data-drop] {
+  background: var(--flare-soft);
+  box-shadow: inset 0 0 0 1px var(--flare);
+}
+.glist-group .twist svg {
+  display: block;
+  color: var(--ash);
+  transition: transform 0.12s;
+}
+.glist-group .twist svg[data-open] {
+  transform: rotate(90deg);
+}
+.glist-row {
+  padding-left: 28px;
+  cursor: pointer;
+}
+.glist-row.glist-extra {
+  margin-top: var(--sp-2);
+  padding-left: var(--sp-2);
+  color: var(--dust);
+}
+.glist-row:hover {
+  background: var(--raised);
+}
+.glist-row[aria-selected='true'] {
+  background: var(--flare-soft);
+}
+.glist-row[aria-selected='true']::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 2px;
+  background: var(--flare);
+}
+.glist-row .swatch {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 3px;
+}
+.glist-row .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.glist-row .sub {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  color: var(--ash);
+}
+.glist-group .meta,
+.glist-row .meta {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--ash);
+  font-variant-numeric: tabular-nums;
+}
+.mod-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--flare);
+}
+
+/* The 3D view's controls float over it 12 px in from its edges, in see-through pills: along the top a row of three (left, middle,
+   right; the view cube is drawn in the canvas's top right corner), along the bottom the pills side by side in the middle. Only the
+   pills take clicks; the space between them belongs to the view. */
+.vdock {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+  gap: var(--sp-2);
+  pointer-events: none;
+}
+.vdock.t {
+  top: 12px;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: start;
+}
+.vdock.b {
+  bottom: 12px;
+}
+.vdock > * {
+  pointer-events: auto;
+}
+.vdock.t > :first-child {
+  justify-self: start;
+}
+.vdock > .stage-title {
+  pointer-events: none;
+}
+.vdock .mid {
+  grid-column: 2;
+}
+.vdock .end {
+  grid-column: 3;
+  justify-self: end;
+}
+.pill {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 32px;
+  padding: 3px;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 8px;
+  background: rgba(26, 28, 31, 0.74);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  white-space: nowrap;
+}
+/* The light and camera buttons, a column under the view cube. */
+.pill.vside {
+  position: absolute;
+  z-index: 2;
+  top: 92px;
+  right: 31px;
+  flex-direction: column;
+  width: 34px;
+  height: auto;
+}
+.pill .mantine-Button-root,
+.pill .mantine-ActionIcon-root {
+  flex: none;
+  height: 26px;
+  min-height: 26px;
+}
+.pill .mantine-ActionIcon-root {
+  width: 26px;
+  min-width: 26px;
+}
+.pill .mantine-SegmentedControl-root {
+  padding: 0;
+  background: transparent;
+}
+.pill .mantine-SegmentedControl-indicator {
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: none;
+}
+.vlabel {
+  padding: 0 4px;
+  font-size: 11px;
+  color: var(--ash);
+}
+.vsep {
+  flex: none;
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--line);
+}
+.insp-head .meta {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }

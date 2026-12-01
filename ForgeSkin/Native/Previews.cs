@@ -10,7 +10,8 @@ namespace ForgeSkin.Plugin;
 // character's `character.picture`). Read from the pack and decoded off the main thread (ForgeCore Images), only uploaded here; the
 // skin itself is not loaded for it. The picture is what the author packed: colours the player picks show on the gear and the
 // character in the lobby, not here. A pack without a picture (packed by an older editor) has none; the picker shows a placeholder.
-// Pictures are kept per pack (a rebuilt pack is a new Skin) for as long as it is installed, at most Keep of them.
+// Pictures are kept per pack (a rebuilt pack is a new Skin) for as long as it is installed. While the picker is open every picture it
+// asked for stays (its cards draw them, and a grid shows more cards than Keep); when it closes, the least recently shown go down to Keep.
 static class Previews
 {
     const int Keep = 24;
@@ -66,11 +67,18 @@ static class Previews
         }
     }
 
-    // The picker closed: the pictures of packs no longer installed go.
+    // The picker closed: the pictures of packs no longer installed go, then the least recently shown down to Keep. Never while it is
+    // open: its cards draw these textures, and the refresh after each picture would ask again for any dropped one.
     public static void Drop()
     {
         foreach (var (skin, p) in Made.ToList())
             if (skin.Retired) { Made.Remove(skin); Free(p); }
+        while (Made.Count > Keep)
+        {
+            var oldest = Made.MinBy(x => x.Value.Used);
+            Made.Remove(oldest.Key);
+            Free(oldest.Value);
+        }
     }
 
     static void Decoded(Skin skin, Picture p, Texture2D? texture, string failure)
@@ -79,12 +87,6 @@ static class Previews
         if (!Made.TryGetValue(skin, out var current) || current != p) { if (texture != null) Object.Destroy(texture); return; }
         if (texture == null) ForgeSkinPlugin.Warn($"picture of {skin.Doc.Id}: not decoded ({failure})");
         else p.Sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), new Vector2(0.5f, 0.5f));
-        while (Made.Count > Keep)
-        {
-            var oldest = Made.MinBy(x => x.Value.Used);
-            Made.Remove(oldest.Key);
-            Free(oldest.Value);
-        }
         Picker.Changed();
     }
 
@@ -97,9 +99,9 @@ static class Previews
     }
 
     // The game's own loadout icon of the gear behind `key` (it wears what the gear wears now: Icons draws it again when that changes),
-    // or null when the game has not drawn it yet.
+    // or null when the game has not drawn it yet (asked again at the picker's next refresh).
     public static Sprite? GameIcon(string key) =>
-        SkinnedGear.RangeOf(key) is { } range && GearIconRendering.TryGetGearIconSprite(range.GetChecksum(), out var icon) ? icon : null;
+        SkinnedGear.RangeOf(key) is { } range && ForgeUI.GearIcons.TryGetDrawn(range.GetChecksum(), out var icon) ? icon : null;
 }
 
 sealed partial class SkinnedGear

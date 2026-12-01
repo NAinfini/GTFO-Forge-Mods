@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using SkiaSharp;
 using ForgeSkin.Format;
@@ -48,7 +49,7 @@ public static class PackBuilder
         IReadOnlyDictionary<string, string>? kinds = null)
     {
         kinds ??= new Dictionary<string, string>();
-        if (maxSide is < 4 or > Dds.MaxSide) throw new BackendException("bad-request", $"maxSide {maxSide} is outside 4–{Dds.MaxSide}");
+        if (maxSide is < 4 or > ForgeVisual.Dds.MaxSide) throw new BackendException("bad-request", $"maxSide {maxSide} is outside 4–{ForgeVisual.Dds.MaxSide}");
         using var cacheUse = new CacheUse();
         var laps = new Laps();
         var doc = SkinJson.Read(SkinJson.Write(project));
@@ -91,18 +92,32 @@ public static class PackBuilder
         static long Rgba(int w, int h) => (long)w * h * 4;
 
         foreach (var m in doc.Materials)
-            if (m.TextureSize is < 4 or > Dds.MaxSide)
-                throw new BackendException("bad-request", $"{m.Material}: textureSize {m.TextureSize} is outside 4–{Dds.MaxSide}");
+            if (m.TextureSize is < 4 or > ForgeVisual.Dds.MaxSide)
+                throw new BackendException("bad-request", $"{m.Material}: textureSize {m.TextureSize} is outside 4–{ForgeVisual.Dds.MaxSide}");
         // Every texture is resized and compressed on several threads first (that is most of a first build's time); the zip
         // below then takes them from the cache in its own order.
         // A texture of one colour goes in at 4 x 4: it looks the same at any size, and a full-size one costs its whole size in the pack, in
         // video memory and in the upload. Not where something draws on it at its size (a layer, a code effect).
         bool MayShrink(MaterialOverride m, TextureChannel c) =>
             !c.IsReticle() && !m.Layers.Any(l => l.Channel == c) && !(doc.CodeEffects ?? []).Any(e => e.Material == m.Material && e.Channel == c);
+        // Whether a texture's alpha is coverage, so it is resized weighted by alpha (Images.Resize): a reticle's, and an albedo any cut-out or
+        // see-through game material reads (Kind other than "opaque"; one preview.weapon does not name counts as opaque). Every other
+        // channel's alpha is a mask or a number, filtered apart.
+        var coverageFiles = doc.Materials.Where(m => kinds.GetValueOrDefault(m.Material) is not (null or "opaque"))
+            .SelectMany(m => (m.Wear ?? []).Select(w => w.Textures).Prepend(m.Textures))
+            .Select(t => t.GetValueOrDefault(TextureChannel.Albedo)).OfType<string>().ToHashSet();
+        bool Coverage(string file, TextureChannel c) => c.IsReticle() || c == TextureChannel.Albedo && coverageFiles.Contains(file);
         var jobs = doc.Materials.SelectMany(m => new[] { m.Textures }.Concat((m.Wear ?? []).Select(w => w.Textures))
-                .SelectMany(t => t.Select(c => MaterialTexture(c.Value, m.TextureSize, c.Key, MayShrink(m, c.Key), maxSide, Precompress.CapsAlbedo(doc, m.Material, kinds)))))
+                .SelectMany(t => t.Select(c => MaterialTexture(c.Value, m.TextureSize, c.Key, MayShrink(m, c.Key), maxSide, Precompress.CapsAlbedo(doc, m.Material, kinds), Coverage(c.Value, c.Key)))))
             .Concat(doc.Attachments.Where(a => a.Material != null).SelectMany(a => a.Material!.Textures.Select(c => AttachmentTexture(c.Value, c.Key, maxSide, Precompress.CapsAlbedo(doc, MaterialOverride.ForAttachment(a.Id), kinds)))))
             .DistinctBy(j => (j.Key, j.Channel)).ToList();
+        // A character model's textures (ImportedModels format 2, converted by the editor): each compressed for the way its materials read
+        // it (ImportedModelDescriptor.Reading) and at most maxSide a side; one read two ways stays a PNG. The descriptor is rewritten to name them.
+        var people = new[] { doc.Character?.Model, doc.Character?.Arms?.Model }.OfType<CharacterModelFiles>()
+            .Select(m => (Files: m, Model: Descriptor(m.Descriptor))).ToList();
+        var personJobs = people.Select(p => p.Files.Textures.Select((file, i) => CharacterTexture(file, p.Model.Reading(i), maxSide,
+            p.Model.Materials.Any(m => m.Texture == i && m.Cutout))).ToList()).ToList();
+        jobs.AddRange(personJobs.SelectMany(j => j).Where(j => !jobs.Any(o => (o.Key, o.Channel) == (j.Key, j.Channel))).DistinctBy(j => (j.Key, j.Channel)));
         var unread = doc.Materials.Where(m => m.Attached() == null && !kinds.ContainsKey(m.Material)
             && ((m.Wear ?? []).Select(w => w.Textures).Prepend(m.Textures).Any(t => t.ContainsKey(TextureChannel.Albedo)) || m.Layers.Any(l => l.Channel == TextureChannel.Albedo)))
             .Select(m => m.Material).ToList();
@@ -175,23 +190,34 @@ public static class PackBuilder
                 Copy("picture.png", doc.Picture);
                 doc.Picture = "picture.png";
             }
-            // A character's model (ImportedModels format 2, converted by the editor) goes in as it is: character/model.json, .forgemesh, t<i>.png.
+            // A character's model goes in as character/model.json, .forgemesh and t<i>.dds (t<i>.png where it stays a picture), the
+            // descriptor naming the textures that went in.
             if (doc.Character is { } person)
             {
-                void Model(CharacterModelFiles? m, string stem, string textures)
+                void Model(int which, string stem, string textures)
                 {
-                    if (m == null) return;
-                    Copy($"character/{stem}.json", m.Descriptor);
+                    var (m, _) = people[which];
+                    var descriptor = JsonNode.Parse(File.ReadAllText(m.Descriptor))!.AsObject();
+                    var list = descriptor["textures"]!.AsArray();
                     Copy($"character/{stem}.forgemesh", m.Mesh);
-                    (m.Descriptor, m.Mesh) = ($"character/{stem}.json", $"character/{stem}.forgemesh");
                     m.Textures = m.Textures.Select((file, i) =>
                     {
-                        Copy($"character/{textures}{i}.png", file);
-                        return $"character/{textures}{i}.png";
+                        var job = personJobs[which][i];
+                        var (png, dds) = made[(job.Key, job.Channel)];
+                        bool raw = job.Picture || new FileInfo(dds).Length == 0;
+                        var name = $"character/{textures}{i}{(raw ? ".png" : ".dds")}";
+                        var stored = raw ? png : dds;
+                        laps.Time("zip", () => zip.CreateEntryFromFile(stored, Name(name), raw ? CompressionLevel.NoCompression : CompressionLevel.Optimal));
+                        var (w, h) = Images.Size(png);
+                        list[i] = new JsonObject { ["sha256"] = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(stored))).ToLowerInvariant(), ["width"] = w, ["height"] = h };
+                        return name;
                     }).ToList();
+                    using (var s = zip.CreateEntry(Name($"character/{stem}.json")).Open())
+                        s.Write(Encoding.UTF8.GetBytes(descriptor.ToJsonString()));
+                    (m.Descriptor, m.Mesh) = ($"character/{stem}.json", $"character/{stem}.forgemesh");
                 }
-                Model(person.Model, "model", "t");
-                Model(person.Arms?.Model, "arms", "arms_t");
+                Model(0, "model", "t");
+                if (people.Count > 1) Model(1, "arms", "arms_t");
                 if (person.Picture != null)
                 {
                     Copy("character/picture.png", person.Picture);
@@ -213,7 +239,7 @@ public static class PackBuilder
                     foreach (var channel in textures.Keys.ToList())
                     {
                         Program.Progress(requestId, done++, total, $"{m.Material} {stage}{channel}");
-                        var job = MaterialTexture(textures[channel], longest, channel, MayShrink(m, channel), maxSide, Precompress.CapsAlbedo(doc, m.Material, kinds));
+                        var job = MaterialTexture(textures[channel], longest, channel, MayShrink(m, channel), maxSide, Precompress.CapsAlbedo(doc, m.Material, kinds), Coverage(textures[channel], channel));
                         textures[channel] = Texture($"textures/{Preview.Safe(m.Material)}_{stage}{channel}", job, out var again);
                         var size = Images.Size(made[(job.Key, job.Channel)].Png); // one of a single colour is 4 x 4
                         sizes[channel] = size;
@@ -248,14 +274,14 @@ public static class PackBuilder
                     var name = $"layers/{Preview.Safe(layer.Id)}.png";
                     // An albedo layer's frames are the albedo the plugin plays: under the albedo ceiling as a texture is.
                     bool capped = layer.Channel == TextureChannel.Albedo && Precompress.CapsAlbedo(doc, m.Material, kinds);
-                    CachedPng(name, $"atlas|{fw}x{fh}x{columns}x{rows}|{layer.Channel == TextureChannel.Normal}|{string.Join("|", frames.Select(Stamp))}{(capped ? "|" + Precompress.AlbedoCap : "")}", () =>
+                    CachedPng(name, $"atlas|{fw}x{fh}x{columns}x{rows}|{layer.Channel == TextureChannel.Normal}{Alpha(layer.Channel != TextureChannel.Normal)}|{string.Join("|", frames.Select(Stamp))}{(capped ? "|" + Precompress.AlbedoCap : "")}", () =>
                     {
                         // Frames decode and scale on several threads (nearly all of an atlas's time), then are drawn in order.
                         var scaled = new SKBitmap[frames.Count];
                         Parallel.For(0, frames.Count, Workers, i =>
                         {
                             using var frame = Images.Load(frames[i]);
-                            scaled[i] = Images.Resize(frame, fw, fh);
+                            scaled[i] = Images.Resize(frame, fw, fh, coverage: layer.Channel != TextureChannel.Normal); // a layer's alpha is how much of it is drawn
                         });
                         var atlas = new SKBitmap(new SKImageInfo(columns * fw, rows * fh, SKColorType.Rgba8888, SKAlphaType.Unpremul));
                         using (var canvas = new SKCanvas(atlas))
@@ -446,21 +472,22 @@ public static class PackBuilder
 
     // A texture set straight on a material or an attachment: its cache key (the file and the size it goes in at) and how
     // the image at that size is made.
-    sealed record TextureJob(string Key, Func<SKBitmap> Make, TextureChannel Channel, (int W, int H) Size, string File);
+    // `Picture`: it goes in as the PNG, never compressed (a character texture read two ways).
+    sealed record TextureJob(string Key, Func<SKBitmap> Make, TextureChannel Channel, (int W, int H) Size, string File, bool Picture = false);
 
     // A reticle is added onto the view by colour, so it goes in with its colour multiplied by its alpha: a picture drawn on
     // a transparent background shows only its lines, whether the shader reads the alpha or not (the editor previews it so).
     // `shrink`: one of a single colour comes out 4 x 4. `cap`: the build's longest side (pack.build maxSide); a texture is made
     // no larger, and never larger for it. `lit`: an albedo goes in under the albedo ceiling (AlbedoJob).
-    static TextureJob MaterialTexture(string file, int? longest, TextureChannel channel, bool shrink, int? cap, bool lit)
+    static TextureJob MaterialTexture(string file, int? longest, TextureChannel channel, bool shrink, int? cap, bool lit, bool coverage)
     {
         var (sw, sh) = Images.Size(file);
         var size = Capped(TargetSize(longest, sw, sh), cap);
         bool reticle = channel.IsReticle();
-        return AlbedoJob(lit, new($"texture|{Stamp(file)}|{size}{(reticle ? "|premultiplied" : "")}{(shrink ? "|one-colour-4" : "")}", () =>
+        return AlbedoJob(lit, new($"texture|{Stamp(file)}|{size}{(reticle ? "|premultiplied" : "")}{(shrink ? "|one-colour-4" : "")}{Alpha(coverage)}", () =>
         {
             using var src = Images.Load(file);
-            var bmp = Images.Resize(src, size.W, size.H);
+            var bmp = Images.Resize(src, size.W, size.H, coverage);
             if (shrink && OneColour(bmp) is { } colour)
             {
                 bmp.Dispose();
@@ -497,15 +524,43 @@ public static class PackBuilder
         return px.Length > 0 ? px[0] : null;
     }
 
+    // The channel a character model texture is compressed as, by the way its materials read it (ImportedModelDescriptor.Reading):
+    // colour as an albedo (sRGB), numbers as a metal map (linear), a normal map as one. Read two ways (null) it stays a PNG.
+    public static TextureChannel CharacterChannel((bool Linear, bool Normal)? use) => use switch
+    {
+        { Normal: true } => TextureChannel.Normal,
+        { Linear: true } => TextureChannel.MetallicSmoothness,
+        _ => TextureChannel.Albedo,
+    };
+
+    static ForgeVisual.ImportedModelDescriptor Descriptor(string file) =>
+        ForgeVisual.ImportedModelDescriptor.Parse(File.ReadAllText(file), out var failure)
+            ?? throw new SkinFormatException("bad-character-model", $"{file}: {failure}");
+
+    // A character model texture at most `cap` a side (aspect kept), compressed by `use`; never larger.
+    static TextureJob CharacterTexture(string file, (bool Linear, bool Normal)? use, int? cap, bool coverage)
+    {
+        if (!File.Exists(file)) throw new SkinFormatException("missing-file", $"{file} missing");
+        var own = Images.Size(file);
+        var size = Capped(own, cap);
+        if (use == null) Log.Write($"pack.build: {file} is read both as colour and as numbers by the character's materials; it goes in as a PNG, uncompressed", echo: false);
+        return new($"character|{Stamp(file)}|{size}{Alpha(coverage)}", () =>
+        {
+            var src = Images.Load(file);
+            if (size == own) return src;
+            using (src) return Images.Resize(src, size.W, size.H, coverage);
+        }, CharacterChannel(use), size, file, Picture: use == null);
+    }
+
     static TextureJob AttachmentTexture(string file, TextureChannel channel, int? cap, bool lit)
     {
         var own = Images.Size(file);
         var size = Capped(own, cap);
         if (size == own) return AlbedoJob(lit, new($"attachment|{Stamp(file)}", () => Images.Load(file), channel, size, file));
-        return AlbedoJob(lit, new($"attachment|{Stamp(file)}|{size}", () =>
+        return AlbedoJob(lit, new($"attachment|{Stamp(file)}|{size}{Alpha(false)}", () =>
         {
             using var src = Images.Load(file);
-            return Images.Resize(src, size.W, size.H);
+            return Images.Resize(src, size.W, size.H, coverage: false); // an attachment is drawn opaque (on the gear's material or as a flat hologram)
         }, channel, size, file));
     }
 
@@ -518,16 +573,21 @@ public static class PackBuilder
     static (string Png, string Dds) CachedTexture(TextureJob job, Precompress.Rdo? rdo)
     {
         var png = PngCache(job.Key, job.Make);
+        if (job.Picture) return (png, "");
         var bytes = File.ReadAllBytes(png);
-        var kind = job.Channel == TextureChannel.Normal ? "normal" : Dds.Linear(job.Channel) ? "linear" : "srgb";
+        var kind = job.Channel == TextureChannel.Normal ? "normal" : job.Channel.IsLinear() ? "linear" : "srgb";
         var dds = Cache($"{Convert.ToHexString(SHA256.HashData(bytes))}|{kind}|{Precompress.Version}{(rdo == null ? "" : "|" + rdo.Key)}", ".dds",
             file => File.WriteAllBytes(file, Precompress.Encode(bytes, job.Channel, job.File, rdo) ?? []));
         return (png, dds);
     }
 
+    // A resized texture's cache key part for how Images.Resize filtered its colour: weighted by alpha (`coverage`) or apart.
+    static string Alpha(bool coverage) => coverage ? "|alpha-coverage" : "|alpha-apart";
+
     static readonly System.Collections.Concurrent.ConcurrentDictionary<string, object> Making = new();
 
-    static string PngCache(string key, Func<SKBitmap> make) => Cache(key, ".png", path =>
+    // "|straight": the PNG of a straight-alpha decode (Images.Load); a premultiplied one, black under transparent texels, is not reused.
+    static string PngCache(string key, Func<SKBitmap> make) => Cache(key + "|straight", ".png", path =>
     {
         using var bmp = make();
         Images.SavePng(bmp, path);

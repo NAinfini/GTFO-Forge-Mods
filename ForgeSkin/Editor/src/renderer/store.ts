@@ -32,22 +32,24 @@ import {
   type Trigger,
   type WeaponPreview,
 } from './protocol';
+import type { MaterialShader } from './ui/toon';
 import { detail, friendly } from './errors';
 import { itemThumbnail } from './viewport/thumbnails';
 import { CHARM_DEFAULTS } from './viewport/charm';
 import { startPoint } from './viewport/refs';
 import type { ShapeKind } from './shapes';
 import type { HoloSet } from './holoSets';
-import { showTab } from './ui/InspectorTabs';
+import { showPanel } from './ui/Sidebars';
 import { syncPlayerColors } from './playerColors';
 import { syncCodeEffects } from './codeFx';
 import { notify, type NotifyAction, type NotifyKind } from './ui/notify';
-import { localName, setLang, systemLang, t, type Lang } from './i18n';
+import { localName, partLabel, setLang, systemLang, t, type Lang } from './i18n';
 
 enablePatches();
 
 export type Selection =
-  | { kind: 'part'; id: string; sub?: string | null }
+  /** A part, one of its original pieces (`sub`) or one of its materials (`material`, the left tree's material rows). */
+  | { kind: 'part'; id: string; sub?: string | null; material?: string | null }
   | { kind: 'attachment'; id: string }
   | { kind: 'layer'; material: string; id: string }
   | { kind: 'livery'; material: string; id: string }
@@ -57,7 +59,7 @@ export type Selection =
   | { kind: 'lens'; id: 'lens' }
   | null;
 
-const selectionKey = (s: Selection) => JSON.stringify(s?.kind === 'part' ? { ...s, sub: s.sub ?? null } : s);
+const selectionKey = (s: Selection) => JSON.stringify(s?.kind === 'part' ? { ...s, sub: s.sub ?? null, material: s.material ?? null } : s);
 /** Whether two selections name the same thing (a part without a sub-part either way). */
 export const sameSelection = (a: Selection, b: Selection) => selectionKey(a) === selectionKey(b);
 
@@ -85,6 +87,8 @@ export interface Prefs {
 interface EditorState {
   enabled: Record<string, boolean>;
   pending: Record<string, MatchCell>; // `${material}|${channel}` -> low-confidence match awaiting confirmation
+  /** The names the author gave materials (game material name -> name); the editor's own, never packed. */
+  matNames?: Record<string, string>;
 }
 
 /** One undo step: immer patches forward and back. */
@@ -123,6 +127,24 @@ export function editorOf(doc: SkinDocument): EditorState {
   const e = (doc.editor ?? {}) as Partial<EditorState>;
   // The rest of the editor state (model previews, the open variant, ...) stays with it.
   return { ...e, enabled: e.enabled ?? {}, pending: e.pending ?? {} };
+}
+
+/** A material's name in the tree and the panel: the author's, else its part's name (numbered when the part has several). */
+export function materialName(doc: SkinDocument, part: { id: string; label: string; materials: string[] }, material: string): string {
+  const own = editorOf(doc).matNames?.[material]?.trim();
+  if (own) return own;
+  return part.materials.length > 1 ? `${partLabel(part)} ${part.materials.indexOf(material) + 1}` : partLabel(part);
+}
+
+/** Names a material (an empty name gives back the default). */
+export function renameMaterial(material: string, name: string) {
+  useStore.getState().edit((d) => {
+    const ed = editorOf(d);
+    const names = { ...ed.matNames };
+    if (name.trim()) names[material] = name.trim();
+    else delete names[material];
+    d.editor = { ...ed, matNames: names } as unknown as SkinDocument['editor'];
+  }, `mat-name-${material}`);
 }
 
 /** An attachment's name: what the author typed, else its default in the current language (an untouched one stores none). */
@@ -188,7 +210,7 @@ export function partTransformOf(doc: SkinDocument, part: string, path?: string |
 /** What a layer of `material` belongs to, for going back from it: the attachment whose model it paints, else its part. */
 export function ownerOf(doc: SkinDocument, material: string): Selection {
   const attached = attachedOf(material);
-  return attached ? { kind: 'attachment', id: attached } : { kind: 'part', id: materialOf(doc, material)?.part ?? '' };
+  return attached ? { kind: 'attachment', id: attached } : { kind: 'part', id: materialOf(doc, material)?.part ?? '', material };
 }
 
 export function materialOf(doc: SkinDocument, material: string): MaterialOverride | undefined {
@@ -362,6 +384,10 @@ interface State {
   confirmPending(material: string, channel: TextureChannel): void;
   confirmAllPending(): void;
   setParams(material: string, p: Partial<MaterialParams>, coalesceKey?: string): void;
+  /** The shader a material is drawn with (the override's `shader`: lit, or toon with its parameters in `toon`); a toon material keeps the parameters it had. */
+  setShader(material: string, shader: MaterialShader): void;
+  /** Sets one toon parameter of a material by name; null puts the shader's default back. */
+  setToonParam(material: string, name: string, value: number[] | null, coalesceKey?: string): void;
   /** Sets values of one reticle layer of a sight's lens (the rest stay as they are). */
   setReticle(material: string, part: string | undefined, channel: ReticleChannel, r: Partial<Reticle>, coalesceKey?: string): void;
   copyEmissiveToAll(fromMaterial: string): void;
@@ -616,11 +642,13 @@ export const useStore = create<State>((set, get) => ({
 
   async selectWeapon(id) {
     const s = get();
-    if (s.weaponId === id) return;
+    // The same item again loads it again only when its last load failed.
+    if (s.weaponId === id && (s.preview || s.previewLoading)) return;
     const ticket = ++opening;
     if (s.weaponId) await persistAutosave();
     if (ticket !== opening) return;
     localStorage.setItem('sf.weapon', id);
+    const load = ++loadingItem;
     set({ weaponId: id, preview: null, previewLoading: true, selection: null, undo: [], redo: [], unmatched: [] });
     // Each weapon keeps its skins as autosaved projects; open the one edited last, else the newest, else a new one.
     const skins = await get().refreshSkins();
@@ -631,11 +659,13 @@ export const useStore = create<State>((set, get) => ({
         id,
         skins.map((k) => k.name),
       ));
-    if (!openSkin(doc, id, ticket)) return;
-    if (!pick) await persistAutosave();
+    // Another skin of this item asked for meanwhile (a new work) opens instead of this one, but the item still loads here;
+    // another item asked for loads itself.
+    if (openSkin(doc, id, ticket) && !pick) await persistAutosave();
+    if (load !== loadingItem) return;
     try {
       const preview = await call('preview.weapon', { id });
-      if (get().weaponId === id) set({ preview, previewLoading: false, progress: null });
+      if (load === loadingItem) set({ preview, previewLoading: false, progress: null });
       void itemThumbnail(id, preview);
       if (preview.damaged) {
         const item = get().catalog.find((c) => c.id === id);
@@ -643,7 +673,7 @@ export const useStore = create<State>((set, get) => ({
       }
       if (preview.modified) get().toast('error', t('store.modifiedGame'));
     } catch (e) {
-      if (get().weaponId === id) set({ previewLoading: false, progress: null });
+      if (load === loadingItem) set({ previewLoading: false, progress: null });
       get().fail(e, t('store.k7'));
     }
   },
@@ -676,7 +706,7 @@ export const useStore = create<State>((set, get) => ({
     const had = !!get().works[weaponId]?.length;
     await get().selectWeapon(weaponId);
     if (had) await get().newSkin(false);
-    else showTab('left', 'parts');
+    else showPanel('left', 'parts');
   },
   async moveToGun(gunId) {
     const s = get();
@@ -760,7 +790,7 @@ export const useStore = create<State>((set, get) => ({
       );
     if (!openSkin(doc, s.weaponId, ticket)) return;
     await persistAutosave();
-    showTab('left', 'parts'); // a new work is made next, on its parts
+    showPanel('left', 'parts'); // a new work is made next, on its parts
   },
   async deleteSkin(id, weaponId = get().weaponId ?? '') {
     const s = get();
@@ -1009,6 +1039,23 @@ export const useStore = create<State>((set, get) => ({
     get().edit((d) => {
       const m = ensureMaterial(d, material);
       Object.assign(m.params!, p);
+    }, coalesceKey);
+  },
+  setShader(material, shader) {
+    get().edit((d) => {
+      const m = ensureMaterial(d, material);
+      if (shader === 'toon') m.shader = 'toon';
+      else delete m.shader;
+    });
+  },
+  setToonParam(material, name, value, coalesceKey) {
+    get().edit((d) => {
+      const m = ensureMaterial(d, material);
+      const toon = { ...m.toon };
+      if (value) toon[name] = value;
+      else delete toon[name];
+      if (Object.keys(toon).length) m.toon = toon;
+      else delete m.toon;
     }, coalesceKey);
   },
   setReticle(material, part, channel, r, coalesceKey) {
@@ -1276,7 +1323,6 @@ export function hangAsCharm(a: Attachment) {
   a.hologram = null;
   a.position = startPoint(a.part ?? '', a.transform ?? null, true) ?? a.position;
   a.rotation = [0, 0, 0];
-  showTab('attachment', 'place'); // the tab with the charm settings
 }
 
 /** A gear or item a skin can be made for: one with a gear or item id. Sights, magazines, lights, lenses and ammo are edited as part
@@ -1332,6 +1378,8 @@ async function blankSkin(weaponId: string, taken: string[]): Promise<SkinDocumen
 
 /** Bumped by every request to open a skin; a request that is no longer the latest does not open its skin. */
 let opening = 0;
+/** Bumped by every item selectWeapon starts loading; only the latest one ends the loading state. */
+let loadingItem = 0;
 
 /** Makes a skin of item `id` the edited one, unless the user moved on since request `ticket` (another item or skin was
  * asked for meanwhile); false then. */

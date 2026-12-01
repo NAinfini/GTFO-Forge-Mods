@@ -9,24 +9,30 @@ import {
   IconDeviceDesktop,
   IconEye,
   IconEyeOff,
+  IconFocus2,
   IconFlame,
   IconHandFinger,
   IconHandGrab,
   IconHandStop,
   IconListTree,
   IconMovie,
+  IconPalette,
   IconPaperclip,
   IconPencil,
   IconPlus,
   IconSearch,
   IconSphere,
+  IconSquare,
   IconTrash,
   IconViewfinder,
   type Icon as TablerIcon,
 } from '@tabler/icons-react';
-import { Fragment, useState } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { attachedOf, attachmentMaterial, type Attachment, CHANNELS, type CodeEffect, type DynamicLayer } from '../protocol';
-import { attachmentName, editorOf, materialOf, partTransformOf, pendingKey, useItem, useStore, sameSelection, type Selection } from '../store';
+import { attachmentName, editorOf, materialName, materialOf, partTransformOf, pendingKey, renameMaterial, useItem, useStore, sameSelection, type Selection } from '../store';
+import type { CatalogPart } from '../protocol';
+import { showTab, useTab } from './InspectorTabs';
+import { PanelHead, pressPanel, type BarItem } from './Sidebars';
 import { AttachmentAddMenu, PartAddMenu } from './AddMenu';
 import { kindOf } from './LiveryPanel';
 import { layersOf, liveryName, updateLivery } from '../livery';
@@ -99,7 +105,7 @@ function AttachmentRow({ a, depth }: { a: Attachment; depth: number }) {
       <div
         {...hover}
         className={`part child attach ${visible ? '' : 'off'}`}
-        style={{ ['--depth' as string]: depth, ['--accent' as string]: a.hologram ? FEATURE.hologram.color : FEATURE.attachment.color }}
+        style={{ ['--depth' as string]: depth }}
         role="option"
         aria-selected={selected}
         onClick={() => {
@@ -160,8 +166,8 @@ function AttachmentRow({ a, depth }: { a: Attachment; depth: number }) {
       {[...layersOf(paint)].reverse().map((l) => (
         <ChildRow
           key={l.id}
+          depth={depth + 1}
           icon={kindOf(l.kind).icon}
-          color={FEATURE.livery.color}
           name={liveryName(l)}
           visible={l.visible !== false}
           onToggle={() => updateLivery(material, l.id!, (x) => void (x.visible = x.visible === false))}
@@ -171,8 +177,8 @@ function AttachmentRow({ a, depth }: { a: Attachment; depth: number }) {
       {((paint?.layers ?? []).filter(Boolean) as DynamicLayer[]).map((l) => (
         <ChildRow
           key={l.id}
+          depth={depth + 1}
           icon={IconMovie}
-          color={FEATURE.layer.color}
           name={layerName(l)}
           visible={l.visible !== false}
           onToggle={() => useStore.getState().updateLayer(material, l.id!, (x) => void (x.visible = x.visible === false))}
@@ -183,17 +189,17 @@ function AttachmentRow({ a, depth }: { a: Attachment; depth: number }) {
   );
 }
 
-/** A paint layer, animated layer or code effect under its part: its kind's icon, its name and its eye. */
+/** A paint layer, animated layer or code effect in the tree (`depth` levels in): its kind's icon, its name and its eye. */
 function ChildRow({
   icon: Icon,
-  color,
+  depth,
   name,
   visible,
   onToggle,
   target,
 }: {
   icon: TablerIcon;
-  color: string;
+  depth: number;
   name?: string | null;
   visible: boolean;
   onToggle: () => void;
@@ -202,14 +208,7 @@ function ChildRow({
   const selected = useStore((s) => sameSelection(s.selection, target));
   const hover = useHover(target);
   return (
-    <div
-      {...hover}
-      className={`part child ${visible ? '' : 'off'}`}
-      style={{ ['--accent' as string]: color }}
-      role="option"
-      aria-selected={selected}
-      onClick={() => useStore.getState().select(target)}
-    >
+    <div {...hover} className={`part child ${visible ? '' : 'off'}`} style={{ ['--depth' as string]: depth }} role="option" aria-selected={selected} onClick={() => useStore.getState().select(target)}>
       <Icon size={14} className="kind-icon" />
       <span className="label">{name}</span>
       <span className="row-actions">
@@ -256,7 +255,102 @@ function useOpenParts(docId: string) {
   return [open, toggle] as const;
 }
 
-function PartTree({ query }: { query: string }) {
+/** A heading row inside the tree (涂装, 动态, 挂件, 特效): its fold arrow, name and count; a click on it opens what it lists (`onOpen`),
+ *  the arrow folds it, and `add` is its 「+」. */
+function GroupRow({
+  icon: Icon,
+  label,
+  count,
+  depth,
+  open,
+  onFold,
+  onOpen,
+  add,
+}: {
+  icon: TablerIcon;
+  label: string;
+  count: number;
+  depth: number;
+  open: boolean;
+  onFold: () => void;
+  onOpen?: () => void;
+  add?: ReactNode;
+}) {
+  return (
+    <div className="part child group-row" style={{ ['--depth' as string]: depth }} role="option" aria-selected={false} aria-label={label} onClick={onOpen ?? onFold}>
+      <ActionIcon
+        className="twist"
+        variant="subtle"
+        color="gray"
+        size="sm"
+        disabled={!count}
+        data-open={(open && count) || undefined}
+        aria-label={open ? t('leftRail.collapse') : t('leftRail.expand')}
+        onClick={(e) => (e.stopPropagation(), onFold())}
+      >
+        {count ? <IconChevronRight size={13} /> : <Icon size={13} />}
+      </ActionIcon>
+      <span className="label">{label}</span>
+      <span className="meta">{count}</span>
+      <span className="row-actions">{add}</span>
+    </div>
+  );
+}
+
+/** A material of a part: its name (the author's, else made from the part's; double-click renames it), the game's name for it, and how many
+ *  paint layers it has. Selecting it opens its 贴图 / 涂装 / 动态 in the right panel. */
+function MaterialRow({ part, material, open, onFold, count }: { part: CatalogPart; material: string; open: boolean; onFold: () => void; count: number }) {
+  const selected = useStore((s) => s.selection?.kind === 'part' && s.selection.id === part.id && s.selection.material === material);
+  const name = useStore((s) => materialName(s.doc, part, material));
+  const liveries = useStore((s) => layersOf(materialOf(s.doc, material)).length);
+  const [renaming, setRenaming] = useState(false);
+  return (
+    <div
+      className="part child material-row"
+      style={{ ['--depth' as string]: 0 }}
+      role="option"
+      aria-selected={selected}
+      aria-label={name}
+      onClick={() => useStore.getState().select({ kind: 'part', id: part.id, material })}
+    >
+      <ActionIcon
+        className="twist"
+        variant="subtle"
+        color="gray"
+        size="sm"
+        disabled={!count}
+        data-open={(open && count) || undefined}
+        aria-label={open ? t('leftRail.collapse') : t('leftRail.expand')}
+        onClick={(e) => (e.stopPropagation(), onFold())}
+      >
+        {count ? <IconChevronRight size={13} /> : <IconSquare size={12} />}
+      </ActionIcon>
+      {renaming ? (
+        <TextInput
+          size="xs"
+          autoFocus
+          defaultValue={name}
+          aria-label={t('leftRail.renameMaterial')}
+          onClick={(e) => e.stopPropagation()}
+          onBlur={(e) => (renameMaterial(material, e.currentTarget.value), setRenaming(false))}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur();
+            if (e.key === 'Escape') setRenaming(false);
+          }}
+        />
+      ) : (
+        <span className="label" title={t('leftRail.renameMaterial')} onDoubleClick={(e) => (e.stopPropagation(), setRenaming(true))}>
+          {name}
+          <span className="raw">{material}</span>
+        </span>
+      )}
+      <span className="meta">{liveries ? t('leftRail.liveryCount', { v0: liveries }) : ''}</span>
+    </div>
+  );
+}
+
+/** The tree: the whole gun, then the parts; with `hold` (the search) the hold points after them. */
+function PartTree({ query, hold = false }: { query: string; hold?: boolean }) {
   const item = useItem();
   const doc = useStore((s) => s.doc);
   const selection = useStore((s) => s.selection);
@@ -274,53 +368,62 @@ function PartTree({ query }: { query: string }) {
     const t = partTransformOf(doc, part, null);
     return !!t && (t.position != null || t.rotation != null || t.scale != null);
   };
+  const s = selection;
   return (
     <ScrollArea className="parts" type="hover" scrollbars="y">
+      <WholeGun query={q} />
+      <div className="tree-head">
+        {t('leftRail.partsHead')}
+        <span className="meta">{t('leftRail.partsCount', { v0: item.parts.length, v1: item.parts.reduce((n, p) => n + p.materials.length, 0) })}</span>
+      </div>
       {item.parts.map((p) => {
         const enabled = ed.enabled[p.id] ?? p.defaultEnabled;
         const subs = subParts[p.id] ?? [];
-        const partHit = hit(partLabel(p));
+        const partHit = hit(partLabel(p)) || p.materials.some((m) => hit(m) || hit(materialName(doc, p, m)));
         const show =
           <T,>(label: (x: T) => string | null | undefined) =>
           (x: T) =>
             partHit || hit(label(x));
-        const liveries = p.materials.flatMap((m) =>
-          [...layersOf(materialOf(doc, m))]
-            .reverse()
-            .filter(show(liveryName))
-            .map((l) => ({ m, l })),
-        );
-        const dynamic = p.materials.flatMap((m) => ((materialOf(doc, m)?.layers ?? []).filter(Boolean) as DynamicLayer[]).filter(show(layerName)).map((l) => ({ m, l })));
+        const liveriesOf = (m: string) => [...layersOf(materialOf(doc, m))].reverse().filter(show(liveryName));
+        const dynamicOf = (m: string) => ((materialOf(doc, m)?.layers ?? []).filter(Boolean) as DynamicLayer[]).filter(show(layerName));
         const mounted = attachments.filter((a) => a.part === p.id).filter(show((a) => attachmentName(doc, a)));
         // Code effects on this part's materials or on models attached to it.
         const fx = (doc.codeEffects ?? [])
           .filter((e): e is CodeEffect => !!e && (e.material ? p.materials.includes(e.material) : attachments.some((a) => a.id === e.attachment && a.part === p.id)))
           .filter(show((e) => e.name));
-        if (!partHit && !liveries.length && !dynamic.length && !mounted.length && !fx.length) return null;
+        const layered = p.materials.reduce((n, m) => n + liveriesOf(m).length + dynamicOf(m).length, 0);
+        if (!partHit && !layered && !mounted.length && !fx.length) return null;
         // The original pieces listed are those the author changed (so they can be found and undone), the one selected in the
         // 3D view and the flashlight's light (a point, never picked there); the others are picked there or chosen as where an
         // attachment hangs.
-        const s = selection;
         const light = lightPoint(p.id)?.path;
         const pieces = subs
           .map((x) => x.path)
           .filter((path) => path === light || pieceChanged(doc, p.id, path) || (s?.kind === 'part' && s.id === p.id && s.sub === path))
           .filter((path) => partHit || hit(pieceLabel(p.id, path)) || hit(path));
-        // Collapsing a part hides everything under it; what it holds stays counted on its row.
-        const kids = liveries.length + dynamic.length + fx.length + mounted.length + pieces.length;
         const inside =
-          (s?.kind === 'part' && s.id === p.id && !!s.sub) ||
+          (s?.kind === 'part' && s.id === p.id) ||
           ((s?.kind === 'livery' || s?.kind === 'layer') && (p.materials.includes(s.material) || mounted.some((a) => a.id === attachedOf(s.material)))) ||
           (s?.kind === 'fx' && fx.some((e) => e.id === s.id)) ||
           selectedAttachment?.part === p.id;
-        const expanded = !!q || inside || (open[p.id] ?? kids > 0);
+        const expanded = !!q || inside || (open[p.id] ?? false);
+        // A group is open once toggled open, while searching, or while something in it is selected.
+        const groupOpen = (key: string, holds: boolean) => !!q || holds || (open[`${p.id}|${key}`] ?? false);
+        const fold = (key: string, now: boolean) => toggle(`${p.id}|${key}`, !now);
+        const counts = [
+          t('leftRail.materialCount', { v0: p.materials.length }),
+          mounted.length ? t('leftRail.attachCount', { v0: mounted.length }) : '',
+          fx.length ? t('leftRail.fxCount', { v0: fx.length }) : '',
+          enabled ? '' : t('leftRail.partOff'),
+        ].filter(Boolean);
         return (
           <div key={p.id}>
             <PartRow
               className={`part ${enabled ? '' : 'off'}`}
               target={{ kind: 'part', id: p.id, sub: null }}
               role="option"
-              aria-selected={selection?.kind === 'part' && selection.id === p.id && !selection.sub}
+              aria-selected={s?.kind === 'part' && s.id === p.id && !s.sub && !s.material}
+              aria-label={partLabel(p)}
               onClick={() => select({ kind: 'part', id: p.id })}
             >
               <ActionIcon
@@ -328,12 +431,11 @@ function PartTree({ query }: { query: string }) {
                 variant="subtle"
                 color="gray"
                 size="sm"
-                disabled={!kids}
                 data-open={expanded || undefined}
                 aria-label={expanded ? t('leftRail.collapse') : t('leftRail.expand')}
                 onClick={(e) => (e.stopPropagation(), toggle(p.id, !expanded))}
               >
-                {kids ? <IconChevronRight size={13} /> : null}
+                <IconChevronRight size={13} />
               </ActionIcon>
               <Tooltip label={enabled ? t('leftRail.k20') : t('leftRail.k21')}>
                 <Checkbox size="xs" checked={enabled} onClick={(e) => e.stopPropagation()} onChange={(e) => setPartEnabled(p.id, e.currentTarget.checked)} />
@@ -342,11 +444,7 @@ function PartTree({ query }: { query: string }) {
                 {partLabel(p)}
                 {moved(p.id) && <span className="moved" title={t('leftRail.k22')} />}
               </span>
-              {!expanded && kids > 0 && (
-                <span className="kids" title={t('leftRail.kids', { v0: kids })}>
-                  {kids}
-                </span>
-              )}
+              <span className="meta">{counts.join(' · ')}</span>
               <span className="swatches" title={t('leftRail.k23')}>
                 {CHANNELS.map((ch) => {
                   const has = p.materials.some((m) => materialOf(doc, m)?.textures?.[ch]);
@@ -364,45 +462,104 @@ function PartTree({ query }: { query: string }) {
               </span>
             </PartRow>
             {expanded &&
-              liveries.map(({ m, l }) => {
-                const K = kindOf(l.kind);
+              p.materials.map((m) => {
+                const liveries = liveriesOf(m);
+                const dynamic = dynamicOf(m);
+                const holdsLivery = s?.kind === 'livery' && s.material === m;
+                const holdsLayer = s?.kind === 'layer' && s.material === m;
+                const mOpen = groupOpen(m, holdsLivery || holdsLayer || (s?.kind === 'part' && s.material === m));
+                const lOpen = groupOpen(`${m}|livery`, holdsLivery);
+                const dOpen = groupOpen(`${m}|layers`, holdsLayer);
+                const openTab = (tab: string) => (select({ kind: 'part', id: p.id, material: m }), showTab('material', tab));
                 return (
-                  <ChildRow
-                    key={l.id}
-                    icon={K.icon}
-                    color={FEATURE.livery.color}
-                    name={liveryName(l)}
-                    visible={l.visible !== false}
-                    onToggle={() => updateLivery(m, l.id!, (x) => void (x.visible = x.visible === false))}
-                    target={{ kind: 'livery', material: m, id: l.id! }}
-                  />
+                  <Fragment key={m}>
+                    <MaterialRow part={p} material={m} open={mOpen} onFold={() => fold(m, mOpen)} count={2} />
+                    {mOpen && (
+                      <>
+                        <GroupRow
+                          icon={FEATURE.livery.icon}
+                          label={t('tabs.livery')}
+                          count={liveries.length}
+                          depth={1}
+                          open={lOpen}
+                          onFold={() => fold(`${m}|livery`, lOpen)}
+                          onOpen={() => openTab('livery')}
+                        />
+                        {lOpen &&
+                          liveries.map((l) => (
+                            <ChildRow
+                              key={l.id}
+                              depth={2}
+                              icon={kindOf(l.kind).icon}
+                              name={liveryName(l)}
+                              visible={l.visible !== false}
+                              onToggle={() => updateLivery(m, l.id!, (x) => void (x.visible = x.visible === false))}
+                              target={{ kind: 'livery', material: m, id: l.id! }}
+                            />
+                          ))}
+                        <GroupRow
+                          icon={FEATURE.layer.icon}
+                          label={t('tabs.layers')}
+                          count={dynamic.length}
+                          depth={1}
+                          open={dOpen}
+                          onFold={() => fold(`${m}|layers`, dOpen)}
+                          onOpen={() => openTab('layers')}
+                        />
+                        {dOpen &&
+                          dynamic.map((l) => (
+                            <ChildRow
+                              key={l.id}
+                              depth={2}
+                              icon={IconMovie}
+                              name={layerName(l)}
+                              visible={l.visible !== false}
+                              onToggle={() => useStore.getState().updateLayer(m, l.id!, (x) => void (x.visible = x.visible === false))}
+                              target={{ kind: 'layer', material: m, id: l.id! }}
+                            />
+                          ))}
+                      </>
+                    )}
+                  </Fragment>
                 );
               })}
-            {expanded &&
-              dynamic.map(({ m, l }) => (
-                <ChildRow
-                  key={l.id}
-                  icon={IconMovie}
-                  color={FEATURE.layer.color}
-                  name={layerName(l)}
-                  visible={l.visible !== false}
-                  onToggle={() => useStore.getState().updateLayer(m, l.id!, (x) => void (x.visible = x.visible === false))}
-                  target={{ kind: 'layer', material: m, id: l.id! }}
+            {expanded && mounted.length > 0 && (
+              <>
+                <GroupRow
+                  icon={FEATURE.attachment.icon}
+                  label={t('tabs.attach')}
+                  count={mounted.length}
+                  depth={0}
+                  open={groupOpen('attach', !!selectedAttachment && selectedAttachment.part === p.id)}
+                  onFold={() => fold('attach', groupOpen('attach', !!selectedAttachment && selectedAttachment.part === p.id))}
                 />
-              ))}
-            {expanded &&
-              fx.map((e) => (
-                <ChildRow
-                  key={e.id}
+                {groupOpen('attach', !!selectedAttachment && selectedAttachment.part === p.id) && mounted.map((a) => <AttachmentRow key={a.id} a={a} depth={1} />)}
+              </>
+            )}
+            {expanded && fx.length > 0 && (
+              <>
+                <GroupRow
                   icon={FEATURE.fx.icon}
-                  color={FEATURE.fx.color}
-                  name={e.name}
-                  visible={e.visible !== false}
-                  onToggle={() => updateCodeEffect(e.id!, (x) => void (x.visible = x.visible === false))}
-                  target={{ kind: 'fx', id: e.id! }}
+                  label={t('leftRail.fxGroup')}
+                  count={fx.length}
+                  depth={0}
+                  open={groupOpen('fx', s?.kind === 'fx' && fx.some((e) => e.id === s.id))}
+                  onFold={() => fold('fx', groupOpen('fx', s?.kind === 'fx' && fx.some((e) => e.id === s.id)))}
                 />
-              ))}
-            {expanded && mounted.map((a) => <AttachmentRow key={a.id} a={a} depth={0} />)}
+                {groupOpen('fx', s?.kind === 'fx' && fx.some((e) => e.id === s.id)) &&
+                  fx.map((e) => (
+                    <ChildRow
+                      key={e.id}
+                      depth={1}
+                      icon={FEATURE.fx.icon}
+                      name={e.name}
+                      visible={e.visible !== false}
+                      onToggle={() => updateCodeEffect(e.id!, (x) => void (x.visible = x.visible === false))}
+                      target={{ kind: 'fx', id: e.id! }}
+                    />
+                  ))}
+              </>
+            )}
             {expanded &&
               pieces.map((path) => (
                 <PartRow
@@ -432,8 +589,51 @@ function PartTree({ query }: { query: string }) {
           </div>
         );
       })}
-      <HoldPoints query={query} />
+      {hold && <HoldPoints query={query} />}
     </ScrollArea>
+  );
+}
+
+/** The whole gun at the top of the tree: the skin itself (its name, author and what it has), then its pages 外观与配色, 瞄准镜 (guns that
+ *  aim through one) and 声音, each opening that page of the right panel. */
+function WholeGun({ query }: { query: string }) {
+  const item = useItem();
+  const name = useStore((s) => s.doc.name);
+  const whole = useStore((s) => s.selection == null);
+  const sounds = useStore((s) => (s.doc.sounds ?? []).filter(Boolean).length);
+  const page = useTab('skin') ?? 'info';
+  const { select } = useStore.getState();
+  const open = (tab: string) => (select(null), showTab('skin', tab));
+  const gun = item?.slot === 'main' || item?.slot === 'special';
+  const pages = [
+    { id: 'look', label: t('leftRail.wholeLook'), icon: IconPalette },
+    ...(gun ? [{ id: 'sight', label: t('tabs.sight'), icon: IconFocus2 }] : []),
+    { id: 'sounds', label: t('tabs.sounds'), icon: FEATURE.sound.icon, count: sounds },
+  ].filter((x) => !query || x.label.toLowerCase().includes(query));
+  return (
+    <>
+      <div className="part whole" role="option" aria-selected={whole && page === 'info'} aria-label={t('leftRail.whole')} data-tour="whole" onClick={() => open('info')}>
+        <IconBox size={14} className="ico" />
+        <span className="name">{name || t('leftRail.whole')}</span>
+        <span className="meta">{item ? localName(item) : ''}</span>
+      </div>
+      {pages.map((x) => (
+        <div
+          key={x.id}
+          className="part child"
+          style={{ ['--depth' as string]: 0 }}
+          role="option"
+          aria-selected={whole && page === x.id}
+          aria-label={x.label}
+          data-tour={`whole-${x.id}`}
+          onClick={() => open(x.id)}
+        >
+          <x.icon size={14} className="kind-icon" />
+          <span className="label">{x.label}</span>
+          <span className="meta">{x.count || ''}</span>
+        </div>
+      ))}
+    </>
   );
 }
 
@@ -441,9 +641,9 @@ const HOLD_ICON = { rightHand: IconHandStop, leftHand: IconHandGrab, muzzle: Ico
 
 const HOLD_ORDER = ['rightHand', 'leftHand', 'muzzle', 'sight'] as const;
 
-/** The gun's hold points (where each hand grips, where shots leave, the aim line), the last group of the parts list: each selects
- * its node, moved like any piece. */
-function HoldPoints({ query }: { query: string }) {
+/** The gun's hold points (where each hand grips, where shots leave, the aim line): each selects its node, moved like any piece.
+ * Its own panel lists them `bare`; the search shows them as a group that folds. */
+function HoldPoints({ query, bare = false }: { query: string; bare?: boolean }) {
   const listed = useStore((s) => s.preview?.points) ?? [];
   const doc = useStore((s) => s.doc);
   const selection = useStore((s) => s.selection);
@@ -453,20 +653,22 @@ function HoldPoints({ query }: { query: string }) {
     (p) => !q || t('leftRail.holdTitle').toLowerCase().includes(q) || t(`leftRail.hold.${p.point}`).toLowerCase().includes(q),
   );
   if (!points.length) return null;
-  const expanded = open || !!q;
+  const expanded = bare || open || !!q;
   return (
     <div>
-      <div className="part" role="option" aria-selected={false} onClick={() => setOpen(!expanded)}>
-        <ActionIcon className="twist" variant="subtle" color="gray" size="sm" data-open={expanded || undefined} aria-label={expanded ? t('leftRail.collapse') : t('leftRail.expand')}>
-          <IconChevronRight size={13} />
-        </ActionIcon>
-        <IconHandGrab size={14} className="kind-icon" />
-        <span className="label">{t('leftRail.holdTitle')}</span>
-        <span onClick={(e) => e.stopPropagation()}>
-          <Info label={t('leftRail.holdInfo')} />
-        </span>
-        {!expanded && <span className="kids">{points.length}</span>}
-      </div>
+      {!bare && (
+        <div className="part" role="option" aria-selected={false} onClick={() => setOpen(!expanded)}>
+          <ActionIcon className="twist" variant="subtle" color="gray" size="sm" data-open={expanded || undefined} aria-label={expanded ? t('leftRail.collapse') : t('leftRail.expand')}>
+            <IconChevronRight size={13} />
+          </ActionIcon>
+          <IconHandGrab size={14} className="kind-icon" />
+          <span className="label">{t('leftRail.holdTitle')}</span>
+          <span onClick={(e) => e.stopPropagation()}>
+            <Info label={t('leftRail.holdInfo')} />
+          </span>
+          {!expanded && <span className="kids">{points.length}</span>}
+        </div>
+      )}
       {expanded &&
         points.map((p) => {
           const Icon = HOLD_ICON[p.point];
@@ -589,45 +791,88 @@ function HandFingers({ side }: { side: 'left' | 'right' }) {
     </div>
   );
 }
-export function LeftRail() {
-  const item = useItem();
-  const [query, setQuery] = useState('');
+/** What waits for a check among the textures found by name: a count that opens the whole gun's look page. */
+function Pending() {
   const pending = useStore((s) => Object.keys(editorOf(s.doc).pending).length);
-  const whole = useStore((s) => s.selection == null);
-  const { select } = useStore.getState();
+  if (!pending) return null;
+  return (
+    <Tooltip label={t('leftRail.pendingInfo')}>
+      <Badge size="sm" color="yellow" variant="light" style={{ cursor: 'pointer' }} onClick={() => (useStore.getState().select(null), showTab('skin', 'look'))}>
+        {t('leftRail.pending', { v0: pending })}
+      </Badge>
+    </Tooltip>
+  );
+}
+
+/** 部件树: the whole gun and its parts. */
+export function PartsPanel() {
   return (
     <aside className="rail">
-      <div className="parts-head">
-        <IconListTree size={15} className="ico" />
-        <span className="title" title={t('leftRail.k24')}>
-          {t('leftRail.k24')}
-        </span>
-        {item && <span className="count">{item.parts.length}</span>}
-        <Info label={t('leftRail.k25')} />
-        <span style={{ flex: 1 }} />
-        {pending > 0 && (
-          <Tooltip label={t('leftRail.pendingInfo')}>
-            <Badge size="sm" color="yellow" variant="light" style={{ cursor: 'pointer' }} onClick={() => select(null)}>
-              {t('leftRail.pending', { v0: pending })}
-            </Badge>
-          </Tooltip>
-        )}
-      </div>
-      <TextInput
-        className="tree-search"
-        size="xs"
-        aria-label={t('leftRail.search')}
-        placeholder={t('leftRail.searchShort')}
-        leftSection={<IconSearch size={13} />}
-        value={query}
-        onChange={(e) => setQuery(e.currentTarget.value)}
-        rightSection={query ? <CloseButton size="xs" onClick={() => setQuery('')} aria-label={t('leftRail.clearSearch')} /> : null}
-      />
-      <div className="part whole" role="option" aria-selected={whole} data-tour="whole" onClick={() => select(null)}>
-        <IconBox size={14} className="ico" />
-        <span className="name">{t('leftRail.whole')}</span>
-      </div>
-      <PartTree query={query} />
+      <PanelHead side="left" title={t('side.parts')}>
+        <Pending />
+      </PanelHead>
+      <PartTree query="" />
     </aside>
   );
+}
+
+/** 搜索: the tree cut down to what matches (parts, materials, layers, attachments, effects, hold points). */
+export function SearchPanel() {
+  const [query, setQuery] = useState('');
+  return (
+    <aside className="rail search-panel">
+      <PanelHead side="left" title={t('side.search')} />
+      <div className="tree-top">
+        <TextInput
+          className="tree-search"
+          size="xs"
+          data-autofocus
+          autoFocus
+          aria-label={t('leftRail.search')}
+          placeholder={t('leftRail.search')}
+          leftSection={<IconSearch size={13} />}
+          value={query}
+          onChange={(e) => setQuery(e.currentTarget.value)}
+          rightSection={query ? <CloseButton size="xs" onClick={() => setQuery('')} aria-label={t('leftRail.clearSearch')} /> : null}
+        />
+      </div>
+      {query.trim() ? <PartTree query={query} hold /> : <p className="glist-note">{t('side.searchHint')}</p>}
+    </aside>
+  );
+}
+
+/** 握持与瞄准: where the hands grip, where shots leave and the aim line. */
+export function HoldPanel() {
+  const any = useStore((s) => !!s.preview?.points?.length);
+  return (
+    <aside className="rail">
+      <PanelHead side="left" title={t('leftRail.holdTitle')}>
+        <Info label={t('leftRail.holdInfo')} />
+      </PanelHead>
+      {any ? (
+        <ScrollArea className="parts" type="hover" scrollbars="y">
+          <HoldPoints query="" bare />
+        </ScrollArea>
+      ) : (
+        <p className="glist-note">{t('side.noHold')}</p>
+      )}
+    </aside>
+  );
+}
+
+/** The weapon side's icons on the left bar, after the work library. */
+export function useWeaponBarItems(id: string, open: boolean): BarItem[] {
+  const pending = useStore((s) => Object.keys(editorOf(s.doc).pending).length);
+  const item = (key: 'parts' | 'search' | 'hold', label: string, icon: TablerIcon): BarItem => ({
+    id: key,
+    label,
+    icon,
+    active: open && id === key,
+    onClick: () => pressPanel('left', key),
+  });
+  return [
+    { ...item('parts', t('side.parts'), IconListTree), badge: pending ? { text: pending, tone: 'warn' } : undefined },
+    item('search', t('side.search'), IconSearch),
+    item('hold', t('leftRail.holdTitle'), IconHandGrab),
+  ];
 }

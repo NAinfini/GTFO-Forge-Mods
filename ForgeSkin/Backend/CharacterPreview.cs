@@ -12,7 +12,7 @@ namespace ForgeSkin.Backend;
 // leaves out, ForgeCore's rig notes), and character.links gives the motion preview the game's pose-copy links for it (HumanRig, PoseSolver).
 public static class CharacterPreview
 {
-    public sealed record Node(int Parent, double[] At);
+    public sealed record Node(int Parent, double[] At, SpringLimit? Limit = null); // Limit: the bone above this node's own limit (SpringChain.Limits), its centre and axis in the anchor's frame
     public sealed record Frame(double Time, double[] M, double[] Body, List<double[]>? Capsules);
 
     public const int MaxFrames = 1200;
@@ -26,9 +26,11 @@ public static class CharacterPreview
 
     /// <summary>Node world positions per frame (base64 little-endian float32, three per node in the order of `nodes`): the chain set
     /// `chain` (the document's own entry, its kind and author values) with its bones at rest as `nodes` in the anchor's frame, the
-    /// strands' node indices (root down) for a side-linked set.</summary>
-    public static object Simulate(SpringChain chain, List<Node> nodes, List<int[]>? strands, List<Frame> frames)
+    /// strands' node indices (root down) for a side-linked set; `bound` the anchor's world rotation (xyzw) the nodes were taken at, which an
+    /// upright set keeps its bound shape against (ChainShape.Bound).</summary>
+    public static object Simulate(SpringChain chain, List<Node> nodes, List<int[]>? strands, List<Frame> frames, double[]? bound = null)
     {
+        if (bound is not null && (bound.Length != 4 || !bound.All(double.IsFinite))) throw new BackendException("bad-request", "bound: four finite numbers");
         if (frames.Count is 0 or > MaxFrames) throw new BackendException("bad-request", $"frames: 1 to {MaxFrames}");
         if (frames.Any(f => f.M is not { Length: 16 } || f.Body is not { Length: 3 } || f.Capsules?.Any(c => c is not { Length: 7 }) == true))
             throw new BackendException("bad-request", "frames: m has 16 numbers, body 3, a capsule 7");
@@ -44,9 +46,11 @@ public static class CharacterPreview
             double dx = n.At[0] - p[0], dy = n.At[1] - p[1], dz = n.At[2] - p[2];
             double length = Math.Max(Math.Sqrt(dx * dx + dy * dy + dz * dz), ChainState.MinPiece);
             if (dx == 0 && dy == 0 && dz == 0) dy = -1; // two bones on one point: hang the piece straight down
-            shape.Add(n.Parent, length, dx, dy, dz);
+            if (n.Limit?.Fault() is { } fault) throw new BackendException("bad-request", "a node's limit: " + fault);
+            shape.Add(n.Parent, length, dx, dy, dz, limit: n.Limit?.Chain());
         }
         if (chain.LinkSide && strands is { Count: > 1 }) shape.LinkSide(strands, chain.Loop);
+        if (bound is not null) shape.Bound(bound[0], bound[1], bound[2], bound[3]);
         var state = new ChainState(shape, spec);
         var bytes = new byte[state.Count * 3 * 4];
         var floats = new float[state.Count * 3];

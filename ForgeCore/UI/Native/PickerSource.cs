@@ -63,6 +63,9 @@ public sealed class PickerPanel
     /// itself, as on an adjust page.</summary>
     public IReadOnlyList<UIControl> Controls = Array.Empty<UIControl>();
 
+    /// <summary>How tall each control row is drawn against the standard row (1); its names, words and options grow with it.</summary>
+    public float RowScale = 1f;
+
     /// <summary>The scheme section's controls that are shown (none without schemes).</summary>
     internal int SchemeControlCount => Schemes.Count > 0 ? SchemeControls.Count : 0;
 
@@ -198,8 +201,8 @@ public abstract class PickerSource
     /// <summary>Whether slot tiles show their number; without it a slot whose card has <see cref="PickerCard.Equipped"/> above 0 shows a tick.</summary>
     public virtual bool NumberSlots => true;
 
-    /// <summary>Settings that apply to every slot, opened by a gear button in the title bar: while open they take the side panel's place.
-    /// Null (the default) shows no gear.</summary>
+    /// <summary>Settings that apply to every slot, opened by a gear button in the title bar: while open they take the side panel's place,
+    /// their rows drawn larger than a panel's (<see cref="PickerPanel.RowScale"/> 1.6). Null (the default) shows no gear.</summary>
     public virtual IReadOnlyList<UIControl>? Settings => null;
 
     /// <summary>The details over the side panel while <see cref="Settings"/> are open (a title, and what the settings do as the description).</summary>

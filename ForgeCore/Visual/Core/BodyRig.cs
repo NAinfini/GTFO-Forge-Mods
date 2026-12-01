@@ -637,4 +637,48 @@ internal static class MeshCut
         }
         return cut.ToArray();
     }
+
+    /// <summary>The triangles of <paramref name="triangles"/> (one submesh) without the back copies of double-sided surfaces: a triangle on the
+    /// same three points (<paramref name="positions"/>, xyz per vertex) as another one wound the other way, whose own vertices come after that
+    /// one's and whose vertex normals (<paramref name="normals"/>, xyz per vertex) point the other way (the import writes a double-sided
+    /// surface's reversed copy, normals turned, after its front, ImportedModels). Two layers on the same points facing the same way both stay.</summary>
+    internal static int[] WithoutBackCopies(int[] triangles, float[] positions, float[] normals)
+    {
+        var point = new Dictionary<(float, float, float), int>();
+        int Point(int v) => point.TryGetValue((positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2]), out var p) ? p
+            : point[(positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2])] = point.Count;
+        // A winding as its three points turned to start at the smallest, so one triangle has one key however its corners are listed.
+        static (int, int, int) Key(int a, int b, int c) => a <= b && a <= c ? (a, b, c) : b <= c ? (b, c, a) : (c, a, b);
+        var first = new Dictionary<(int, int, int), int>(); // per winding, the triangle with it whose smallest vertex is smallest
+        var count = triangles.Length / 3;
+        var keys = new (int, int, int)[count];
+        var lowest = new int[count];
+        for (var t = 0; t < count; t++)
+        {
+            int a = triangles[t * 3], b = triangles[t * 3 + 1], c = triangles[t * 3 + 2];
+            keys[t] = Key(Point(a), Point(b), Point(c));
+            lowest[t] = Math.Min(a, Math.Min(b, c));
+            if (!first.TryGetValue(keys[t], out var had) || lowest[t] < lowest[had]) first[keys[t]] = t;
+        }
+        // The dot of two triangles' summed vertex normals.
+        double Facing(int t, int u)
+        {
+            double d = 0;
+            for (var k = 0; k < 3; k++)
+            {
+                double s = 0, r = 0;
+                for (var i = 0; i < 3; i++) { s += normals[triangles[t * 3 + i] * 3 + k]; r += normals[triangles[u * 3 + i] * 3 + k]; }
+                d += s * r;
+            }
+            return d;
+        }
+        var kept = new List<int>(triangles.Length);
+        for (var t = 0; t < count; t++)
+        {
+            var (a, b, c) = keys[t];
+            if (first.TryGetValue(Key(a, c, b), out var front) && lowest[front] < lowest[t] && Facing(t, front) < 0) continue;
+            kept.Add(triangles[t * 3]); kept.Add(triangles[t * 3 + 1]); kept.Add(triangles[t * 3 + 2]);
+        }
+        return kept.ToArray();
+    }
 }

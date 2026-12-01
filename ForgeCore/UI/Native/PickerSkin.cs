@@ -624,7 +624,7 @@ internal sealed class PickerDetailSkin
         }
         y -= H * 0.012f;
         var head = H * 0.024f;
-        var row = H * 0.075f;
+        var row = H * 0.075f * panel.RowScale;
         var schemes = panel.Schemes.Count;
         var bottom = b.yMin + p;
         (_rowsX, _rowsWidth, _rowHeight, _rowsRoom) = (x, inner, row, 0);

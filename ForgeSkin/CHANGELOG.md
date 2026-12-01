@@ -1,5 +1,31 @@
 # Changelog
 
+## Editor 1.1.9
+
+Not a plugin version: the editor's own release on GitHub. Comes with the ForgeSkin plugin 1.0.5 and ForgeCore 1.0.6 (the same files as on Thunderstore) and installs them into your profile.
+
+- Changed: an icon bar runs down the left edge of the window, as in a code editor, and opens the panels beside it: the works, the parts tree, search (Ctrl+F) and grip and aim. Clicking the open panel's icon closes the left side (Ctrl+B); the properties on the right have no bar, close from their title row (Ctrl+Alt+B) and open again when something is selected; both are remembered. The help stays a large window from the book button in the top bar, and its links close it and open the panels they name; the log stays the button at the bottom left of the status bar and opens under the 3D view. On the character side the six steps are icons on the left bar (a tick when done, a red dot when bones are missing or a check fails) and each opens its own list: the model's counts, the joints without a bone, the materials, the hair and skirt groups or the checks. Opening a work card shows its parts tree.
+- Changed: the window is laid out again. The work library opens from the left icon bar, and the open work's name and state are at its top; undo, redo, **Apply to <profile>** and **Export** sit on the top bar too. The left side is one tree: the whole gun (its look and colours, sight and sounds), then each part, its materials (a readable name, renameable, with the game's name beside it), each material's paint and animated layers, and the part's attachments and effects. Only a material keeps pages (textures, paint, animated); a part, an attachment and every layer are one page each, and an attachment no longer has a sounds page. The header's kind goes back up a level. The 3D view's buttons float over it in small see-through groups at its edges, and the camera frames the gun or the character clear of them, again when a side panel opens or closes until you move the camera: the item's name top left, perspective / orthographic and move / rotate / scale top middle (icons and keys only on a narrow view), the view cube top right with light, auto-rotate and frame selection under it, and **Simulate** with the four most used events bottom middle (the rest under **More**). On the character side **Whole model / First-person arms** is top left, **Show bones** top right and the moves bottom middle, with **Try** gathering the three swings on a narrow view. Undo and redo sit on the top bar right after the editor's name.
+- New: every settings page has a search box and **Changed only**; a changed setting shows a dot and a button back to its default (the toon reset works the same way). Settings used rarely are folded under **Advanced**, whose heading lists them; an empty section is one line with its add button. A slider and its number are one control.
+- New: on the character side, materials and spring bones are listed in groups, can be selected several at once (a setting that differs among them shows as mixed) and light up between the list and the 3D view; the arms step lists its materials, and the motion is picked from one list.
+- Changed: the editor's colours are one neutral grey scale with orange as the only accent, in four type sizes.
+- Fixed: a paint layer row no longer puts a button inside a button.
+- Fixed: making a new work on the item that is still opening no longer leaves the 3D view on "Reading models and textures from the game…" for good, and picking an item whose load failed loads it again.
+
+## 1.0.5
+
+Requires ForgeCore 1.0.6.
+
+- New: a **Cloth and hair physics** switch in the skin settings; off, skirts and hair keep the model's own shape.
+- New: a weapon skin's materials can use the toon shader.
+- New: the Bio Tracker has a scan event, the moment a tag goes out, for attachments and colours to follow.
+- New: character packs can carry pre-compressed textures.
+- Changed: character spring bones bend no further at each joint than the model they were made from allows (`limits` in the character's springs), in the directions it allows: a limit is a cone, or a hinge or spherical range about its own centre (a ponytail that may lift only away from the back no longer swings out sideways); bones that model holds still no longer swing. Packs without limits move as before; packs converted before this need converting and importing again to get one-way joints.
+- Fixed: weapon charms move once a frame just before the camera draws, from where the gun is drawn, instead of a frame behind it (with ForgeCore 1.0.6 they no longer flip back and forth while walking).
+- Fixed: a skin's colour on a display screen (the Bio Tracker's, the C-foam launcher's, the sentries') no longer turns the screen almost black: its glow intensity 1 is now the game screen's own brightness, the colour sets only the hue, and the screen's glow stays on, so its bars and readouts stay readable.
+- Fixed: the picker's preview pictures no longer stay on "preparing" when many character packs are installed.
+- Fixed: the skin picker no longer fills the log with red lines about gear icons.
+
 ## 1.0.4
 
 Requires ForgeCore 1.0.5. Skin packs exported by editor 1.1.8 need this plugin version.
@@ -17,6 +43,7 @@ Requires ForgeCore 1.0.5. Skin packs exported by editor 1.1.8 need this plugin v
 
 Not a plugin version: the editor's own release on GitHub. Comes with the ForgeSkin plugin 1.0.4 and ForgeCore 1.0.5 (the same files as on Thunderstore) and installs them into your profile.
 
+- Fixed: the preview no longer shows a display screen (the Bio Tracker's) as a flat glaring white light; without the picture the game draws on it, it shows the screen dark, as the game does.
 - Fixed: building a pack softens the brightest range of a gear's base colour to what the game's own gear can show, so a gun no longer washes out white when inspected; the preview shows the same. Lenses, light cones, decals, glass, glowing parts and holographic attachments keep their brightness.
 - New: several skin packs of one mod can share one texture library; identical files are stored once when you export the mod.
 - New: exporting a mod can limit every texture's longest side (as is, 2048, 1024 or 512; the game's own gear textures are at most 2048) and can use a smaller texture encoding (slower to export); both choices are remembered.

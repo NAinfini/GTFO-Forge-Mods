@@ -22,18 +22,25 @@ public sealed record PreviewAmmo(string Node, float[] Offset, List<string> Hidde
 // own (another mod rewrote the game files; GameAssets.IsVanilla). Neither kind of preview is cached.
 // Points: the gear's hold points it has (Assembly.Points) and its flashlight's light ("light", Unity.LightPoint), each the part
 // and path of its node (a PartTransform key).
+// Wraps: per texture file (a key of Textures' values) the game's own wrap as Unity's WrapU and WrapV (0 repeat, 1 clamp, 2 mirror,
+// 3 mirror once); a texture left out is Repeat.
 public sealed record PreviewResult(string Glb, List<PreviewPart> Parts, Dictionary<string, Dictionary<TextureChannel, string>> Textures,
-    Dictionary<string, PreviewMaterial> Params, bool Damaged = false, bool Modified = false, List<PreviewPoint>? Points = null);
+    Dictionary<string, PreviewMaterial> Params, bool Damaged = false, bool Modified = false, List<PreviewPoint>? Points = null,
+    Dictionary<string, int[]>? Wraps = null);
 public sealed record PreviewPoint(string Point, string Part, string Path);
 
 // How the game draws a material. Kind: opaque; cutout (alpha test); glass (alpha-blended lens: Tint alpha is its opacity,
 // albedo if any is lens dirt); reticle (holographic sight surface: invisible except its reticle layers, drawn additively as
 // texture x colour). Colours are the material's values (Tint = _Color RGBA), except its glow (_EmissiveColor or
-// _EmissionColor RGB), which is in a skin's units (MaterialParams.GlowFromGame), as the editor previews and edits it, and a
+// _EmissionColor RGB), which is in a skin's units (MaterialParams.GlowFromGame; a display's in its own, DisplayFromGame), as the editor previews and edits it, and a
 // reticle layer's colour, which is a skin's Reticle colour and intensity (ColourSpace.FromGlow of _ReticuleColor<L>, alpha
 // dropped). Reticles: every layer the material has, every value set; the pictures are in PreviewResult.Textures.
+// GlowPictureMissing: the material glows, yet through a glow picture it does not hold (the shader's default for it is black): the game
+// gives it its picture at run time (a display's screen, Cell/Player/Display_GearShader, is drawn by the game's GUIX camera), which a
+// preview does not have; null otherwise. A glow a skin switches on gets a white picture from the plugin and is not meant.
 public sealed record PreviewMaterial(string Shader, int RenderQueue, string Kind, bool? EmissiveEnabled, float[]? EmissiveColor,
-    float? EmissiveIntensity, float? Metallic, float? Smoothness, float[]? Tint, Dictionary<TextureChannel, Reticle>? Reticles);
+    float? EmissiveIntensity, float? Metallic, float? Smoothness, float[]? Tint, Dictionary<TextureChannel, Reticle>? Reticles,
+    bool? GlowPictureMissing = null);
 
 // Assembled item -> GLB (full transform tree, Unity -> glTF) + game textures as PNG + material parameters, cached per game
 // build when the item is first asked for. Textures go to the build's shared store (PreviewCache.Textures) named by content,
@@ -104,6 +111,7 @@ public static class Preview
         var textures = new Dictionary<string, Dictionary<TextureChannel, string>>();
         var parameters = new Dictionary<string, PreviewMaterial>();
         var written = new Dictionary<(string, long), string>();
+        var wraps = new Dictionary<string, int[]>();
         var store = PreviewCache.Textures(g);
         // Textures are read here (the game reader is single-threaded) and decoded and written as PNG in parallel below.
         var pending = new List<((TextureFile, byte[]) Loaded, TextureChannel Channel, string Png)>();
@@ -139,6 +147,8 @@ public static class Preview
                     }
                     png = Path.Combine(store, $"{Safe(texName)}_{key}_{channel}.png");
                     written[(t.File.path, t.PathId)] = png;
+                    var settings = loaded.Tex.m_TextureSettings;
+                    if (settings.m_WrapU != 0 || settings.m_WrapV != 0) wraps[png] = [settings.m_WrapU, settings.m_WrapV];
                     if (!File.Exists(png) && !pending.Exists(p => p.Png == png)) pending.Add((loaded, channel, png));
                 }
                 return png;
@@ -201,7 +211,7 @@ public static class Preview
             a => new PreviewAmmo(nodeName[a.Shown], [a.Offset.X, a.Offset.Y, a.Offset.Z], a.Hidden.Select(h => nodeName[h]).ToList()));
         var order = Assembly.Slots.Select(s => s.Id).Concat(["ammo_speedloader", "ammo_bullet", "ammo_shell"]).ToList();
         var result = new PreviewResult(glbPath, parts.Keys.Union(transforms.Keys).OrderBy(p => order.IndexOf(p) is var i && i < 0 ? 99 : i)
-            .Select(p => new PreviewPart(p, parts.GetValueOrDefault(p) ?? new(), transforms.GetValueOrDefault(p) ?? new(), ammo.GetValueOrDefault(p))).ToList(), textures, parameters, damaged, modified, points.OrderBy(p => Array.FindIndex(Assembly.Points, x => x.Point == p.Point) is var i && i < 0 ? 99 : i).ToList());
+            .Select(p => new PreviewPart(p, parts.GetValueOrDefault(p) ?? new(), transforms.GetValueOrDefault(p) ?? new(), ammo.GetValueOrDefault(p))).ToList(), textures, parameters, damaged, modified, points.OrderBy(p => Array.FindIndex(Assembly.Points, x => x.Point == p.Point) is var i && i < 0 ? 99 : i).ToList(), wraps);
         // Stored relative to the cache folder, so a moved data dir (portable GTFO_UserData) keeps its cache. A damaged or
         // modified one is rebuilt next time, so restored game files (Steam's file check keeps the build id) show again.
         if (!damaged && !modified) AtomicFile.WriteText(cached, JsonSerializer.Serialize(MapPaths(result, p => Path.GetRelativePath(dir, p)), Program.Json));
@@ -212,6 +222,7 @@ public static class Preview
     {
         Glb = map(r.Glb),
         Textures = r.Textures.ToDictionary(m => m.Key, m => m.Value.ToDictionary(c => c.Key, c => map(c.Value))),
+        Wraps = r.Wraps?.ToDictionary(w => map(w.Key), w => w.Value),
     };
 
     public static string Safe(string name) => string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
@@ -236,7 +247,12 @@ public static class Preview
             : "opaque";
         queue ??= kind switch { "opaque" => 2000, "cutout" => 2450, _ => 3000 };
         var glowName = d.Colors.ContainsKey("_EmissiveColor") ? "_EmissiveColor" : "_EmissionColor";
-        var (glow, intensity) = C(glowName, 3) is { } g ? MaterialParams.GlowFromGame(g[0], g[1], g[2], d.Hdr.Contains(glowName)) : default;
+        var (glow, intensity) = C(glowName, 3) is { } g
+            ? MaterialParams.IsDisplay(d.Shader) ? MaterialParams.DisplayFromGame(g, g, d.Hdr.Contains(glowName)) : MaterialParams.GlowFromGame(g[0], g[1], g[2], d.Hdr.Contains(glowName))
+            : default;
+        var glowMap = glowName == "_EmissiveColor" ? "_EmissiveMap" : "_EmissionMap";
+        bool glowOn = F("_EnableEmissive") is { } on ? on > 0.5f : Has("ENABLE_EMISSIVE") || Has("_EMISSION");
+        bool? glowPictureMissing = glowOn && glow != null && !d.Textures.ContainsKey(glowMap) && d.BlackTextures.Contains(glowMap) ? true : null;
         Dictionary<TextureChannel, Reticle>? reticles = null;
         if (kind == "reticle")
             foreach (var channel in TextureChannels.Reticles)
@@ -258,7 +274,7 @@ public static class Preview
                 };
             }
         return new PreviewMaterial(d.Shader, queue.Value, kind, F("_EnableEmissive") is { } e ? e > 0.5f : null,
-            glow, glow != null ? intensity : null, F("_Metallic"), F("_Glossiness"), C("_Color", 4), reticles);
+            glow, glow != null ? intensity : null, F("_Metallic"), F("_Glossiness"), C("_Color", 4), reticles, glowPictureMissing);
     }
 
     // A game texture's identity by content: size, format and encoded data (the first 16 hex digits of their SHA-256). It
@@ -321,13 +337,10 @@ public static class Images
         return bmp;
     }
 
-    public static SKBitmap Load(string path)
-    {
-        var decoded = SKBitmap.Decode(path) ?? throw new SkinFormatException("bad-image", $"{path} is not a readable image");
-        if (decoded.Copy(SKColorType.Rgba8888) is not { } copy) return decoded;
-        decoded.Dispose();
-        return copy;
-    }
+    // Straight alpha, as Decode: a premultiplied decode loses the colour under transparent texels (black where alpha is 0, specks
+    // where it is low), which an opaque material or a metal map's red then shows.
+    public static SKBitmap Load(string path) =>
+        (File.Exists(path) ? Decode(File.ReadAllBytes(path), path) : null) ?? throw new SkinFormatException("bad-image", $"{path} is not a readable image");
 
     // Straight (not premultiplied) RGBA rows from the top, as the game's decoder reads the file.
     public static SKBitmap Decode(byte[] image, string what)
@@ -352,6 +365,76 @@ public static class Images
         file.Commit();
     }
 
-    public static SKBitmap Resize(SKBitmap src, int w, int h) =>
-        src.Width == w && src.Height == h ? src.Copy() : src.Resize(new SKImageInfo(w, h, SKColorType.Rgba8888, SKAlphaType.Unpremul), SKFilterQuality.High);
+    // Lanczos-3 (Pillow's kernel and taps), straight RGBA in and out, in floats with one rounding at the end; alpha is filtered
+    // straight. `coverage`: the alpha says how much of the texel is there (a cut-out or see-through material, a layer, a picture
+    // shown as it is): colour is weighted by alpha, rgb = Σ(w·a·rgb) / Σ(w·a), so the black under transparent texels does not
+    // darken soft edges, and filtered straight, Σ(w·rgb), where Σ(w·a) is about 0 (all transparent there). Otherwise (an opaque
+    // material, whose alpha is an unrelated mask or number, a normal or metal map) colour is filtered straight everywhere: the
+    // colour drawn under a partly masked texel stays its own. An 8-bit premultiplied filter loses the latter, a straight one
+    // darkens the former.
+    public static SKBitmap Resize(SKBitmap src, int w, int h, bool coverage)
+    {
+        if (src.Width == w && src.Height == h) return src.Copy();
+        int sw = src.Width, sh = src.Height;
+        var px = new byte[sw * sh * 4];
+        var pin = System.Runtime.InteropServices.GCHandle.Alloc(px, System.Runtime.InteropServices.GCHandleType.Pinned);
+        try { src.PeekPixels().ReadPixels(new SKImageInfo(sw, sh, SKColorType.Rgba8888, SKAlphaType.Unpremul), pin.AddrOfPinnedObject(), sw * 4); }
+        finally { pin.Free(); }
+        var (xs, xw) = LanczosTaps(sw, w);
+        var (ys, yw) = LanczosTaps(sh, h);
+        // Rows first, 7 sums a texel: a, a·r, a·g, a·b, r, g, b (alpha 0..1, colour 0..255).
+        var mid = new float[sh * w * 7];
+        for (int y = 0; y < sh; y++)
+            for (int x = 0; x < w; x++)
+            {
+                int o = (y * w + x) * 7;
+                var weights = xw[x];
+                for (int k = 0; k < weights.Length; k++)
+                {
+                    int i = (y * sw + xs[x] + k) * 4;
+                    float wt = weights[k], a = px[i + 3] / 255f * wt;
+                    mid[o] += a;
+                    for (int c = 0; c < 3; c++) { mid[o + 1 + c] += a * px[i + c]; mid[o + 4 + c] += wt * px[i + c]; }
+                }
+            }
+        var rgba = new byte[w * h * 4];
+        var s = new float[7];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                Array.Clear(s);
+                var weights = yw[y];
+                for (int k = 0; k < weights.Length; k++)
+                {
+                    int o = ((ys[y] + k) * w + x) * 7;
+                    for (int c = 0; c < 7; c++) s[c] += weights[k] * mid[o + c];
+                }
+                int i = (y * w + x) * 4;
+                bool weighted = coverage && s[0] > 0.5f / 255; // alpha that would not round to 0
+                for (int c = 0; c < 3; c++) rgba[i + c] = Byte(weighted ? s[1 + c] / s[0] : s[4 + c]);
+                rgba[i + 3] = Byte(s[0] * 255);
+            }
+        return FromRgba(w, h, rgba);
+        static byte Byte(float v) => (byte)Math.Clamp(MathF.Round(v), 0, 255);
+    }
+
+    // For each of `dst` texels its first source texel and normalised Lanczos-3 weights, the kernel widened by the scale when shrinking.
+    static (int[] Start, float[][] Weights) LanczosTaps(int src, int dst)
+    {
+        double scale = (double)src / dst, filter = Math.Max(scale, 1), support = 3 * filter;
+        var start = new int[dst];
+        var weights = new float[dst][];
+        for (int i = 0; i < dst; i++)
+        {
+            double centre = (i + 0.5) * scale;
+            int lo = Math.Max((int)(centre - support + 0.5), 0), hi = Math.Min((int)(centre + support + 0.5), src);
+            var w = new double[hi - lo];
+            for (int k = 0; k < w.Length; k++) w[k] = Lanczos((lo + k - centre + 0.5) / filter);
+            double sum = w.Sum();
+            start[i] = lo;
+            weights[i] = [.. w.Select(v => (float)(sum != 0 ? v / sum : v))];
+        }
+        return (start, weights);
+        static double Lanczos(double x) => x == 0 ? 1 : Math.Abs(x) >= 3 ? 0 : 3 * Math.Sin(Math.PI * x) * Math.Sin(Math.PI * x / 3) / (Math.PI * Math.PI * x * x);
+    }
 }

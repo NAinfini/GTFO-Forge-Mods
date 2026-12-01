@@ -20,7 +20,7 @@ public static class ImportedModelCodes
     public const string Mesh = "imported-model-mesh-invalid";
     /// <summary>The caller handed fewer or more texture byte arrays than the descriptor lists.</summary>
     public const string TextureCount = "imported-model-texture-count";
-    /// <summary>A texture is not a PNG of the size the descriptor declares.</summary>
+    /// <summary>A texture is not a PNG, or a DDS compressed for the way its materials read it, of the size the descriptor declares.</summary>
     public const string TextureDecode = "imported-model-texture-decode-failed";
     /// <summary>The model is bigger than the budget the cache was given; nothing was built.</summary>
     public const string OverBudget = "imported-model-over-budget";
@@ -57,7 +57,8 @@ public sealed record ImportedMaterial(string Name, float[] BaseColor, int Textur
     public bool Emissive => EmissiveColor[0] > 0f || EmissiveColor[1] > 0f || EmissiveColor[2] > 0f;
 }
 
-/// <summary>A PNG texture the model uses, by the content hash the caller keeps it under and the size it must decode to.</summary>
+/// <summary>A texture the model uses, a PNG or a DDS compressed for the way its materials read it (<see cref="ImportedModelDescriptor.Reading"/>), by the
+/// content hash the caller keeps it under and the size it must be.</summary>
 public sealed record ImportedTexture(string Sha256, int Width, int Height);
 
 /// <summary>One bone of a skinned model (format 2): its name, its parent (an earlier bone, or -1 for a root) and its rest pose in the
@@ -80,7 +81,7 @@ public sealed record ImportedFacingPart(int VertexStart, int VertexCount, float[
 /// materials use. Format 1 is a still model; format 2 adds the skeleton its mesh is skinned to (<c>"skin": { "bones": [ { "name",
 /// "parent", "rest" } ] }</c>, parents first), and its mesh carries four bone weights per vertex. A still model may list
 /// <c>"collision": [ { "vertices", "indices" } ]</c>: the shapes of its source's <c>COL_</c> nodes, whose geometry follows the drawn mesh
-/// in the sidecar; without it the model only decorates. The mesh itself and the PNGs travel
+/// in the sidecar; without it the model only decorates. The mesh itself and the textures (PNGs, or DDS files an exporter compressed) travel
 /// beside it as bytes the caller read and checked against these hashes; this library reads no file and computes no hash.
 /// <code>
 /// { "format": 1,
@@ -144,13 +145,14 @@ public sealed class ImportedModelDescriptor
     /// <summary>How many of the first vertices the still part (<see cref="Submeshes"/>) draws: all, or those before the first facing part.</summary>
     public int StillVertices => Facing.Count == 0 ? Vertices : Facing[0].VertexStart;
 
-    /// <summary>What the model holds once built, in bytes: 48 per vertex (the built mesh always carries tangents), 4 per index, and each texture as RGBA with its mip chain.
+    /// <summary>What the model holds once built, in bytes: 48 per vertex (the built mesh always carries tangents), 40 more for a skinned one (its
+    /// bone weights and the welded outline normals), 4 per index, and each texture as RGBA with its mip chain.
     /// What a caller with a per-level budget checks before it hands the bytes over.</summary>
     public long EstimatedBytes
     {
         get
         {
-            var total = Vertices * 48L + DrawnIndices * 4L + (Bones == null ? 0L : Vertices * 32L);
+            var total = Vertices * 48L + DrawnIndices * 4L + (Bones == null ? 0L : Vertices * 40L);
             foreach (var shape in Collision) total += shape.Vertices * 12L + shape.Indices * 4L;
             foreach (var texture in Textures) total += (long)texture.Width * texture.Height * 16L / 3L;
             return total;
@@ -312,7 +314,7 @@ public sealed class ImportedModelDescriptor
     }
 
     /// <summary>Whether the files beside the descriptor are what building the model reads them as, short of the GPU: as many textures as it
-    /// lists, each a PNG of its declared size, and a mesh that <see cref="ImportedMesh.Read"/> accepts (its size, header, finite values, normals,
+    /// lists, each a PNG or a DDS (<see cref="Dds"/>, compressed for the way the materials read it) of its declared size, and a mesh that <see cref="ImportedMesh.Read"/> accepts (its size, header, finite values, normals,
     /// indices and bone weights). The one check of the files: the game runs it when it builds the model (<c>ImportedModels.Create</c>) and an
     /// exporter runs it before it writes a package, so what one accepts the other does too. Content hashes are the caller's.</summary>
     public bool CheckFiles(byte[] mesh, IReadOnlyList<byte[]> textures, out ImportedModelFailure failure) => ReadFiles(mesh, textures, out failure) != null;
@@ -327,12 +329,48 @@ public sealed class ImportedModelDescriptor
             return null;
         }
         for (var i = 0; i < textures.Count; i++)
-            if (!ForgeCore.Png.TrySize(textures[i], out var width, out var height) || width != Textures[i].Width || height != Textures[i].Height)
+        {
+            string? wrong = null;
+            if (Dds.IsDds(textures[i]))
             {
-                failure = new ImportedModelFailure(ImportedModelCodes.TextureDecode, "texture " + i + " is not a " + Textures[i].Width + "x" + Textures[i].Height + " PNG");
+                if (Reading(i) is not { } use) wrong = "a DDS read two ways (colour and numbers): only a PNG is";
+                else if (Dds.TryRead(textures[i], use.Linear, use.Normal, out var why) is not { } dds) wrong = why;
+                else if (dds.Width != Textures[i].Width || dds.Height != Textures[i].Height) wrong = dds.Width + "x" + dds.Height + ", not " + Textures[i].Width + "x" + Textures[i].Height;
+            }
+            else if (!ForgeCore.Png.TrySize(textures[i], out var width, out var height) || width != Textures[i].Width || height != Textures[i].Height)
+                wrong = "not a " + Textures[i].Width + "x" + Textures[i].Height + " PNG or DDS";
+            if (wrong != null)
+            {
+                failure = new ImportedModelFailure(ImportedModelCodes.TextureDecode, "texture " + i + ": " + wrong);
                 return null;
             }
+        }
         return ImportedMesh.Read(mesh, this, out failure);
+    }
+
+    /// <summary>How the materials read texture <paramref name="index"/>: as <c>Linear</c> numbers (a surface or normal map) or sRGB colour
+    /// (a base colour, an emission map), and <c>Normal</c> as a normal map. A DDS texture (<see cref="Dds"/>) is compressed for exactly one
+    /// of these, so an exporter compresses by it; null when materials read it two ways (it then stays a PNG). A texture no material reads
+    /// is colour.</summary>
+    public (bool Linear, bool Normal)? Reading(int index)
+    {
+        (bool Linear, bool Normal)? use = null;
+        var twoWays = false;
+        void Read(int texture, bool linear, bool normal)
+        {
+            if (texture != index) return;
+            if (use is { } had && had != (linear, normal)) twoWays = true;
+            use = (linear, normal);
+        }
+        foreach (var m in Materials)
+        {
+            if (m.Glass) continue;
+            Read(m.Texture, false, false);
+            Read(m.MetalTexture, true, false);
+            Read(m.NormalTexture, true, true);
+            if (m.Emissive) Read(m.EmissiveTexture, false, false);
+        }
+        return twoWays ? null : use ?? (false, false);
     }
 
     /// <summary>Whether <paramref name="head"/> (a file's first bytes, at least four) starts as a Forge model mesh does (<c>FMSH</c>).</summary>

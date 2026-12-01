@@ -76,7 +76,7 @@
         "BepInEx-BepInExPack_GTFO-3.2.4",
         "GTFOModding-GTFO_API-0.6.1",
         "dakkhuza-MTFO-4.6.3",
-        "NAinfini-ForgeCore-1.0.5"
+        "NAinfini-ForgeCore-1.0.6"
       ],
       "identity": {
         "csprojs": [
@@ -106,7 +106,7 @@
       "audience": "author",
       "dependencies": [
         "GTFOModding-GTFO_API-0.6.1",
-        "NAinfini-ForgeCore-1.0.5"
+        "NAinfini-ForgeCore-1.0.6"
       ],
       "identity": {
         "csprojs": [
@@ -177,18 +177,23 @@
       "pluginGuid": "NAinfini.ForgeCore",
       "providerId": null,
       "providerIds": [],
-      "version": "1.0.5",
+      "version": "1.0.6",
       "audience": "player",
       "dependencies": [
         "BepInEx-BepInExPack_GTFO-3.2.4",
         "GTFOModding-GTFO_API-0.6.1"
       ],
       "identity": { "csprojs": ["ForgeCore/ForgeCore.csproj"], "plugin": "ForgeCore/Native/Plugin.cs", "module": null },
-      "files": ["ForgeCore.dll", "NVorbis.dll", "NVorbis.LICENSE.forge", "manifest.json", "icon.png", "README.md", "CHANGELOG.md", "LICENSE", "NOTICE", "web-manifest.forge", "lang/en.forge", "lang/zh.forge", "fonts/ForgeUI-fonts.bundle", "fonts/OFL-GlowSans.forge", "fonts/OFL-Rajdhani.forge"],
+      "files": ["ForgeCore.dll", "NVorbis.dll", "NVorbis.LICENSE.forge", "manifest.json", "icon.png", "README.md", "CHANGELOG.md", "LICENSE", "NOTICE", "web-manifest.forge", "lang/en.forge", "lang/zh.forge", "fonts/ForgeUI-fonts.bundle", "fonts/OFL-GlowSans.forge", "fonts/OFL-Rajdhani.forge", "fonts/OFL-Barlow.forge", "fonts/OFL-NotoSerif.forge", "fonts/OFL-NotoSerifSC.forge", "fonts/OFL-SairaSemiCondensed.forge", "fonts/OFL-SairaStencilOne.forge"],
       "media": [
-        { "file": "fonts/ForgeUI-fonts.bundle", "source": "Assets/fonts/forgeui-fonts.bundle", "sha256": "4f3d97e2141ff2ce16eeef5237a1f6ff905e6fbbb76df184ca97d3890170fb20" },
-        { "file": "fonts/OFL-GlowSans.forge", "source": "Assets/fonts/OFL-GlowSans.forge", "sha256": "fbacabbdc0b859a77b0fd3f266400a959baf00f428fc64aac33a7f77e1838e40" },
-        { "file": "fonts/OFL-Rajdhani.forge", "source": "Assets/fonts/OFL-Rajdhani.forge", "sha256": "bb36ea0b5e02431f0372edde87b029ceb071806f5296c4ffb38756850a54e2ed" }
+        { "file": "fonts/ForgeUI-fonts.bundle", "source": "Assets/fonts/forgeui-fonts.bundle", "sha256": "348430828f92cb1fa1dde10ccd6c7677e5f1b03f6b0d706a0f3712b3c5aa4df3" },
+        { "file": "fonts/OFL-GlowSans.forge", "source": "Assets/fonts/OFL-GlowSans.forge", "sha256": "b3062906a35e87ee97aae68dc91cd6374b9637e24f59b2e70f809a4f69c4818e" },
+        { "file": "fonts/OFL-Rajdhani.forge", "source": "Assets/fonts/OFL-Rajdhani.forge", "sha256": "f62ef357d3a1c3d27edd35a6e1ba350e8a8d13499797964eeadefbf0b3b15d1f" },
+        { "file": "fonts/OFL-Barlow.forge", "source": "Assets/fonts/OFL-Barlow.forge", "sha256": "186d750eb496a4c17a76385f82be6aea2ac1cf2de074a811d63786cf374ea73f" },
+        { "file": "fonts/OFL-NotoSerif.forge", "source": "Assets/fonts/OFL-NotoSerif.forge", "sha256": "cee9892f9f0cc8fe882c9e9537ee6a89621d86ee7ceaf70b02e2b2b1c25c061a" },
+        { "file": "fonts/OFL-NotoSerifSC.forge", "source": "Assets/fonts/OFL-NotoSerifSC.forge", "sha256": "5e0da210fb04058a8c0087985d2d456b931c2579811a49655721d3cf0c36b6d6" },
+        { "file": "fonts/OFL-SairaSemiCondensed.forge", "source": "Assets/fonts/OFL-SairaSemiCondensed.forge", "sha256": "0e2ccc5da1dd979f08ba82bca2fb61592506a1e58d3cbfc26d904f0db71bd812" },
+        { "file": "fonts/OFL-SairaStencilOne.forge", "source": "Assets/fonts/OFL-SairaStencilOne.forge", "sha256": "fc7c16a0d286a351a7de245a0bd661275e9d393de8955c7fa37ef3c8b85b7e3e" }
       ],
       "embeddedMedia": [
         { "assembly": "ForgeCore.dll", "resource": "ForgeVisual.Vfx.forge-vfx.bundle", "source": "Assets/Vfx/forge-vfx.bundle", "sha256": "373f87cbfae94ef4dc473b75c956bf0c2394c1e498095f4319261732de0bef52" }
@@ -197,6 +202,26 @@
     }
   ],
   "standalone": [
+    {
+      "packageName": "NAinfini-ForgeHUD",
+      "pluginGuid": "NAinfini.ForgeHUD",
+      "providerId": null,
+      "providerIds": [],
+      "version": "1.0.0",
+      "audience": "player",
+      "packager": "tools/package_release.py",
+      "dependencies": [
+        "BepInEx-BepInExPack_GTFO-3.2.4",
+        "NAinfini-ForgeCore-1.0.6"
+      ],
+      "identity": {
+        "csprojs": [
+          "ForgeHUD/ForgeHUD.csproj"
+        ],
+        "plugin": "ForgeHUD/Native/Plugin.cs",
+        "module": null
+      }
+    },
     {
       "packageName": "NAinfini-ForgeEmote",
       "pluginGuid": "NAinfini.ForgeEmote",
@@ -207,7 +232,7 @@
         "packager": "tools/package_release.py",
       "dependencies": [
         "BepInEx-BepInExPack_GTFO-3.2.4",
-        "NAinfini-ForgeCore-1.0.5"
+        "NAinfini-ForgeCore-1.0.6"
       ],
       "identity": {
         "csprojs": [
@@ -222,12 +247,12 @@
       "pluginGuid": "ForgeSkin",
       "providerId": null,
       "providerIds": [],
-      "version": "1.0.4",
+      "version": "1.0.5",
       "audience": "player",
       "packager": "tools/package_release.py",
       "dependencies": [
         "BepInEx-BepInExPack_GTFO-3.2.4",
-        "NAinfini-ForgeCore-1.0.5"
+        "NAinfini-ForgeCore-1.0.6"
       ],
       "identity": {
         "csprojs": [
@@ -247,7 +272,7 @@
       "packager": "tools/package_release.py",
       "dependencies": [
         "BepInEx-BepInExPack_GTFO-3.2.4",
-        "NAinfini-ForgeCore-1.0.5"
+        "NAinfini-ForgeCore-1.0.6"
       ],
       "identity": {
         "csprojs": [
@@ -270,7 +295,7 @@
         "BepInEx-BepInExPack_GTFO-3.2.4",
         "GTFOModding-GTFO_API-0.6.1",
         "dakkhuza-MTFO-4.6.3",
-        "NAinfini-ForgeCore-1.0.5"
+        "NAinfini-ForgeCore-1.0.6"
       ],
       "identity": {
         "csprojs": [
@@ -311,7 +336,7 @@
       "dependencies": [
         "BepInEx-BepInExPack_GTFO-3.2.4",
         "GTFOModding-GTFO_API-0.6.1",
-        "NAinfini-ForgeCore-1.0.5"
+        "NAinfini-ForgeCore-1.0.6"
       ],
       "identity": {
         "csprojs": [
@@ -333,7 +358,7 @@
         "BepInEx-BepInExPack_GTFO-3.2.4",
         "GTFOModding-GTFO_API-0.6.1",
         "dakkhuza-MTFO-4.6.3",
-        "NAinfini-ForgeCore-1.0.5"
+        "NAinfini-ForgeCore-1.0.6"
       ],
       "identity": {
         "csprojs": [

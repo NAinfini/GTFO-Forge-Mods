@@ -2,7 +2,7 @@
 // together with another), and the whole gun's look lists them with their name, colour and what each changes. A colour the game
 // cannot change (a gun material's tint) gets a grey button and says why.
 import { ActionIcon, Button, ColorSwatch, Group, Menu, TextInput, Tooltip } from '@mantine/core';
-import { IconPlus, IconTrash, IconUser, IconUsers, IconX } from '@tabler/icons-react';
+import { IconPlus, IconTrash, IconUser, IconX } from '@tabler/icons-react';
 import type { ColorSlot, PlayerColor, SkinDocument } from '../protocol';
 import { activeScheme, colorOfSlot, linkSlot, removePlayerColor, setPlayerColor, shownColor, slotWorksInGame, unlinkSlot, updatePlayerColor } from '../playerColors';
 import { attachmentName, useStore } from '../store';
@@ -119,7 +119,7 @@ function Entry({ c }: { c: PlayerColor }) {
 export function PlayerColors() {
   const list = (useStore((s) => s.doc.playerColors) ?? []).filter((c): c is PlayerColor => !!c);
   return (
-    <Section id="player-colours" title={t('playerColors.title')} icon={IconUsers} color="var(--mantine-color-grape-4)" info={t('playerColors.info')}>
+    <Section id="player-colours" title={t('playerColors.title')} color="var(--mantine-color-grape-4)" info={t('playerColors.info')}>
       {!list.length && <Empty>{t('playerColors.empty')}</Empty>}
       {list.map((c) => (
         <Entry key={c.id} c={c} />

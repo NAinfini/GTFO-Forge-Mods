@@ -4,9 +4,10 @@ import { useHotkeys } from '@mantine/hooks';
 import { useThree } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import { Box3, Matrix3, Matrix4, Quaternion, Vector2, Vector3, type Object3D, type PerspectiveCamera } from 'three';
-import { overridesFor, threeToUnity, unityDirToThree, type UnityPose, type Vec3 } from '../space';
+import { overridesFor, threeToUnity, unityDirToThree, unityToThree, type UnityPose, type Vec3 } from '../space';
+import type { Attachment } from '../protocol';
 import { useStore } from '../store';
-import { displayOffset, layoutTarget, outlinedMeshes, viewRefs } from './refs';
+import { anchorObject, displayOffset, layoutTarget, outlinedMeshes, viewRefs } from './refs';
 import { surfaceFrame } from './liveryGpu';
 import { lensTarget } from '../sight';
 
@@ -73,15 +74,24 @@ export function selectedTarget(): Target | null {
 
 const HALF_TURN_X = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI);
 
+/** Where an attachment is mounted: a part and one of its transforms (null: the part's root). */
+export interface Mount {
+  part: string;
+  path: string | null;
+}
+
 /**
  * Puts attachment `id` flush on the surface at world `point` with world `normal` (贴到表面): its face (three +Z) along the
  * normal, its right `right` laid onto the surface (`fallback` when that is along the normal), its back on the surface plus
- * the gap (a screen's own, else 0.5 mm), in the frame it is mounted in. One undo step; null when it is not in the view.
+ * the gap (a screen's own, else 0.5 mm). `mount`: the piece that surface belongs to (refs.mountAt), which the attachment is
+ * then mounted on so it moves with it; without one it stays in the frame it is mounted in. One undo step; null when it is
+ * not in the view.
  */
-export function placeOnSurface(id: string, point: Vector3, normal: Vector3, right: Vector3, fallback: Vector3): UnityPose | null {
+export function placeOnSurface(id: string, point: Vector3, normal: Vector3, right: Vector3, fallback: Vector3, mount?: Mount): UnityPose | null {
   const g = viewRefs.attachments.get(id);
-  if (!g?.parent) return null;
-  const f = surfaceFrame(g.parent, point, normal, right, fallback);
+  const anchor = mount ? anchorObject(mount.part, mount.path) : g?.parent;
+  if (!g || !anchor) return null;
+  const f = surfaceFrame(anchor, point, normal, right, fallback);
   const q = f.quaternion.multiply(HALF_TURN_X);
   // How far the model reaches behind its origin, in its own frame (unscaled), times its depth scale.
   g.updateWorldMatrix(true, true);
@@ -96,10 +106,25 @@ export function placeOnSurface(id: string, point: Vector3, normal: Vector3, righ
   f.position.addScaledVector(new Vector3(0, 0, 1).applyQuaternion(q), back + (a?.screen?.surfaceGap ?? 0.0005));
   const pose = threeToUnity(f.position, q, g.scale);
   useStore.getState().updateAttachment(id, (x) => {
+    if (mount) Object.assign(x, { part: mount.part, transform: mount.path });
     x.position = pose.position;
     x.rotation = pose.rotation;
   });
   return pose;
+}
+
+/** Attachment `a`'s rest pose when mounted on `to` instead, where it stays in place; null when either mount is not in the view. */
+export function poseOnMount(a: Attachment, to: Mount): UnityPose | null {
+  const from = anchorObject(a.part ?? '', a.transform);
+  const target = anchorObject(to.part, to.path);
+  if (!from || !target) return null;
+  from.updateWorldMatrix(true, false);
+  target.updateWorldMatrix(true, false);
+  const p = unityToThree({ position: (a.position ?? [0, 0, 0]) as Vec3, rotation: (a.rotation ?? [0, 0, 0]) as Vec3, scale: (a.scale ?? [1, 1, 1]) as Vec3 });
+  const m = new Matrix4().compose(p.position, p.quaternion, p.scale).premultiply(from.matrixWorld).premultiply(target.matrixWorld.clone().invert());
+  const [position, quaternion, scale] = [new Vector3(), new Quaternion(), new Vector3()];
+  m.decompose(position, quaternion, scale);
+  return threeToUnity(position, quaternion, scale);
 }
 
 export const newGesture = () => `gesture:${Math.random().toString(36).slice(2)}`;

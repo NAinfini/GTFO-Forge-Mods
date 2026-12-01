@@ -1,5 +1,7 @@
 using System.Numerics;
 using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using ForgeVisual;
 
 namespace ForgeSkin.Format;
@@ -89,7 +91,9 @@ public enum SpringKind { LongHair, ShortHair, Skirt, Tail }
 // Spring bones moved by ForgeCore's chain physics after the pose copy. Anchor is the model bone the strands hang from (the head, the
 // hips); each strand its bones from the root down, at least two, each a descendant of Anchor; LinkSide links neighbouring strands
 // node to node (a skirt), Loop the last to the first too. The author values override the preset's when set: weight 0.1 to 3, damping and
-// stiffness 0 to 1, gravity 0 to 3 times real gravity, radius 0 to MaxRadius metres.
+// stiffness 0 to 1, gravity 0 to 3 times real gravity, radius 0 to MaxRadius metres. Limits, when set, is per strand per bone how far
+// that bone may turn (the source model's joint range, SpringLimit; a null entry, or no list, takes the preset's angle limit), each list
+// as long as its strand.
 public sealed class SpringChain
 {
     public string Id { get; set; } = "";
@@ -103,6 +107,11 @@ public sealed class SpringChain
     public float? Stiffness { get; set; }
     public float? Gravity { get; set; }
     public float? Radius { get; set; }
+    public List<List<SpringLimit?>>? Limits { get; set; }
+
+    // Bone `bone` of strand `strand`'s own limit, its centre and axis in the bone's own space, as ForgeCore Chains.Bind takes it (null:
+    // the preset's).
+    public ChainLimit? Limit(int strand, int bone) => Limits is { } l && strand < l.Count && bone < l[strand].Count ? l[strand][bone]?.Chain() : null;
 
     // The ForgeCore spec: the preset with the author's values over it.
     public ChainSpec Spec()
@@ -114,6 +123,87 @@ public sealed class SpringChain
         if (Gravity is { } g) spec.Gravity = g;
         if (Radius is { } r) spec.Radius = r;
         return spec;
+    }
+}
+
+// A bone's own limit, as VRMC_springBone_limit has it (ForgeCore ChainLimit). A bare number is a cone: the most degrees the bone may
+// turn away from its bound bend (0 keeps it, 180 or more is none). An object { "angle", "yaw", "hinge", "centre", "axis" } is a limit
+// round `centre` (the limit's +Y, in the bone's own space, Unity axes; none: the bone's bound direction): a cone of `angle` degrees; with
+// `hinge`, turning only about `axis` (the limit's +X, in the same space), `angle` either way; with `yaw` (0 to 90), spherical: `angle`
+// about `axis` and `yaw` about the third axis. A hinge or a spherical limit needs its axis, not along its centre.
+[JsonConverter(typeof(SpringLimitJson))]
+public sealed class SpringLimit
+{
+    public float Angle { get; set; }
+    public float? Yaw { get; set; }
+    public bool Hinge { get; set; }
+    public float[]? Centre { get; set; }
+    public float[]? Axis { get; set; }
+
+    // A bare cone (no centre, hinge or yaw): written as its number.
+    public bool Plain => Centre is null && Axis is null && Yaw is null && !Hinge;
+
+    public ChainLimit Chain()
+    {
+        double cx = Centre?[0] ?? 0, cy = Centre?[1] ?? 0, cz = Centre?[2] ?? 0, ax = Axis?[0] ?? 0, ay = Axis?[1] ?? 0, az = Axis?[2] ?? 0;
+        return Hinge ? ChainLimit.Hinge(Angle, cx, cy, cz, ax, ay, az)
+            : Yaw is { } yaw ? ChainLimit.Spherical(Angle, yaw, cx, cy, cz, ax, ay, az)
+            : ChainLimit.Cone(Angle, cx, cy, cz);
+    }
+
+    // What is wrong with it for SkinPack.Validate, null when nothing.
+    public string? Fault()
+    {
+        static bool Vec(float[]? v) => v is null || v.Length == 3 && v.All(float.IsFinite) && v[0] * v[0] + v[1] * v[1] + v[2] * v[2] > 1e-8f;
+        if (!(Angle >= 0) || float.IsInfinity(Angle)) return "an angle in degrees from 0 up";
+        if (Yaw is { } y && !(y >= 0 && y <= 90)) return "a yaw of 0 to 90 degrees";
+        if (Hinge && Yaw is not null) return "a hinge or a yaw, not both";
+        if (!Vec(Centre) || !Vec(Axis)) return "a centre and an axis of three finite numbers, not zero";
+        if ((Hinge || Yaw is not null) && Axis is null) return "a hinge or a yaw needs its axis";
+        if (Centre is { } c && Axis is { } a)
+        {
+            var cross = Vector3.Cross(new Vector3(c[0], c[1], c[2]), new Vector3(a[0], a[1], a[2]));
+            if (cross.Length() < 1e-3f * new Vector3(c[0], c[1], c[2]).Length() * new Vector3(a[0], a[1], a[2]).Length()) return "an axis not along its centre";
+        }
+        return null;
+    }
+}
+
+// A limit is read from a bare number (a cone, as the first packs wrote it) or its object, and a plain cone is written as its number.
+sealed class SpringLimitJson : JsonConverter<SpringLimit>
+{
+    public override SpringLimit Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.Number) return new SpringLimit { Angle = reader.GetSingle() };
+        using var doc = JsonDocument.ParseValue(ref reader);
+        var e = doc.RootElement;
+        if (e.ValueKind != JsonValueKind.Object) throw new JsonException("a spring limit is a number or an object");
+        static float[]? Vec(JsonElement o, string name) => o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Array ? v.EnumerateArray().Select(x => x.GetSingle()).ToArray() : null;
+        return new SpringLimit
+        {
+            Angle = e.TryGetProperty("angle", out var a) ? a.GetSingle() : 0,
+            Yaw = e.TryGetProperty("yaw", out var y) && y.ValueKind == JsonValueKind.Number ? y.GetSingle() : null,
+            Hinge = e.TryGetProperty("hinge", out var h) && h.ValueKind == JsonValueKind.True,
+            Centre = Vec(e, "centre"),
+            Axis = Vec(e, "axis"),
+        };
+    }
+
+    public override void Write(Utf8JsonWriter writer, SpringLimit value, JsonSerializerOptions options)
+    {
+        if (value.Plain) { writer.WriteNumberValue(value.Angle); return; }
+        writer.WriteStartObject();
+        writer.WriteNumber("angle", value.Angle);
+        if (value.Yaw is { } yaw) writer.WriteNumber("yaw", yaw);
+        if (value.Hinge) writer.WriteBoolean("hinge", true);
+        foreach (var (name, v) in new[] { ("centre", value.Centre), ("axis", value.Axis) })
+        {
+            if (v is null) continue;
+            writer.WriteStartArray(name);
+            foreach (var x in v) writer.WriteNumberValue(x);
+            writer.WriteEndArray();
+        }
+        writer.WriteEndObject();
     }
 }
 

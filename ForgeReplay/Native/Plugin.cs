@@ -9,7 +9,7 @@ using GTFO.API;
 namespace ForgeReplay;
 
 [BepInPlugin(Id, "Forge Replay", Version)]
-[BepInDependency("NAinfini.ForgeCore", ">=1.0.5")] // package-version: NAinfini-ForgeCore
+[BepInDependency("NAinfini.ForgeCore", ">=1.0.6")] // package-version: NAinfini-ForgeCore
 [BepInDependency("dev.gtfomodding.gtfo-api", ">=0.6.1")]
 internal sealed class Plugin : BasePlugin
 {

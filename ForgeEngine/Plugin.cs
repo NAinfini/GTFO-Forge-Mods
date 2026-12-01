@@ -38,7 +38,7 @@ public sealed class Plugin : BasePlugin
     public const string MtfoMinimumVersion = ">=4.6.3";
     public const string ForgeCoreGuid = "NAinfini.ForgeCore";
     /// <summary>The library release release.json pins for the host.</summary>
-    public const string LibraryMinimumVersion = ">=1.0.5"; // package-version: NAinfini-ForgeCore
+    public const string LibraryMinimumVersion = ">=1.0.6"; // package-version: NAinfini-ForgeCore
     public const string PluginName = "Forge Engine";
     public const string PluginVersion = "1.0.0"; // package-version: NAinfini-ForgeEngine
     // The latch is per process, not per instance, so it is static like the readiness flag it guards.

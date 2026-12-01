@@ -55,11 +55,12 @@ export const snapshot = (s: EditorState): Start => ({
   projectPath: s.projectPath,
 });
 
-/** The left panel's works tab: what opens the profile row, the new button and the work cards when another tab shows. */
-const WORKS: Target = { css: '.rail-tab', name: 'works.tab' };
-
-/** The left panel's other tab: a gun's parts, a character's steps. */
-const PARTS: Target = { css: '[data-tour=tab-parts]' };
+/** The 作品库 icon on the left bar: what opens the work library on the left (profile row, new button, work cards). */
+const WORKS: Target = { css: '[data-tour=bar-works]' };
+/** The 部件树 icon on the left bar: what opens the tree when another panel shows or the left side is closed. */
+const PARTS: Target = { css: '[data-tour=bar-parts]' };
+/** The whole gun's 外观与配色 row in the left tree: what opens the page with the colour sections. */
+const LOOK: Target = { css: '[data-tour=whole-look]' };
 /** The card that 应用 sits on: the open work's. */
 const CURRENT: Target = { css: '.work[aria-current="true"]' };
 const character = () => useCharacter.getState();
@@ -70,8 +71,8 @@ const OTHERS = {
     { id: 'charIntro', targets: [] },
     { id: 'charMode', targets: [{ css: '[data-tour=mode]' }, WORKS], done: () => character().mode === 'character' },
     { id: 'charNew', targets: [{ css: '[data-tour=new]' }, WORKS], done: () => !!character().model },
-    { id: 'charBones', targets: [{ css: '.insp-head' }, { css: '.rail' }], ready: () => matchReady(character().check) },
-    { id: 'charSprings', targets: [{ css: '.rail' }, PARTS] },
+    { id: 'charBones', targets: [{ css: '.insp-head' }, { css: '[data-tour=bar-step-bones]' }], ready: () => matchReady(character().check) },
+    { id: 'charSprings', targets: [{ css: '[data-tour=bar-step-springs]' }] },
     { id: 'charApply', targets: [{ css: '[data-tour=apply]' }, CURRENT, WORKS], ready: (s) => characterInUse(s) || !!profileWarn(s), done: characterInUse, warn: profileWarn },
     { id: 'charFinish', targets: [] },
   ],
@@ -93,8 +94,8 @@ const OTHERS = {
   schemes: [
     { id: 'schemeIntro', targets: [] },
     { id: 'schemeWhole', targets: [{ css: '[data-tour=whole]' }, PARTS], done: (s) => loaded(s) && !s.selection },
-    { id: 'schemePlayer', targets: [{ css: '[data-section=player-colours]' }, { css: '[data-tour=tab-look]' }] },
-    { id: 'schemeCards', targets: [{ css: '[data-section=color-schemes]' }, { css: '[data-tour=tab-look]' }] },
+    { id: 'schemePlayer', targets: [{ css: '[data-section=player-colours]' }, LOOK, PARTS] },
+    { id: 'schemeCards', targets: [{ css: '[data-section=color-schemes]' }, LOOK, PARTS] },
     { id: 'schemeFinish', targets: [] },
   ],
 } satisfies Record<string, TourStep[]>;
@@ -122,7 +123,7 @@ const BASICS: TourStep[] = [
   },
   {
     id: 'texture',
-    targets: [{ css: '[role=group]', name: 'skinInspector.k1' }, { css: '.rail-tab', name: 'tabs.texture' }, { css: '.rail' }],
+    targets: [{ css: '[role=group]', name: 'skinInspector.k1' }, { css: '[data-tour=tab-texture]' }, { css: '.rail .parts' }, PARTS],
     done: (s, start) => textures(s) !== start.textures,
     sample: true,
   },

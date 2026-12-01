@@ -12,8 +12,8 @@ namespace ForgeSkin.Plugin;
 // The toon setting's three choices, in the picker's order.
 enum ToonMode { Forward, Deferred, Off }
 
-[BepInPlugin(Guid, "ForgeSkin", "1.0.4")] // package-version: NAinfini-ForgeSkin
-[BepInDependency("NAinfini.ForgeCore", ">=1.0.5")] // package-version: NAinfini-ForgeCore
+[BepInPlugin(Guid, "ForgeSkin", "1.0.5")] // package-version: NAinfini-ForgeSkin
+[BepInDependency("NAinfini.ForgeCore", ">=1.0.6")] // package-version: NAinfini-ForgeCore
 [BepInProcess("GTFO.exe")]
 public sealed class ForgeSkinPlugin : BasePlugin
 {
@@ -106,7 +106,7 @@ public sealed class ForgeSkinPlugin : BasePlugin
     }
 
     // The settings the picker's ADJUST tab shows (Picker); a change applies at once and is saved to ForgeSkin.cfg.
-    internal static ConfigEntry<bool> Enabled = null!, HologramShader = null!, Development = null!;
+    internal static ConfigEntry<bool> Enabled = null!, HologramShader = null!, ClothPhysics = null!, Development = null!;
     // How this machine draws the materials an author marked toon (a display preference: never sent, never synced).
     internal static ConfigEntry<ToonMode> Toon = null!;
     // The interop Vector3.ToString(format) calls a Single.ToString overload that does not exist at runtime; format here.
@@ -153,7 +153,13 @@ public sealed class ForgeSkinPlugin : BasePlugin
         Holograms.UseShader = HologramShader.Value;
         Toon = Settings.Bind(Guid, "General", "Toon", ToonMode.Deferred,
             "How materials a skin's author marked toon are drawn on this machine (only here, never sent to anyone). Deferred: lit by the game, seen by the thermal sight; Forward: lit by ForgeSkin itself, a cleaner toon look the thermal sight does not see; Off: drawn like every other material.",
-            _ => Characters.ToonChanged());
+            _ => { Characters.ToonChanged(); Skins.Reapply(); });
+        // Every bound chain on this machine is ForgeCore's (ForgeVisual.Chains); this file only keeps the player's choice.
+        ClothPhysics = Settings.Bind(Guid, "General", "ClothPhysics", true,
+            "Move character skins' cloth, hair and straps with physics on this machine (only here, never sent to anyone). Off: they keep the model's own shape and follow the body.",
+            on => { ForgeVisual.Chains.Enabled = on; Note($"cloth and hair physics {(on ? "on" : "off")}"); });
+        ForgeVisual.Chains.Enabled = ClothPhysics.Value;
+        if (!ClothPhysics.Value) Note("cloth and hair physics off in ForgeSkin.cfg");
         SharedHooks.Subscribe();
         ForgeVisual.GunMount.Mounting += SkinnedGear.Mounting;
         var harmony = new Harmony(Guid);

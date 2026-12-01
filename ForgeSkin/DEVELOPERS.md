@@ -116,6 +116,8 @@ returns a dress whose `Hold(item)` puts the look's skin on a weapon the body hol
 Materials the author marked `shader: toon` are drawn through ForgeCore `ToonDress` with their `params` (`Toon.Apply`; unknown names go to the author
 log), in the lighting this machine's `Toon` setting picks (`Forward`, `Deferred`, the default, or `Off`: drawn lit). The setting is a
 local display preference, never in the look sent to others; a change re-dresses every worn model at once (`Characters.ToonChanged`).
+The editor turns a material toon with `outlineWidth: [0]` when its file draws no outline there (VRM MToon outline mode none; PMX's
+edge flag off reaches it that way through the PMX converter), unless the author set a width.
 A cut-out material (`cutout`) draws with ForgeCore `LitCutout`, or clipped in either toon entry. `CharacterRig.Matches` ends with
 ForgeCore `ImportedModelDescriptor.CheckFiles`, the same check the game build runs, so the editor's export refuses what the game
 would. Not yet: a separate first-person arms model (`arms.model`: one warning, the model's own arms are worn), player colours on
@@ -141,7 +143,7 @@ bar's gear opens ForgeSkin's settings in the panel: the two switches and the too
 
 A gear with several installed skins (several packs for one target, or an editor gun pack) lists them all, each card with the
 skin's name and its author when the pack has one; the character slot shows the avatar icon, and a gear slot tile shows the
-gear's game icon (`GearIconRendering.TryGetGearIconSprite`), which ForgeSkin redraws in the skin it wears. Which skin a target wears, first match
+gear's game icon (ForgeCore `GearIcons.TryGetDrawn`; none until the game has drawn it), which ForgeSkin redraws in the skin it wears. Which skin a target wears, first match
 wins: the picker's choice (ignored while that skin is not installed for the target; "" is the original look), `active.json`
 `targets`, then the first pack by path among skin mods and registered packs. The editor's 应用 alone goes before the
 picker's choice: the backend (`pack.install` with `pick`) leaves a one-shot `<ticks>.pick` (`{"target", "skin"}`) in the skins
@@ -162,7 +164,7 @@ what the author packed: colours a player picks show on the gear and the characte
 skin with player colours. A pack without a picture (packed by an older editor) gets a placeholder (the avatar icon for a
 character, none for a gear) and the details ask for it to be exported again with the new editor. The original look shows the
 avatar icon for the character and the gear's game icon while the gear wears no skin of the picker's. Pictures are kept per pack
-while it is installed, at most 24. On every gear the icon renderer builds, a
+while it is installed: every picture the open picker shows stays until it closes, then the least recently shown go down to 24. On every gear the icon renderer builds, a
 skin's attachments are left out of the icon's framing (`GearIcons.Unframed`), so a skinned gear's icon is framed as without
 its skin.
 
@@ -326,7 +328,7 @@ under its part; on the document they change colours. Fields of a row:
 runs all the time and they combine (offsets add, turns compose, scales multiply, colours mix in row order). On top of it one more
 row runs: a running event row interrupts the held states and hands back to the uppermost held state when it is done; the same
 event again restarts it; of several held states the upper row wins. Every value comes from `MotionTable` in Core: the plugin builds one per attachment and one per thing a colour row changes,
-raises the triggers through the gear's events (Sprint and SprintEnd from the local player's run state, polled while a row listens)
+raises the triggers through the gear's events (Sprint and SprintEnd from the local player's run state, polled while a row listens; the bio tracker's Fire, the scan, from the rising edge of its `m_recharging` flag, the moment the tag goes out)
 and applies the result each frame while the gear is held (the code effects' rule); a teammate's gear plays only the events this
 machine sees of it. Colour is the glow without the motion x `keep` + `add`, written with ForgeCore `Glow.SetColour`; a material that
 did not glow is lit while a row shows (white mask when it has none) and switched off after. A slot without a per-frame path (tint,
@@ -346,7 +348,7 @@ may give any joint a bone or leave it out) and asks the backend how the game wil
 first-person arms, which hands reach for the grip, and, for the author only, `RigMap.Check`'s findings as kinds the editor
 words itself and whether the body faces backwards.
 Spring bones are previewed like charms: `springs.simulate { chain, nodes, strands?, frames }` runs ForgeCore's linked
-`ChainPhysics.cs` with the document's own `SpringChain` (its `Spec()` is the preset with the author's values) on the anchor bone's
+`ChainPhysics.cs` with the document's own `SpringChain` (its `Spec()` is the preset with the author's values; its `Limits`, per strand per bone, are the source model's joint ranges (`SpringLimit`: a bare number in the file is a cone of that many degrees about the bound direction; an object a cone, hinge or spherical limit about its own centre, centre and axis in the bone's own space), which each node passes on as `limit` and `Chains.Bind` takes through `SpringChain.Limit`; a chain without them bends by its preset) on the anchor bone's
 path for a preview motion (`viewport/motion.ts`, shared with the charm preview) and returns node positions per frame;
 `springs.presets` gives each kind's starting values. Exporting a character pack is not wired yet.
 
@@ -679,6 +681,16 @@ flashes, unlit pictures) is in "as itself" units, as the editor previews it; it 
 ForgeCore `ColourSpace.EmissionPerUnit` (0.01, the gear shaders' measured emission gain, the one glow unit) for white; its colour is sRGB like every skin
 colour, and ForgeCore `ColourSpace.Glow` (`Glow.Value` in game) works out the value so the shader gets the picked hue whether the property is `[HDR]` (set as it
 is) or a plain colour (Unity converts it from sRGB). With no `EmissiveColor` the intensity scales the game material's own glow colour.
+A display's screen (`Cell/Player/Display_GearShader`, the Bio Tracker's, the C-foam launcher's and the sentries') glows in that
+screen's own units instead (Core `MaterialParams.DisplayGlow`, the one rule of the plugin's `SkinnedGear.Params`, `assets.apply`,
+the Skins export and import, and `preview.weapon` through `DisplayFromGame`): intensity 1 is the game material's own
+`_EmissiveColor` (its linear Rec.709 luminance, so a blue hue is not drawn dimmer than a green one), the skin's colour gives only the hue, the alpha (the shader multiplies it
+in) stays the game's, and `emissiveEnabled: false` is ignored there and logged once, since the screen's picture is the game's
+information. Its `_Color` tint does not exist on that shader and is reported like any missing parameter.
+A game material that glows through a glow picture it does not hold, the shader's default for that slot being black (a display's
+screen, `Cell/Player/Display_GearShader`, whose picture the game's GUIX camera gives it at run time), comes from `preview.weapon`
+with `glowPictureMissing`; the 3D view shows no glow on it unless the skin gives it a glow picture (its own texture, a livery or
+an emissive layer), so the screen shows its albedo instead of a flat light.
 
 A texture set straight on a material (a material's, a wear stage's or an attachment material's, not a layer atlas) is a
 PNG, a JPEG or a precompressed DDS (`Core/Dds.cs`), told apart by its header: a standard DDS with the DX10 header, BC1 when

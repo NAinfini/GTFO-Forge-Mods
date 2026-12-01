@@ -2,7 +2,7 @@
 // changes). Each row is a trigger (a held state or an event), what it plays, how and how fast; the preview button plays the row's
 // trigger in the 3D view (previewEvents.motion), every table at once, as the game would.
 import { ActionIcon, Button, Group, SegmentedControl, Select, Tooltip } from '@mantine/core';
-import { IconPalette, IconPlayerPlay, IconPlus, IconRotate360, IconX } from '@tabler/icons-react';
+import { IconPlayerPlay, IconPlus, IconX } from '@tabler/icons-react';
 import { triggersFor, type Attachment, type ColourKey, type Motion, type Trigger } from '../protocol';
 import { attachmentName, useItem, useStore } from '../store';
 import { previewEvents } from '../viewport/refs';
@@ -94,7 +94,6 @@ export function AttachmentMotions({ a }: { a: Attachment }) {
   return (
     <Section
       title={t('motion.title')}
-      icon={IconRotate360}
       info={t('motion.info')}
       actions={
         <Button
@@ -198,7 +197,6 @@ export function ColourMotions() {
     <Section
       id="colour-motions"
       title={t('motion.colourTitle')}
-      icon={IconPalette}
       color="var(--mantine-color-grape-4)"
       info={t('motion.colourInfo')}
       actions={

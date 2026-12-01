@@ -1,6 +1,8 @@
 // The 人物模型 tab's state: which tab the window shows, the step the author is on, the imported model and what the author set on it
 // (bone match, spring bones, colliders, shaders). The model's three.js scene is not state; model.ts keeps it.
 import { create } from 'zustand';
+import type { CharacterSpringLimit } from '../../../../../Web/src/forge/character-import';
+import type { MaterialShader } from '../ui/toon';
 import type { CharmMotion } from '../viewport/refs';
 
 export type Mode = 'weapon' | 'character';
@@ -25,6 +27,8 @@ export interface Spring {
   weight?: number;
   gravity?: number;
   radius?: number;
+  /** Per strand per bone, how far that bone turns (the source model's joint range, Core/Character.cs SpringLimit); null: the preset's. */
+  limits?: (CharacterSpringLimit | null)[][];
 }
 
 /** The body colliders spring bones are kept off: one capsule per joint, from it to the next joint up or down the body. */
@@ -82,6 +86,12 @@ export interface RigCheck {
   reach: { left: boolean; right: boolean };
 }
 
+/** The groups the material list sorts a model's materials into. */
+export type MaterialGroup = 'hair' | 'face' | 'eye' | 'skin' | 'cloth' | 'other';
+export const MATERIAL_GROUPS: MaterialGroup[] = ['hair', 'face', 'eye', 'skin', 'cloth', 'other'];
+/** The spring list's row for the body colliders. */
+export const COLLIDERS = '@colliders';
+
 export interface CharacterState {
   mode: Mode;
   step: Step;
@@ -111,11 +121,22 @@ export interface CharacterState {
   /** The joint picked on the figure (its bone is chosen in the list below it). */
   joint: string | null;
   springs: Spring[];
+  /** The spring set the figure and the panel follow (the last one picked), and every set picked in the list (Ctrl/Shift add to it);
+   * COLLIDERS stands for the body colliders' row. */
   spring: string | null;
+  springSel: string[];
+  /** The materials picked in the list or on the model (indices into `materials`): the right panel edits them all at once. */
+  mats: number[];
+  /** The author's own name and group for a material (by index), over the name read from the file and the group guessed from it. Kept
+   * only in the editor's notes; the pack never reads them. */
+  matNames: Record<number, string>;
+  matGroups: Record<number, MaterialGroup>;
   /** What the pointer is on, in the list or on the figure: a spring set's id, or a loose bone's name. */
   hover: string | null;
   colliders: Record<ColliderJoint, Collider>;
-  shaders: Record<string, 'lit'>;
+  /** Material name to its shader (the document's `materials[].shader`), and a toon material's own parameter values over the shader's defaults. */
+  shaders: Record<string, MaterialShader>;
+  toonParams: Record<string, Record<string, number[]>>;
   /** The preview motion last asked for, and when (performance.now()). */
   motion: { kind: CharmMotion; at: number } | null;
   /** The clip the motion preview plays (clips.ts MOTIONS), whether it runs, loops, and how fast. */
@@ -153,9 +174,14 @@ export const useCharacter = create<CharacterState>(() => ({
   joint: null,
   springs: [],
   spring: null,
+  springSel: [],
+  mats: [],
+  matNames: {},
+  matGroups: {},
   hover: null,
   colliders: Object.fromEntries(COLLIDER_JOINTS.map((j) => [j, { on: true, scale: 1 }])) as Record<ColliderJoint, Collider>,
   shaders: {},
+  toonParams: {},
   motion: null,
   clip: null,
   playing: false,
