@@ -18,7 +18,7 @@
     <ProjectReference Include="../../../Testing/ForgeEngine.Testing.csproj" />
     <Using Include="ForgeEngine.Testing" />
     <Compile Include="../NativeHandoverEvidence/*.cs" />
-    <Compile Include="../../../Testing/SourceTools/InteropSignature.cs" />
+    <Compile Include="../../../Build/SourceTools/InteropSignature.cs" />
   </ItemGroup>
   <Import Project="../TestAssemblyIdentity.targets" />
 </Project>

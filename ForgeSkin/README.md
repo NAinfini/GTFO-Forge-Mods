@@ -35,7 +35,7 @@ for that player's slot, else the original; only you see it, and nothing is sent.
 You normally don't install this by hand: skin mods made with the ForgeSkin editor list it as a dependency, so your mod
 manager installs it with them.
 
-This version needs ForgeCore 1.0.6 (本版本需要 ForgeCore 1.0.6). In multiplayer the host and every client need it:
+This version needs ForgeCore 1.0.7 (本版本需要 ForgeCore 1.0.7). In multiplayer the host and every client need it:
 a client's kill counts, kill sounds and damage screens come from the host's ForgeCore.
 联机时房主和每个客机都要更新：客机的击杀数、击杀音效和伤害屏来自房主的 ForgeCore。
 
@@ -86,8 +86,8 @@ says so while skins are left there).
 
 ## Settings
 
-`BepInEx/config/ForgeSkin.cfg`. `Enabled`, `HologramShader`, `Toon` and `ClothPhysics` are also behind the gear in the skin picker's title bar
-(Show skins, Game hologram effect, toon rendering, cloth and hair physics); a change there applies at once and is saved to this file.
+`BepInEx/config/ForgeSkin.cfg`. `Enabled`, `HologramShader`, `Toon`, `ClothPhysics`, `Charms` and `MovingParts` are also behind the gear in the skin picker's title bar
+(Show skins, Game hologram effect, toon rendering, cloth and hair physics, weapon charms, weapon moving parts); a change there applies at once and is saved to this file.
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -97,5 +97,7 @@ says so while skins are left there).
 | `HologramShader` | true | Draw holograms with the game's hologram shader; off uses a plain glow |
 | `Toon` | Deferred | How a character's toon materials are drawn on your screen only: `Deferred` lit by the game and seen by the thermal sight, `Forward` a cleaner toon look the thermal sight does not see, `Off` like every other material |
 | `ClothPhysics` | true | Move character skins' skirts, hair and straps with physics on your screen; off keeps them in the model's own shape |
+| `Charms` | true | Show weapon skins' charms (pendants hanging on a rope) on your screen; off hides them on every gun |
+| `MovingParts` | true | Show weapon skins' parts that spin or slide (such as a turning muzzle) on your screen; off hides them on every gun (a sight lens stays) |
 
 Errors go to `BepInEx/LogOutput.log`, each with a code.

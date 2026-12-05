@@ -14,7 +14,7 @@ Trigger 的节点词汇是覆盖全部领域的横切基座——Map、Weapon、
 
 ## 已注册节点
 
-33 行，全部 `execution` 与 binding role 一致：11 行 `pure` 绑定为 `evaluate`，22 行 `query`（需要世界端口或事件角色）绑定为 `observe`。类别、端口、参数与枚举集合逐字取自网站 `catalog/authoring/capability-catalog.json` 的对应行——`tests/TriggerContracts` 带网站目录运行时逐字段比对，目录缺失直接失败，不做跳过。binding 名为 `forge.module.trigger.binding.<名字>`。
+33 行，全部 `execution` 与 binding role 一致：11 行 `pure` 绑定为 `evaluate`，22 行 `query`（需要世界端口或事件角色）绑定为 `observe`。类别、端口、参数与枚举集合逐字取自网站能力目录（`Tools/Forge/build-capability-catalog.ts` 的 `capabilityCatalog()`，发布为 `site-capabilities.json`）的对应行——`tests/TriggerContracts` 带网站目录运行时逐字段比对，目录缺失直接失败，不做跳过。binding 名为 `forge.module.trigger.binding.<名字>`。
 
 | 能力（pure） | handler |
 | --- | --- |

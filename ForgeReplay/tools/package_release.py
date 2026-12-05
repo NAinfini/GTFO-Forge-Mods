@@ -2,8 +2,7 @@
 
     python Mods/ForgeReplay/tools/package_release.py --artifacts-path <dotnet artifacts> --output <folder>
 
-Checks the manifest's dependencies (BepInExPack_GTFO 3.2.4, GTFO_API 0.6.1 and ForgeCore at the version its own manifest
-declares), that the manifest and release.json versions agree and that lang/en.forge and lang/zh.forge hold the same keys,
+Checks the manifest's dependencies against this package's row in release.json, that the manifest and release.json versions agree and that lang/en.forge and lang/zh.forge hold the same keys,
 then writes NAinfini-ForgeReplay-<version>.zip. Mods/Build/verify_release.py, run on a folder holding this zip and the
 ForgeCore zip, checks the DLL against the build and its assembly version against the manifest.
 """
@@ -17,18 +16,15 @@ import package_common
 
 NAME = "ForgeReplay"
 FOLDER = MODS / NAME
-EXTERNAL = ("BepInEx-BepInExPack_GTFO-3.2.4", "GTFOModding-GTFO_API-0.6.1")
-LIBRARIES = ("ForgeCore",)
 LANGUAGES = ("en", "zh")
 METADATA = ("rating.forge", "manifest.json", "icon.png", "README.md", "CHANGELOG.md", "LICENSE", "NOTICE") + tuple("lang/" + code + ".forge" for code in LANGUAGES)
 
 
 def expected_dependencies() -> list[str]:
-    libraries = []
-    for library in LIBRARIES:
-        manifest = json.loads((MODS / library / "manifest.json").read_text(encoding="utf-8"))
-        libraries.append(package_common.TEAM + "-" + library + "-" + manifest["version_number"])
-    return list(EXTERNAL) + libraries
+    """The dependencies release.json declares for this package (its own floor for ForgeCore, set by set-package-version --floor)."""
+    release = json.loads((MODS / "Release" / "release.json").read_text(encoding="utf-8"))
+    return next(row["dependencies"] for key in ("packages", "libraries", "standalone") for row in release.get(key, [])
+                if row["packageName"] == package_common.TEAM + "-" + NAME)
 
 
 def check() -> None:

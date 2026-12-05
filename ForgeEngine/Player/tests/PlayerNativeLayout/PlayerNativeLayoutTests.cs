@@ -58,6 +58,24 @@ public sealed class PlayerNativeLayoutTests
         .Select(file => Read(Path.Combine(BepInEx, "interop", file))).ToArray();
 
     [Fact]
+    public void shipped_healing_calls_the_incremental_native_entry_with_its_source_and_has_no_absolute_fallback()
+    {
+        RequireInputs();
+        using var native = Read(Artifact("bin/ForgeEngine/release/ForgeEngine.dll"));
+        MethodReference[] Calls(MethodDefinition method) => method.Body.Instructions.Select(instruction => instruction.Operand).OfType<MethodReference>().ToArray();
+        TypeDefinition Type(string name) => native.MainModule.Types.Single(type => type.Name == name);
+        var receiver = Type("PlayerHealthReceiver");
+        var submit = receiver.Methods.Single(method => method.Name == "TrySubmit");
+        var call = Assert.Single(Calls(submit), method => method.Name == "AddHealth");
+        Assert.Equal("Dam_SyncedDamageBase", call.DeclaringType.Name);
+        Assert.Equal(new[] { "System.Single", "Agents.Agent" }, call.Parameters.Select(parameter => parameter.ParameterType.FullName));
+        int index = submit.Body.Instructions.ToList().FindIndex(instruction => instruction.Operand == call);
+        Assert.Contains(submit.Body.Instructions.Skip(Math.Max(0, index - 3)).Take(3), instruction => instruction.OpCode.Code == Code.Ldarg_3);
+        foreach (var type in new[] { receiver, Type("PlayerHealthAction") })
+            Assert.DoesNotContain(type.Methods.Where(method => method.HasBody).SelectMany(Calls), method => method.Name == "SendSetHealth");
+    }
+
+    [Fact]
     public void player_native_layout_checks_all_pass()
     {
         RequireInputs();

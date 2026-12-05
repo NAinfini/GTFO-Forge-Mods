@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: the thermal sight's template material no longer holds the game engine's built-in black texture, which another mod could get unloaded, turning the level dark.
+
 ## 1.0.0
 
 - First release. The shared Forge host every Forge package runs on: it loads the behaviour plans that levels, weapons and enemies ship, runs them on one common scheduler with shared state, results and budgets, keeps multiplayer sessions in step (the host runs plans, clients follow), carries the player, map, enemy and weapon behaviour (doors, terminals, objectives, alarms and waves, fixed items and enemies, enemy profiles, weapon and tool rules), exposes the SDK other mods build on, and ships the shared logic building blocks (conditions, comparisons and target filters such as area fields) that levels, weapons and enemies combine into their behaviours.

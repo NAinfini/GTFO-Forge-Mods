@@ -21,7 +21,8 @@ internal static class PickerSkin
     private static bool _clipFailed;
 
     /// <summary>Hands pieces made under the window's list to the window's clipping, so rows scrolled past the edge are cut like the
-    /// game's own cards.</summary>
+    /// game's own cards: sprites and texts at the list's edge, the texts' fallback-font glyphs included
+    /// (<see cref="NativeUi.ClipFallbackGlyphs"/>).</summary>
     internal static void Clip(CM_ScrollWindow window)
     {
         if (_clipFailed) return;
@@ -30,6 +31,7 @@ internal static class PickerSkin
             var feeder = window.m_uiClipFeeder;
             if (feeder == null) return;
             feeder.Setup(true);
+            NativeUi.ClipFallbackGlyphs(feeder);
         }
         catch (Exception error)
         {
@@ -65,18 +67,21 @@ internal sealed class PickerRowSkin
 
     private BoxCollider2D? _box;
 
-    /// <summary>Keeps the row inside the list's visible band (<paramref name="bottom"/> to <paramref name="top"/>, world y): wholly inside it
-    /// shows everything; partly past an edge it shows only its plates (the list's clipping cuts them; texts would show their glyphs past the
-    /// edge); wholly past it shows nothing (<see cref="MenuCanvas.Show"/>). True when the row reaches below the band.</summary>
-    internal bool Cull(float bottom, float top)
+    /// <summary>Keeps the row inside the list's visible band (<paramref name="bottom"/> to <paramref name="top"/>, world y): any of it inside
+    /// shows everything, the list's clipping cutting its plates, pictures and texts at the band's edge (<see cref="PickerSkin.Clip"/>); wholly
+    /// past it shows nothing (<see cref="MenuCanvas.Show"/>). True when the row reaches below the band; <paramref name="shown"/> when any of
+    /// it is inside the band.</summary>
+    internal bool Cull(float bottom, float top, out bool shown)
     {
+        shown = false;
         if (_box == null || _box.WasCollected) _box = _card.GetComponent<BoxCollider2D>() ?? _card.GetComponentInChildren<BoxCollider2D>(true);
         if (_box == null) return false;
         var t = _box.transform;
         float a = t.TransformPoint(new Vector3(0f, _box.offset.y - _box.size.y / 2f, 0f)).y, b = t.TransformPoint(new Vector3(0f, _box.offset.y + _box.size.y / 2f, 0f)).y;
         float low = Math.Min(a, b), high = Math.Max(a, b), slack = (high - low) * 0.02f;
         var past = high <= bottom || low >= top;
-        _canvas.Show(!past, !past && low >= bottom - slack && high <= top + slack);
+        shown = !past;
+        _canvas.Show(!past);
         return low < bottom - slack;
     }
 
@@ -315,11 +320,11 @@ internal sealed class PickerFrameSkin
     {
         _canvas = new MenuCanvas(parent, "ForgeUI.Frame", like, text, like.sortingOrder + 2);
         _more = new MenuCanvas(parent, "ForgeUI.MoreBelow", like, null, like.sortingOrder + 40);
-        _more.Show(false, false);
+        _more.Show(false);
     }
 
     /// <summary>Whether the more-below arrow shows (it is drawn by <see cref="Draw"/>); touches nothing when unchanged.</summary>
-    internal void ShowMore(bool shown) => _more.Show(shown, shown);
+    internal void ShowMore(bool shown) => _more.Show(shown);
 
     /// <summary>Draws the title bar over <paramref name="bar"/> (an empty heading draws none) and the more-below arrow centred on
     /// <paramref name="edge"/> (shown by <see cref="ShowMore"/>). Returns the gear button's box, empty without one.</summary>

@@ -219,6 +219,11 @@ sealed partial class SkinnedGear
                 ForgeSkinPlugin.Info($"{_label}: code effect {e.Id} ({e.Name}): skipped, its attachment {e.Attachment} is hidden");
                 continue;
             }
+            if (e.Attachment != null && _hiddenBySetting.Contains(e.Attachment))
+            {
+                ForgeSkinPlugin.Info($"{_label}: code effect {e.Id} ({e.Name}): skipped, its attachment {e.Attachment} is hidden by the player's settings");
+                continue;
+            }
             try
             {
                 var fx = new CodeFx(skin.Doc.Id, e, _mate?.Picks);

@@ -267,6 +267,14 @@ public abstract class PickerSource
     /// The game plays no click sound for them; play your own here if you want one (the library has no audio).</summary>
     public virtual void Clicked(PickerClick click) { }
 
+    /// <summary>The cards on screen changed (the list or the slot column scrolled, another slot or tab, a rebuilt list): entries
+    /// <paramref name="firstEntry"/> to <paramref name="lastEntry"/> of <see cref="Entries(int, int)"/> for <paramref name="slot"/> and
+    /// <paramref name="tab"/> are at least partly in view (none when <paramref name="firstEntry"/> is above <paramref name="lastEntry"/>;
+    /// the clear card and an adjust page's rows are not counted), and slots <paramref name="firstSlot"/> to <paramref name="lastSlot"/> in
+    /// the column. A source whose pictures are costly loads those near the view and lets the others go, then calls
+    /// <see cref="UIKit.RefreshPicker"/> as they arrive.</summary>
+    public virtual void Shown(int slot, int tab, int firstEntry, int lastEntry, int firstSlot, int lastSlot) { }
+
     /// <summary>Called once when the picker closes, however it closed.</summary>
     public virtual void Closed() { }
 }

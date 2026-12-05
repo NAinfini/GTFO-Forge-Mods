@@ -20,8 +20,6 @@ public enum GlowMode
 /// run every frame of an animated glow.</summary>
 public static partial class Glow
 {
-    private static Texture2D? _white;
-
     /// <summary>The materials of <paramref name="renderer"/> as a glow; null (logged once) when it has none to light.</summary>
     public static GlowHandle? For(Renderer renderer, GlowMode mode = GlowMode.Lit)
     {
@@ -56,7 +54,7 @@ public static partial class Glow
                 var own = new Material(material) { name = material.name + " (glow)" };
                 if (mode == GlowMode.Whole)
                 {
-                    own.SetTexture(EmissiveMap, White());
+                    own.SetTexture(EmissiveMap, SolidTextures.White);
                     if (own.HasProperty(EnableEmissive)) own.SetFloat(EnableEmissive, 1f);
                     own.EnableKeyword("ENABLE_EMISSIVE");
                 }
@@ -71,16 +69,6 @@ public static partial class Glow
         if (copies.Count != 0) return new GlowHandle(copies.ToArray(), owners.ToArray());
         Plugin.Logger.ErrorOnce("visual-glow-has-no-material", "ForgeVisual glow: " + what + " has no material that can glow" + (mode == GlowMode.Lit ? " (none has an emission map)" : "") + ".");
         return null;
-    }
-
-    private static Texture2D White()
-    {
-        if (_white != null && !_white.WasCollected) return _white;
-        _white = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = "ForgeVisual white", hideFlags = HideFlags.HideAndDontSave };
-        for (var y = 0; y < 2; y++)
-            for (var x = 0; x < 2; x++) _white.SetPixel(x, y, Color.white);
-        _white.Apply(false, true);
-        return _white;
     }
 }
 

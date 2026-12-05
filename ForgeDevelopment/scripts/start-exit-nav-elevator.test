@@ -1,5 +1,5 @@
 # Enemies cross an original elevator shaft's door-less exit inside its zone (the shaft's built-in doorway, built by the native custom plug
-# job), both ways. Level A1 of the PlugNav test Rundown (Mods/ForgeDevelopment/tests/PlugNav/build-plug-nav-pack.ts, world points from its points.json):
+# job), both ways. Level A1 of the PlugNav test Rundown (Mods/ForgeDevelopment/tools/build-plug-nav-pack.ts, world points from its points.json):
 #   python -B Mods/ForgeDevelopment/tools/run-drive-session.py start --package PlugNav-Rundown --level A1 --work-dir artifacts/work/drivesession/start-exit-a1
 #   python -B Mods/ForgeDevelopment/tools/drive_cli.py --session artifacts/work/drivesession/start-exit-a1/session.forge run Mods/ForgeDevelopment/scripts/start-exit-nav-elevator.test
 stop-on-fail

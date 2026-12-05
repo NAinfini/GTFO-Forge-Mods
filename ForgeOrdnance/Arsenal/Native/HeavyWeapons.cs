@@ -962,8 +962,8 @@ internal static class HeavyWeapons
         try
         {
             if (parts == null || ArsenalArt.Bundle == null || GunMount.Of(parts) != null || !TryMarker(parts.GearIDRange?.PublicGearName, out var heavy)) return;
-            var gear = parts.GetComponentInParent<ItemEquippable>();
-            if (gear == null) return;
+            var gear = ForgeCore.Gear.ItemOf(parts);
+            if (gear == null) return; // a menu or icon copy has no item; the wield and the scan dress the real one
             // Raised before its parts stand (another player's gun can be): nothing to seat on yet, and the parts-spawned hook comes.
             var nodes = GunNodes.Of(parts, gear);
             if (nodes.RightHand != null && nodes.LeftHand != null && nodes.Muzzle != null) Skin(gear, heavy);

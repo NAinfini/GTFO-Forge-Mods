@@ -1,6 +1,6 @@
 {
   "profile": "gui",
-  "enabledByDefault": true,
+  "enabledByDefault": false,
   "entries": [
     {
       "type": "GuiManager",

@@ -12,5 +12,5 @@
     <Compile Include="../../../Testing/LocalInputs.cs" Link="Map/LocalInputs.cs" />
     <Reference Include="Mono.Cecil" HintPath="$(GTFOBepInExPath)/core/Mono.Cecil.dll" />
   </ItemGroup>
-  <ItemGroup><Compile Include="../../../Testing/SourceTools/InteropSignature.cs;../../../Testing/SourceTools/DomainTypes.cs" /><ProjectReference Include="../../../ForgeCore/Once/ForgeCore.Once.csproj" /></ItemGroup>
+  <ItemGroup><Compile Include="../../../Build/SourceTools/InteropSignature.cs;../../../Build/SourceTools/DomainTypes.cs" /><ProjectReference Include="../../../ForgeCore/Once/ForgeCore.Once.csproj" /></ItemGroup>
 </Project>

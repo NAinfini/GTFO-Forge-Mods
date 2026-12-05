@@ -195,7 +195,7 @@ public class GameTests
     {
         var root = Directory.CreateTempSubdirectory("sf-shipped-").FullName;
         foreach (var (folder, dll) in packages)
-            File.Copy(from,Path.Combine(Directory.CreateDirectory(Path.Combine(root, folder)).FullName, dll));
+            File.Copy(from, Path.Combine(Directory.CreateDirectory(Path.Combine(root, folder)).FullName, dll));
         return root;
     }
 

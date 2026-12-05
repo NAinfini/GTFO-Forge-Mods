@@ -91,7 +91,7 @@ public static partial class UIKit
     public static void TogglePicker(CM_PlayerLobbyBar bar, PickerSource source) => Picker.Toggle(bar, source);
 
     /// <summary>Closes the open picker, if any.</summary>
-    public static void ClosePicker() => Picker.Close();
+    public static void ClosePicker() => Picker.Close("ClosePicker");
 
     /// <summary>True while <paramref name="source"/> is the one shown.</summary>
     public static bool IsShowing(PickerSource source) => Picker.Current?.Source == source;
@@ -457,7 +457,7 @@ public sealed partial class MenuBarPage
     /// steps above the window's background (negative: below it). One unit wide and tall; scale it.</summary>
     internal SpriteRenderer Fill(Transform parent, Color colour, int order)
     {
-        var texture = Texture2D.whiteTexture;
+        var texture = ForgeVisual.SolidTextures.White;
         if (_white == null || _white.WasCollected) _white = Sprite.Create(texture, new Rect(0f, 0f, texture.width, texture.height), new Vector2(0.5f, 0.5f), texture.width);
         var go = new GameObject("ForgeUI.PageFill") { layer = Window.gameObject.layer };
         go.transform.SetParent(parent, false);

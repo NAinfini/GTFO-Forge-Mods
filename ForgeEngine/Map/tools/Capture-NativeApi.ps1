@@ -12,7 +12,7 @@ if (Test-Path -LiteralPath $OutFile) { throw 'Output already exists; use a new c
 $targets = @(Get-Content -LiteralPath $TargetsFile -Raw -Encoding utf8 | ConvertFrom-Json)
 if (!$targets.Count) { throw 'No audit targets supplied.' }
 if (@($targets.type | Select-Object -Unique).Count -ne $targets.Count) { throw 'Duplicate audit type.' }
-. (Join-Path $PSScriptRoot '../../../Testing/SourceTools/InteropSignature.ps1') -BepInEx $BepInExRoot
+. (Join-Path $PSScriptRoot '../../../Build/SourceTools/InteropSignature.ps1') -BepInEx $BepInExRoot
 function Get-Sha([string]$Path) {
     (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
 }

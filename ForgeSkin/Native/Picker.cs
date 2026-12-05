@@ -3,6 +3,7 @@ using ForgeSkin.Format;
 using ForgeUI;
 using ForgeVisual;
 using GameData;
+using Gear;
 using UnityEngine;
 
 namespace ForgeSkin.Plugin;
@@ -53,19 +54,70 @@ sealed class Picker : PickerSource
             _otherPlayer = bar.m_player is { IsBot: false, IsLocal: false } other ? other : null;
             _other = _otherPlayer?.PlayerSlotIndex() ?? -1;
             _keys.Clear();
-            // The character first (only with a character pack installed), then the gear by name; for another player the character alone.
-            _keys.AddRange(Skins.Candidates.Keys.Where(k => _other < 0 || k == CharacterSkin.Target)
-                .OrderBy(k => k != CharacterSkin.Target).ThenBy(Name, StringComparer.CurrentCultureIgnoreCase));
+            _keys.AddRange(Order(_other >= 0));
         }
         UIKit.TogglePicker(bar, this);
     }
 
     static string T(string key, params object[] args) => _ui.Text(key, args);
 
+    // The slots in order: the character first (only with a character pack installed), then the gear by name (by key while the game has
+    // no gear lists yet); for another player the character alone.
+    static List<string> Order(bool characterOnly) =>
+        Skins.Candidates.Keys.Where(k => !characterOnly || k == CharacterSkin.Target)
+            .OrderBy(k => k != CharacterSkin.Target)
+            .ThenBy(k => k == CharacterSkin.Target || GearManager.Current == null ? k : Name(k), StringComparer.CurrentCultureIgnoreCase).ToList();
+
+    // What the open picker shows (Shown): the slot chosen and its cards in view (entry 0 the original look, entry e skin e - 1).
+    (int Slot, int First, int Last)? _view;
+
+    public override void Shown(int slot, int tab, int firstEntry, int lastEntry, int firstSlot, int lastSlot)
+    {
+        _view = (slot, firstEntry, lastEntry);
+        Previews.Want(Wanted());
+    }
+
     public override void Closed()
     {
-        Previews.Drop();
+        _view = null;
+        Previews.Want(Wanted());
         _mine = _shown = null;
+    }
+
+    // Character pictures read ahead of opening: the picker opens on its first slot (the character, with a character pack), whose grid
+    // shows about this many cards at first.
+    const int FirstView = 8;
+
+    // The pictures to keep, nearest first (Previews.Want keeps the first Previews.Kept). Open: the look worn in the chosen slot (the
+    // details show it), then its cards outward from the middle of those in view. Closed: what opening shows first, the first slot's look
+    // worn and first FirstView cards, then the first card of every other slot in turn, then their second, and so on.
+    public static IEnumerable<Skin> Wanted()
+    {
+        if (Instance._view is { } view)
+        {
+            if (Instance.Key(view.Slot) is not { } key) yield break;
+            if (Worn(key) is { } worn) yield return worn;
+            var skins = SkinsOf(key);
+            var middle = view.First <= view.Last ? (view.First + view.Last) / 2 : 0;
+            for (var d = 0; d <= skins.Count + 1; d++)
+            {
+                if (middle + d - 1 is var below && below >= 0 && below < skins.Count) yield return skins[below];
+                if (d > 0 && middle - d - 1 is var above && above >= 0 && above < skins.Count) yield return skins[above];
+            }
+            yield break;
+        }
+        var keys = Order(false);
+        if (keys.Count == 0) yield break;
+        if (Skins.Targets.TryGetValue(keys[0], out var id) && Skins.ById.GetValueOrDefault(id) is { } own) yield return own;
+        var lists = keys.Select(SkinsOf).ToList();
+        foreach (var skin in lists[0].Take(FirstView)) yield return skin;
+        for (var n = 0; ; n++)
+        {
+            var any = false;
+            for (var k = 1; k < lists.Count; k++)
+                if (n < lists[k].Count) { any = true; yield return lists[k][n]; }
+            if (!any) yield break;
+        }
     }
 
     public override string SlotsHeader => T("picker.slots");
@@ -146,12 +198,13 @@ sealed class Picker : PickerSource
     }
 
     // The picture of skin (null: the original look): its pack's own; a pack without one, and the original person, the avatar icon; the
-    // original gear the game's own icon while it wears nothing of the picker's (else none: that icon shows the skin worn).
+    // original gear the game's own icon while it wears nothing of the picker's and that icon is drawn as the game's own (else none: it
+    // shows a skin, worn now or before the redraw finishes).
     static UnityEngine.Sprite? Picture(string key, Skin? skin)
     {
         if (skin != null && Previews.Of(skin, out _) is { } picture) return picture;
         if (key == CharacterSkin.Target) return CharacterIcon();
-        return skin == null && Worn(key) == null ? Previews.GameIcon(key) : null;
+        return skin == null && Worn(key) == null && Icons.ShowsOwn(key) ? Previews.GameIcon(key) : null;
     }
 
     // ---- the panel: colour schemes and what the skin's code effects let the player change ----
@@ -390,6 +443,8 @@ sealed class Picker : PickerSource
     {
         ("settings.enabled", () => ForgeSkinPlugin.Enabled),
         ("settings.hologram", () => ForgeSkinPlugin.HologramShader),
+        ("settings.charms", () => ForgeSkinPlugin.Charms),
+        ("settings.movingParts", () => ForgeSkinPlugin.MovingParts),
     };
 
     readonly List<UIControl> _settings = new();

@@ -1,5 +1,5 @@
 // The development editor driven from a script (docs-shots.mjs, gallery-thumbs.mjs): started with --ai-control on its own
-// temporary Chromium profile (so it never touches another editor's settings), reached over the DevTools protocol.
+// temporary Chromium profile (so it never touches another editor's settings), reached over the DevTools protocol, and muted (--mute-audio) from start to close.
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -62,7 +62,7 @@ export async function openEditor(port, { attach = false, env = {} } = {}) {
     execFileSync(process.execPath, [join(editorDir, 'scripts/gen-types.mjs')], { cwd: editorDir, stdio: 'inherit' });
     profile = mkdtempSync(join(tmpdir(), 'forgeskin-script-'));
     const start = join(editorDir, 'node_modules/@electron-forge/cli/dist/electron-forge-start.js');
-    child = spawn(process.execPath, [start, '--', `--ai-control=${port}`, `--user-data-dir=${profile}`], { cwd: editorDir, windowsHide: true, env: { ...process.env, ...env } });
+    child = spawn(process.execPath, [start, '--', `--ai-control=${port}`, `--user-data-dir=${profile}`, '--mute-audio'], { cwd: editorDir, windowsHide: true, env: { ...process.env, ...env } });
     const watch = (b) => {
       const m = String(b).match(/http:\/\/localhost:\d+\//);
       if (m) devUrl = m[0];

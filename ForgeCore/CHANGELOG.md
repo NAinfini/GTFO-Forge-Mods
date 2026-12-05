@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: a consumable carried in the backpack (such as glow sticks) gets its picture in the HUD and menus from its item type's own model, instead of none.
+
+## 1.0.9
+
+ForgeSkin 1.0.8 needs this version.
+
+- Fixed: levels no longer turn dark from the third drop on when another skin mod (such as food's Skins) is installed.
+- Fixed: a model attached to a gun finds its gun even while the gun is still in the backpack as it finishes spawning.
+- Fixed: in picker lists (such as the skin picker), cards at the top and bottom edge stay drawn while any part of them is in the list and are cut off at the list edge, Chinese names included, instead of drawn past it; in a two-column list the left card of a row no longer disappears at the top edge while its neighbour stays.
+- Fixed: weapon icons the game draws off-centre (such as the ACCRAT STB) show whole in menus, picker lists and the HUD instead of in pieces.
+- Added for mod makers: `ItemModelIcons.Of(ItemDataBlock)` gives the picture of an item type with no item of it built, such as in the lobby.
+- Added for mod makers: `Gear.ItemOf(holder)` gives the item a gear part belongs to, hidden items included.
+
+## 1.0.8
+
+- Fixed: the game's icon file of a gear is read once per session instead of at every refresh of the picker, which made a new texture each time and never let it go.
+- Changed: with developer logs on, each close of the picker writes one line saying what closed it and what was pressed last (`ui-picker-closed`).
+- Fixed: a procedural pattern painted onto a texture (a weapon skin's code effect) gives back the render target that was active before it, instead of leaving its own texture active.
+- Fixed: the off-screen draws the library makes (item pictures on the HUD, character models and effect shaders drawn once ahead of use) share one hidden camera for the whole session instead of making a new camera each time; the game keeps a record, with a texture of its own, for every camera that ever draws and never lets one go, so those records no longer pile up drop after drop.
+
+## 1.0.7
+
+ForgeSkin 1.0.6 needs this version.
+
+- Added: `PickerSource.Shown(slot, tab, firstEntry, lastEntry, firstSlot, lastSlot)`, called when the cards or slots in view change, so a source can load its pictures as they scroll into view and let the others go.
+- Fixed: the cropped copies the picker, lobby strips and HUD draw of a picture are freed once that picture is destroyed; they were kept for the whole session.
+
 ## 1.0.6
 
 ForgeSkin 1.0.5 needs this version.

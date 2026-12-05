@@ -13,7 +13,7 @@ namespace ForgeReplay;
 [BepInDependency("dev.gtfomodding.gtfo-api", ">=0.6.1")]
 internal sealed class Plugin : BasePlugin
 {
-    internal const string Id = "NAinfini.ForgeReplay", Version = "1.0.4"; // package-version: NAinfini-ForgeReplay
+    internal const string Id = "NAinfini.ForgeReplay", Version = "1.0.5"; // package-version: NAinfini-ForgeReplay
 
     internal static ModLog Logger { get; private set; } = null!;
     internal static ConfigEntry<bool> RecordingEnabled = null!;

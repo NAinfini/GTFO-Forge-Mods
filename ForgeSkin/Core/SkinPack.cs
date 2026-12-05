@@ -136,6 +136,8 @@ public sealed class SkinPack : IDisposable
         zip.GetEntry(name) ?? (store != null && shared!.Entries.TryGetValue(name, out var key) ? store.GetEntry(key) : null);
 
     ZipArchiveEntry? Entry(string name) => Entry(_zip, _store, _shared, name);
+    /// <summary>True when the pack (or its shared store) holds `name`; ReadBytes refuses a name this is false for.</summary>
+    public bool Has(string name) => Entry(name) != null;
 
     /// <summary>Where `name` comes from when the shared store holds it ("store path|store entry", one key for every pack of the
     /// store that names those bytes), else null.</summary>

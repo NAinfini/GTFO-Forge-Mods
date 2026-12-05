@@ -29,7 +29,7 @@ $files = @(
   @('interop/GameData-ASM.dll', (Join-Path $BepInEx 'interop\GameData-ASM.dll')),
   @('interop/SNet_ASM.dll', (Join-Path $BepInEx 'interop\SNet_ASM.dll'))
 )
-. (Join-Path $repo 'Mods\Testing\SourceTools\InteropSignature.ps1') -BepInEx $BepInEx
+. (Join-Path $repo 'Mods\Build\SourceTools\InteropSignature.ps1') -BepInEx $BepInEx
 for ($i = 0; $i -lt $files.Count; $i++) {
   # An interop assembly is generated per profile: only its signature names the game.
   $document.files[$i] = if ($files[$i][0] -like 'interop/*') {

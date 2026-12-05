@@ -495,7 +495,7 @@ internal static class RecRuntime
         GTFO.API.EventAPI.OnGameStateChanged += TraceGameState;
 
         RecTracerRuntime.BeginLoadProfiles(TraceFiles(), null,
-            profile => RecTraceProfiles.Enabled(profile, Settings.RecorderTraceAllProfiles.Value,
+            profile => RecTraceProfiles.Enabled(profile,
                 (name, enabled) => Plugin.Configuration.Bind("Trace Profiles", name, enabled,
                     "Enable the packaged trace profile '" + name + "'. Restart required.").Value),
             bind => ForgeCore.Settings.Batch(Plugin.PluginGuid, _ => bind()));

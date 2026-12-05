@@ -7,7 +7,6 @@ internal static class StartupSettings
     internal static void Bind()
         => ForgeCore.Settings.Batch(Plugin.PluginGuid, config =>
         {
-            DropMeasurement.Bind(config);
             Settings.Bind(config);
             Settings.BindAuthoring(config);
             Settings.BindRecorder();

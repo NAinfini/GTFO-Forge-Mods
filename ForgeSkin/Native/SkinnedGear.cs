@@ -30,6 +30,7 @@ sealed partial class SkinnedGear
     List<Skin> _shown = new(), _wanted = new();
     bool _waiting;
     readonly bool _icon; // built by the game's icon renderer
+    bool _iconNoted; // the look of its icon was told to Icons (at its first refresh, before the game draws it)
 
     // A gear built from parts has its holder; an item with its own prefabs (pack, consumable, carry item, hacking tool)
     // has none and is skinned on the item itself, its one part `body`.
@@ -79,6 +80,7 @@ sealed partial class SkinnedGear
     // The grip animations the gun's parts gave its hands, while a skin's hand shapes stand in for them.
     (string Left, string Right)? _ownHands;
     readonly List<(GameObject Root, string Id, Material Template)> _roots = new(); // attachment roots
+    readonly HashSet<string> _hiddenBySetting = new(StringComparer.Ordinal); // attachments the player's Charms / MovingParts settings left off
     bool _equipped; // first wield seen: diagnostics logged
     bool _flashlight, _aiming; // edges for FlashlightOn/Off and AimEnd
     int _lastClip = -1, _lastReserve = -1; // edges for Empty and AmmoPickup; -1 until the first poll
@@ -148,7 +150,9 @@ sealed partial class SkinnedGear
     {
         try
         {
-            var item = holder.GetComponentInParent<ItemEquippable>();
+            // Inactive items included: the backpack has stored and hidden the item by now, and a melee weapon has no later step that
+            // finds it (Native).
+            var item = ForgeCore.Gear.ItemOf(holder);
             if (Forget(holder.Pointer)) Reported.Remove(holder.Pointer);
             // With an item, the readback was taken when its spawn-complete step began (BeforeItemSetup).
             if (item == null && Readback.Directory != null) Readback.Write(holder, GearId(holder));
@@ -252,6 +256,7 @@ sealed partial class SkinnedGear
         Characters.Tick(now);
         if (Pending.Count > 0 && now >= _nextPending) ResolvePending(now);
         Icons.Tick();
+        LevelLights.Tick(now, Live.Count);
         Wear.Save(now);
         PollWielded(time);
         PollPlayer();
@@ -277,6 +282,7 @@ sealed partial class SkinnedGear
         // A level runs from its generation to the results screen or the lobby (an abort or a lost lobby included).
         if (state == eGameStateName.Generating) Skins.InLevel = true;
         else if (state is eGameStateName.AfterLevel or eGameStateName.Lobby or eGameStateName.NoLobby) Skins.InLevel = false;
+        if (state == eGameStateName.InLevel) LevelLights.Entered(ForgeCore.Frame.UnscaledTime);
         if (state != eGameStateName.Generating) return;
         LastHeld.Clear();
         Wear.Save(Time.unscaledTime, true);
@@ -556,7 +562,7 @@ sealed partial class SkinnedGear
         {
             if (!_waiting)
                 ForgeSkinPlugin.Info($"{_label}: waiting for {string.Join(", ", wanted.Where(s => s.State != SkinState.Ready).Select(s => s.Doc.Id))} to load; keeps its current look");
-            if (_icon) Icons.RenderedWithout(_key);
+            if (_icon) { Icons.RenderedWithout(_key); _iconNoted = true; }
             _waiting = true;
             _wanted = wanted;
             return;
@@ -564,19 +570,29 @@ sealed partial class SkinnedGear
         _waiting = false;
         _wanted = new List<Skin>();
         Revert();
-        TryApply();
+        var dressed = TryApply() && wanted.Count > 0;
         _shown = wanted;
+        // The game draws this gear's icon from how it is dressed now; a later refresh comes after the picture was taken.
+        if (_icon && !_iconNoted) { _iconNoted = true; Icons.Drawn(_key, dressed); }
     }
 
-    void TryApply()
+    bool TryApply()
     {
-        try { Apply(); }
+        try { Apply(); return true; }
         catch (Exception e)
         {
             Revert();
             ForgeSkinPlugin.Fail("skin-apply-failed", $"{_label}: {e.Message}; left vanilla", e);
+            return false;
         }
     }
+
+    // The player's setting that leaves this attachment of a skin off ("charms", "moving parts"), or null: it is shown. A sight lens stays.
+    internal static string? OffBySetting(SkinDocument doc, Attachment a) =>
+        a.Id == doc.Sight?.Lens?.Attachment ? null
+        : a.Charm != null && !ForgeSkinPlugin.Charms.Value ? "charms"
+        : a.Motions is { Count: > 0 } && !ForgeSkinPlugin.MovingParts.Value ? "moving parts"
+        : null;
 
     // ---- apply / revert ----
 
@@ -621,7 +637,17 @@ sealed partial class SkinnedGear
         var lens = weapon != null ? SightLook(weapon, doc!) : null;
         if (weapon != null)
             foreach (var a in doc!.Attachments)
-                if (a.Visible) { Attach(weapon, a, doc.Materials.Find(m => m.Attached() == a.Id), a.Id == doc.Sight?.Lens?.Attachment ? lens : null); attachments++; }
+            {
+                if (!a.Visible) continue;
+                if (OffBySetting(doc, a) is { } setting)
+                {
+                    ForgeSkinPlugin.Info($"{_label}: attachment {a.Id} hidden, {setting} off in settings");
+                    _hiddenBySetting.Add(a.Id);
+                    continue;
+                }
+                Attach(weapon, a, doc.Materials.Find(m => m.Attached() == a.Id), a.Id == doc.Sight?.Lens?.Attachment ? lens : null);
+                attachments++;
+            }
         // The local player's first-person gear plays in their head; a teammate's gear at itself, only what this machine sees of
         // it (RemoteTriggers). The local player's own third-person copy plays nothing: it would play every sound a second time.
         // The sounds of one trigger (for Kill, of one enemy) are one group that plays one of them per firing; a LowAmmo
@@ -793,6 +819,7 @@ sealed partial class SkinnedGear
         foreach (var facing in _faceCamera) facing.Dispose();
         _faceCamera.Clear();
         _roots.Clear();
+        _hiddenBySetting.Clear();
     }
 
     // The skin's look per material override, kept until the revert (the casing pool copies them).
@@ -936,9 +963,9 @@ sealed partial class SkinnedGear
         {
             var template = TexturedTemplate() ?? throw new InvalidOperationException($"{source.name} ({BlendHS}): the gear has no textured material to draw it with");
             look = Own(new Material(template) { name = name });
-            look.SetTexture(MainTex, Texture2D.whiteTexture);
+            look.SetTexture(MainTex, SolidTextures.White);
             look.SetTexture(BumpMap, null);
-            look.SetTexture(MetallicGlossMap, Texture2D.blackTexture);
+            look.SetTexture(MetallicGlossMap, SolidTextures.Black);
             look.SetTexture(EmissiveMap, null);
             if (look.HasProperty(Color)) look.SetColor(Color, UnityEngine.Color.white);
             Glow.SetColour(look, UnityEngine.Color.black);
@@ -1792,13 +1819,13 @@ sealed partial class SkinnedGear
         }
         var m = Own(new Material(template) { name = "ForgeSkin attachment" });
         m.SetTexture(BumpMap, Tex(TextureChannel.Normal));
-        m.SetTexture(MetallicGlossMap, Tex(TextureChannel.MetallicSmoothness) ?? Texture2D.blackTexture);
+        m.SetTexture(MetallicGlossMap, Tex(TextureChannel.MetallicSmoothness) ?? SolidTextures.Black);
         if (spec.Unlit)
         {
             // Unlit: black albedo, the picture as emission. The icon renderer draws no emission, so in an icon (the game's and the
             // picker's pictures) the picture is its surface instead, and the icon shows the colour the player gave it.
-            m.SetTexture(MainTex, _icon ? Tex(TextureChannel.Albedo) ?? Solid(color) : Texture2D.blackTexture);
-            m.SetTexture(EmissiveMap, Tex(TextureChannel.Albedo) ?? Texture2D.whiteTexture);
+            m.SetTexture(MainTex, _icon ? Tex(TextureChannel.Albedo) ?? Solid(color) : SolidTextures.Black);
+            m.SetTexture(EmissiveMap, Tex(TextureChannel.Albedo) ?? SolidTextures.White);
             SetEmission(m, color, ForgeVisual.ColourSpace.EmissionPerUnit);
             if (!_icon) _pictureGlows.Add(m.Pointer);
             return m;
@@ -1807,7 +1834,7 @@ sealed partial class SkinnedGear
         if (m.HasProperty(Color)) m.SetColor(Color, color);
         // The gear shader (CustomGearShader) has no colour property: a plain model takes its colour as a one-texel albedo.
         else if (albedo == null) albedo = Solid(color);
-        m.SetTexture(MainTex, albedo ?? Texture2D.whiteTexture);
+        m.SetTexture(MainTex, albedo ?? SolidTextures.White);
         var emissive = Tex(TextureChannel.Emissive);
         m.SetTexture(EmissiveMap, emissive);
         SetEmissive(m, emissive != null);

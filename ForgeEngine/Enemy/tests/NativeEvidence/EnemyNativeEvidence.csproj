@@ -17,6 +17,6 @@
     <ProjectReference Include="../../../../ForgeCore/Once/ForgeCore.Once.csproj" />
     <Compile Include="../../../../ForgeCore/Native/HookPrologue.cs" Link="Runtime/HookPrologue.cs" />
   </ItemGroup>
-  <ItemGroup><Compile Include="../../../../Testing/SourceTools/InteropSignature.cs;../../../../Testing/SourceTools/NativeIdentity.cs;../../../../Testing/SourceTools/DomainTypes.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../../../Build/SourceTools/InteropSignature.cs;../../../../Build/SourceTools/NativeIdentity.cs;../../../../Build/SourceTools/DomainTypes.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../NativeLayout/*.cs;../HookInstall/*.cs" /></ItemGroup>
 </Project>

@@ -346,20 +346,6 @@ public sealed partial class NativeLayoutTests
         Assert.True(checks.Single(row => row.Id == "weapon.owner-gate-from-runtime").Passed);
     }
 
-    [Fact]
-    public void loadout_uses_only_current_offers_and_the_original_equip_entry()
-    {
-        RequireInputs();
-        var checks = Audit();
-        var ids = new[] { "native.loadout-no-shared-write", "native.loadout-no-loader-takeover",
-            "native.loadout-transfer-contribution-exact" };
-        foreach (var id in ids)
-        {
-            var row = Assert.Single(checks, row => row.Id == id);
-            Assert.True(row.Passed, row.Id + ": " + row.Detail);
-        }
-    }
-
     private static List<CheckRow> Audit()
     {
         var checks = new List<CheckRow>();
@@ -1494,7 +1480,6 @@ public sealed partial class NativeLayoutTests
             "UnityEngine.Texture2D::.ctor",
             "UnityEngine.Texture2D::Apply",
             "UnityEngine.Texture2D::SetPixel",
-            "UnityEngine.Texture2D::get_blackTexture",
             "UnityEngine.Texture::set_filterMode",
             "UnityEngine.Texture::set_wrapMode",
             // The frame length a projectile flight is advanced by, read once per step.

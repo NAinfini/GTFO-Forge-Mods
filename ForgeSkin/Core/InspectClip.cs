@@ -341,27 +341,27 @@ public sealed class InspectClip
             float[] Shape(JsonElement fe, string at)
             {
                 float[] fingers;
+                {
+                    if (fe.ValueKind != JsonValueKind.Object) throw Bad($"{at}.fingers is an object");
+                    Only(fe, at + ".fingers", [.. FingerNames, "spread", "oppose", "splay", "weight"]);
+                    fingers = new float[FingerValues + 1 + 5];
+                    for (var f = 0; f < 5; f++)
                     {
-                        if (fe.ValueKind != JsonValueKind.Object) throw Bad($"{at}.fingers is an object");
-                        Only(fe, at + ".fingers", [.. FingerNames, "spread", "oppose", "splay", "weight"]);
-                        fingers = new float[FingerValues + 1 + 5];
-                        for (var f = 0; f < 5; f++)
-                        {
-                            if (!fe.TryGetProperty(FingerNames[f], out var j)) continue;
-                            Numbers(j, $"{at}.fingers.{FingerNames[f]}", 3).CopyTo(fingers, f * 3);
-                            fingers[FingerValues + 1 + f] = 1f;
-                        }
-                        if (fingers.Skip(FingerValues + 1).All(v => v == 0f)) throw Bad($"{at}.fingers names no finger ({string.Join(", ", FingerNames)})");
-                        fingers[15] = fe.TryGetProperty("spread", out var sp) ? Number(sp, at + ".fingers.spread") : 0f;
-                        fingers[16] = fe.TryGetProperty("oppose", out var op) ? Number(op, at + ".fingers.oppose") : 0f;
-                        if (fe.TryGetProperty("splay", out var sl)) Numbers(sl, at + ".fingers.splay", 4).CopyTo(fingers, 17);
-                        fingers[FingerValues] = fe.TryGetProperty("weight", out var we) ? Number(we, at + ".fingers.weight") : 1f;
-                        if (fingers[FingerValues + 1] == 0f && (fingers[15] != 0f || fingers[16] != 0f)) throw Bad($"{at}.fingers: spread and oppose are the thumb's, which the key does not write");
-                        for (var f = 1; f < 5; f++)
-                            if (fingers[FingerValues + 1 + f] == 0f && fingers[16 + f] != 0f) throw Bad($"{at}.fingers.splay turns the {FingerNames[f]} finger, which the key does not write");
-                        if (fingers.Where((v, j) => v > 1f || v < (j is >= 17 and < FingerValues ? -1f : 0f)).Any())
-                            throw Bad($"{at}.fingers: each joint is 0 (as at rest) to 1 (as far as it bends), and so are spread, oppose and weight; splay is -1 (toward the little finger) to 1 (toward the thumb)");
+                        if (!fe.TryGetProperty(FingerNames[f], out var j)) continue;
+                        Numbers(j, $"{at}.fingers.{FingerNames[f]}", 3).CopyTo(fingers, f * 3);
+                        fingers[FingerValues + 1 + f] = 1f;
                     }
+                    if (fingers.Skip(FingerValues + 1).All(v => v == 0f)) throw Bad($"{at}.fingers names no finger ({string.Join(", ", FingerNames)})");
+                    fingers[15] = fe.TryGetProperty("spread", out var sp) ? Number(sp, at + ".fingers.spread") : 0f;
+                    fingers[16] = fe.TryGetProperty("oppose", out var op) ? Number(op, at + ".fingers.oppose") : 0f;
+                    if (fe.TryGetProperty("splay", out var sl)) Numbers(sl, at + ".fingers.splay", 4).CopyTo(fingers, 17);
+                    fingers[FingerValues] = fe.TryGetProperty("weight", out var we) ? Number(we, at + ".fingers.weight") : 1f;
+                    if (fingers[FingerValues + 1] == 0f && (fingers[15] != 0f || fingers[16] != 0f)) throw Bad($"{at}.fingers: spread and oppose are the thumb's, which the key does not write");
+                    for (var f = 1; f < 5; f++)
+                        if (fingers[FingerValues + 1 + f] == 0f && fingers[16 + f] != 0f) throw Bad($"{at}.fingers.splay turns the {FingerNames[f]} finger, which the key does not write");
+                    if (fingers.Where((v, j) => v > 1f || v < (j is >= 17 and < FingerValues ? -1f : 0f)).Any())
+                        throw Bad($"{at}.fingers: each joint is 0 (as at rest) to 1 (as far as it bends), and so are spread, oppose and weight; splay is -1 (toward the little finger) to 1 (toward the thumb)");
+                }
                 return fingers;
             }
             static bool Own(in InspectKey k) => k.In == InspectIn.Hold && k.Pos == Vector3.Zero && k.Rot == Quaternion.Identity;
@@ -481,8 +481,10 @@ public sealed class InspectClip
                 return [.. keys];
                 static Vector3 Pair(float[] xy) => new(xy[0], xy[1], 0f);
             }
-            var clip = new InspectClip(id, kinds, gears, float.IsNaN(fov) ? ViewTanHalf : MathF.Tan(fov * 0.5f * MathF.PI / 180f), [.. parts], gun, grip, off, head, moves, [.. cues.OrderBy(c => c.Item1)]) {
-                Repeat = repeat, Linear = linear,
+            var clip = new InspectClip(id, kinds, gears, float.IsNaN(fov) ? ViewTanHalf : MathF.Tan(fov * 0.5f * MathF.PI / 180f), [.. parts], gun, grip, off, head, moves, [.. cues.OrderBy(c => c.Item1)])
+            {
+                Repeat = repeat,
+                Linear = linear,
                 FollowHold = root.TryGetProperty("followHold", out var followHold)
                     ? followHold.ValueKind is JsonValueKind.True or JsonValueKind.False ? followHold.GetBoolean() : throw Bad("followHold is true or false")
                     : false,
@@ -553,8 +555,11 @@ public sealed class InspectClip
                         }
                         return keys;
                     }
-                    clip._per[gear] = new InspectClip(id, kinds, gears, float.IsNaN(view) ? ViewTanHalf : MathF.Tan(view * 0.5f * MathF.PI / 180f), [.. parts], gunFor, HandFor("grip", grip), HandFor("off", off), head, moves, clip.Cues) {
-                        Repeat = repeat, Linear = linear, Placement = clip.Placement,
+                    clip._per[gear] = new InspectClip(id, kinds, gears, float.IsNaN(view) ? ViewTanHalf : MathF.Tan(view * 0.5f * MathF.PI / 180f), [.. parts], gunFor, HandFor("grip", grip), HandFor("off", off), head, moves, clip.Cues)
+                    {
+                        Repeat = repeat,
+                        Linear = linear,
+                        Placement = clip.Placement,
                         ItemFov = g.Value.TryGetProperty("itemFovScale", out var track) ? ViewKeys(track, where + ".itemFovScale", true) : clip.ItemFov,
                         FollowHold = clip.FollowHold,
                     };

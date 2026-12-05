@@ -495,7 +495,7 @@ public sealed class ImportedModels : IDisposable
             }
             if (spec.Emissive)
             {
-                Texture2D? map = Texture2D.whiteTexture;
+                Texture2D? map = SolidTextures.White;
                 if (spec.EmissiveTexture >= 0)
                 {
                     map = Decode(spec, spec.EmissiveTexture, false, out failure);

@@ -13,7 +13,7 @@
 - **泛型类型定义不写进 profile**。运行期 `RecTracerRuntime.FindTypes` 会跳过泛型类型定义与接口，所以
   `SNetwork.SNet_Packet\`1`、`SNetwork.SNet_StateReplicator\`1` 这类名字永远装不上；非泛型的基类
   （`SNetwork.SNet_Packet`、`SNetwork.SNet_ReplicationManager`）才是能装的目标。
-- **默认开启的 profile 要能在正常一局里跑得动**。`Update` / `LateUpdate` / `FixedUpdate` / `OnGUI` 被跟踪器
+- **每个 profile 默认关闭**（`enabledByDefault: false`）：打开 `[Recorder] TraceEnabled` 后在 `[Trace Profiles]` 里逐个开；开着的 profile 要能在正常一局里跑得动。`Update` / `LateUpdate` / `FixedUpdate` / `OnGUI` 被跟踪器
   内置拒绝表挡住，不要写进方法列表；高频方法用 `"record": "count"` 加 `maxPerSecond`。
 - **泛型方法与带指针/泛型参数的方法、普通 by-ref 参数方法会被拒绝**，拒绝结果写进 `session` 通道的 skip 列表，不是静默丢弃。
   用通配符匹配到这类重载是正常的；把**具体某个这样的方法名**写进 `methods` 才是配置错误。
@@ -26,17 +26,18 @@
 
 | profile | 默认 | 覆盖 |
 | --- | --- | --- |
-| `level` | 开 | GameStateManager / RundownManager / WardenObjectiveManager / WorldEventManager / CheckpointManager / Dimension / ElevatorRide / LG_Factory / 链式谜题（含扫描路线、半径、来源区域）/ 关卡交互管理器 / 区域扩展与闸口生成 job / 反应堆 / 电梯井警报 / Bulkhead 钥匙与控制器登记 |
-| `door-terminal` | 开 | 安全门、安全门锁、弱门与弱门破坏、弱锁、门刀剔除器、门按钮、终端与终端管理器、命令解释器状态、HSU、隔断门控制器、资源容器、交互组件 |
-| `objects` | 开 | 发电机与发电机集群、拾取物与关卡物品、资源容器、`Interact_*` 全族、玩家交互、部署标记 `PlayerBackpack`、刷怪卵荚音效 |
-| `player` | 开 | PlayerAgent、伤害基类与部位、背包 / 弹药 / 物品栏、locomotion 状态切换、PlayerSync、聊天与语音、复活、AgentModifierManager、`Alive` setter、游戏事件 `GameEventManager.PostEvent`（哪台机器发出） |
-| `weapon` | 开 | BulletWeapon / Shotgun / Weapon / ItemEquippable / 近战 / 哨戒炮 / 绊雷 / 胶枪 / 生物追踪器 / 投掷物 / ArchetypeDataBlock / 标记同步 ToolSyncManager / 弹体与胶体 ProjectileManager / 装备生成 ItemReplicationManager / 连发与蓄力原型 `Gear.BWA_*`、`BulletWeaponArchetype`、`MWS_ChargeUp` / 哨戒炮开火 `SentryGunInstance_Firing_Bullets` / 装备池 `GearManager` |
-| `enemy` | 开 | EnemyAgent / EnemyAI / EnemyBehaviour / ES_* 状态进出与攻防窗口（按短名匹配，覆盖 `Enemies`、全局与 `ES_Legacy` 三处命名空间的状态类，记录 `m_enemyAgent`；含唤醒 `DoWakeup`） / 侦察检测进入与伸触须动画、侦察尖叫状态 / 攻击起手包 / 受击反应 / 移动状态机 / 能力调用 / 飞行空中图 / SquidBoss 阶段 / 敌人 prefab 构建 / 部位伤害与胶量 / 分配器 / 敌群 / 检测 / EnemySync |
-| `damage` | 开 | `Dam_EnemyDamageBase` 与 `Dam_PlayerDamageBase` 的伤害入口（含触手/陷阱/窒息/坠落等 Receive*）、血量写入 SendSetHealth/ReceiveSetHealth、`Dam_EnemyDamageLimb`、`SurvivalWave`、`Mastermind`、静态敌人伤害 |
-| `gui` | 开 | GuiManager / NavMarkerLayer / NavMarker / 标记闪烁 `CoroutineManager.BlinkIn` / PlaceNavMarkerOnGO / PlayerGuiLayer / PUI_* / CM_* / WardenIntel |
-| `environment` | 开 | EnvironmentStateManager / LG_Light 全族（含类别与颜色）/ 雾与雾球及其分配 / 效果体积登记 / 除污 / CellSound（默认只计数）/ 动画序列器 |
-| `net` | 开 | 包与包缓冲收发、状态复制器、复制管理器、SNet_SyncManager、SNet_Capture、SNet_Player、`M_*` 序列化 |
-| `everything` | **关** | 按命名空间通配（不含 `*` 兜底条目），只在需要地毯式确认时用 `SetProfileEnabled("everything", true)` 打开 |
+| `level` | 关 | GameStateManager / RundownManager / WardenObjectiveManager / WorldEventManager / CheckpointManager / Dimension / ElevatorRide / LG_Factory / 链式谜题（含扫描路线、半径、来源区域）/ 关卡交互管理器 / 区域扩展与闸口生成 job / 反应堆 / 电梯井警报 / Bulkhead 钥匙与控制器登记 |
+| `door-terminal` | 关 | 安全门、安全门锁、弱门与弱门破坏、弱锁、门刀剔除器、门按钮、终端与终端管理器、命令解释器状态、HSU、隔断门控制器、资源容器、交互组件 |
+| `objects` | 关 | 发电机与发电机集群、拾取物与关卡物品、资源容器、`Interact_*` 全族、玩家交互、部署标记 `PlayerBackpack`、刷怪卵荚音效 |
+| `player` | 关 | PlayerAgent、伤害基类与部位、背包 / 弹药 / 物品栏、locomotion 状态切换、PlayerSync、聊天与语音、复活、AgentModifierManager、`Alive` setter、游戏事件 `GameEventManager.PostEvent`（哪台机器发出） |
+| `weapon` | 关 | BulletWeapon / Shotgun / Weapon / ItemEquippable / 近战 / 哨戒炮 / 绊雷 / 胶枪 / 生物追踪器 / 投掷物 / ArchetypeDataBlock / 标记同步 ToolSyncManager / 弹体与胶体 ProjectileManager / 装备生成 ItemReplicationManager / 连发与蓄力原型 `Gear.BWA_*`、`BulletWeaponArchetype`、`MWS_ChargeUp` / 哨戒炮开火 `SentryGunInstance_Firing_Bullets` / 装备池 `GearManager` |
+| `enemy` | 关 | EnemyAgent / EnemyAI / EnemyBehaviour / ES_* 状态进出与攻防窗口（按短名匹配，覆盖 `Enemies`、全局与 `ES_Legacy` 三处命名空间的状态类，记录 `m_enemyAgent`；含唤醒 `DoWakeup`） / 侦察检测进入与伸触须动画、侦察尖叫状态 / 攻击起手包 / 受击反应 / 移动状态机 / 能力调用 / 飞行空中图 / SquidBoss 阶段 / 敌人 prefab 构建 / 部位伤害与胶量 / 分配器 / 敌群 / 检测 / EnemySync |
+| `damage` | 关 | `Dam_EnemyDamageBase` 与 `Dam_PlayerDamageBase` 的伤害入口（含触手/陷阱/窒息/坠落等 Receive*）、血量写入 SendSetHealth/ReceiveSetHealth、`Dam_EnemyDamageLimb`、`SurvivalWave`、`Mastermind`、静态敌人伤害 |
+| `gui` | 关 | GuiManager / NavMarkerLayer / NavMarker / 标记闪烁 `CoroutineManager.BlinkIn` / PlaceNavMarkerOnGO / PlayerGuiLayer / PUI_* / CM_* / WardenIntel |
+| `environment` | 关 | EnvironmentStateManager / LG_Light 全族（含类别与颜色）/ 雾与雾球及其分配 / 效果体积登记 / 除污 / CellSound（默认只计数）/ 动画序列器 |
+| `net` | 关 | 包与包缓冲收发、状态复制器、复制管理器、SNet_SyncManager、SNet_Capture、SNet_Player、`M_*` 序列化 |
+| `author-door-size-clearance` | 关 | 门尺寸与净空：`LG_Gate` 的对齐参考、包围盒、可通行与导航障碍烘焙（配合 `probes/commands/door-size-clearance.forge`） |
+| `author-y15-layer-fields` | 关 | 层字段：`LG_Layer.CreateZone`、Bulkhead 控制器逻辑生成、神器拾取物设置 |
 
 ## 加一个新点
 
@@ -57,16 +58,15 @@
 - EnemyCostManager 只记录实际 AddCost / RemoveCost / GetEnemyCost / GetTotalCost / IsAllowed 调用；不同维度、类型与数值重载分开，不主动调用选择或修改函数。
 - 记录阶段、方法存在和字段非空都不是玩法通过。
 
-## 默认启用配置的唯一归属
+## 领域配置的唯一归属
 
-默认配置的原生目标是 `catalog/native/native-runtime.json` 里原本被默认配置匹配的 3109 个已声明方法名加 9 个 V1 确切原生成员，减去移出 `enemy` 的 `EnemyAppearance.InterpolateGlow`，合计 3117 个；默认配置没有重复归属。新增的 managed noise callback 单独列为转交观察，不算原生方法。
+十个领域 profile（`level` 到 `net`）之间没有重复归属。managed noise callback 单独列为转交观察，不算原生方法。
 
-- `EnemyAppearance.InterpolateGlow` 不进任何默认配置：它的原生方法体会自己抛 NullReferenceException，原版里这个异常沿原生调用栈向上传；挂上观察补丁后它在 Il2CppInterop 跳板被接住、记成 `During invoking native->managed trampoline` 错误并让调用方继续执行，观察补丁因此改了游戏行为（一局几十条）。观察点不得改变被观察方法的异常与返回语义，这类方法只能不挂。特定方法从旧通配项拆成成对记录时排除旧匹配，限频不放宽。元数据名字存在不代表 IL2CPP 签名安全或挂钩成功。
+- `EnemyAppearance.InterpolateGlow` 不进任何配置：它的原生方法体会自己抛 NullReferenceException，原版里这个异常沿原生调用栈向上传；挂上观察补丁后它在 Il2CppInterop 跳板被接住、记成 `During invoking native->managed trampoline` 错误并让调用方继续执行，观察补丁因此改了游戏行为（一局几十条）。观察点不得改变被观察方法的异常与返回语义，这类方法只能不挂。特定方法从旧通配项拆成成对记录时排除旧匹配，限频不放宽。元数据名字存在不代表 IL2CPP 签名安全或挂钩成功。
 
 - 门扫描保留其专门 CP 类型 entry，通配重复项不再抢走带成员字段的记录。
 - 伤害/波次重复方法由 `damage` 的相应条目保留必要字段，`enemy` 只保留其他不相交方法。
-- 维度自然路径的特定 Dimension、WorldEvent 执行、Player warp、FactoryDone、PlayerSync 和 GameState 调用归 `dimension-landings`，它保留原只读字段并合并原其他配置的必要字段；其余方法仍在原 profile。
-- 默认配置应配套安装；单独开一个领域 profile 不表示已经覆盖该类型的所有方法。
+- 单独开一个领域 profile 不表示已经覆盖该类型的所有方法。
 - 必须成对取值的人口抽选行使用 `trace-pair:` 强引用，误删 `phases` 或降为 after-only 会使门禁失败；普通 `trace:` 不承诺入口快照。
 
 再次更新原生目录或类型通配时必须复核重复归属与方法/字段覆盖。
@@ -96,8 +96,7 @@
 - `acoustic.layer` 配置只接受 `player-detection`、`noise-manager`、`wakeup-propagation`。每条输出 `acoustics.source` / `receiver`、各自 position / Area / course node / cluster、实际三维距离和明确的 unknown 原因。不同机制不能合并为一次噪声。
 - 端点和字段来自配置中的有界 `instance` / `argN` 路径；`parent.source` 仅继承同线程、同次安装、仍有效的嵌套调用，不把时间接近或坐标最近当因果。跨线程、代切换、停录重开、异常与卸载均不得沿用旧父源。端点、距离或配置字段缺失会使 `observationComplete=false`。
 - 已声明的采样点为玩家物品状态发送/接收及 `EnemyAI.SetDetectedAgent`（玩家标志/检测）、精确静态 `NoiseManager.MakeNoise(NM_NoiseData)` 和两条 `OnNoiseDetected(ref NM_NoiseData, float)`（噪声数据/接收）、`SetTarget` / `ChangeState` / `ES_HibernateWakeUp` 的 Enter、DoWakeup、CommonExit（目标与状态）。静态 MakeNoise 没有实例接收者，只有该精确专用适配允许 paired `instance: []`；不放开普通 by-ref 方法。
-- `signatureOnly: true` 只枚举此 entry 的真实声明并写 `native-signature-review-required` 收据，绝不安装此 entry 或伪造 call。`sound-isolation-signatures` 用它对照 ProcessNoise、ProcessNode、DoHibernateWakeupPropagation、PropagateTargetFull/Limited 的运行期声明。用户已从 build 20403457 的 dump.cs 核实参数、RVA 和 NM_NoiseData 字段偏移，记录于 `evidence/noise-signatures-20403457.json`；该文件是人工核对来源，不是方法体提取结果。它不是全局封锁名单，其他已有 profile 的通配匹配仍走原有安全准入；不能由该配置推断某方法全局未挂钩。
-- `sound-isolation-signatures` 默认不启用（`enabledByDefault: false`），需要对照签名时手动开启，否则每次启动都会写一条 `native-signature-review-required`。
+- `signatureOnly: true` 只枚举此 entry 的真实声明并写 `native-signature-review-required` 收据，绝不安装此 entry 或伪造 call。
 - `level` 里的 `RundownManager.MainLayerCompleted` 在 exclude 中：build 20403457 的 RVA 0x13e0c60 只有 16 字节（`48 85 d2 75 03 32 c0 c3 83 7a 18 00 0f 9f c0 c3`），入口第 3 字节起就是条件跳转，按 `NativeHookPrologue` 的规则不能安全 detour；32 字节入口窗口还会越过函数尾读到相邻函数，那里已被别的 hook 改写，所以报 `native-hook-original-unverified`。
 - 现有 native 对象读取保护完整保留：hook 中未经 lifetime/bridge 证据的 IL2CPP 对象仍返回 `unverified-trace-object`。离线 CLR doubles 验证的是序列化与安全边界，不证明游戏里 NM_NoiseData、玩家/敌人引用的实值已读到。本批只登记上述补充声明，尚未给五个处理/传播方法新增数据采集适配；方法体和桥接生命周期证据未齐前，不能宣称三层链齐全。接收回调、目标改变、DoWakeup 返回均不等于接收者真正醒来，应核实际状态转移并保留未知。
 

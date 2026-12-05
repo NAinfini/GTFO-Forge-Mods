@@ -795,7 +795,8 @@ export async function exportMod(info: ModInfo): Promise<boolean> {
         }
         const livery = docs.flatMap((d) => (d.materials ?? []).filter((m) => m && hasLivery(m)).map((m) => m!.material ?? ''));
         const preview = k.item.id === st().weaponId ? st().preview : livery.length ? await openForBake(k.item.id, livery) : await call('preview.weapon', { id: k.item.id });
-        for (const doc of docs) packs.push(await build(`${s.dataDir}\\packs\\${doc.id}.forgeskin`, { doc, path: k.path, item: k.item, preview }, info.maxSide ?? undefined, info.smaller ? SMALLER_ENCODING : undefined));
+        for (const doc of docs)
+          packs.push(await build(`${s.dataDir}\\packs\\${doc.id}.forgeskin`, { doc, path: k.path, item: k.item, preview }, info.maxSide ?? undefined, info.smaller ? SMALLER_ENCODING : undefined));
       }
       useStore.setState({ busy: t('actions.k6') });
       const r = await call('pack.exportMod', { packs, out, name: info.name, version: info.version, description: info.description, icon: info.icon, format: info.format, gunPack });

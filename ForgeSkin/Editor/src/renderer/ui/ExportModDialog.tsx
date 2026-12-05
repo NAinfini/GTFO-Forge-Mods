@@ -44,7 +44,10 @@ export function ExportModDialog() {
   const [smallerAvailable, setSmallerAvailable] = useState(false);
   useEffect(() => {
     if (!open) return;
-    void call('pack.encoders', {}).then((r) => setSmallerAvailable(r.rdo), (e) => (window.forge.appLog('exportMod', `pack.encoders failed, the smaller encoding stays off: ${String(e)}`), setSmallerAvailable(false)));
+    void call('pack.encoders', {}).then(
+      (r) => setSmallerAvailable(r.rdo),
+      (e) => (window.forge.appLog('exportMod', `pack.encoders failed, the smaller encoding stays off: ${String(e)}`), setSmallerAvailable(false)),
+    );
     const s = useStore.getState();
     setName(
       modName(
@@ -76,7 +79,17 @@ export function ExportModDialog() {
   };
   const go = async () => {
     setBusy(true);
-    const done = await exportMod({ name, version, description, icon: icon!, skins: chosen, format: format === 'forgeskin' ? 'forgeskin' : 'skins', gunPack: format === 'pack', maxSide: exportMaxSide, smaller: exportSmaller && smallerAvailable });
+    const done = await exportMod({
+      name,
+      version,
+      description,
+      icon: icon!,
+      skins: chosen,
+      format: format === 'forgeskin' ? 'forgeskin' : 'skins',
+      gunPack: format === 'pack',
+      maxSide: exportMaxSide,
+      smaller: exportSmaller && smallerAvailable,
+    });
     setBusy(false);
     if (done) close();
   };
@@ -182,10 +195,7 @@ export function ExportModDialog() {
           <SegmentedControl
             value={String(exportMaxSide ?? 0)}
             onChange={(v) => useStore.getState().setPrefs({ exportMaxSide: Number(v) || null })}
-            data={[
-              { value: '0', label: t('exportMod.maxSideAsDrawn') },
-              ...[2048, 1024, 512].map((n) => ({ value: String(n), label: String(n) })),
-            ]}
+            data={[{ value: '0', label: t('exportMod.maxSideAsDrawn') }, ...[2048, 1024, 512].map((n) => ({ value: String(n), label: String(n) }))]}
           />
         </div>
         <Switch

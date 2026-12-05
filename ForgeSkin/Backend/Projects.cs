@@ -201,9 +201,8 @@ public static class Projects
         var models = new[] { doc.Character?.Model, doc.Character?.Arms?.Model }.OfType<CharacterModelFiles>().ToList();
         foreach (var m in models)
         {
-            ForgeVisual.ImportedModelDescriptor? model = null;
-            try { model = ForgeVisual.ImportedModelDescriptor.Parse(System.Text.Encoding.UTF8.GetString(p.ReadBytes(m.Descriptor)), out _); }
-            catch (SkinFormatException) { } // a missing descriptor is "missing" below
+            if (!p.Has(m.Descriptor)) continue; // a missing descriptor is "missing" below
+            var model = ForgeVisual.ImportedModelDescriptor.Parse(System.Text.Encoding.UTF8.GetString(p.ReadBytes(m.Descriptor)), out _);
             for (int i = 0; model != null && i < m.Textures.Count; i++)
                 channels.TryAdd(m.Textures[i], PackBuilder.CharacterChannel(model.Reading(i)));
         }

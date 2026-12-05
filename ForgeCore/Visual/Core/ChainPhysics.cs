@@ -1165,32 +1165,32 @@ public sealed class ChainState
         switch ((ChainLimitKind)_limitKind[i])
         {
             case ChainLimitKind.Cone:
-            {
-                if (ly >= cos) return;
-                double h = Math.Sqrt(lx * lx + lz * lz);
-                if (h < 1e-9) { lx = 0; lz = 1; h = 1; } // straight back: its +Z side
-                lx = lx / h * sin; lz = lz / h * sin; ly = cos;
-                break;
-            }
+                {
+                    if (ly >= cos) return;
+                    double h = Math.Sqrt(lx * lx + lz * lz);
+                    if (h < 1e-9) { lx = 0; lz = 1; h = 1; } // straight back: its +Z side
+                    lx = lx / h * sin; lz = lz / h * sin; ly = cos;
+                    break;
+                }
             case ChainLimitKind.Hinge:
-            {
-                double h = Math.Sqrt(ly * ly + lz * lz);
-                if (h < 1e-9) { ly = 1; lz = 0; } // along the axis: the centre
-                else { ly /= h; lz /= h; }
-                lx = 0;
-                if (ly < cos) { ly = cos; lz = lz < 0 ? -sin : sin; }
-                break;
-            }
+                {
+                    double h = Math.Sqrt(ly * ly + lz * lz);
+                    if (h < 1e-9) { ly = 1; lz = 0; } // along the axis: the centre
+                    else { ly /= h; lz /= h; }
+                    lx = 0;
+                    if (ly < cos) { ly = cos; lz = lz < 0 ? -sin : sin; }
+                    break;
+                }
             default:
-            {
-                double pitch = ly * ly + lz * lz < 1e-18 ? 0 : Math.Atan2(lz, ly), yaw = Math.Asin(Math.Clamp(lx, -1, 1));
-                double most = Math.Acos(cos);
-                if (Math.Abs(pitch) <= most && Math.Abs(yaw) <= _yawLimit[i]) return;
-                pitch = Math.Clamp(pitch, -most, most);
-                yaw = Math.Clamp(yaw, -_yawLimit[i], _yawLimit[i]);
-                lx = Math.Sin(yaw); ly = Math.Cos(yaw) * Math.Cos(pitch); lz = Math.Cos(yaw) * Math.Sin(pitch);
-                break;
-            }
+                {
+                    double pitch = ly * ly + lz * lz < 1e-18 ? 0 : Math.Atan2(lz, ly), yaw = Math.Asin(Math.Clamp(lx, -1, 1));
+                    double most = Math.Acos(cos);
+                    if (Math.Abs(pitch) <= most && Math.Abs(yaw) <= _yawLimit[i]) return;
+                    pitch = Math.Clamp(pitch, -most, most);
+                    yaw = Math.Clamp(yaw, -_yawLimit[i], _yawLimit[i]);
+                    lx = Math.Sin(yaw); ly = Math.Cos(yaw) * Math.Cos(pitch); lz = Math.Cos(yaw) * Math.Sin(pitch);
+                    break;
+                }
         }
         Pull(a, o, len, ex, ey, ez, xx * lx + cx * ly + zx * lz, xy * lx + cy * ly + zy * lz, xz * lx + cz * ly + zz * lz);
     }

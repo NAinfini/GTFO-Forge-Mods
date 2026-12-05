@@ -179,24 +179,17 @@ internal sealed class MenuCanvas
 
     internal bool Alive => _root != null && !_root.WasCollected;
 
-    private bool _spritesShown = true, _textsShown = true;
+    private bool _shown = true;
 
-    /// <summary>Whether the sprites and the texts drawn are rendered (pieces stay where they are and keep what they show; pieces made later
-    /// follow). For a list row the list's clipping cannot cut cleanly: a row partly past the list's edge keeps its plates, which the clipping
-    /// cuts, and hides its texts, whose glyphs could show past the edge; a row wholly past it hides both. Touches nothing when unchanged.</summary>
-    internal void Show(bool sprites, bool texts)
+    /// <summary>Whether the pieces drawn are rendered (they stay where they are and keep what they show; pieces made later follow): a list
+    /// row wholly past the list's edge is hidden, one partly past it stays shown and the list's clipping cuts it. Touches nothing when
+    /// unchanged.</summary>
+    internal void Show(bool shown)
     {
-        if (!Alive) return;
-        if (sprites != _spritesShown)
-        {
-            _spritesShown = sprites;
-            foreach (var sprite in _sprites) if (sprite != null && !sprite.WasCollected) sprite.forceRenderingOff = !sprites;
-        }
-        if (texts != _textsShown)
-        {
-            _textsShown = texts;
-            foreach (var text in _texts) HideText(text, !texts);
-        }
+        if (!Alive || shown == _shown) return;
+        _shown = shown;
+        foreach (var sprite in _sprites) if (sprite != null && !sprite.WasCollected) sprite.forceRenderingOff = !shown;
+        foreach (var text in _texts) HideText(text, !shown);
     }
 
     // The text's renderer and its fallback-font sub-meshes.
@@ -418,7 +411,7 @@ internal sealed class MenuCanvas
             var made = go.AddComponent<SpriteRenderer>();
             if (_material != null) made.sharedMaterial = _material;
             made.sortingLayerID = _sortingLayer;
-            if (!_spritesShown) made.forceRenderingOff = true;
+            if (!_shown) made.forceRenderingOff = true;
             _sprites.Add(made);
             _spriteLast.Add(default);
             _grown = true;
@@ -462,7 +455,13 @@ internal sealed class MenuCanvas
         _usedTexts++;
         if (index == _texts.Count)
         {
-            var go = Object.Instantiate(_textSource.gameObject, _root.transform);
+            // Made outside the canvas and moved in: a text copied straight under an object that is switched off (a list card the window
+            // turned off while it is scrolled out of view) does not wake until that object is switched on, and a text that is not awake
+            // builds nothing when Settle asks it to. Its fallback-font sub-meshes (Chinese, among others) were then made at its first
+            // render after the card came into view, after the list had handed its pieces to its clipping, and drew past the list.
+            var go = Object.Instantiate(_textSource.gameObject);
+            if (!go.activeSelf) go.SetActive(true);
+            go.transform.SetParent(_root.transform, false);
             go.name = "Text";
             NativeUi.StripLocalization(go);
             // The source may be veiled (VeilOriginals), and a copy carries the flag over.
@@ -476,7 +475,7 @@ internal sealed class MenuCanvas
             go.transform.localScale = _textScale;
             var renderer = go.GetComponent<MeshRenderer>();
             if (renderer != null) renderer.enabled = true;
-            if (!_textsShown) HideText(made, true);
+            if (!_shown) HideText(made, true);
             _texts.Add(made);
             _textMeshes.Add(0);
             _textLast.Add(default);
@@ -491,7 +490,8 @@ internal sealed class MenuCanvas
     /// Builds the text's glyphs now and gives it its order. Glyphs the game's font lacks (Chinese, among others) come from a fallback
     /// font and are drawn by sub-mesh objects the text makes under itself when it first builds them, normally just before it renders,
     /// after a clipped list has handed its pieces to its clipping, so those glyphs were drawn unclipped. Built here, a new sub-mesh
-    /// counts as a new piece (<see cref="TakeGrown"/>), and the order is set through the text, which carries it to its sub-meshes.
+    /// counts as a new piece (<see cref="TakeGrown"/>: the list hands it to its clipping, <see cref="NativeUi.ClipFallbackGlyphs"/>), and
+    /// the order is set through the text, which carries it to its sub-meshes.
     /// </summary>
     private void Settle(int index, TextMeshPro label, int order)
     {
@@ -502,7 +502,7 @@ internal sealed class MenuCanvas
         if (meshes <= _textMeshes[index]) return;
         _textMeshes[index] = meshes;
         _grown = true;
-        // A new text or sub-mesh of a canvas whose texts are hidden (Show) stays hidden.
-        if (!_textsShown) HideText(label, true);
+        // A new sub-mesh of a hidden canvas (Show) stays hidden.
+        if (!_shown) HideText(label, true);
     }
 }

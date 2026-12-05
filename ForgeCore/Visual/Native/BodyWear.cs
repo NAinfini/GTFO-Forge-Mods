@@ -411,39 +411,30 @@ public sealed class FirstPersonWear
         }
     }
 
-    /// <summary>Draws the built model once into a small texture with a camera of its own, so its mesh, textures and shader programs
-    /// reach the graphics card now and not in the first worn frame. No camera of the game draws it.</summary>
+    /// <summary>Draws the built model once into a small texture, so its mesh, textures and shader programs
+    /// reach the graphics card now and not in the first worn frame (ForgeCore's off-screen camera). No camera of the game draws it.</summary>
     private void DrawOnce(string label)
     {
-        GameObject? holder = null;
         RenderTexture? target = null;
         var wasActive = _root.activeSelf;
         try
         {
-            holder = new GameObject("ForgeVisual.WearWarm") { hideFlags = HideFlags.HideAndDontSave };
-            var camera = holder.AddComponent<Camera>();
-            camera.enabled = false;
-            camera.cullingMask = 1 << _root.layer;
-            camera.clearFlags = CameraClearFlags.SolidColor;
-            camera.backgroundColor = Color.clear;
-            camera.useOcclusionCulling = false;
-            camera.allowMSAA = false;
-            camera.nearClipPlane = 0.05f;
-            camera.farClipPlane = 20f;
             target = RenderTexture.GetTemporary(16, 16, 16);
-            camera.targetTexture = target;
             _root.SetActive(true);
             var centre = _renderer.bounds.center;
-            holder.transform.position = centre - Vector3.forward * 3f;
-            holder.transform.rotation = Quaternion.LookRotation(Vector3.forward);
-            camera.Render();
+            ForgeCore.OffscreenCamera.Render(target, camera =>
+            {
+                camera.cullingMask = 1 << _root.layer;
+                camera.nearClipPlane = 0.05f;
+                camera.farClipPlane = 20f;
+                camera.transform.SetPositionAndRotation(centre - Vector3.forward * 3f, Quaternion.LookRotation(Vector3.forward));
+            });
         }
         catch (Exception error) { Error(label, "could not be drawn ahead (the first worn frame pays for it): " + error, fatal: false); }
         finally
         {
             if (RootAlive) _root.SetActive(wasActive);
             if (target != null) RenderTexture.ReleaseTemporary(target);
-            if (holder != null) Object.Destroy(holder);
         }
     }
 

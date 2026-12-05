@@ -55,7 +55,7 @@ public sealed class GunPartMount
         if (holder == null || holder.WasCollected) throw new ArgumentNullException(nameof(holder));
         if (model == null) throw new ArgumentNullException(nameof(model));
         Of(holder)?.Release();
-        var weapon = holder.GetComponentInParent<ItemEquippable>();
+        var weapon = ForgeCore.Gear.ItemOf(holder);
         var nodes = GunNodes.Of(holder, weapon);
         if (nodes.RightHand == null || (points.LeftHand != null && nodes.LeftHand == null) || (points.Muzzle != null && nodes.Muzzle == null))
             throw new System.IO.InvalidDataException("The game gun has no node for the points of " + name + " (it is not assembled yet).");
@@ -102,7 +102,7 @@ public sealed class GunPartMount
     /// <summary>On assembly and wield: a new weapon or changed hand node is taken over, and a node the game pointed back is pointed at the model again.</summary>
     internal void Refresh()
     {
-        var weapon = _holder.GetComponentInParent<ItemEquippable>();
+        var weapon = ForgeCore.Gear.ItemOf(_holder);
         if (weapon != _weapon) Capture(weapon);
         if (_leftProxy != null)
         {

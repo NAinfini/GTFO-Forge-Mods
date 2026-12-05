@@ -853,7 +853,8 @@ public sealed class MenuScreenWindow
     internal void Finish()
     {
         // Glyphs the game's font lacks (Chinese, among others) are drawn by sub-mesh objects a text makes when it first builds them, normally
-        // just before it renders: built after SetContentItems handed the rows to the window's clipping, they would show outside the window.
+        // just before it renders: built here, they exist when SetContentItems hands the rows to the window's clipping, and
+        // ClipFallbackGlyphs then gives them their text's clipping.
         foreach (var label in _window.GetComponentsInChildren<TMPro.TextMeshPro>(true)) label.ForceMeshUpdate(true);
         if (_fit)
         {
@@ -868,6 +869,7 @@ public sealed class MenuScreenWindow
             }
         }
         _window.SetContentItems(_rows, MenuScreen.RowGap);
+        NativeUi.ClipFallbackGlyphs(_window.m_uiClipFeeder);
         // SetContentItems has the window follow each row's hover (OnHoverUpdateFromContent) and scroll it into view by the place it worked
         // out from the rows' sizes; rows of different heights were placed off what it worked out, so moving the pointer over the list
         // scrolled it up and down. A row under the pointer is in view already: hovering only lights it, and the wheel and the bar scroll.

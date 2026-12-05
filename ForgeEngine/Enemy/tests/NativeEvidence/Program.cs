@@ -9,11 +9,9 @@ internal static class NativeEvidenceSuite
     internal static int Run(string[] args)
     {
 
-        if (args.Length > 0 && args[0] == "--generate") return GenerateSpec.Run(args[1..]);
         if (args.Length != 5 && args.Length != 6)
         {
             Console.Error.WriteLine("Usage: NativeEvidence <BepInEx> <GTFO game root> <ForgeEngine.dll> <frozen spec.json> <report.json> [damage window.json]");
-            Console.Error.WriteLine("       NativeEvidence --generate <BepInEx> <ForgeEngine.dll> <frozen spec.json> <output.json>");
             return 2;
         }
         var checks = new List<EvidenceCheck>();

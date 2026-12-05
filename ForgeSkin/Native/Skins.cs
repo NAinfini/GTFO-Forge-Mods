@@ -770,6 +770,7 @@ static class Skins
         var before = _activeTargets;
         _activeTargets = targets;
         Index();
+        Previews.Want(Picker.Wanted()); // the pictures the picker shows first (or has in view), read ahead
         // The editor's 应用到游戏 goes before the player's choice for that one target, oldest first; later picks in the picker
         // work as before. Each one-shot file is deleted once its choice is saved.
         if (picks.Count > 0)

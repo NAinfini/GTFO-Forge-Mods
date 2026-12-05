@@ -1,6 +1,6 @@
 {
   "profile": "objects",
-  "enabledByDefault": true,
+  "enabledByDefault": false,
   "entries": [
     {
       "type": "LevelGeneration.LG_PowerGenerator_Core",

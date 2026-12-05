@@ -1,6 +1,6 @@
 /** Builds the hot-reload tier D test packages through the website's own exporters, from the fixed inputs in reload-packs.json:
  *
- *    pnpm ts Mods/ForgeDevelopment/tests/ReloadPacks/build-reload-packs.ts [-o <dir>]
+ *    pnpm ts Mods/ForgeDevelopment/tools/build-reload-packs.ts [-o <dir>]
  *
  * Three packages, three versions. `ReloadD-Rundown` is a one-level Rundown whose Enemy rows are the Map Rundown's enemy rows;
  * `ReloadD-Enemies` is an enemy content pack (one entry); `ReloadD-Weapons` is a weapon content pack (one entry). Version 1 is the
@@ -11,26 +11,26 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {preloadAuthoringData} from '../../../../Tools/Forge/build-v1.ts';
+import {preloadAuthoringData} from '../../../Tools/Forge/build-v1.ts';
 import spec from './reload-packs.json' with {type: 'json'};
 
 await preloadAuthoringData();
-await import('../../../../Tools/builtin-content-ids.ts');
-const {prepareV1Context} = await import('../../../../Tools/Forge/v1-context.ts');
-const {v1ExportResources} = await import('../../../../Tools/Forge/v1-imported-model.ts');
-const {admit, describeRejections} = await import('../../../../Tools/Forge/package-admission.ts');
-const {createRundown, toPersistedRundown, validateRundown} = await import('../../../../Web/src/forge/map/map-rundown.ts');
-const {applyExpeditionImport} = await import('../../../../Web/src/forge/map/map-expedition-import.ts');
-const {resolveMapRoomDefinitions} = await import('../../../../Web/src/forge/map/map-room-library.ts');
-const {decodeRoomArchive, writeRoomArchiveValue} = await import('../../../../Web/src/forge/room/room-library-model.ts');
-const {createDraft, prototypeById, setDraftValue, validateDraft} = await import('../../../../Web/src/forge/enemy/enemy-editor-model.ts');
-const {authoredEnemyVariant, editedLinkedKinds, ENEMY_LINKED_BLOCKS} = await import('../../../../Web/src/forge/enemy/enemy-native-blocks.ts');
-const {spreadDropPoint, useFixedEnemy} = await import('../../../../Web/src/forge/map/map-fixed-placement.ts');
-const {exportMapPackage} = await import('../../../../Web/src/features/map/map-package.ts');
-const {exportEnemyContentPack} = await import('../../../../Web/src/features/enemy-editor/enemy-content-pack.ts');
-const {exportWeaponContentPack} = await import('../../../../Web/src/features/workshop/weapon-content-pack.ts');
-const {contentPackZipBytes} = await import('../../../../Web/src/shared/lib/content-pack-zip.ts');
-const {createState} = await import('../../../../Web/src/forge/equipment/workshop-data.ts');
+await import('../../../Tools/builtin-content-ids.ts');
+const {prepareV1Context} = await import('../../../Tools/Forge/v1-context.ts');
+const {v1ExportResources} = await import('../../../Tools/Forge/v1-imported-model.ts');
+const {admit, describeRejections} = await import('../../../Tools/Forge/package-admission.ts');
+const {createRundown, toPersistedRundown, validateRundown} = await import('../../../Web/src/forge/map/map-rundown.ts');
+const {applyExpeditionImport} = await import('../../../Web/src/forge/map/map-expedition-import.ts');
+const {resolveMapRoomDefinitions} = await import('../../../Web/src/forge/map/map-room-library.ts');
+const {decodeRoomArchive, writeRoomArchiveValue} = await import('../../../Web/src/forge/room/room-library-model.ts');
+const {createDraft, prototypeById, setDraftValue, validateDraft} = await import('../../../Web/src/forge/enemy/enemy-editor-model.ts');
+const {authoredEnemyVariant, editedLinkedKinds, ENEMY_LINKED_BLOCKS} = await import('../../../Web/src/forge/enemy/enemy-native-blocks.ts');
+const {spreadDropPoint, useFixedEnemy} = await import('../../../Web/src/forge/map/map-fixed-placement.ts');
+const {exportMapPackage} = await import('../../../Web/src/features/map/map-package.ts');
+const {exportEnemyContentPack} = await import('../../../Web/src/features/enemy-editor/enemy-content-pack.ts');
+const {exportWeaponContentPack} = await import('../../../Web/src/features/workshop/weapon-content-pack.ts');
+const {contentPackZipBytes} = await import('../../../Web/src/shared/lib/content-pack-zip.ts');
+const {createState} = await import('../../../Web/src/forge/equipment/workshop-data.ts');
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '../../../..');

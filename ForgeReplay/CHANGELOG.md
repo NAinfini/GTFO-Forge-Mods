@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.5
+
+- Fixed: the terminal panel no longer covers the screen in the first-person view of the player at the terminal, where the game's own terminal screen already shows what is typed; it still opens in the orbit, follow and free cameras.
+
 ## 1.0.4
 
 Requires ForgeCore 1.0.5.

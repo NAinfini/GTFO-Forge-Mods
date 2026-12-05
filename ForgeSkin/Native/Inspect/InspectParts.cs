@@ -279,7 +279,8 @@ sealed class InspectParts
             if (node.T == null || node.T.WasCollected || parts[node.Part] != null) continue;
             var turn = NQuaternion.Normalize(inverseGun * Q(node.T.rotation) * NQuaternion.Inverse(node.GunTurn));
             var pivot = N(_gun.InverseTransformPoint(node.T.position)) + NVector3.Transform(bind.Pivot[node.Part] - node.GunAt, turn);
-            parts[node.Part] = new {
+            parts[node.Part] = new
+            {
                 at = N(camera.transform.InverseTransformPoint(_gun.TransformPoint(U(pivot)))),
                 rot = NQuaternion.Normalize(inverseView * Q(_gun.rotation) * turn),
                 shown = !node.Round || node.Shown,
@@ -290,11 +291,18 @@ sealed class InspectParts
 
     public object Restoration()
     {
-        object Part(Transform t, Vector3 at, Quaternion turn) => new {
-            name = t.name, at = N(t.localPosition), rot = Q(t.localRotation), restAt = N(at), restRot = Q(turn),
-            errorMm = 1000f * Vector3.Distance(t.localPosition, at), errorDegrees = Quaternion.Angle(t.localRotation, turn),
+        object Part(Transform t, Vector3 at, Quaternion turn) => new
+        {
+            name = t.name,
+            at = N(t.localPosition),
+            rot = Q(t.localRotation),
+            restAt = N(at),
+            restRot = Q(turn),
+            errorMm = 1000f * Vector3.Distance(t.localPosition, at),
+            errorDegrees = Quaternion.Angle(t.localRotation, turn),
         };
-        return new {
+        return new
+        {
             roundVisible = _nodes.Any(n => n.Round && n.Object != null && !n.Object.WasCollected && n.Object.activeInHierarchy),
             nodes = _nodes.Where(n => !n.Round && n.T != null && !n.T.WasCollected).SelectMany(n =>
                 new[] { Part(n.T, n.RestAt, n.RestTurn) }.Concat((n.Kept ?? []).Where(k => k.T != null && !k.T.WasCollected)

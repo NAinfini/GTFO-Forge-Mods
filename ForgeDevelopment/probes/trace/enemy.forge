@@ -1,6 +1,6 @@
 {
   "profile": "enemy",
-  "enabledByDefault": true,
+  "enabledByDefault": false,
   "entries": [
     {
       "type": "Enemies.EnemyAgent",

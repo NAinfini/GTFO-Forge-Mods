@@ -126,8 +126,11 @@ public static class Precompress
                 using (var bmp = Images.FromRgba(w, h, rgba)) Images.SavePng(bmp, png);
                 var start = new ProcessStartInfo(Path.GetFullPath(Encoder))
                 {
-                    WorkingDirectory = dir.FullName, UseShellExecute = false, CreateNoWindow = true,
-                    RedirectStandardOutput = true, RedirectStandardError = true,
+                    WorkingDirectory = dir.FullName,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
                 };
                 // -b: no BC1 three-colour blocks (their fourth colour is transparent black), -g: no decoded PNG, -f: DX10 header.
                 foreach (var a in new[] { png, alpha ? "-3" : "-1", "-b", "-g", "-q", "-f", "-z" + (normal ? Normal : Colour).ToString(CultureInfo.InvariantCulture) })

@@ -74,9 +74,9 @@ static class Holograms
             // As an unlit attachment: black albedo, the picture as emission.
             m = gear.Own(new Material(template) { name = Name });
             m.SetTexture(SkinnedGear.BumpMap, null);
-            m.SetTexture(SkinnedGear.MetallicGlossMap, Texture2D.blackTexture);
-            m.SetTexture(SkinnedGear.MainTex, Texture2D.blackTexture);
-            m.SetTexture(SkinnedGear.EmissiveMap, picture ?? Texture2D.whiteTexture);
+            m.SetTexture(SkinnedGear.MetallicGlossMap, ForgeVisual.SolidTextures.Black);
+            m.SetTexture(SkinnedGear.MainTex, ForgeVisual.SolidTextures.Black);
+            m.SetTexture(SkinnedGear.EmissiveMap, picture ?? ForgeVisual.SolidTextures.White);
         }
         Paint(m, colour, gain);
         return m;

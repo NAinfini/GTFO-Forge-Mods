@@ -1071,7 +1071,7 @@ internal static partial class ReplayScreen
     private static (List<TerminalText>? Texts, ulong Terminal, int Last, float Wide) _terminalBuilt;
     private static float _terminalColumn;
 
-    // The panel opens whenever the followed player stands at a terminal, from the moment they step up to it: the terminal is the one the recording
+    // The panel opens whenever the followed player stands at a terminal (orbit, follow and free camera; not first person), from the moment they step up to it: the terminal is the one the recording
     // names them at (TerminalState), not whichever terminal printed last (a teammate's, or an old one: 11-06), with its title saying whose screen
     // it is; one that has printed nothing since the level began says so. A recording without the names falls back to the terminal that printed last.
     private static int _terminalTitleSlot = -1;
@@ -1080,7 +1080,8 @@ internal static partial class ReplayScreen
     private static void TerminalScreen(HudCanvas c, Analysis analysis, uint now, float centre, float middle, float room)
     {
         var follow = Replayer.Follow;
-        if (room < TerminalMin || follow is < 0 or > 3 || CardMove[follow] != (int)PlayerLocomotion.PLOC_State.OnTerminal) return;
+        // Not in the followed player's eyes: the game's own terminal screen is in front of them there, typed line and all.
+        if (room < TerminalMin || follow is < 0 or > 3 || CardMove[follow] != (int)PlayerLocomotion.PLOC_State.OnTerminal || ReplayCamera.Eyes) return;
         var wide = Math.Min(room, TerminalMax);
         var texts = analysis.TerminalTexts;
         var last = texts.Count - 1;

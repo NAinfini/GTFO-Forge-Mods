@@ -18,7 +18,7 @@ python Mods/ForgeDevelopment/tools/run-drive-session.py start --rundown <大关 
 python Mods/ForgeDevelopment/tools/drive_cli.py --session <session.forge> <子命令>
 ```
 
-`--package` 进 Forge 包里的关；`--rundown <id> --level <层+序号>` 不要包，直接进已装的大关（原版或 MTFO 都行），两者必给其一。`--profile` 是 r2modman 档名（默认 Forge-Multiplayer），`--game` 是游戏目录（不给就按 Steam 注册表与 `libraryfolders.vdf` 找 GTFO），`--lock` 是游戏锁文件（也可用环境变量 `FORGE_GAME_LOCK`）。档里装了 ForgeEngine 时才把它的 `[Runtime] Mode` 租成 Authoring，没装就只用 ForgeCore 与本包，Forge 地图专属的读数（`call static:ForgeEngine.Authoring.AuthorReads …`）答 `forge-engine-not-installed`。
+`--package` 进 Forge 包里的关；`--rundown <id> --level <层+序号>` 不要包，直接进已装的大关（原版或 MTFO 都行），两者必给其一。`--profile` 是 r2modman 档名（默认 Forge-Multiplayer），`--game` 是游戏目录（不给就按 Steam 注册表与 `libraryfolders.vdf` 找 GTFO），`--lock` 是游戏锁文件（也可用环境变量 `FORGE_GAME_LOCK`）。会话期间租开本包的 `[Recorder] Enabled`、`WorldCaptureEnabled`、`TraceEnabled` 和五个追踪 profile（`author-door-size-clearance`、`author-y15-layer-fields`、`door-terminal`、`player`、`enemy`），结束后写回；档里装了 ForgeEngine 时才把它的 `[Runtime] Mode` 租成 Authoring，没装就只用 ForgeCore 与本包，Forge 地图专属的读数（`call static:ForgeEngine.Authoring.AuthorReads …`）答 `forge-engine-not-installed`。
 
 工具可以拷出仓库单独用：把 `tools/` 下的 `run-drive-session.py`、`drive_session.py`、`run-experiment.py`、`rec_segments.py`、`installed_pack.py`、`drive_cli.py`、`console_commands.py`、`console_run.py`、`test_script.py`、`package_names.py` 与 `Tools/Game/` 下的 `game_process.py`、`game_profile.py`，以及 `Tools/safe_delete.py` 放进同一个文件夹即可。仓库外运行时必须给 `--lock`（或 `FORGE_GAME_LOCK`），`--work-dir` 可以是任意目录，`--profile` 不限于仓库允许的档；探针从档里装好的 `plugins/NAinfini-ForgeDevelopment/ForgeDevelopment/probes` 读。
 
@@ -101,7 +101,7 @@ python Mods/ForgeDevelopment/tools/drive_cli.py replay <会话目录> --recorded
 
 ## 热加载 D 档脚本
 
-`scripts/reload-d-entries.test` 把三版测试包依次热加载进开着的游戏，每步读回敌人行、复制序号与武器条目。测试包由 `tests/ReloadPacks/build-reload-packs.ts` 用网站自己的导出器从 `reload-packs.json`（固定输入）生成，产物在 `artifacts/work/reload-packs/v1|v2|v3`（不进 Git），生成时每份都过一遍离线包准入：`pnpm ts Mods/ForgeDevelopment/tests/ReloadPacks/build-reload-packs.ts`。三个包是 `ReloadD-Rundown`（一关的 Rundown，敌人行即 Map Rundown 的敌人行）、`ReloadD-Enemies`（敌人内容条目）、`ReloadD-Weapons`（武器内容条目），Rundown 占主菜单第 8 格。v1：Rundown 三行 Keep、Swap、Drop；v2：新增敌人条目 A 与武器条目；v3：撤下 Drop 行与敌人条目 A（新增条目 B），Swap 行与武器条目原地替换。脚本的断言：每步 `status == committed`、无拒收、记录摘要对得上；各步的名字列表含该有的、不含该撤的；`ownOrder` 依次为 `RRR`、`ERRR`、`ERR`（内容条目先于 Rundown 行，原有行不动）；`vanillaCount` 始终不变；`enemyRowsIncomplete` 与 `weaponRowsIncomplete` 为 0。换代只在 Authoring 模式、大厅干净时发生，所以脚本先 `leave`。三个包装完后留在档里（交接没有撤包的办法），跑完删档案里 `ReloadD-*` 文件夹。
+`scripts/reload-d-entries.test` 把三版测试包依次热加载进开着的游戏，每步读回敌人行、复制序号与武器条目。测试包由 `tools/build-reload-packs.ts` 用网站自己的导出器从 `reload-packs.json`（固定输入）生成，产物在 `artifacts/work/reload-packs/v1|v2|v3`（不进 Git），生成时每份都过一遍离线包准入：`pnpm ts Mods/ForgeDevelopment/tools/build-reload-packs.ts`。三个包是 `ReloadD-Rundown`（一关的 Rundown，敌人行即 Map Rundown 的敌人行）、`ReloadD-Enemies`（敌人内容条目）、`ReloadD-Weapons`（武器内容条目），Rundown 占主菜单第 8 格。v1：Rundown 三行 Keep、Swap、Drop；v2：新增敌人条目 A 与武器条目；v3：撤下 Drop 行与敌人条目 A（新增条目 B），Swap 行与武器条目原地替换。脚本的断言：每步 `status == committed`、无拒收、记录摘要对得上；各步的名字列表含该有的、不含该撤的；`ownOrder` 依次为 `RRR`、`ERRR`、`ERR`（内容条目先于 Rundown 行，原有行不动）；`vanillaCount` 始终不变；`enemyRowsIncomplete` 与 `weaponRowsIncomplete` 为 0。换代只在 Authoring 模式、大厅干净时发生，所以脚本先 `leave`。三个包装完后留在档里（交接没有撤包的办法），跑完删档案里 `ReloadD-*` 文件夹。
 
 主机换代后另一台机器加入的复制序号核对：每台机器各跑一次 `scripts/reload-d-replication-table.test`（读出自己的序号表），再 `python -B Mods/ForgeDevelopment/tools/compare_replication.py <主机的 console 运行目录> <后加入机器的运行目录>`，不一致时逐位指出（退出码 1）；真联机的步骤见合同 §4.5「热加载」。
 
@@ -151,7 +151,7 @@ capture、experiments 与记录器在同一个程序集里，全部是编译期�
 
 保持发行 ZIP 的目录结构：`ForgeDevelopment.Native.dll`、`probes/`、`tools/` 是同级路径。原生命令的初始文件从 DLL 旁的 `probes/commands/` 读取，只复制尚不存在的 JSON 到 `BepInEx/ForgeDevelopment/commands/`。追踪档从 `probes/trace/` 同步到 `BepInEx/ForgeDevelopment/trace/`：包内同名档内容变化时采用新包，旧字节保存在 `.previous-<SHA256>` 副本并写出更新日志；该副本不参与加载，独立命名的作者档保持不变。`BepInEx/config/` 下本插件只保留 `NAinfini.ForgeDevelopment.cfg`。
 
-追踪回调只用包装器指针标识原生对象，不调用 `GetInstanceID` 或原生名字 getter；未经验证的原生字段、集合与装箱值写明未读取，不算完整观察。全档崩溃回归将 `[Recorder] TraceEnabled=true`、`TraceAllProfiles=true`，包含默认关闭的 `everything`。自动单人进关的 `[LevelGuideCapture] MinimumInLevelSeconds=180` 要求连续在关内停留三分钟再导出、返回菜单；普通采集默认仍为两秒。无人值守回归可设置 `QuitWhenComplete=true`，在队列完成且关卡和大厅清理完毕后正常退出游戏；默认不自动退出。巡检结束后将该节 `Enabled=false`。
+追踪回调只用包装器指针标识原生对象，不调用 `GetInstanceID` 或原生名字 getter；未经验证的原生字段、集合与装箱值写明未读取，不算完整观察。默认什么都不采：`[Recorder] Enabled`、`WorldCaptureEnabled`、`TraceEnabled`、`PopulationBudgetEnabled`、`[Performance Diagnostics] EnablePerformanceLogging` 都是关，`[Network Simulation]` 三项为 0，每个追踪 profile 的 `enabledByDefault` 都是 `false`；记录器不开时 F3、F5–F8、F10、F11 都不生效。`[General] Enabled`（默认开）只决定本插件是否加载。已有的 `NAinfini.ForgeDevelopment.cfg` 里写过的值优先于这些默认值。
 
 从可信发行来源取得 ZIP，并核对其发布的 SHA-256。将完整 ZIP 解压，在插件目录（ZIP 里的 `plugins/ForgeDevelopment`；模组管理器装好后是 `BepInEx/plugins/NAinfini-ForgeDevelopment/ForgeDevelopment`）使用 Python 3.10+ 运行：
 
@@ -197,15 +197,21 @@ InspectionBudgetMilliseconds = 2
 ProjectManifest =
 
 [Recorder]
-Enabled = true
+Enabled = false
+WorldCaptureEnabled = false
 BudgetGiB = 2
 SegmentMiB = 8
 TraceEnabled = false
 PopulationBudgetEnabled = false
 
 [Performance Diagnostics]
-EnablePerformanceLogging = true
+EnablePerformanceLogging = false
 ManualSnapshotKey = F9
+
+[Network Simulation]
+DelayMs = 0
+JitterMs = 0
+LossPercent = 0
 ```
 
 F9 写性能检查点并刷新日志，F10 导出当前生成报告，F11 开关战斗采样。报告写入 `BepInEx/ForgeReports`，性能日志写入 `BepInEx/PerformanceLogs/ForgeDevelopment_*.log`，只保留最新 10 份，单份上限 64 MiB（超出后写一行截断记录并停止写入，仅保留结束记录）。关卡结束和进程退出也请求导出。写入失败会报告错误；看 JSON 里的 `dropped` 和检查状态，不能只看 `outcome`。只关闭 `EnablePerformanceLogging` 只关闭性能采集。
@@ -253,14 +259,14 @@ python -B Mods/ForgeDevelopment/tools/capture_materials.py collect --bepinex-roo
 
 ### 全量记录器
 
-另有一个逐条记录整个会话的记录器，写入 `BepInEx/ForgeReports/rec-<时间>-<role>-<slot>/`。它默认关闭（`Enabled = false`），开启后按通道落盘、不依赖任何一份具体的验证点清单；写入线程每次清空队列都把已写的行交给系统，外部读者（驱动、`rec-query.py`）随即读得到，不必等后续记录填满缓冲。会话里出现第二名玩家时记录器与原生追踪都不启动；已经在录的会在下一次检查时停止，只写一行 info 说明。跟踪默认也关闭（`TraceEnabled = false`），需要时打开。记录器不抄 ForgeEngine 内核的逐节点行为追踪；Forge 关卡的触发、入口与步骤代码看 ForgeEngine 自己的 forge-logs。`probes/trace/net.forge` 默认不启用，网络追踪要手动开启。打开的追踪在游戏数据就绪后每帧装一个钩子（每个十几到几十毫秒，全套两千多个要两分钟以上），关卡生成（游戏状态 Generating）期间暂停、之后接着装，`development.trace-ready` 的 `generationHeldFrames` 是暂停的帧数；要追踪生成过程，等这一行出现后再进关。手测只开记录器、不开 `TraceEnabled`。
+另有一个逐条记录整个会话的记录器，写入 `BepInEx/ForgeReports/rec-<时间>-<role>-<slot>/`。它默认关闭（`Enabled = false`），开启后按通道落盘、不依赖任何一份具体的验证点清单；写入线程每次清空队列都把已写的行交给系统，外部读者（驱动、`rec-query.py`）随即读得到，不必等后续记录填满缓冲。会话里出现第二名玩家时记录器与原生追踪都不启动；已经在录的会在下一次检查时停止，只写一行 info 说明。跟踪默认也关闭（`TraceEnabled = false`），需要时打开。记录器不抄 ForgeEngine 内核的逐节点行为追踪；Forge 关卡的触发、入口与步骤代码看 ForgeEngine 自己的 forge-logs。追踪 profile 全部默认不启用，在 `[Trace Profiles]` 里逐个打开（一览见 `probes/trace/README.md`）。打开的追踪在游戏数据就绪后每帧装一个钩子（每个十几到几十毫秒，全套两千多个要两分钟以上），关卡生成（游戏状态 Generating）期间暂停、之后接着装，`development.trace-ready` 的 `generationHeldFrames` 是暂停的帧数；要追踪生成过程，等这一行出现后再进关。手测只开记录器、不开 `TraceEnabled`。
 
 配置键在 `[Recorder]` 节：
 
 ```ini
 [Recorder]
 Enabled = false
-WorldCaptureEnabled = true
+WorldCaptureEnabled = false
 BudgetGiB = 2
 SegmentMiB = 8
 RecordKiB = 64

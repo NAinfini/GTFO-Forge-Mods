@@ -12,7 +12,7 @@ Fails (exit 1) when
 - a dll in a zip (managed or native, a patcher included) is not byte-identical to the Release build output
   (artifacts/bin/<project>/release/<dll>);
 - a package's main dll version differs from its manifest version, or a NAinfini dependency is missing from the set or
-  asks for another version than the set holds;
+  asks for a higher version than the set holds (a dependency version is the package's floor);
 - a player zip holds a file named .txt, .json, .yml, .yaml or .ini (r2modman lists those as config files; Forge's own data is .forge and
   .cfg stays allowed). Two exceptions: Thunderstore's manifest.json, and a third party's licence text shipped under the name its owner
   gives it, <something>LICENSE.txt (NVIDIA's SDK licences): those do show in r2modman's config list;
@@ -206,7 +206,7 @@ def verify(packages_dir: Path, artifacts: Path, installed: Path | None) -> list[
                 continue
             if dep_name not in packages:
                 problems.append(name + ": dependency " + dependency + " is not in the set")
-            elif packages[dep_name][2]["version_number"] != version:
+            elif tuple(map(int, version.split("."))) > tuple(map(int, str(packages[dep_name][2]["version_number"]).split("."))):
                 problems.append(name + ": dependency " + dependency + " but the set holds " + str(packages[dep_name][2]["version_number"]))
 
     temporary = Path(tempfile.mkdtemp(prefix="verify-release-"))

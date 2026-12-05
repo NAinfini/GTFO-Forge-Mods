@@ -1,6 +1,6 @@
 {
   "profile": "door-terminal",
-  "enabledByDefault": true,
+  "enabledByDefault": false,
   "entries": [
     {
       "type": "LevelGeneration.LG_SecurityDoor",

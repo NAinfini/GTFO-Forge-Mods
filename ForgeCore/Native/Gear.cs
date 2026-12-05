@@ -47,6 +47,21 @@ public static partial class Gear
         };
     }
 
+    private static readonly Il2CppSystem.Collections.Generic.List<ItemEquippable> Owners = new();
+
+    /// <summary>The item a gear part holder belongs to: the nearest <c>ItemEquippable</c> above it, inactive ones included, or null
+    /// (a menu, icon or loose holder). The game builds a holder under its item (<c>GearBuilder.AssembleGearAsync</c>) and, while its
+    /// parts-spawned step runs, the backpack stores the item and hides what is not in hand (<c>PlayerBackpack.CreateAndStoreBackpackItem</c>);
+    /// Unity 2019's <c>GetComponentInParent</c> skips inactive objects, so it misses such an item. Allocates no array; main thread only.</summary>
+    public static ItemEquippable? ItemOf(global::Gear.GearPartHolder? holder)
+    {
+        if (holder == null) return null;
+        holder.GetComponentsInParent(true, Owners);
+        var item = Owners.Count > 0 ? Owners[0] : null;
+        Owners.Clear();
+        return item;
+    }
+
     /// <summary>Brings in what the game reads while it assembles <paramref name="gear"/>; call again until it is not Loading.</summary>
     public static GearAssetReading Prepare(GearIDRange gear) => GearEffectAssets.Prepare(gear);
 

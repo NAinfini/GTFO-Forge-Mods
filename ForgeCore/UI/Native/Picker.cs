@@ -48,7 +48,12 @@ internal sealed class Picker
     internal static Picker? Current { get; private set; }
     private static PickerSource? _lastClosed;
     private static int _closedFrame = -1;
+    /// <summary>A picker closed: copies of pictures its source let go are freed from the next frame on, once those are destroyed.</summary>
+    private static bool _sweep;
     private static long _openRequest;
+    /// <summary>The path closing the picker through <see cref="Close"/>, read by the <c>HidePopup</c> postfix; null there means the game hid
+    /// the window itself.</summary>
+    private static string? _closing;
     private static readonly List<GameObject> Dying = new();
 
     internal PickerSource Source { get; }
@@ -112,10 +117,16 @@ internal sealed class Picker
     private bool _grid;
     private float _pitch;
     private Rect _rowBox;
+    /// <summary>A grid cell's extent along the window's scroll, in the units of the window's own row extents
+    /// (<c>iScrollWindowContent.PosYStartEnd</c>): from the start of one row to the end of the next, measured with <see cref="_pitch"/>.</summary>
+    private float _cellSpan;
+    /// <summary>The last press inside this picker (slot, card, tab or panel target) and its frame, for the close line.</summary>
+    private string _lastPress = "none";
+    private int _lastPressFrame = -1;
 
     internal static void Toggle(CM_PlayerLobbyBar bar, PickerSource source)
     {
-        if (Current?.Source == source || (_closedFrame == Time.frameCount && _lastClosed == source)) { Close(); return; }
+        if (Current?.Source == source || (_closedFrame == Time.frameCount && _lastClosed == source)) { Close("toggle"); return; }
         Open(bar, source);
     }
 
@@ -123,24 +134,27 @@ internal sealed class Picker
     {
         PatchGroups.Ensure(PatchGroup.Picker);
         var request = ++_openRequest;
-        Close();
+        Close("reopen");
         // Closed() is public user code: a newer open from it owns the shared window.
         if (request != _openRequest) return;
         try { _ = new Picker(bar, source); }
         catch (Exception error)
         {
             Plugin.Error("ui-picker-could-not-be-opened", "The picker could not be opened: " + error);
-            if (request == _openRequest && Current != null) Close();
+            if (request == _openRequest && Current != null) Close("open-failed");
         }
     }
 
-    internal static void Close()
+    /// <summary>Closes the open picker; <paramref name="via"/> names the path for the close line.</summary>
+    internal static void Close(string via)
     {
         var picker = Current;
         if (picker == null) return;
+        _closing = via;
         try { picker._bar.HidePopup(); }
         catch (Exception error) { Plugin.Error("ui-hiding-picker-failed", "Hiding the picker failed: " + error); }
-        picker.TakeDown(true); // the HidePopup postfix normally did this already
+        finally { _closing = null; }
+        picker.TakeDown(true, via); // the HidePopup postfix normally did this already
     }
 
     internal static void Tick()
@@ -149,6 +163,7 @@ internal sealed class Picker
         if (current != null) current.Watch();
         if (Time.frameCount == _closedFrame) return;
         _lastClosed = null;
+        if (_sweep) { _sweep = false; IconSilhouette.Sweep(); }
         foreach (var go in Dying) if (go != null && !go.WasCollected) Object.Destroy(go);
         Dying.Clear();
     }
@@ -208,17 +223,17 @@ internal sealed class Picker
     private void Watch()
     {
         if (_disposed || _opening) return;
-        if (_window == null || _window.WasCollected) { TakeDown(false); return; }
+        if (_window == null || _window.WasCollected) { TakeDown(false, "window-gone"); return; }
         var shown = _window.gameObject.activeInHierarchy;
-        if (!shown) { Close(); return; }
+        if (!shown) { Close("window-hidden"); return; }
         if (_controls != null || _view.Drag >= 0) Adjust();
         WheelSlots();
         Cull();
     }
 
-    /// <summary>Per frame: every row is kept inside the list's clip area (<see cref="PickerRowSkin.Cull"/>), whatever the list's scroll; the
-    /// window's own clipping cuts only the game's sprites cleanly, and rows drawn later or texts rebuilt after it took them showed past the
-    /// frame, over the tabs and under the bottom edge.</summary>
+    /// <summary>Per frame: rows wholly outside the list's clip area are hidden (<see cref="PickerRowSkin.Cull"/>), whatever the list's scroll;
+    /// a row partly inside is cut at the area's edge by the window's clipping (<see cref="PickerSkin.Clip"/>). Tells the source which cards
+    /// are at least partly in view, and shows the more-below arrow while a row reaches under the area.</summary>
     private void Cull()
     {
         var clip = _window.m_clipRect;
@@ -227,10 +242,34 @@ internal sealed class Picker
         float a = clip.TransformPoint(new Vector3(r.center.x, r.yMin, 0f)).y, b = clip.TransformPoint(new Vector3(r.center.x, r.yMax, 0f)).y;
         float bottom = Math.Min(a, b), top = Math.Max(a, b);
         var below = false;
-        foreach (var (_, _, skin, _) in _entryCards) if (skin != null) below |= skin.Cull(bottom, top);
+        int first = int.MaxValue, last = -1;
+        foreach (var (_, entry, skin, _) in _entryCards)
+        {
+            if (skin == null) continue;
+            below |= skin.Cull(bottom, top, out var shown);
+            if (!shown || entry < 0) continue;
+            first = Math.Min(first, entry);
+            last = Math.Max(last, entry);
+        }
+        if (_controls != null || first > last) (first, last) = (0, -1);
+        TellShown(first, last);
         if (below == _more) return;
         _more = below;
         _frame?.ShowMore(below);
+    }
+
+    /// <summary>What <see cref="PickerSource.Shown"/> was last told: slot, tab, entries and slots in view.</summary>
+    private (int Slot, int Tab, int First, int Last, int FirstSlot, int LastSlot) _told = (-1, -1, 0, -1, 0, -1);
+
+    /// <summary>Tells the source which cards and slots are in view, when that changed since it was last told.</summary>
+    private void TellShown(int first, int last)
+    {
+        var lastSlot = _slotRows >= _slots.Count - _slotFirst ? _slots.Count - 1 : _slotFirst + _slotRows - 1;
+        var now = (_slot, _tab, first, last, _slotFirst, lastSlot);
+        if (now == _told) return;
+        _told = now;
+        try { Source.Shown(now.Item1, now.Item2, first, last, now.Item5, now.Item6); }
+        catch (Exception error) { Plugin.Error("ui-picker-source-failed-describe-cards", "Picker source " + Source.GetType().FullName + " failed on the cards in view: " + error); }
     }
 
     // ---- adjust pages --------------------------------------------------------------------------------------
@@ -413,6 +452,7 @@ internal sealed class Picker
         foreach (var label in labels) NativeUi.SetText(label, "");
         var route = Input.Route(item, () =>
         {
+            Pressed("slot " + (slot + 1));
             Clicked(PickerClick.Slot);
             ChooseSlot(slot);
         }, null);
@@ -654,6 +694,7 @@ internal sealed class Picker
     private void SelectTab(int tab)
     {
         if (_disposed) return;
+        Pressed("tab " + tab);
         try
         {
             if (tab < 0 || tab >= Math.Min(Source.Tabs.Count, MaxTabs)) { Refresh(); return; }
@@ -705,6 +746,7 @@ internal sealed class Picker
         var card = Card(_window.transform, name);
         var route = Input.Route(card, () =>
         {
+            Pressed("card " + entry);
             Clicked(PickerClick.Entry);
             if (_controls != null) Grab(entry);
             else Pick(entry);
@@ -759,6 +801,12 @@ internal sealed class Picker
     }
 
     // ---- actions -------------------------------------------------------------------------------------------
+
+    private void Pressed(string what)
+    {
+        _lastPress = what;
+        _lastPressFrame = Time.frameCount;
+    }
 
     private void Clicked(PickerClick click)
     {
@@ -820,6 +868,7 @@ internal sealed class Picker
     {
         if (_disposed || i < 0 || i >= _hits.Count || _panel == null) return;
         var hit = _hits[i];
+        Pressed("panel " + hit.Kind + " " + hit.Index);
         try
         {
             switch (hit.Kind)
@@ -990,6 +1039,7 @@ internal sealed class Picker
             _rowBox = PickerSkin.Box(_entryCards[0].Card, new Rect(-400f, -60f, 800f, 120f));
             _pitch = _entryCards.Count > 1 ? Math.Abs(first.InverseTransformPoint(_entryCards[1].Card.transform.position).y) : 0f;
             if (_pitch < _rowBox.height) _pitch = _rowBox.height * 1.08f;
+            _cellSpan = _entryCards.Count > 1 ? _entryCards[1].Card.PosYStartEnd.y - _entryCards[0].Card.PosYStartEnd.x : 0f;
         }
         var listRight = ListRight();
         var right = float.IsInfinity(listRight) ? _rowBox.xMax : Math.Min(_rowBox.xMax, first.InverseTransformPoint(new Vector3(listRight, first.position.y, first.position.z)).x);
@@ -1000,11 +1050,27 @@ internal sealed class Picker
         {
             var a = _entryCards[i].Card;
             SetBox(a, leftCell);
+            // The window switches each card on and off by the extent it noted for it when it laid the rows out (one row each), not by
+            // where the card is: the left card went off as soon as the upper half of its cell left the list, the right card stayed off
+            // until the lower half came in. Both now span their cell.
+            var cell = Cell(a);
+            a.PosYStartEnd = cell;
             if (i + 1 >= _entryCards.Count) break;
             var b = _entryCards[i + 1].Card;
             b.transform.position = a.transform.position;
             SetBox(b, rightCell);
+            b.PosYStartEnd = cell;
         }
+        // The window's own pass over those extents, which otherwise runs only on the next scroll.
+        _window.UpdateContentItemVisibility();
+    }
+
+    /// <summary>The extent of the grid cell whose left card is <paramref name="left"/>, from the start the window noted for that card (the
+    /// start of its row, which <see cref="Grid"/> never moves, so a second pass gives the same cell).</summary>
+    private Vector2 Cell(CM_LobbyScrollItem left)
+    {
+        var start = left.PosYStartEnd.x;
+        return _cellSpan == 0f ? left.PosYStartEnd : new Vector2(start, start + _cellSpan);
     }
 
     /// <summary>Makes <paramref name="item"/>'s clickable box <paramref name="box"/> (in the item's own units).</summary>
@@ -1096,10 +1162,12 @@ internal sealed class Picker
     /// <summary>Removes everything this picker added and puts the window's scale and position back; the window itself belongs
     /// to the game and stays. With <paramref name="closing"/> the window's list is emptied too; without it the game has just
     /// filled it with its own picker.</summary>
-    private void TakeDown(bool closing)
+    private void TakeDown(bool closing, string via)
     {
         if (_disposed) return;
         _disposed = true;
+        Plugin.Notice("ui-picker-closed " + Source.GetType().FullName + ": via " + via + " at frame " + Time.frameCount + ", last press "
+                      + (_lastPressFrame < 0 ? "none" : _lastPress + " at frame " + _lastPressFrame));
         if (Current == this) Current = null;
         _lastClosed = Source;
         _closedFrame = Time.frameCount;
@@ -1164,6 +1232,7 @@ internal sealed class Picker
         catch (Exception error) { Plugin.Error("ui-clearing-pop-up-after-picker-failed", "Clearing the pop-up after the picker failed: " + error); }
         try { Source.Closed(); }
         catch (Exception error) { Plugin.Error("ui-picker-source-failed-closing", "Picker source " + Source.GetType().FullName + " failed on closing: " + error); }
+        _sweep = true;
     }
 
     /// <summary>The window closed (click outside, close box, page change, or <see cref="Close"/>).</summary>
@@ -1176,7 +1245,7 @@ internal sealed class Picker
         {
             var picker = Current;
             if (picker == null || picker._opening || picker._bar.Pointer != __instance.Pointer) return;
-            picker.TakeDown(true);
+            picker.TakeDown(true, _closing ?? "native-hide");
         }
     }
 
@@ -1197,12 +1266,12 @@ internal sealed class Picker
         }
 
         [HarmonyPrefix]
-        private static void Prefix(CM_PlayerLobbyBar __instance)
+        private static void Prefix(CM_PlayerLobbyBar __instance, MethodBase __originalMethod)
         {
             try
             {
                 var picker = Current;
-                if (picker != null && !picker._opening) picker.TakeDown(false);
+                if (picker != null && !picker._opening) picker.TakeDown(false, "game-popup " + __originalMethod.Name);
                 if (__instance.m_popupScrollWindow != null) DropDeadItems(__instance.m_popupScrollWindow);
             }
             catch (Exception error) { Plugin.Error("ui-preparing-games-own-pop-up-failed", "Preparing the game's own pop-up failed: " + error); }

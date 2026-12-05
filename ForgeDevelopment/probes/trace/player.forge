@@ -1,6 +1,6 @@
 {
   "profile": "player",
-  "enabledByDefault": true,
+  "enabledByDefault": false,
   "entries": [
     {
       "type": "Player.PlayerAgent",

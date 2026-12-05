@@ -22,5 +22,5 @@
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
-  <ItemGroup><Compile Include="../PlayerNativeLayout/*.cs;../../../tools/RegenerateHookEvidence/Player/EvidenceRegenerator.cs;../../../tools/RegenerateHookEvidence/HookRows.cs;../../../../Testing/SourceTools/DomainTypes.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../PlayerNativeLayout/*.cs;../../../tools/RegenerateHookEvidence/Player/EvidenceRegenerator.cs;../../../tools/RegenerateHookEvidence/HookRows.cs;../../../../Build/SourceTools/DomainTypes.cs" /></ItemGroup>
 </Project>

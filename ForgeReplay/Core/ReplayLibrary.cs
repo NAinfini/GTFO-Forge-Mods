@@ -193,8 +193,15 @@ internal static class ReplayLibrary
                 else if (chunk.Type == DataChunks.Footer) { summary = RunSummary.Decode(reader.Read(chunk)); outcome = summary.Outcome; }
                 else duration = Math.Max(duration, chunk.EndMs);
             }
-            return entry with { DurationMs = duration, Outcome = outcome, Complete = reader.IsComplete, Header = header,
-                Refusal = header == null ? "The recording has no header." : null, Summary = summary };
+            return entry with
+            {
+                DurationMs = duration,
+                Outcome = outcome,
+                Complete = reader.IsComplete,
+                Header = header,
+                Refusal = header == null ? "The recording has no header." : null,
+                Summary = summary
+            };
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or FormatException or OverflowException
             or InvalidDataException or ChunkLogFormatException { FoundVersion: null })

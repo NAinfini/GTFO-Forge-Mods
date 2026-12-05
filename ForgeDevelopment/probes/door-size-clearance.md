@@ -10,7 +10,7 @@
 
 ## 执行
 
-1. 两端安装同一配方并冷启动隔离 Authoring 会话；开启 Recorder/Trace，关闭 everything/TraceAllProfiles。F5 → reload files，确认无 running 命令和实验对象，再执行 `door-size-enable-observation`。
+1. 两端安装同一配方并冷启动隔离 Authoring 会话；开启 Recorder/Trace，[Trace Profiles] 只开 author-door-size-clearance。F5 → reload files，确认无 running 命令和实验对象，再执行 `door-size-enable-observation`。
 2. 正常进入官方关卡，先从原生来源定位唯一目标，再瞄准运行 `door-size-selected-alignment`；执行 gate/weak/security 摘要核两侧区域。选择的对齐点是测量坐标系，GetBoundingSize 仅作来源旁证。
 3. 用现有场景检视工具导出该实例完整树（包括 inactive），逐层记录 sibling index、父链、组件、TRS、renderer 和 collider 的共同根。逐 collider 记录 Box/Capsule/Sphere 局部形状或 MeshCollider 实际网格、convex、enabled、isTrigger、layer；不把活动全场摘要当完整清单。
 4. 关门静止、开门动画结束、正常关门结束及可破坏门正常破坏后分别 F6 书签，运行状态/碰撞摘要并导出完整树。安全门没有的关闭/破坏阶段明确不适用；不调用强制开门、导航重建或写状态。

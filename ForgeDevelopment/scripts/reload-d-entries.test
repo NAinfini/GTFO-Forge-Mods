@@ -4,7 +4,7 @@
 #   v2: + enemy entry A, + weapon entry.
 #   v3: Rundown row Drop withdrawn, row Swap replaced in place, enemy entry A withdrawn (entry B new), weapon entry replaced in place.
 # Build the packages once (they go to artifacts, not to Git), start a session on any level, then run from the repository root:
-#   pnpm ts Mods/ForgeDevelopment/tests/ReloadPacks/build-reload-packs.ts
+#   pnpm ts Mods/ForgeDevelopment/tools/build-reload-packs.ts
 #   python -B Mods/ForgeDevelopment/tools/run-drive-session.py start --rundown <大关 id> --level A1 --work-dir artifacts/work/drivesession/<name>
 #   python -B Mods/ForgeDevelopment/tools/drive_cli.py --session artifacts/work/drivesession/<name> run Mods/ForgeDevelopment/scripts/reload-d-entries.test
 # The profile must hold ForgeEngine and have its [Runtime] Mode on Authoring (the session start does that). The three packages stay installed in

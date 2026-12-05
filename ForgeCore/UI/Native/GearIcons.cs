@@ -91,10 +91,23 @@ public static class GearIcons
             if (cached != null) { icon = cached; return true; }
         }
         if (!GearIconRendering.TryGetGearIconFilePath(checksum, out _)) return false;
-        if (!GearIconRendering.TryGetGearIconSprite(checksum, out var sprite) || sprite == null) return false;
+        // The game's read loads the file into a new texture on every call and keeps nothing: each checksum is read once here.
+        if (Read.TryGetValue(checksum, out var read) && read != null) { icon = read; return true; }
+        if (Unreadable.Contains(checksum)) return false;
+        if (!GearIconRendering.TryGetGearIconSprite(checksum, out var sprite) || sprite == null)
+        {
+            Unreadable.Add(checksum);
+            Plugin.Error("ui-gear-icon-file-unreadable", "The game's icon file of gear " + checksum + " could not be read; that gear is shown without its icon.");
+            return false;
+        }
+        Read[checksum] = sprite;
         icon = sprite;
         return true;
     }
+
+    /// <summary>Sprites read from the game's icon files by <see cref="TryGetDrawn"/>, and checksums whose file could not be read.</summary>
+    private static readonly Dictionary<uint, Sprite> Read = new();
+    private static readonly HashSet<uint> Unreadable = new();
 
     private static readonly List<GameObject> Decorations = new();
 
@@ -229,8 +242,11 @@ public static class GearIcons
     // The game's own icon cache, at the path the game gives (under its persistent data folder): TryGetGearIconSprite reads the file when
     // there is one, and a new render overwrites it only when the job finishes, so the old picture is dropped here. Registered as a
     // write-root exception in validate-dependencies for this file only.
+    /// <summary>Removes the game's icon file of <paramref name="checksum"/> and forgets what <see cref="TryGetDrawn"/> read from it.</summary>
     private static void DeleteFile(uint checksum)
     {
+        Read.Remove(checksum);
+        Unreadable.Remove(checksum);
         try
         {
             if (GearIconRendering.TryGetGearIconFilePath(checksum, out var path) && File.Exists(path)) File.Delete(path);

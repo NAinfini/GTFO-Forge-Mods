@@ -308,7 +308,8 @@ rope: the 3D view sends the hanging point's path for a preview motion (or one fr
 `charm.simulate`, which runs this same `CharmRope` on ForgeCore's linked `ChainPhysics.cs` and returns each frame's mesh and
 pendant pose for the view to play back. ForgeCore's `Mods/ForgeCore/tests/Core/ChainChecks.cs` locks the trajectory. Only the charms on
 the gun in the local player's first-person hands move; third-person, menu and other players' guns hang still. Nothing is
-synced.
+synced. The player settings `Charms` (off) and `MovingParts` (off) leave out every attachment with a `charm` or with `motions`
+respectively, except the sight lens attachment, logged per gear in the author log.
 
 ## Attachment motions and colour changes
 
@@ -693,7 +694,7 @@ with `glowPictureMissing`; the 3D view shows no glow on it unless the skin gives
 an emissive layer), so the screen shows its albedo instead of a flat light.
 
 A texture set straight on a material (a material's, a wear stage's or an attachment material's, not a layer atlas) is a
-PNG, a JPEG or a precompressed DDS (`Core/Dds.cs`), told apart by its header: a standard DDS with the DX10 header, BC1 when
+PNG, a JPEG or a precompressed DDS (`Mods/ForgeCore/Visual/Core/Dds.cs`), told apart by its header: a standard DDS with the DX10 header, BC1 when
 opaque or BC3 with alpha and for normal maps (DXT5nm), sRGB in the DXGI format, Unity's full mip chain with rows from the
 bottom, both sides multiples of 4 up to 16384 (the texture side Unity's Direct3D 11 takes). The editor writes every such texture as `textures/<name>.dds` only (a PNG
 when a side is not a multiple of 4) and the manifest names that file; a layer atlas must stay a PNG or JPEG (`bad-image`

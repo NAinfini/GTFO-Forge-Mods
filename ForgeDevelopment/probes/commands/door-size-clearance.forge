@@ -5,7 +5,7 @@
     "host": "any",
     "target": "static:ForgeDevelopment.Native.RecTracerRuntime",
     "requires": [
-      "隔离 Authoring 会话，Recorder.Enabled 与 TraceEnabled 开启，TraceAllProfiles 关闭；退出游戏后安装发行配方再冷启动。保留 level、dimension-landings、environment 现有观察。",
+      "隔离 Authoring 会话，Recorder.Enabled 与 TraceEnabled 开启，[Trace Profiles] 只开所需的 profile；退出游戏后安装发行配方再冷启动。需要时另开 level、environment 观察。",
       "F5 无 running 命令且 experiment objects alive: 0；runner 收尾会 DestroyAll，非零停止，不按 R 清理。requires 只是提示，不是自动门禁。"
     ],
     "steps": [

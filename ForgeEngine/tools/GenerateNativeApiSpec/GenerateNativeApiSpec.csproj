@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <AssemblyName>GenerateNativeApiSpec</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework><IsPackable>false</IsPackable>
+    <GTFOBepInExPath Condition="'$(GTFOBepInExPath)' == ''">$(GTFO_BEPINEX_PATH)</GTFOBepInExPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Mono.Cecil" HintPath="$(GTFOBepInExPath)/core/Mono.Cecil.dll" />
+    <ProjectReference Include="../../../ForgeCore/Once/ForgeCore.Once.csproj" />
+    <!-- The reader of the shipped Enemy IL is shared with the auditor, so the strings frozen here are the strings it checks. -->
+    <Compile Include="../../Enemy/tests/NativeEvidence/ForgeIl.cs" Link="ForgeIl.cs" />
+    <Compile Include="../../../Build/SourceTools/InteropSignature.cs" />
+  </ItemGroup>
+</Project>

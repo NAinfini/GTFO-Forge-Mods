@@ -1,6 +1,6 @@
 # Enemies cross a start room's door-less exit inside its zone, both ways, and a weak door after it. Levels A2 (room-workshop start room,
 # connector on Automatic) and A3 (the same with another complex's connector pinned) of the PlugNav test Rundown, which
-# Mods/ForgeDevelopment/tests/PlugNav/build-plug-nav-pack.ts builds (world points from its points.json):
+# Mods/ForgeDevelopment/tools/build-plug-nav-pack.ts builds (world points from its points.json):
 #   python -B Mods/ForgeDevelopment/tools/run-drive-session.py start --package PlugNav-Rundown --level A2 --work-dir artifacts/work/drivesession/start-exit-a2
 #   python -B Mods/ForgeDevelopment/tools/drive_cli.py --session artifacts/work/drivesession/start-exit-a2/session.forge run Mods/ForgeDevelopment/scripts/start-exit-nav.test
 # A door-less passage marked as a zone source is a progression-locked portal enemy navigation never takes (EnemyCourseNavigation).

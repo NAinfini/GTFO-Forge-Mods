@@ -1,6 +1,6 @@
 {
   "profile": "damage",
-  "enabledByDefault": true,
+  "enabledByDefault": false,
   "entries": [
     {
       "type": "Dam_EnemyDamageBase",

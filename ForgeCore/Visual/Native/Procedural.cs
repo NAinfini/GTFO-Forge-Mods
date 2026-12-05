@@ -223,7 +223,10 @@ public sealed class ProceduralPainter : IDisposable
             _material.SetVector(Procedural.View, new Vector4(_view.x, _view.y, _view.z, 0f));
             _viewDirty = false;
         }
-        Graphics.ExecuteCommandBuffer(_buffer);
+        // The buffer sets its own target (and with it the viewport); the target active before is active again after.
+        var active = RenderTexture.active;
+        try { Graphics.ExecuteCommandBuffer(_buffer); }
+        finally { RenderTexture.active = active; }
     }
 
     public void Dispose()

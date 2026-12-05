@@ -1,5 +1,38 @@
 # Changelog
 
+## Editor 1.2.0
+
+Not a plugin version: the editor's own release on GitHub. Comes with the ForgeSkin plugin 1.0.8 and ForgeCore 1.0.9 (the same files as on Thunderstore) and installs them into your profile, so the plugin fixes listed under 1.0.6, 1.0.7 and 1.0.8 reach players who install through the editor.
+
+- Changed: a skin mod made with **Export as Thunderstore skin mod** depends on NAinfini-ForgeSkin-1.0.8 (was 1.0.5).
+- Changed: when the editor reads a character work's model, it first checks that the pack holds the model's description and counts it as missing only when it is absent; any other read error is no longer hidden as "missing".
+
+## 1.0.8
+
+Requires ForgeCore 1.0.9.
+
+- Fixed: your melee weapon keeps its skin on every drop, not only the first.
+- Fixed: with food's Skins mod installed, levels no longer turn dark from the third drop on.
+- Fixed: in the skin picker, cards at the top and bottom edge, the original-look card included, stay drawn while you scroll and are cut off at the list edge; Chinese names no longer show below the picker.
+- Fixed: in the skin picker's gear list every weapon shows its whole icon (the ACCRAT STB showed pieces), and packs and tools such as the ammo pack show a picture of the item instead of a plus sign.
+
+## 1.0.7
+
+Requires ForgeCore 1.0.7.
+
+- Fixed: the original-look card shows the game's icon only once that icon is drawn in the original look; while it is being drawn again after a skin was taken off the card stays empty instead of showing the old skin.
+- Fixed: gear icons whose look changed (a pick, the charms or moving parts switches, a skin that loaded late) are no longer drawn again while a level runs, where the game builds each gear in the scene to photograph it; they wait until you are back in the lobby or the menu, and the inventory shows the cached picture meanwhile.
+- Changed: once per drop, about ten seconds after the level is entered, `forgeskin.log` records how many of the level's lights exist and are on, the culling system's light lists, the cameras and the skinned gear (one line starting `level lights, drop`), to find why some players' level lights go dark from the second drop on.
+
+## 1.0.6
+
+Requires ForgeCore 1.0.7.
+
+- New: a **Weapon charms** switch in the skin settings; off, the pendants hanging on weapon skins are hidden on every gun you see, on your screen only.
+- New: a **Weapon moving parts** switch in the skin settings; off, parts that spin or slide (such as a turning muzzle) are hidden on every gun you see, on your screen only.
+- Fixed: gear icons in the lobby loadout and the skin picker show at once on launch again. ForgeSkin remembers which skin look each cached icon was drawn with (`BepInEx/config/ForgeSkin.icons.json`) and draws again only the icons whose look changed (another skin, a rebuilt pack, other colours, back to the original, or the charms and moving parts switches, which now redraw the icons they affect too); such an icon keeps its old picture until its skin has loaded and is drawn once, with the skin, instead of first without it. The first launch with this version still draws every skinned icon once.
+- Fixed: the skin picker keeps only the pictures of the cards on screen and a few around them (at most 24) and loads them nearest first as you scroll, letting go of those scrolled far away, instead of holding every pack's picture (about 300 MB with 266 packs). The first character cards and the first cards of each gun are read before the picker opens, so it opens with pictures.
+
 ## Editor 1.1.9
 
 Not a plugin version: the editor's own release on GitHub. Comes with the ForgeSkin plugin 1.0.5 and ForgeCore 1.0.6 (the same files as on Thunderstore) and installs them into your profile.

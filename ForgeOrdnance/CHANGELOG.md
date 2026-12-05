@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Needs the next ForgeCore release (`Gear.ItemOf`).
+
+- Fixed: a heavy weapon gets its look the moment its parts are assembled even while the item is hidden in the backpack.
+
 ## 1.0.3
 
 Needs ForgeCore 1.0.3.

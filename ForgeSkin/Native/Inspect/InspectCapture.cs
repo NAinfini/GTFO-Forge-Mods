@@ -119,7 +119,8 @@ static partial class Inspect
             _captureRows = new StreamWriter(rows) { AutoFlush = true };
             if (throughReset)
                 _captureResetRows = new StreamWriter(new FileStream(Path.Combine(path, "settlement.jsonl"),
-                    FileMode.CreateNew, FileAccess.Write, FileShare.Read)) { AutoFlush = true };
+                    FileMode.CreateNew, FileAccess.Write, FileShare.Read))
+                { AutoFlush = true };
             _captureFolder = path;
             _captureClip = motion;
             _captureRequested = Frame.GameTime;
@@ -176,28 +177,49 @@ static partial class Inspect
         var arms = holder?.FPSArms;
         var view = camera.transform;
         var toView = NQuaternion.Inverse(Turn(view));
-        object? PoseOf(Transform? t) => t == null || t.WasCollected ? null : new {
-            at = N(view.InverseTransformPoint(t.position)), rot = NQuaternion.Normalize(toView * Turn(t)),
+        object? PoseOf(Transform? t) => t == null || t.WasCollected ? null : new
+        {
+            at = N(view.InverseTransformPoint(t.position)),
+            rot = NQuaternion.Normalize(toView * Turn(t)),
         };
         object Limb(RootMotion.FinalIK.LimbIK? ik, Transform? holderTarget)
         {
             var solver = ik == null ? null : ik.solver;
-            return new { holderTarget = PoseOf(holderTarget), solverTarget = PoseOf(solver?.target), elbowGoal = PoseOf(solver?.bendGoal),
-                bend = solver?.bendModifier.ToString(), bendWeight = solver?.bendModifierWeight, posWeight = solver?.IKPositionWeight,
-                turnWeight = solver?.IKRotationWeight, maintainRotation = solver?.maintainRotationWeight,
-                grip = PoseOf(solver?.bone3?.transform), elbow = PoseOf(solver?.bone2?.transform),
-                targetName = solver?.target?.name, elbowGoalName = solver?.bendGoal?.name };
+            return new
+            {
+                holderTarget = PoseOf(holderTarget),
+                solverTarget = PoseOf(solver?.target),
+                elbowGoal = PoseOf(solver?.bendGoal),
+                bend = solver?.bendModifier.ToString(),
+                bendWeight = solver?.bendModifierWeight,
+                posWeight = solver?.IKPositionWeight,
+                turnWeight = solver?.IKRotationWeight,
+                maintainRotation = solver?.maintainRotationWeight,
+                grip = PoseOf(solver?.bone3?.transform),
+                elbow = PoseOf(solver?.bone2?.transform),
+                targetName = solver?.target?.name,
+                elbowGoalName = solver?.bendGoal?.name
+            };
         }
         var gear = item != null ? Gear(item) : 0;
         var wear = arms != null ? FirstPersonWear.VisibleArms(arms) : null;
         var itemToWorld = camera.worldToCameraMatrix.inverse;
         var shot = $"reset-{_captureResetRow++:D5}.png";
-        _captureResetRows.WriteLine(JsonSerializer.Serialize(new {
-            shot, frame = Frame.Count, elapsed = Frame.GameTime - _captureRequested,
-            gear, takeGear = _captureGear, gun = PoseOf(item?.transform),
-            switchReturn = _switchReturn != null, switchOffsetApplied = _switchPose != null,
-            aim = holder?.ItemAimTrigger, busy = holder?.ItemIsBusy, fov = camera.fieldOfView,
-            grip = Limb(arms?.m_rightHandIK, arms?.m_rightHandIKTarget), off = Limb(arms?.m_leftHandIK, arms?.m_leftHandIKTarget),
+        _captureResetRows.WriteLine(JsonSerializer.Serialize(new
+        {
+            shot,
+            frame = Frame.Count,
+            elapsed = Frame.GameTime - _captureRequested,
+            gear,
+            takeGear = _captureGear,
+            gun = PoseOf(item?.transform),
+            switchReturn = _switchReturn != null,
+            switchOffsetApplied = _switchPose != null,
+            aim = holder?.ItemAimTrigger,
+            busy = holder?.ItemIsBusy,
+            fov = camera.fieldOfView,
+            grip = Limb(arms?.m_rightHandIK, arms?.m_rightHandIKTarget),
+            off = Limb(arms?.m_leftHandIK, arms?.m_leftHandIKTarget),
             parts = _captureResetParts?.Restoration(),
             fingers = new { grip = InspectFingers.Applied(true), off = InspectFingers.Applied(false) },
             skinRender = wear != null ? Surface(wear.Renderer) : null,
@@ -217,25 +239,49 @@ static partial class Inspect
         // Gun and part poses below are their final render-time transforms.
         if (_gripBend.Goal != null) applied.GripElbow = N(camera.transform.InverseTransformPoint(_gripBend.Goal.position));
         if (_offBend.Goal != null) applied.OffElbow = N(camera.transform.InverseTransformPoint(_offBend.Goal.position));
-        input = input with { GripFingersApplied = InspectFingers.Applied(true), OffFingersApplied = InspectFingers.Applied(false), Applied = applied,
-            GripForeNormalInUpper = ForeNormal(_gripBend), OffForeNormalInUpper = ForeNormal(_offBend) };
+        input = input with
+        {
+            GripFingersApplied = InspectFingers.Applied(true),
+            OffFingersApplied = InspectFingers.Applied(false),
+            Applied = applied,
+            GripForeNormalInUpper = ForeNormal(_gripBend),
+            OffForeNormalInUpper = ForeNormal(_offBend)
+        };
         var toView = NQuaternion.Inverse(_viewTurn);
-        object PoseOf(Transform t) => new {
-            at = N(camera.transform.InverseTransformPoint(t.position)), rot = NQuaternion.Normalize(toView * Turn(t)),
+        object PoseOf(Transform t) => new
+        {
+            at = N(camera.transform.InverseTransformPoint(t.position)),
+            rot = NQuaternion.Normalize(toView * Turn(t)),
         };
         var wear = _displayBody != null ? FirstPersonWear.VisibleArms(_displayBody) : null;
         var shot = $"{_captureRow:D5}.png";
         var projection = camera.projectionMatrix;
-        _captureRows!.WriteLine(JsonSerializer.Serialize(new {
-            input, shot, frame = Frame.Count, phase = _stopped >= 0f ? "interrupt-fade" : "inspect",
-            gun = PoseOf(_item!), nativeFov = _gameFov, fov = camera.fieldOfView, camera.aspect,
-            near = camera.nearClipPlane, projection = Matrix(projection), expectedProjection = Matrix(state.Lens), expectedFov = state.Fov,
+        _captureRows!.WriteLine(JsonSerializer.Serialize(new
+        {
+            input,
+            shot,
+            frame = Frame.Count,
+            phase = _stopped >= 0f ? "interrupt-fade" : "inspect",
+            gun = PoseOf(_item!),
+            nativeFov = _gameFov,
+            fov = camera.fieldOfView,
+            camera.aspect,
+            near = camera.nearClipPlane,
+            projection = Matrix(projection),
+            expectedProjection = Matrix(state.Lens),
+            expectedFov = state.Fov,
             projectionChanged = MatrixError(state.Lens, projection) > 1e-5f,
-            renderCamera = renderer.name, itemCamera = camera.name, placement = state.Placement,
-            fpsVp = Matrix(fpsVp), fpsNonJitteredVp = Matrix(stableVp), fpsView = Matrix(view),
-            fpsGpuProjection = Matrix(gpuProjection), projectionError,
+            renderCamera = renderer.name,
+            itemCamera = camera.name,
+            placement = state.Placement,
+            fpsVp = Matrix(fpsVp),
+            fpsNonJitteredVp = Matrix(stableVp),
+            fpsView = Matrix(view),
+            fpsGpuProjection = Matrix(gpuProjection),
+            projectionError,
             parts = _parts?.Readback(camera, _bind),
-            firstPersonWear = wear?.Renderer.name, twistRelaxers = _captureRelaxers,
+            firstPersonWear = wear?.Renderer.name,
+            twistRelaxers = _captureRelaxers,
             skinRender = wear != null ? Surface(wear.Renderer) : null,
             bones = _captureBones.Where(t => t != null && !t.WasCollected).ToDictionary(t => t.name, PoseOf),
             meshes = _captureMeshes.Select(mesh => mesh != null && !mesh.WasCollected ? PoseOf(mesh.transform) : null).ToArray()
@@ -250,16 +296,28 @@ static partial class Inspect
         var block = new MaterialPropertyBlock();
         renderer.GetPropertyBlock(block);
         var rendererWeight = block.GetFloat(FpsWeight);
-        return new { layer = renderer.gameObject.layer, rendererWeight,
-            quality = renderer.TryCast<SkinnedMeshRenderer>()?.quality.ToString(), slots = renderer.sharedMaterials.Select((material, index) =>
+        return new
+        {
+            layer = renderer.gameObject.layer,
+            rendererWeight,
+            quality = renderer.TryCast<SkinnedMeshRenderer>()?.quality.ToString(),
+            slots = renderer.sharedMaterials.Select((material, index) =>
         {
             if (material == null) return null;
             renderer.GetPropertyBlock(block, index);
-            return new { index, material = material.name, shader = material.shader.name, fps = LitMaterial.IsFirstPerson(material),
+            return new
+            {
+                index,
+                material = material.name,
+                shader = material.shader.name,
+                fps = LitMaterial.IsFirstPerson(material),
                 supports = material.HasProperty(SupportsFps) ? material.GetFloat(SupportsFps) : (float?)null,
-                slotBlock = !block.isEmpty, slotWeight = block.GetFloat(FpsWeight),
-                materialWeight = material.HasProperty(FpsWeight) ? material.GetFloat(FpsWeight) : (float?)null };
-        }).ToArray() };
+                slotBlock = !block.isEmpty,
+                slotWeight = block.GetFloat(FpsWeight),
+                materialWeight = material.HasProperty(FpsWeight) ? material.GetFloat(FpsWeight) : (float?)null
+            };
+        }).ToArray()
+        };
     }
 
     static float[] Matrix(Matrix4x4 m) =>

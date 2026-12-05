@@ -175,12 +175,12 @@ ForgeEngine 依赖 ForgeCore（含界面、声音与画面部分，合同 §1.4�
 
 ```powershell
 dotnet <artifacts>/tools/ForgeEngine/bin/RegenerateHookEvidence/release/RegenerateHookEvidence.dll enemy-behavior <BepInEx> <artifacts> Mods/ForgeEngine/Enemy/evidence/enemy-behavior-hooks.json ""
-dotnet <artifacts>/bin/EnemyNativeEvidence/release/ForgeEnemy.NativeEvidence.Tests.dll NativeEvidence --generate <BepInEx> <artifacts>/bin/ForgeEngine/release/ForgeEngine.dll Mods/ForgeEngine/Enemy/evidence/native-api-20403457.json <输出.json>
+dotnet <artifacts>/tools/ForgeEngine/bin/GenerateNativeApiSpec/release/GenerateNativeApiSpec.dll <BepInEx> <artifacts>/bin/ForgeEngine/release/ForgeEngine.dll Mods/ForgeEngine/Enemy/evidence/native-api-20403457.json <输出.json>
 ```
 
 第二条重锁 `native-api-20403457.json` 里这张表的哈希，把输出覆盖回原文件。`verify.py` 的 `hook declaration inputs` 一步每次都在本次运行的副本上重出这张表，与库内的不一致就失败。
 
-原生证据的身份只有一处：`Mods/Testing/SourceTools/NativeIdentity.cs`。游戏本体锁 Steam build、`GameAssembly.dll`、`global-metadata.dat`、dump.cs 的整文件哈希；interop 程序集每次生成的 MVID、PE 时间戳和校验和都会变，所以锁 `InteropSignature`（全部类型、字段、方法、参数、属性、事件及其特性、布局、常量和 IL 的哈希，证据字段 `signatureSha256`）。每次检查先跑 `interop.detection`：只换 MVID 指纹不变，改方法名、参数类型、删字段、改方法体必须变。PowerShell 工具通过 `Mods/Testing/SourceTools/InteropSignature.ps1` 取同一份实现。
+原生证据的身份只有一处：`Mods/Build/SourceTools/NativeIdentity.cs`。游戏本体锁 Steam build、`GameAssembly.dll`、`global-metadata.dat`、dump.cs 的整文件哈希；interop 程序集每次生成的 MVID、PE 时间戳和校验和都会变，所以锁 `InteropSignature`（全部类型、字段、方法、参数、属性、事件及其特性、布局、常量和 IL 的哈希，证据字段 `signatureSha256`）。每次检查先跑 `interop.detection`：只换 MVID 指纹不变，改方法名、参数类型、删字段、改方法体必须变。PowerShell 工具通过 `Mods/Build/SourceTools/InteropSignature.ps1` 取同一份实现。
 
 ### 已知边界
 
@@ -357,10 +357,10 @@ source、owner、instigator、recipient 四者不互换。实体种类不决定�
 
 ### 复跑
 
-两个原生套件在测试工程 `Player/tests/PlayerNativeEvidence` 里，从仓库根经 [`Mods/verify.py`](../verify.py) 运行，它负责构建参数、环境变量和输出目录（`artifacts/mods/ForgeEngine/<运行名>/`）：
+原生套件在测试工程 `Player/tests/PlayerNativeEvidence` 里，从仓库根经 [`Mods/verify.py`](../verify.py) 运行，它负责构建参数、环境变量和输出目录（`artifacts/mods/ForgeEngine/<运行名>/`）：
 
 ```powershell
-python Mods/verify.py --game E:/SteamLibrary/steamapps/common/GTFO --dump '<同 build 的 dump.cs>' ForgeEngine:PlayerNativeLayout ForgeEngine:PlayerNativeEvidence
+python Mods/verify.py --game E:/SteamLibrary/steamapps/common/GTFO --dump '<同 build 的 dump.cs>' ForgeEngine:PlayerNativeLayout
 ```
 
 runner 给原生测试设的环境变量：
@@ -368,7 +368,6 @@ runner 给原生测试设的环境变量：
 | 测试 | 变量 |
 | --- | --- |
 | `PlayerNativeLayout` | `GTFO_BEPINEX_PATH`、`FORGE_ARTIFACTS`（= `artifacts/dotnet`）、`FORGE_GTFO_GAME`、`FORGE_GTFO_DUMP`、`FORGE_PLAYER_HOOK_SPEC`（= `Mods/ForgeEngine/Player/evidence/player-hooks.json`） |
-| `PlayerNativeEvidence` | `FORGE_EQ_PLAYER_NATIVE`（= 构建出的 `ForgeEngine.dll`） |
 
 游戏 build、dump 或 interop 变化后，`Player/evidence/action-lock-options.json` 里的源文件与目录哈希用 `pwsh Mods/ForgeEngine/Player/tools/regenerate-action-lock-evidence.ps1 -GameRoot <GTFO 目录> -BepInEx <QA profile 的 BepInEx 目录> -Dump <dump.cs>` 重写。
 

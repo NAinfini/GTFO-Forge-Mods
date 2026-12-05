@@ -1,6 +1,6 @@
 {
   "profile": "level",
-  "enabledByDefault": true,
+  "enabledByDefault": false,
   "entries": [
     {
       "type": "GameStateManager",

@@ -70,12 +70,6 @@ public sealed class Plugin : BasePlugin
             NetSim.StartConfigured();
             stage = "drop-timing"; timing.Mark(stage);
             DropTimingHost.Start();
-            if (!DropMeasurement.CaptureWorkEnabled)
-            {
-                Log.LogInfo("development.capture-work enabled=false; drop measurement only; no diagnostic hooks or collectors installed");
-                timing.Complete("measurement-only");
-                return;
-            }
             _sharedCleanupArmed = true;
             stage = "hook-providers"; timing.Mark(stage);
             _hookRequestsEnabled = true;

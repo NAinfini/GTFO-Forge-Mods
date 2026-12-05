@@ -149,18 +149,6 @@ internal static class RecTracer
     internal const int DefaultMaxPerSecond = 200;
     private const int RecReflectFieldLimit = 64;
     internal const int OverflowSummarySeconds = 5;
-    // Only these fixed observers replace receiver-field reflection with callback-scoped
-    // scalar readback. Signature/ABI, installation and call identity are checked at runtime.
-    internal static bool Y4ReadbackEntry(string profile, string type, IReadOnlyList<string> methods)
-        => methods.Count != 0 && (profile == "cov4-stamina" &&
-            (type == "PlayerStamina" && methods.All(method => method is "UseStamina" or "UseWeaponLightSwingStamina"
-                or "UseWeaponChargedSwingStamina" or "UsePushStamina")
-             || type == "DramaManager" && methods.Count == 1 && methods[0] == "get_InActionState")
-            || profile == "cov4-mine-foam" &&
-            (type == "MineDeployerInstance_Detonate_Glue+_ExplosionSequence_d__25" && methods.Count == 1 && methods[0] == "MoveNext"
-             || type == "ProjectileManager" && methods.All(method => method is "WantToFireGlue" or "GetNextSyncID"
-                or "DoFireGlue" or "SpawnGlueGunProjectileIfNeeded" or "DoMergeGlue" or "DoDestroyGlue")));
-
     private static readonly string ProcessIdentity = Guid.NewGuid().ToString("N");
 
     internal static string InstallationIdentity(long patch, long installation)
@@ -296,7 +284,7 @@ internal static class RecTracer
                             || instanceValue.EnumerateArray().Any(value => value.ValueKind != JsonValueKind.String)
                             || row.TryGetProperty("maxPerSecond", out var rateValue) && (rateValue.ValueKind != JsonValueKind.Number || !rateValue.TryGetInt32(out _))
                             || row.TryGetProperty("onOverflow", out var overflowValue) && overflowValue.ValueKind != JsonValueKind.String
-                            || fields.Length == 0 && !staticNoise && !Y4ReadbackEntry(name, type!, methods)
+                            || fields.Length == 0 && !staticNoise
                             || fields.Length > RecReflectFieldLimit || fields.Any(string.IsNullOrWhiteSpace)
                             || fields.Distinct(StringComparer.Ordinal).Count() != fields.Length || maxPerSecond <= 0
                             || overflow is not ("count" or "drop")))

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using Il2CppArrays = ForgeCore.Il2CppArrays;
+using Object = UnityEngine.Object;
 
 namespace ForgeUI;
 
@@ -34,8 +35,13 @@ internal static class IconSilhouette
 
     private static Sprite? Get(Sprite source, Look look)
     {
-        // The same live picture: its copy. A destroyed one whose address was reused is copied again.
-        if (look.Made.TryGetValue(source.Pointer, out var entry) && entry.Source != null && entry.Source.Pointer == source.Pointer) return entry.Made;
+        // The same live picture: its copy. A destroyed one whose address was reused is copied again, its old copy freed.
+        if (look.Made.TryGetValue(source.Pointer, out var entry))
+        {
+            if (entry.Source != null && entry.Source.Pointer == source.Pointer) return entry.Made;
+            Free(entry.Made);
+        }
+        Sweep(look);
         Sprite? made;
         try
         {
@@ -50,6 +56,34 @@ internal static class IconSilhouette
         return made;
     }
 
+    /// <summary>Frees the copies of pictures destroyed since (a mod that loads its pictures as they come into view and lets them go);
+    /// run before each new copy is made and when a picker closes, so a copy outlives its picture by at most that long.</summary>
+    internal static void Sweep()
+    {
+        Sweep(Hud);
+        Sweep(Menu);
+    }
+
+    private static void Sweep(Look look)
+    {
+        List<IntPtr>? gone = null;
+        foreach (var (key, entry) in look.Made)
+            if (entry.Source == null) (gone ??= new()).Add(key);
+        if (gone == null) return;
+        foreach (var key in gone)
+        {
+            Free(look.Made[key].Made);
+            look.Made.Remove(key);
+        }
+    }
+
+    private static void Free(Sprite? copy)
+    {
+        if (copy == null) return;
+        Object.Destroy(copy.texture);
+        Object.Destroy(copy);
+    }
+
     private static int Light(Color32 p) => Math.Max((int)p.r, Math.Max(p.g, p.b));
 
     private static Sprite Build(Sprite source, Look look)
@@ -59,15 +93,20 @@ internal static class IconSilhouette
         var texture = source.texture;
         // The game's icon textures are not readable from script: copy through a render texture. The menu copy keeps the colours, so its
         // render texture stores them as the picture does (sRGB); the HUD copy keeps only light and dark and is read raw.
-        var target = RenderTexture.GetTemporary(texture.width, texture.height, 0, RenderTextureFormat.ARGB32, look.White ? RenderTextureReadWrite.Linear : RenderTextureReadWrite.sRGB);
+        // Only the picture's own rectangle is drawn, by its place in the texture (bottom-left origin, as the rectangle is given), into a
+        // render texture of its size that is read whole: a part of a render texture read by ReadPixels counted its rows from the top,
+        // which took the wrong rows of every picture not centred in its texture (the game's icon of a gun drawn off-centre came out
+        // as scattered pieces).
+        var target = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32, look.White ? RenderTextureReadWrite.Linear : RenderTextureReadWrite.sRGB);
         var previous = RenderTexture.active;
         Texture2D copy;
         try
         {
-            Graphics.Blit(texture, target);
+            float tw = texture.width, th = texture.height;
+            Graphics.Blit(texture, target, new Vector2(w / tw, h / th), new Vector2(x / tw, y / th));
             RenderTexture.active = target;
             copy = new Texture2D(w, h, TextureFormat.RGBA32, false) { name = "ForgeUI " + look.Name + " " + source.name, hideFlags = HideFlags.HideAndDontSave };
-            copy.ReadPixels(new Rect(x, y, w, h), 0, 0, false);
+            copy.ReadPixels(new Rect(0, 0, w, h), 0, 0, false);
         }
         finally
         {

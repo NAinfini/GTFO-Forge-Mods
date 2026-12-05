@@ -45,8 +45,6 @@ foreach (var file in commandFiles)
     }
 }
 var profiles = RecTracer.Parse(traceFiles);
-C4LandingReadbackCases.Run(profiles, Check, !configOnly);
-NoiseProfileCases.Run(profiles, Check);
 var profileNames = new HashSet<string>(StringComparer.Ordinal);
 foreach (var profile in profiles)
 {

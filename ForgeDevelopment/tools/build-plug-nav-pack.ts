@@ -1,6 +1,6 @@
 /** Builds the start-exit enemy navigation test Rundown through the website's own room builder and exporter:
  *
- *    pnpm ts Mods/ForgeDevelopment/tests/PlugNav/build-plug-nav-pack.ts [-o <dir>]
+ *    pnpm ts Mods/ForgeDevelopment/tools/build-plug-nav-pack.ts [-o <dir>]
  *
  * Three levels, each a start room whose exit stays inside its zone, then a weak door, all plain corridors:
  *   A1  original elevator shaft -no door- E1 -weak- E2   (the shaft's built-in doorway)
@@ -11,24 +11,24 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {preloadAuthoringData} from '../../../../Tools/Forge/build-v1.ts';
+import {preloadAuthoringData} from '../../../Tools/Forge/build-v1.ts';
 
 await preloadAuthoringData();
-await import('../../../../Tools/builtin-content-ids.ts');
-const {prepareV1Context} = await import('../../../../Tools/Forge/v1-context.ts');
-const {v1ExportResources} = await import('../../../../Tools/Forge/v1-imported-model.ts');
-const {v1BlankRoom} = await import('../../../../Tools/Forge/v1-room-works.ts');
-const {buildA3RoomWorks} = await import('../../../../Tools/Forge/v1-levels/A3-room-works.ts');
-const {admit, describeRejections} = await import('../../../../Tools/Forge/package-admission.ts');
-const {createRundown, toPersistedRundown, validateRundown} = await import('../../../../Web/src/forge/map/map-rundown.ts');
-const {applyExpeditionImport} = await import('../../../../Web/src/forge/map/map-expedition-import.ts');
-const {resolveMapRoomDefinitions} = await import('../../../../Web/src/forge/map/map-room-library.ts');
-const {decodeRoomArchive, writeRoomArchiveValue} = await import('../../../../Web/src/forge/room/room-library-model.ts');
-const {exportMapPackage} = await import('../../../../Web/src/features/map/map-package.ts');
-const {connectionStyles} = await import('../../../../Web/src/forge/map/map-connection-style.ts');
-const {setConnectionKind} = await import('../../../../Web/src/forge/map/map-door-kind.ts');
-const {defaultGroundPoint} = await import('../../../../Web/src/forge/map/map-placement-ground.ts');
-const {roomRoot, turnPoint} = await import('../../../../Web/src/forge/map/map-room-layout.ts');
+await import('../../../Tools/builtin-content-ids.ts');
+const {prepareV1Context} = await import('../../../Tools/Forge/v1-context.ts');
+const {v1ExportResources} = await import('../../../Tools/Forge/v1-imported-model.ts');
+const {v1BlankRoom} = await import('../../../Tools/Forge/v1-room-works.ts');
+const {buildA3RoomWorks} = await import('../../../Tools/Forge/v1-levels/A3-room-works.ts');
+const {admit, describeRejections} = await import('../../../Tools/Forge/package-admission.ts');
+const {createRundown, toPersistedRundown, validateRundown} = await import('../../../Web/src/forge/map/map-rundown.ts');
+const {applyExpeditionImport} = await import('../../../Web/src/forge/map/map-expedition-import.ts');
+const {resolveMapRoomDefinitions} = await import('../../../Web/src/forge/map/map-room-library.ts');
+const {decodeRoomArchive, writeRoomArchiveValue} = await import('../../../Web/src/forge/room/room-library-model.ts');
+const {exportMapPackage} = await import('../../../Web/src/features/map/map-package.ts');
+const {connectionStyles} = await import('../../../Web/src/forge/map/map-connection-style.ts');
+const {setConnectionKind} = await import('../../../Web/src/forge/map/map-door-kind.ts');
+const {defaultGroundPoint} = await import('../../../Web/src/forge/map/map-placement-ground.ts');
+const {roomRoot, turnPoint} = await import('../../../Web/src/forge/map/map-room-layout.ts');
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const outFlag = process.argv.indexOf('-o');

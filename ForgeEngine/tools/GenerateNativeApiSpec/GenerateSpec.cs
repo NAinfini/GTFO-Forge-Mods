@@ -816,7 +816,7 @@ internal static class GenerateSpec
     {
         if (args.Length != 4)
         {
-            Console.Error.WriteLine("Usage: NativeEvidence --generate <BepInEx> <ForgeEngine.dll> <frozen spec.json> <output.json>");
+            Console.Error.WriteLine("Usage: GenerateNativeApiSpec <BepInEx> <ForgeEngine.dll> <frozen spec.json> <output.json>");
             return 2;
         }
         string bep = Path.GetFullPath(args[0]);

@@ -144,7 +144,7 @@ internal sealed class ThermalSightApplier
         }
         _template = SightLenses.Copy(lens, LensName);
         _template.hideFlags = HideFlags.HideAndDontSave;
-        foreach (var reticle in Reticles) _template.SetTexture(reticle, Texture2D.blackTexture);
+        foreach (var reticle in Reticles) _template.SetTexture(reticle, SolidTextures.Black);
         return true;
     }
 

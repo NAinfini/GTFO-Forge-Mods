@@ -177,7 +177,8 @@ sealed partial class SkinnedGear
             {
                 case MotionColourOf.Emissive: GlowOf(target); break;
                 case MotionColourOf.Attachment:
-                    if (_attachmentGlows.TryGetValue(target, out var glows) && glows.Length > 0) materials.AddRange(glows);
+                    if (_hiddenBySetting.Contains(target)) ForgeSkinPlugin.Info($"{_label}: colour motion on attachment {target}: skipped, hidden by the player's settings");
+                    else if (_attachmentGlows.TryGetValue(target, out var glows) && glows.Length > 0) materials.AddRange(glows);
                     else Skipped($"attachment {target} is hidden or has no glowing surface");
                     break;
                 case MotionColourOf.Player:

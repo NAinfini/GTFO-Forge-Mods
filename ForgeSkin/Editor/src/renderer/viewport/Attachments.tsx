@@ -77,7 +77,7 @@ function insetOutline(border: HTMLCanvasElement, d: number): number[][] | null {
     hull.pop();
   }
   // Each pass drops straight turns only within itself; the seam between the passes and the wrap to hull[0] are checked here.
-  for (let dropped = true; dropped && hull.length >= 3;) {
+  for (let dropped = true; dropped && hull.length >= 3; ) {
     dropped = false;
     for (let i = 0; i < hull.length && hull.length >= 3; i++)
       if (!turns(hull[(i + hull.length - 1) % hull.length], hull[i], hull[(i + 1) % hull.length])) {

@@ -199,7 +199,7 @@ public sealed class GunMount
         if (string.IsNullOrEmpty(left) && string.IsNullOrEmpty(right)) return;
         if (!string.IsNullOrEmpty(left)) holder.m_animLeftHand = left;
         if (!string.IsNullOrEmpty(right)) holder.m_animRightHand = right;
-        var weapon = holder.GetComponentInParent<ItemEquippable>();
+        var weapon = ForgeCore.Gear.ItemOf(holder);
         if (weapon == null || !weapon.IsFirstPerson || weapon.Owner == null) return;
         var hands = weapon.Owner.FPItemHolder;
         if (hands == null || hands.WieldedItem == null || hands.WieldedItem.Pointer != weapon.Pointer || hands.FPSArms == null) return;
@@ -383,7 +383,7 @@ public sealed class GunMount
     {
         var holder = _holder;
         // Assembly, wield and reload are the lifecycle points; a new owner is resolved here, never in the frame loop.
-        var owner = holder.GetComponentInParent<ItemEquippable>();
+        var owner = ForgeCore.Gear.ItemOf(holder);
         if (_owner != owner) _boundFirstPerson = false;
         _owner = owner;
         var right = holder.m_aRightHand;
@@ -853,7 +853,7 @@ public sealed class GunMount
 
     private static Bindings Capture(GearPartHolder holder, GunMount? mount)
     {
-        var weapon = holder.GetComponentInParent<ItemEquippable>();
+        var weapon = ForgeCore.Gear.ItemOf(holder);
         var snapshot = new Bindings
         {
             Right = holder.m_aRightHand,

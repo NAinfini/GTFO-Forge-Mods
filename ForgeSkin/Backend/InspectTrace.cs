@@ -83,10 +83,16 @@ public static class InspectTrace
             var carry = Quaternion.Normalize(turn * Quaternion.Inverse(Gun));
             return new InspectLive
             {
-                GunAt = at, Gun = turn,
-                GripAt = at + Vector3.Transform(GripAt - GunAt, carry), Grip = Quaternion.Normalize(carry * Grip),
-                OffAt = at + Vector3.Transform(OffAt - GunAt, carry), Off = Quaternion.Normalize(carry * Off),
-                GripShoulder = GripShoulder, OffShoulder = OffShoulder, GripElbow = GripElbow, OffElbow = OffElbow,
+                GunAt = at,
+                Gun = turn,
+                GripAt = at + Vector3.Transform(GripAt - GunAt, carry),
+                Grip = Quaternion.Normalize(carry * Grip),
+                OffAt = at + Vector3.Transform(OffAt - GunAt, carry),
+                Off = Quaternion.Normalize(carry * Off),
+                GripShoulder = GripShoulder,
+                OffShoulder = OffShoulder,
+                GripElbow = GripElbow,
+                OffElbow = OffElbow,
             };
         }
     }
@@ -99,7 +105,7 @@ public static class InspectTrace
     // `Surface`: what the fingers of a hand that holds each part are measured against, in the gun's space at rest: the mesh of the
     // largest renderer it draws (a round: the magazine round's, at the pivot), from the vertices the readback wrote; null for one that
     // draws nothing or whose mesh the game keeps unreadable.
-public sealed record Bound(InspectBind Bind, int[] MeshPart, bool[] Own, (int Part, int Mesh, Vector3 Shift)[] Copies, string? Missing, InspectSurface?[] Surface);
+    public sealed record Bound(InspectBind Bind, int[] MeshPart, bool[] Own, (int Part, int Mesh, Vector3 Shift)[] Copies, string? Missing, InspectSurface?[] Surface);
 
     public static Bound BindGun(InspectClip clip, JsonElement gun, Vector3 gripIn)
     {

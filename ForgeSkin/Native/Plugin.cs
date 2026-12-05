@@ -12,8 +12,8 @@ namespace ForgeSkin.Plugin;
 // The toon setting's three choices, in the picker's order.
 enum ToonMode { Forward, Deferred, Off }
 
-[BepInPlugin(Guid, "ForgeSkin", "1.0.5")] // package-version: NAinfini-ForgeSkin
-[BepInDependency("NAinfini.ForgeCore", ">=1.0.6")] // package-version: NAinfini-ForgeCore
+[BepInPlugin(Guid, "ForgeSkin", "1.0.8")] // package-version: NAinfini-ForgeSkin
+[BepInDependency("NAinfini.ForgeCore", ">=1.0.9")] // package-version: NAinfini-ForgeCore
 [BepInProcess("GTFO.exe")]
 public sealed class ForgeSkinPlugin : BasePlugin
 {
@@ -68,7 +68,7 @@ public sealed class ForgeSkinPlugin : BasePlugin
     // of rows, a material or sight part with no place for the skin's addition) and a teammate's skin that is not installed here: nothing failed. These codes
     // are a Warning in BepInEx, once per text, like the warn forgeskin.log gives them; every other code is an error and stays one.
     static readonly HashSet<string> ContentNotices = new(StringComparer.Ordinal)
-        { "skin-character-part-skipped", "skin-hand-fingers-skipped", "skin-reticle-skipped", "skin-sight-skipped", "skin-look-missing", "skin-material-yielded", "skin-motion-colour-skipped", "skin-inspect-reach-short", "skin-field-unknown" };
+        { "skin-character-part-skipped", "skin-hand-fingers-skipped", "skin-reticle-skipped", "skin-sight-skipped", "skin-look-missing", "skin-material-yielded", "skin-motion-colour-skipped", "skin-inspect-reach-short", "skin-field-unknown", "skin-picture-skipped" };
     static readonly HashSet<string> Warned = new(StringComparer.Ordinal);
     static BepInEx.Logging.ManualLogSource _bepInEx = null!;
 
@@ -106,7 +106,7 @@ public sealed class ForgeSkinPlugin : BasePlugin
     }
 
     // The settings the picker's ADJUST tab shows (Picker); a change applies at once and is saved to ForgeSkin.cfg.
-    internal static ConfigEntry<bool> Enabled = null!, HologramShader = null!, ClothPhysics = null!, Development = null!;
+    internal static ConfigEntry<bool> Enabled = null!, HologramShader = null!, ClothPhysics = null!, Charms = null!, MovingParts = null!, Development = null!;
     // How this machine draws the materials an author marked toon (a display preference: never sent, never synced).
     internal static ConfigEntry<ToonMode> Toon = null!;
     // The interop Vector3.ToString(format) calls a Single.ToString overload that does not exist at runtime; format here.
@@ -142,7 +142,7 @@ public sealed class ForgeSkinPlugin : BasePlugin
             Info($"skins in the old folder {Picker.OldFolder} are not loaded; opening the ForgeSkin editor once moves them to {skins}");
         }
         Skins.Watch(skins, Paths.PluginPath, Path.Combine(Paths.ConfigPath, "ForgeSkin.choices.json"), Path.Combine(Paths.ConfigPath, "ForgeSkin.colours.json"), dev);
-        Icons.SkinsChanged(); // the icons the game cached before may show another skin than the one now active
+        Icons.Load(Path.Combine(Paths.ConfigPath, "ForgeSkin.icons.json")); // the looks the game's cached gear icons show
         Picker.Register(); // picks kept in BepInEx/config/ForgeSkin.choices.json, colours in ForgeSkin.colours.json
         Looks.Register(); // the look each player shows the others (ForgeCore Net)
         Inspect.Register(Looks.Channel); // the inspect key and every player's inspect, on the same channel
@@ -160,6 +160,14 @@ public sealed class ForgeSkinPlugin : BasePlugin
             on => { ForgeVisual.Chains.Enabled = on; Note($"cloth and hair physics {(on ? "on" : "off")}"); });
         ForgeVisual.Chains.Enabled = ClothPhysics.Value;
         if (!ClothPhysics.Value) Note("cloth and hair physics off in ForgeSkin.cfg");
+        Charms = Settings.Bind(Guid, "General", "Charms", true,
+            "Show the charms of weapon skins (pendants hanging on a rope) on this machine (only here, never sent to anyone). Off hides them on every gun you see.",
+            on => { Note($"weapon charms {(on ? "on" : "off")}"); Skins.Reapply(); });
+        if (!Charms.Value) Note("weapon charms off in ForgeSkin.cfg");
+        MovingParts = Settings.Bind(Guid, "General", "MovingParts", true,
+            "Show the moving parts of weapon skins (parts that spin, orbit, bob, pulse or push, such as a turning muzzle) on this machine (only here, never sent to anyone). Off hides them on every gun you see; a sight lens stays.",
+            on => { Note($"weapon moving parts {(on ? "on" : "off")}"); Skins.Reapply(); });
+        if (!MovingParts.Value) Note("weapon moving parts off in ForgeSkin.cfg");
         SharedHooks.Subscribe();
         ForgeVisual.GunMount.Mounting += SkinnedGear.Mounting;
         var harmony = new Harmony(Guid);

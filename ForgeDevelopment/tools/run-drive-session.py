@@ -185,13 +185,11 @@ def session_start(args):
             # This lane leases diagnostics only. Package installation remains the existing QA preparation step.
             if engine:
                 lease.config("NAinfini.ForgeEngine.cfg", [("Runtime", "Mode", "Authoring")])
-            lease.config(DEV_CFG, [("Recorder", "Enabled", "true"),
-                ("Recorder", "TraceEnabled", "true"), ("Recorder", "TraceAllProfiles", "false"),
-                ("Trace Profiles", "everything", "false"),
+            lease.config(DEV_CFG, [("Recorder", "Enabled", "true"), ("Recorder", "WorldCaptureEnabled", "true"),
+                ("Recorder", "TraceEnabled", "true"),
                 *[("Trace Profiles", name, "true") for name in ("author-door-size-clearance", "door-terminal", "player", "enemy",
                                                                "author-y15-layer-fields")],
-                ("Performance Diagnostics", "EnablePerformanceLogging", "true" if args.perf else "false"),
-                ("DropMeasurement", "CaptureWorkEnabled", "true")])
+                ("Performance Diagnostics", "EnablePerformanceLogging", "true" if args.perf else "false")])
             for relative, raw in sources.items():
                 lease.write(relative, raw)
             host.atomic_json(work / "inputs.forge", {"selection": selected,

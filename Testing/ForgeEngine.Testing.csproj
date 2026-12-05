@@ -9,9 +9,9 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <!-- SourceDoubles and SourceTools hold game and host stand-ins and shared test helpers that each test assembly compiles from source against its own
+    <!-- SourceDoubles holds game and host stand-ins that each test assembly compiles from source against its own
          production sources; they are never part of this assembly. TestIssuer.cs is linked into each test project that needs it. -->
-    <Compile Remove="SourceDoubles/**;SourceTools/**;TestIssuer.cs" />
+    <Compile Remove="SourceDoubles/**;TestIssuer.cs" />
     <Compile Include="../ForgeEngine/GameBindings/RundownPlanAdmission.cs" Link="RundownPlanAdmission.cs" />
     <ProjectReference Include="../ForgeEngine/Framework/ForgeEngine.Framework.csproj" Condition="'$(ForgeFrameworkAssembly)' == ''" />
     <Reference Include="ForgeEngine.Framework" HintPath="$(ForgeFrameworkAssembly)" Condition="'$(ForgeFrameworkAssembly)' != ''" />

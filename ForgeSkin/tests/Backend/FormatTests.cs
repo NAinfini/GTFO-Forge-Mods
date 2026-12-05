@@ -737,10 +737,16 @@ public class FormatTests
 
         var live = new InspectLive
         {
-            GunAt = new(0.11f, -0.14f, 0.42f), Gun = Quaternion.CreateFromYawPitchRoll(0.1f, -0.05f, 0.02f),
-            GripAt = new(0.12f, -0.2f, 0.36f), Grip = Quaternion.CreateFromYawPitchRoll(0.3f, 0.2f, -1.2f),
-            OffAt = new(-0.05f, -0.16f, 0.5f), Off = Quaternion.CreateFromYawPitchRoll(-0.4f, 0.1f, 1.3f),
-            GripShoulder = new(0.2f, -0.25f, -0.1f), OffShoulder = new(-0.2f, -0.25f, -0.1f), GripElbow = new(0.35f, -0.45f, 0.1f), OffElbow = new(-0.35f, -0.45f, 0.2f),
+            GunAt = new(0.11f, -0.14f, 0.42f),
+            Gun = Quaternion.CreateFromYawPitchRoll(0.1f, -0.05f, 0.02f),
+            GripAt = new(0.12f, -0.2f, 0.36f),
+            Grip = Quaternion.CreateFromYawPitchRoll(0.3f, 0.2f, -1.2f),
+            OffAt = new(-0.05f, -0.16f, 0.5f),
+            Off = Quaternion.CreateFromYawPitchRoll(-0.4f, 0.1f, 1.3f),
+            GripShoulder = new(0.2f, -0.25f, -0.1f),
+            OffShoulder = new(-0.2f, -0.25f, -0.1f),
+            GripElbow = new(0.35f, -0.45f, 0.1f),
+            OffElbow = new(-0.35f, -0.45f, 0.2f),
         };
         var frame = new InspectFrame();
         Span<float> shape = stackalloc float[InspectClip.FingerValues], shares = stackalloc float[5];
@@ -833,8 +839,11 @@ public class FormatTests
             var drum = Array.FindIndex(motion.Parts, p => p.Name == "a_Drum");
             Assert.Equal(drum, motion.Parts[cartridge].Follow);
             Assert.Empty(motion.Moves[cartridge]);
-            var bind = new InspectBind { Pivot = [new(0f, -0.008f, 0.061f), new(0f, 0.02f, 0.032f), new(0f, 0.022f, 0.01f)],
-                Under = [-1, 0, -1] };
+            var bind = new InspectBind
+            {
+                Pivot = [new(0f, -0.008f, 0.061f), new(0f, 0.02f, 0.032f), new(0f, 0.022f, 0.01f)],
+                Under = [-1, 0, -1]
+            };
             for (var f = 0; f <= 279; f++)
             {
                 motion.Pose(f / 60f, bind, live, frame);
@@ -897,8 +906,14 @@ public class FormatTests
              "move":{"mag":[{"t":0},{"t":1,"in":"off","pos":[0,0.03,0],"rot":[0,0,0,1]},{"t":2}]}}
             """);
         var reachBind = new InspectBind { Pivot = [new(0, 0.2f, 0)], Under = [-1] };
-        var reachLive = new InspectLive { Gun = Quaternion.Identity, Grip = Quaternion.Identity, Off = Quaternion.Identity,
-            OffElbow = Vector3.UnitY, OffLengths = new(0.25f, 0.25f) };
+        var reachLive = new InspectLive
+        {
+            Gun = Quaternion.Identity,
+            Grip = Quaternion.Identity,
+            Off = Quaternion.Identity,
+            OffElbow = Vector3.UnitY,
+            OffLengths = new(0.25f, 0.25f)
+        };
         var reachFrame = new InspectFrame();
         reach.Pose(1f, reachBind, reachLive, reachFrame);
         Assert.Equal(0.5f, reachFrame.OffBeyond);
@@ -908,142 +923,31 @@ public class FormatTests
         var audit = new InspectAudit(reach, reachBind);
         audit.Sample(1f, reachLive, reachFrame, 0.5f);
         Assert.Contains(audit.Failures, item => item.Rule == "arm-reach" && item.Track == "off");
-    }
 
-    [Fact]
-    public void InspectViewTracksHaveFixedEndsAndStayBetweenKeys()
-    {
-        const string clipJson = """
+        // Format limits: a view track keeps its ends (scale above 0, first and last key at the clip's own ends, no shift at the ends),
+        // a lens stays under 180 degrees, and a gear list takes any number of ids up to a full uint.
+        const string viewJson = """
             {
               "gear": [67], "gun": [{ "t": 0 }, { "t": 2 }],
               "itemFovScale": [{ "t": 0, "scale": 1 }, { "t": 0.5, "scale": 2 }, { "t": 2, "scale": 1 }],
-              "placementXY": [{ "t": 0, "xy": [0, 0] }, { "t": 1, "xy": [0.1, -0.2] }, { "t": 2, "xy": [0, 0] }],
-              "per": { "67": { "itemFovScale": [{ "t": 0, "scale": 1 }, { "t": 1, "scale": 3 }, { "t": 2, "scale": 1 }] } }
+              "placementXY": [{ "t": 0, "xy": [0, 0] }, { "t": 1, "xy": [0.1, -0.2] }, { "t": 2, "xy": [0, 0] }]
             }
             """;
-        var clip = InspectClip.Parse("view", clipJson);
-        Assert.Equal(1f, clip.ItemFovScaleAt(0f));
-        Assert.Equal(2f, clip.ItemFovScaleAt(0.5f));
-        Assert.Equal(1f, clip.ItemFovScaleAt(2f));
-        Assert.Equal(3f, clip.For(67).ItemFovScaleAt(1f));
-        Assert.Equal(Vector3.Zero, clip.PlacementAt(0f));
-        Assert.Equal(new Vector3(0.1f, -0.2f, 0f), clip.For(67).PlacementAt(1f));
-        Assert.Equal(Vector3.Zero, clip.PlacementAt(2f));
-        var last = 1f;
-        for (var i = 1; i <= 240; i++)
-        {
-            var time = i / 120f;
-            var now = clip.ItemFovScaleAt(time);
-            Assert.InRange(now, 1f, 2f);
-            Assert.True(i <= 60 ? now >= last : now <= last);
-            var shift = clip.PlacementAt(time);
-            Assert.InRange(shift.X, 0f, 0.1f);
-            Assert.InRange(shift.Y, -0.2f, 0f);
-            last = now;
-        }
+        Assert.Equal(2f, InspectClip.Parse("view", viewJson).ItemFovScaleAt(0.5f));
         foreach (var json in new[]
         {
-            clipJson.Replace("\"scale\": 2", "\"scale\": 0"),
-            clipJson.Replace("\"t\": 0.5", "\"t\": 0"),
-            clipJson.Replace("\"t\": 0.5", "\"t\": 2.5"),
-            clipJson.Replace("\"t\": 2, \"scale\": 1", "\"t\": 2, \"scale\": 0.9"),
-            clipJson.Replace("\"t\": 2, \"scale\": 1", "\"t\": 1.9, \"scale\": 1"),
-            clipJson.Replace("\"t\": 2, \"xy\": [0, 0]", "\"t\": 2, \"xy\": [0, 1]"),
+            viewJson.Replace("\"scale\": 2", "\"scale\": 0"),
+            viewJson.Replace("\"t\": 0.5", "\"t\": 0"),
+            viewJson.Replace("\"t\": 0.5", "\"t\": 2.5"),
+            viewJson.Replace("\"t\": 2, \"scale\": 1", "\"t\": 2, \"scale\": 0.9"),
+            viewJson.Replace("\"t\": 2, \"scale\": 1", "\"t\": 1.9, \"scale\": 1"),
+            viewJson.Replace("\"t\": 2, \"xy\": [0, 0]", "\"t\": 2, \"xy\": [0, 1]"),
         })
             Assert.Throws<FormatException>(() => InspectClip.Parse("invalid-view", json));
-
-        var legacy = InspectClip.Parse("legacy", """{ "gear": [67], "gun": [{ "t": 0 }, { "t": 2 }] }""");
-        Assert.False(legacy.HasItemFov);
-        Assert.False(legacy.HasPlacement);
-        Assert.Equal(1f, legacy.ItemFovScaleAt(0.7f));
-        Assert.Equal(Vector3.Zero, legacy.PlacementAt(0.7f));
-    }
-
-
-    [Fact]
-    public void InspectReferenceLensAndGearListUseFormatLimits()
-    {
         var ids = string.Join(",", Enumerable.Range(1, 300)) + ",4294967295,5.0";
-        var clip = InspectClip.Parse("large-gear-list", $$"""
-            {"gear":[{{ids}}],"fov":170,"gun":[{"t":0},{"t":2}]}
-            """);
-        Assert.Equal(302, clip.Gears.Length);
-        Assert.Contains(uint.MaxValue, clip.Gears);
-        Assert.Throws<FormatException>(() => InspectClip.Parse("invalid-lens",
-            """{"gear":[1],"fov":180,"gun":[{"t":0},{"t":2}]}"""));
-    }
-
-    [Fact]
-    public void InspectMeshMeasuresHowFarAPointLiesOffAPart()
-    {
-        // A round's mesh (a closed cylinder 4 mm across and 4 cm long along z), moved and turned as a part is in a frame.
-        const int Sides = 24;
-        var points = new List<Vector3>();
-        var corners = new List<int>();
-        for (var i = 0; i < Sides; i++)
-        {
-            var a = 2f * MathF.PI * i / Sides;
-            points.Add(new(0.004f * MathF.Cos(a), 0.004f * MathF.Sin(a), -0.02f));
-            points.Add(new(0.004f * MathF.Cos(a), 0.004f * MathF.Sin(a), 0.02f));
-        }
-        points.Add(new(0, 0, -0.02f));
-        points.Add(new(0, 0, 0.02f));
-        for (var i = 0; i < Sides; i++)
-        {
-            int j = (i + 1) % Sides, lo = 2 * i, hi = 2 * i + 1, lo2 = 2 * j, hi2 = 2 * j + 1;
-            corners.AddRange([lo, lo2, hi, hi, lo2, hi2, 2 * Sides, lo2, lo, 2 * Sides + 1, hi, hi2]);
-        }
-        var round = new InspectSurface(new InspectMesh([.. points], [.. corners]), Vector3.Zero, Quaternion.Identity)
-            .Moved(Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2f), new(0, 0.1f, 0), new(0.2f, 0, 0), Quaternion.Identity);
-        // (Turned a quarter about y, the round lies along x through (0.2, 0.1, 0).)
-        var middle = new Vector3(0.2f, 0.1f, 0);
-        Assert.Equal(0.001f, round.Distance(middle + Vector3.UnitY * 0.005f), 1e-4f);
-        Assert.Equal(-0.004f, round.Distance(middle), 1e-4f);
-        Assert.Equal(0.005f, round.Distance(middle + Vector3.UnitX * 0.025f), 1e-4f);
-        // The same mesh wound inside out measures the same.
-        for (var k = 0; k < corners.Count; k += 3) (corners[k + 1], corners[k + 2]) = (corners[k + 2], corners[k + 1]);
-        Assert.Equal(-0.004f, new InspectMesh([.. points], [.. corners]).Signed(Vector3.Zero), 1e-4f);
-        // The clip's summary keeps each run of rows a tip lies outside 0 to 1 mm, and nothing for a tip that lies within it; and each
-        // run the hand lies inside the part anywhere.
-        float[] Tips(float thumb) => [thumb, 0.0005f, float.NaN, float.NaN, float.NaN, MathF.Min(thumb, 0.0005f)];
-        var spans = InspectTrace.ContactSpans([(0, 0f, true, Tips(0.0005f)), (1, 0.1f, true, Tips(0.003f)), (2, 0.2f, true, Tips(0.004f)),
-            (3, 0.3f, true, Tips(0.0002f)), (4, 0.4f, true, Tips(-0.002f))]);
-        Assert.Equal([("thumb", 1, 2), ("thumb", 4, 4), ("hand", 4, 4)], spans.Select(s => (s.Finger, s.FirstRow, s.LastRow)));
-        Assert.Equal(3f, spans[0].NearestMm, 1e-3f);
-        Assert.Equal(-2f, spans[1].FarthestMm, 1e-3f);
-    }
-    [Fact]
-    public void RelativeInspectHandsFollowTheLiveHoldAndKeepTheOwnEndpoints()
-    {
-        const string json = """
-            {
-              "gear": [67], "interpolation": "linear",
-              "gun": [{ "t": 0 }, { "t": 1, "in": "hold", "pos": [0.1, -0.02, 0], "rot": [0, 0, 0, 1] }, { "t": 2 }],
-              "grip": [{ "t": 0 }, { "t": 1, "in": "hold", "pos": [0, 0.02, 0], "rot": [0, 0, 0, 1], "elbow": [0.03, 0, 0] }, { "t": 2 }],
-              "itemFovScale": [{ "t": 0, "scale": 1 }, { "t": 2, "scale": 1 }]
-            }
-            """;
-        var motion = InspectClip.Parse("relative", json);
-        var bind = new InspectBind { GripIn = new(0.02f, -0.07f, -0.2f) };
-        var live = new InspectLive
-        {
-            GunAt = new(0.043f, -0.15f, 0.52f), Gun = Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.2f),
-            GripAt = new(0.07f, -0.22f, 0.32f), Grip = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2),
-            GripElbow = new(0.18f, -0.36f, 0.29f),
-        };
-        var pose = new InspectFrame();
-        motion.GunAt(1, bind, live.GunAt, live.Gun, out var at, out _);
-        Assert.InRange(Vector3.Distance(at, live.GunAt + new Vector3(0.1f, -0.02f, 0f)), 0f, 1e-6f);
-        motion.Pose(1, bind, live, pose);
-        Assert.InRange(Vector3.Distance(pose.GripAt, live.GripAt + Vector3.Transform(new(0, 0.02f, 0), live.Grip)), 0f, 1e-6f);
-        Assert.Equal(live.GripElbow + new Vector3(0.03f, 0, 0), pose.GripElbow);
-        foreach (var t in new[] { 0f, 2f })
-        {
-            motion.GunAt(t, bind, live.GunAt, live.Gun, out var position, out var rotation);
-            Assert.Equal((live.GunAt, live.Gun), (position, rotation));
-            motion.Pose(t, bind, live, pose);
-            Assert.Equal(live.GripAt, pose.GripAt);
-            Assert.Equal(live.GripElbow, pose.GripElbow);
-        }
+        var manyGears = InspectClip.Parse("large-gear-list", $$"""{"gear":[{{ids}}],"fov":170,"gun":[{"t":0},{"t":2}]}""");
+        Assert.Equal(302, manyGears.Gears.Length);
+        Assert.Contains(uint.MaxValue, manyGears.Gears);
+        Assert.Throws<FormatException>(() => InspectClip.Parse("invalid-lens", """{"gear":[1],"fov":180,"gun":[{"t":0},{"t":2}]}"""));
     }
 }

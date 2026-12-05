@@ -7,7 +7,6 @@ internal static class FrameworkSuite
 {
     internal static int Run(string[] args)
     {
-        if (args.Length > 0 && args[0] == "bench") return TypedOutputBench.Run(args[1..]);
         var checks = PlanAbiTests.Run() + ResultRowAbiTests.Run() + TypedOutputTests.Run() + PathChecks() + LeaseChecks() + ContentHeaderChecks() + ContentIdCollisionChecks()
             + GenerationChecks();
         Console.WriteLine($"Framework checks: {checks} passed.");

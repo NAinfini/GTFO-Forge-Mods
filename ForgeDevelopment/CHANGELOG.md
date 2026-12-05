@@ -9,6 +9,12 @@
 
 - Changed: the test console no longer lets a passing command stand for an effect. `call` answering False, an empty `--until` answer, a `fire` with no shot or no readback, a `reload` that changed nothing and a `throw` that threw nothing now fail; each script run starts and ends from a reset baseline, its `expect log` reads only its own run (with `ignore=<regex>` for known noise), and a failure names the expected and actual value, the command and its result folder. Scripts find rooms by name or `@prefab` and buttons by prompt text instead of generated ids.
 - Added: `SignLayers SelfTest` (a correct and three deliberately broken materials through the same judgement), `drop.stall` and `drop.wait` log lines between drop stage markers, and `rec-query.py` reads a recording that is still being written.
+- Changed: everything heavy is off until turned on. Every trace profile now ships with `enabledByDefault: false`, so `[Recorder] TraceEnabled` installs nothing until a profile is turned on in `[Trace Profiles]`; `[Recorder] WorldCaptureEnabled` now defaults to false. `run-drive-session.py` still turns on what it uses (recorder, world capture, tracing and its five profiles) for the session.
+- Removed: the trace profiles `author-room-wall`, `author-start-exit-rooms`, `cov4-mine-foam`, `cov4-stamina`, `dimension-landings`, `h10-map-overrides`, `sound-isolation-signatures` and `everything`, with the recorder's stamina and mine-foam readbacks that served only the two `cov4` profiles.
+- Removed: `[Recorder] TraceAllProfiles`; turn profiles on one by one in `[Trace Profiles]`.
+- Removed: `[DropMeasurement] CaptureWorkEnabled`; with the recorder and performance logging off (the defaults) only drop timing runs.
+- Removed: the command files `start-exit-rooms.forge` and `model-workshop-components.forge`, and the six H9 state readbacks in `capture-native-state.forge`.
+- Removed: `ProceduralFpsProbe`, the one-off trial of ForgeCore's procedural shader on the held gun.
 
 ## 1.0.0
 

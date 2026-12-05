@@ -11,7 +11,7 @@ namespace ForgeEngine.Network.Tests;
 /// <summary>What the engine says through its ForgeCore channel, one path each: the state stream, the world step, presentation
 /// requests gathered into one result, the migration image and the owner channel. The exactly-once ledger, the epoch rules,
 /// splitting under the frame budget and the host table are ForgeCore's and are checked there; a client's domain command is
-/// checked by the cross-package contract (Tests/Architecture/Contracts/F2Network).</summary>
+/// checked in DomainCommandChecks.</summary>
 internal static class EngineNetChecks
 {
     internal static void State(Suite suite)

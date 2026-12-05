@@ -162,7 +162,7 @@ internal static class ReplayUpgrade
         // drive the same interpolation at any render time. Unity assets and native effects are outside this file check.
         var expected = new List<Record>();
         var mark = 0;
-        for (long frame = 0;; frame++)
+        for (long frame = 0; ; frame++)
         {
             var time = (uint)Math.Min(frame * 1000 / 60, replay.DurationMs);
             expected.Clear();

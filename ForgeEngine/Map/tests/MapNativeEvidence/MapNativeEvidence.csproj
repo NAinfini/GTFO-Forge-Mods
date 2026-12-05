@@ -22,7 +22,7 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup><Compile Include="../../../../Testing/LocalInputs.cs" Link="LocalInputs.cs" /></ItemGroup>
-  <ItemGroup><Compile Include="../../../../Testing/SourceTools/InteropSignature.cs;../../../../Testing/SourceTools/DomainTypes.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../../../Build/SourceTools/InteropSignature.cs;../../../../Build/SourceTools/DomainTypes.cs" /></ItemGroup>
   <ItemGroup>
     <Compile Include="../MapNativeLayout/*.cs;../../../tools/RegenerateHookEvidence/Map/EvidenceRegenerator.cs;../../../tools/RegenerateHookEvidence/HookRows.cs" />
     <Compile Include="../../../GameBindings/NativeHookRegistration.cs;../../../GameBindings/NativeHookRegistration.Shared.cs;../../../GameBindings/HookDeclarations.cs;../../../GameBindings/NativeHookObservations.cs;../../../GameBindings/NativeHookObservers.cs;../../../../Testing/SourceDoubles/Host/ForgeCoreHooks.cs;../../../../ForgeCore/Core/HookOwners.cs" />

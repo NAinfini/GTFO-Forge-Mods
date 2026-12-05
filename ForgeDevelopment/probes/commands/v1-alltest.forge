@@ -5,7 +5,7 @@
     "host": "any",
     "target": "static:ForgeDevelopment.Native.RecTracerRuntime",
     "requires": [
-      "Recorder.Enabled 与 TraceEnabled 开启，TraceAllProfiles 关闭；必须在关卡生成前运行（run-drive-session.py 启动时自动运行）。"
+      "Recorder.Enabled 与 TraceEnabled 开启；必须在关卡生成前运行（run-drive-session.py 启动时自动运行）。"
     ],
     "steps": [
       { "call": "SetProfileEnabled", "args": ["author-y15-layer-fields", true] }

@@ -29,13 +29,10 @@ internal static class RecTraceProfiles
         return Array.Empty<string>();
     }
 
-    internal static bool Enabled(RecTraceProfile profile, bool enableAllProfiles,
-        Func<string, bool, bool> configured)
+    internal static bool Enabled(RecTraceProfile profile, Func<string, bool, bool> configured)
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(configured);
-        if (profile.Error != null) return false;
-        var selected = configured(profile.Name, profile.EnabledByDefault);
-        return enableAllProfiles || selected;
+        return profile.Error == null && configured(profile.Name, profile.EnabledByDefault);
     }
 }

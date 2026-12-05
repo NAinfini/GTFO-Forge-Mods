@@ -21,5 +21,5 @@
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
-  <ItemGroup><Compile Include="../NativeLayout/*.cs;../../../../Testing/SourceTools/DomainTypes.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../NativeLayout/*.cs;../../../../Build/SourceTools/DomainTypes.cs" /></ItemGroup>
 </Project>

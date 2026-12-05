@@ -154,9 +154,9 @@ sealed class AmmoScreen
         }
         var m = gear.Own(new Material(_template) { name = "ForgeSkin screen" });
         Surfaces.Add(m);
-        m.SetTexture(SkinnedGear.MetallicGlossMap, Texture2D.blackTexture);
+        m.SetTexture(SkinnedGear.MetallicGlossMap, ForgeVisual.SolidTextures.Black);
         m.SetTexture(SkinnedGear.BumpMap, null);
-        m.SetTexture(SkinnedGear.EmissiveMap, Texture2D.whiteTexture);
+        m.SetTexture(SkinnedGear.EmissiveMap, ForgeVisual.SolidTextures.White);
         m.SetTexture(SkinnedGear.MainTex, gear.Own(new Texture2D(1, 1, TextureFormat.RGBA32, false) { name = "ForgeSkin screen colour" }));
         Paint(m, c, gain);
         return m;

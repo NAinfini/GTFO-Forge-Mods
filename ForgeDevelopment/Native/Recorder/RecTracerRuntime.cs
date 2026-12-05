@@ -135,14 +135,8 @@ internal sealed class RecPatch
     internal long BeginPair() { Calls++; return Interlocked.Increment(ref _nextCallId); }
 
     internal void RecordPhase(object? instance, object?[]? arguments, object? result, bool hasResult,
-        long callId, string phase, string completion, Exception? exception = null, RecAcousticObservation.Scope? acousticScope = null, RecStaminaTrace.Scope? staminaScope = null, RecMineFoamTrace.Scope? mineFoamScope = null)
+        long callId, string phase, string completion, Exception? exception = null, RecAcousticObservation.Scope? acousticScope = null)
     {
-        // Copy callback state before entering the recorder writer. The writer takes its
-        // session lock; observers also validate installations and must never run under it.
-        var stamina = RecStaminaTrace.Capture(staminaScope, instance, result, hasResult, phase, completion);
-        var mineFoam = RecMineFoamTrace.Capture(mineFoamScope, instance, arguments, result, hasResult, phase, completion);
-        var frozenArguments = mineFoamScope == null ? arguments : RecMineFoamTrace.Arguments(Method, arguments);
-        var frozenResult = mineFoamScope == null ? result : RecMineFoamTrace.Result(Method, result);
         RecSession.Write("tracer", "call", json =>
         {
             json.WriteString("profile", Entry.Profile);
@@ -164,21 +158,11 @@ internal sealed class RecPatch
                 json.WritePropertyName("acoustics");
                 RecReflect.WriteValue(json, acoustic, 0);
             }
-            if (stamina != null)
-            {
-                json.WritePropertyName("stamina");
-                JsonSerializer.Serialize(json, stamina);
-            }
-            if (mineFoam != null)
-            {
-                json.WritePropertyName("mineFoam");
-                JsonSerializer.Serialize(json, mineFoam);
-            }
             json.WriteString("instance", instance == null ? null : RecReflect.Describe(instance));
             // The three reviewed static noise pairs have no receiver. Never invent an instance or admit an
             // unrelated static target merely because its profile omitted fields.
             var noReceiver = Entry.InstanceFields.Count == 0 && Method is MethodInfo noiseMethod
-                && (RecNoiseTrace.SupportsStatic(noiseMethod) || RecStaminaTrace.SupportsStatic(noiseMethod) || RecMineFoamTrace.SupportsStatic(noiseMethod));
+                && RecNoiseTrace.SupportsStatic(noiseMethod);
             var complete = (instance != null || noReceiver) && completion is "entered" or "returned";
             // Values go straight into the record; only their read outcomes are kept until `fieldReads`.
             var reads = Entry.InstanceFields.Count == 0 ? Array.Empty<RecTraceValue>() : new RecTraceValue[Entry.InstanceFields.Count];
@@ -198,12 +182,12 @@ internal sealed class RecPatch
             json.WriteStartObject("fieldReads");
             for (var index = 0; index < reads.Length; index++) reads[index].WriteStatus(json, Entry.InstanceFields[index]);
             json.WriteEndObject();
-            var args = RecTraceValue.Write(json, "args", frozenArguments);
+            var args = RecTraceValue.Write(json, "args", arguments);
             args.WriteStatus(json, "argsRead");
             complete &= arguments != null && args.Complete;
             if (hasResult)
             {
-                var returned = RecTraceValue.Write(json, "result", frozenResult);
+                var returned = RecTraceValue.Write(json, "result", result);
                 returned.WriteStatus(json, "resultRead");
                 complete &= returned.Complete;
             }
@@ -211,8 +195,6 @@ internal sealed class RecPatch
             // This only qualifies this snapshot. A matching before + returned after is still required,
             // and neither proves gameplay, native-only patch order, or probability semantics.
             complete &= acoustic == null || acoustic.TryGetValue("observationComplete", out var acousticComplete) && acousticComplete is true;
-            complete &= stamina == null || stamina["observationComplete"] is true;
-            complete &= mineFoam == null || mineFoam["observationComplete"] is true;
             json.WriteBoolean("observationComplete", complete);
         });
         Recorded++;
@@ -802,8 +784,6 @@ internal static class RecTracerRuntime
             ProfileEnabled[profile] = enabled;
             if (Candidates.TryGetValue(profile, out var candidates)) foreach (var patch in candidates) patch.Enabled = enabled;
         }
-        if (profile == "cov4-stamina") RecStaminaTrace.Reset();
-        if (profile == RecMineFoamTrace.Profile) RecMineFoamTrace.Reset();
         if (enabled) InstallProfile(profile, null);
         else foreach (var patch in Patches.Values.Where(p => p.Entry.Profile == profile).ToArray()) Uninstall(patch);
         RecDiag.Info("development.trace-profile profile=" + profile + " enabled=" + enabled + "; reason="
@@ -896,8 +876,6 @@ internal static class RecTracerRuntime
             foreach (var patch in patches) patch.Gate.StopAdmission();
         }
         RecAcousticObservation.Reset();
-        RecStaminaTrace.Reset();
-        RecMineFoamTrace.Reset();
         var elapsed = System.Diagnostics.Stopwatch.StartNew();
         RecDiag.Info("development.trace-stop-start utc=" + DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture)
             + "; patches=" + patches.Count(patch => patch.Installed) + "; reason=" + reason);
@@ -944,8 +922,6 @@ internal static class RecTracerRuntime
             foreach (var patch in patches) patch.Gate.StopAdmission();
         }
         RecAcousticObservation.Reset();
-        RecStaminaTrace.Reset();
-        RecMineFoamTrace.Reset();
         var elapsed = System.Diagnostics.Stopwatch.StartNew();
         var installed = patches.Count(patch => patch.Installed);
         RecDiag.Info("development.trace-stop-start utc=" + DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture)
@@ -1190,7 +1166,7 @@ internal static class RecTracerRuntime
                 return "unsupported-native-return";
         }
         catch (TypeLoadException) { return "unreadable-native-signature"; }
-        if (entry.RecordsPair && entry.InstanceFields.Count == 0 && !RecNoiseTrace.SupportsStatic(method) && !RecStaminaTrace.IsTarget(entry, method) && !RecMineFoamTrace.IsTarget(entry, method))
+        if (entry.RecordsPair && entry.InstanceFields.Count == 0 && !RecNoiseTrace.SupportsStatic(method))
             return "unsupported-static-noise-pair";
         // A property accessor is refused by its name: the interop assemblies project a property as a `get_` method
         // whose `IsSpecialName` is not set, so the name is the only thing that identifies one.

@@ -532,8 +532,15 @@ static partial class Inspect
                 Stock: _stockGrips, GripRig: _gripBend.Upper != null ? _gripBend.Rig : null,
                 OffRig: _offBend.Upper != null ? _offBend.Rig : null, Binding: _bind,
                 NativeTanHalf: MathF.Tan(_gameFov * MathF.PI / 360f),
-                Desired: live with { GripAt = _frame.GripAt, Grip = _frame.Grip, GripElbow = _frame.GripElbow,
-                    OffAt = _frame.OffAt, Off = _frame.Off, OffElbow = _frame.OffElbow },
+                Desired: live with
+                {
+                    GripAt = _frame.GripAt,
+                    Grip = _frame.Grip,
+                    GripElbow = _frame.GripElbow,
+                    OffAt = _frame.OffAt,
+                    Off = _frame.Off,
+                    OffElbow = _frame.OffElbow
+                },
                 IdleOff: _idleOff);
         }
     }
@@ -552,13 +559,18 @@ static partial class Inspect
         // off, out and behind the shoulder, and raised both elbows ~34 cm.
         var live = new InspectLive
         {
-            GunAt = holderAt.At, Gun = holderAt.Turn,
-            GripAt = At(_gripTarget!), Grip = NQuaternion.Normalize(toView * Turn(_gripTarget!) * InspectHand.Bone(true)),
-            OffAt = At(_offTarget!), Off = NQuaternion.Normalize(toView * Turn(_offTarget!) * InspectHand.Bone(false)),
-            GripShoulder = _gripBend.Upper is { } r ? At(r) : default, OffShoulder = _offBend.Upper is { } l ? At(l) : default,
+            GunAt = holderAt.At,
+            Gun = holderAt.Turn,
+            GripAt = At(_gripTarget!),
+            Grip = NQuaternion.Normalize(toView * Turn(_gripTarget!) * InspectHand.Bone(true)),
+            OffAt = At(_offTarget!),
+            Off = NQuaternion.Normalize(toView * Turn(_offTarget!) * InspectHand.Bone(false)),
+            GripShoulder = _gripBend.Upper is { } r ? At(r) : default,
+            OffShoulder = _offBend.Upper is { } l ? At(l) : default,
             GripElbow = _stockGrips?.GripElbow ?? (_gripBend.Fore is { } re ? At(re) : default),
             OffElbow = _stockGrips?.OffElbow ?? (_offBend.Fore is { } le ? At(le) : default),
-            GripLengths = _gripBend.Rig.Lengths, OffLengths = _offBend.Rig.Lengths,
+            GripLengths = _gripBend.Rig.Lengths,
+            OffLengths = _offBend.Rig.Lengths,
         };
         return live;
     }

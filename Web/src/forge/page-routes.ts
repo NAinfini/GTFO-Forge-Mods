@@ -68,6 +68,8 @@ function mapRepairLocationTarget(value: string | null): MapRepairLocationTarget 
         return;
     }
 }
+/** 地址里 `intent` 的值：带着它打开地图时直接打开导出确认的「发布到社区」。 */
+const mapPublishIntent = 'publish';
 export function mapLocation(search: string) {
     const params = new URLSearchParams(search),
         documentId = params.get('rundown'),
@@ -80,6 +82,7 @@ export function mapLocation(search: string) {
         sourceExpeditionId,
         page,
         repairTarget: mapRepairLocationTarget(params.get('repairTarget')),
+        publish: params.get('intent') === mapPublishIntent,
         screen: !documentId ? 'projects' : expeditionId ? 'editor' : 'rundown'
     };
 }
@@ -103,6 +106,11 @@ export function mapLocationUrl(screen: string, documentId?: string, expeditionId
         } else if (page && page !== 'general') params.set('page', page);
     }
     return '/map' + (params.size ? '?' + params : '');
+}
+/** 社区「分享」发布 Rundown 或一关：打开地图并直接打开导出确认的「发布到社区」。地图读到后把它从地址里去掉。 */
+export function mapPublishUrl(documentId: string, expeditionId?: string) {
+    const url = mapLocationUrl(expeditionId ? 'editor' : 'rundown', documentId, expeditionId);
+    return url + (url.includes('?') ? '&' : '?') + 'intent=' + mapPublishIntent;
 }
 /** 地址属于哪一页：页面本身，或这一页底下带标识的子页（模型详情属于模型库）。 */
 export function pageOfPath(pathname: string) {

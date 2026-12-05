@@ -72,14 +72,14 @@ public static partial class Glow
         if (material.HasProperty(EmissionColor))
         {
             material.SetColor(EmissionColor, standard);
-            if (material.HasProperty(EmissionMap)) material.SetTexture(EmissionMap, map ?? Texture2D.whiteTexture);
+            if (material.HasProperty(EmissionMap)) material.SetTexture(EmissionMap, map ?? SolidTextures.White);
             material.EnableKeyword(EmissionKeyword);
             written = true;
         }
         if (material.HasProperty(EmissiveColor))
         {
             material.SetColor(EmissiveColor, game);
-            if (material.HasProperty(EmissiveMap)) material.SetTexture(EmissiveMap, map ?? Texture2D.whiteTexture);
+            if (material.HasProperty(EmissiveMap)) material.SetTexture(EmissiveMap, map ?? SolidTextures.White);
             if (material.HasProperty(EnableEmissive)) material.SetFloat(EnableEmissive, 1f);
             material.EnableKeyword(IsSurface(material) ? SelfIllumKeyword : EmissiveKeyword);
             written = true;
@@ -139,7 +139,7 @@ public static partial class Glow
             colour = new Color(colour.r / SurfaceEmissionPerBrightness, colour.g / SurfaceEmissionPerBrightness,
                 colour.b / SurfaceEmissionPerBrightness, colour.a);
         target.SetColor(colourId, colour);
-        if (target.HasProperty(mapId)) target.SetTexture(mapId, map ?? Texture2D.whiteTexture);
+        if (target.HasProperty(mapId)) target.SetTexture(mapId, map ?? SolidTextures.White);
         if (target.HasProperty(EnableEmissive)) target.SetFloat(EnableEmissive, 1f);
         target.EnableKeyword(standard ? EmissionKeyword : SelfIllumKeyword);
     }

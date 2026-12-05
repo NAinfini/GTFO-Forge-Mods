@@ -1,6 +1,6 @@
 {
   "profile": "environment",
-  "enabledByDefault": true,
+  "enabledByDefault": false,
   "entries": [
     {
       "type": "EnvironmentStateManager",

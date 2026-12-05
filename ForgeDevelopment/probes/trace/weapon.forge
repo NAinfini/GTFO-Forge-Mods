@@ -1,6 +1,6 @@
 {
   "profile": "weapon",
-  "enabledByDefault": true,
+  "enabledByDefault": false,
   "entries": [
     {
       "type": "Gear.BulletWeapon",

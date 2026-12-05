@@ -21,6 +21,7 @@ internal static class Program
         Group("presentation", () => EngineNetChecks.Presentation(suite));
         Group("migration", () => EngineNetChecks.Migration(suite));
         Group("owner", () => EngineNetChecks.Owner(suite));
+        Group("command", () => DomainCommandChecks.Run(suite));
         suite.Case("suite: no handler failed");
         var failed = errors.FindAll(error => error.Contains("-failed"));
         suite.True(failed.Count == 0, "a network handler threw: " + string.Join(" || ", failed));

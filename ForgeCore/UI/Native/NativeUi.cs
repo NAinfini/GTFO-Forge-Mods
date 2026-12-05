@@ -269,6 +269,44 @@ internal static class NativeUi
         return text.Append(']').ToString();
     }
 
+    private static MaterialPropertyBlock? _clipBlock;
+    private static bool _glyphClipFailed;
+
+    /// <summary>
+    /// Hands a scroll window's clipping to the fallback-font glyphs of the texts under <paramref name="feeder"/>'s scan root. The game's
+    /// <c>UIClipFeeder.Setup</c> gives each <c>TMP_Text</c>'s own renderer the window's clip matrix as a property block
+    /// (<c>_uiClipMtx</c>, read by the game's text shader <c>TextMeshPro/Mobile/Distance_Field_UIClippSupport</c>, which cuts glyphs at
+    /// the window's edge in world space); glyphs the text's font lacks (Chinese, among others) are drawn by <c>TMP_SubMesh</c> renderers
+    /// under the text, with a copy of the text's material, which the feeder never reaches, so they drew past the window. Each sub-mesh
+    /// gets its text's block. Call after every <c>Setup</c> (the window's <c>SetContentItems</c> runs one) and after a text made new
+    /// sub-meshes. A block lives on the renderer, so the text rebuilding its mesh or material keeps it.
+    /// </summary>
+    internal static void ClipFallbackGlyphs(UIClipFeeder? feeder)
+    {
+        if (_glyphClipFailed || feeder == null || feeder.WasCollected) return;
+        try
+        {
+            var root = feeder.m_clippingScanRoot;
+            if (root == null) return;
+            _clipBlock ??= new MaterialPropertyBlock();
+            foreach (var sub in root.GetComponentsInChildren<TMP_SubMesh>(true))
+            {
+                var text = sub.textComponent;
+                var to = sub.renderer;
+                if (text == null || to == null) continue;
+                var from = text.GetComponent<Renderer>();
+                if (from == null) continue;
+                from.GetPropertyBlock(_clipBlock);
+                to.SetPropertyBlock(_clipBlock);
+            }
+        }
+        catch (Exception error)
+        {
+            _glyphClipFailed = true;
+            Plugin.Error("ui-list-fallback-glyphs-not-clipped", "Fallback-font glyphs (Chinese, among others) of list texts could not be handed to the list's clipping; they may show past the list's edge: " + error);
+        }
+    }
+
     internal static void SetText(TextMeshPro text, string value)
     {
         if (text.text != value) text.SetText(value);
