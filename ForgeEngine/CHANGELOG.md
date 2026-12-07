@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.0.2
+
+Built against ForgeCore 1.1.0; no changes of its own. Ships inside the local map workshop 1.0.4.
+
+## 1.0.1
 
 - Fixed: the thermal sight's template material no longer holds the game engine's built-in black texture, which another mod could get unloaded, turning the level dark.
 

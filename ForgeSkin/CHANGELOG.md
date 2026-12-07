@@ -1,5 +1,17 @@
 # Changelog
 
+## Editor 1.2.1
+
+Not a plugin version: the editor's own release on GitHub. Comes with the ForgeSkin plugin 1.0.9 and ForgeCore 1.1.0 (the same files as on Thunderstore) and installs them into your profile, so the plugin fixes listed under 1.0.9 reach players who install through the editor.
+
+- Changed: a skin mod made with **Export as Thunderstore skin mod** depends on NAinfini-ForgeSkin-1.0.9 (was 1.0.8).
+
+## 1.0.9
+
+- Fixed: after a level, the skin picker shows each skin's own picture again instead of the generic icon; a cached skin texture, mesh or picture found destroyed is read again from its pack and logged once (`skin-asset-dead`) instead of being worn blank.
+- Fixed: a first-person gun whose skin has code effects no longer shows flat white or grey: the effect copy shows the skin's texture from the first frame, is made again if the graphics card dropped it (`skin-fx-canvas-lost`), and a base texture found destroyed reloads the skin from its pack (`skin-asset-dead`); taking a skin off puts the game's texture back only where the effect copy is still shown.
+- Fixed: two gear showing the same game material no longer leave it unprotected when one of them takes its skin off, which could turn the other magenta after a drop.
+
 ## Editor 1.2.0
 
 Not a plugin version: the editor's own release on GitHub. Comes with the ForgeSkin plugin 1.0.8 and ForgeCore 1.0.9 (the same files as on Thunderstore) and installs them into your profile, so the plugin fixes listed under 1.0.6, 1.0.7 and 1.0.8 reach players who install through the editor.

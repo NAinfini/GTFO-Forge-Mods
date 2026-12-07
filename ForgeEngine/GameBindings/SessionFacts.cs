@@ -22,7 +22,7 @@ internal static class SessionContract
 
     /// <summary>The registration: one provider, no capability of its own, one observed binding. The binding is
     /// implemented by this package's native half, which holds no permission a plan would have to be granted.</summary>
-    internal static RuntimeModule Module() => new ProviderDeclaration(ProviderId, "1.0.0") // package-version: NAinfini-ForgeEngine
+    internal static RuntimeModule Module() => new ProviderDeclaration(ProviderId, "1.0.2") // package-version: NAinfini-ForgeEngine
         .Bind(new ProviderBinding(LeftBinding, LeftCapability, LeftHandler, "observe", Array.Empty<string>())).Module(RuntimeApi.Fingerprint);
 }
 

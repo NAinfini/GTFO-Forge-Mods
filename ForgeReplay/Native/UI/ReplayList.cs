@@ -139,29 +139,59 @@ internal static class ReplayList
         if (RatingStore.Table != null) foreach (var e in all) if (e.Header != null && e.Complete && e.Summary != null && !IsReading(e.Path) && !RatingStore.Has(e.Path) && Wanted.TryAdd(e.Path, e.Header)) RatingOnly.Add(e.Path);
         if (_section == Unreadable && all.All(e => e.Header != null)) _section = 0;
         if (_rundown != null && all.All(e => RundownLabel(e) != _rundown)) _rundown = null;
-        var entries = Sorted(all.Where(e => Shown(e, _section, _rundown))).ToList();
-        var chosen = entries.FirstOrDefault(e => e.Path == _chosen) ?? entries.FirstOrDefault();
-        _chosen = chosen?.Path;
+        _all = all;
+        _entries = Sorted(all.Where(e => Shown(e, _section, _rundown))).ToList();
+        _chosen = (_entries.FirstOrDefault(e => e.Path == _chosen) ?? _entries.FirstOrDefault())?.Path;
 
         screen.FillScreen(MinListWidth + DetailWidth + 24f);
         Filters(screen, all);
 
         var listWidth = screen.RoomAcross(DetailWidth, MinListWidth);
         var title = _ui.Text(_section == Unreadable ? "list.oldfiles" : Sections[_section]) + (_rundown == null ? "" : "  ·  " + MenuText.Plain(_rundown));
-        var list = screen.AddWindow(UIText.Plain(title), listWidth, screen.ToastRoom, fit: true);
-        if (_rundownOpen) RundownChoices(screen, list, all);
-        else if (entries.Count == 0) list.AddRow(UIText.Plain(Dim(_ui.Text(all.Count > 0 ? "list.nomatch" : "list.empty"))));
+        // The two windows are drawn again in place (MenuScreenWindow.Refresh) for what changes inside them: a recording chosen, a sort, a page of the
+        // details, a read come in. A tab or a rundown chosen, a recording starred or deleted, or new files build the whole screen again.
+        _list = screen.AddWindow(UIText.Plain(title), listWidth, fit: true);
+        _list.Content(list => ListRows(screen, list));
+        _details = null;
+        if (_chosen != null)
+        {
+            _details = screen.AddWindow(UIText.Plain(""), DetailWidth, UnderDetails, fit: true);
+            _details.Content(details => Details(screen, details));
+        }
+        _files = Files();
+    }
+
+    // What the screen shows, as last built: every recording, the ones the filters leave in the list (in its order) and the two windows.
+    private static IReadOnlyCollection<ReplayEntry> _all = Array.Empty<ReplayEntry>();
+    private static List<ReplayEntry> _entries = new();
+    private static MenuScreenWindow? _list, _details;
+
+    private static ReplayEntry? Chosen() => _chosen == null ? null : _entries.FirstOrDefault(e => e.Path == _chosen);
+
+    // The list window: the rundown choice when it is open, else the sort row and an entry per recording, the chosen one marked.
+    private static void ListRows(MenuScreen screen, MenuScreenWindow list)
+    {
+        if (_rundownOpen) RundownChoices(screen, list, _all);
+        else if (_entries.Count == 0) list.AddRow(UIText.Plain(Dim(_ui.Text(_all.Count > 0 ? "list.nomatch" : "list.empty"))));
         else
         {
-            SortRow(screen, list);
-            foreach (var entry in entries)
+            SortRow(list);
+            foreach (var entry in _entries)
             {
                 var e = entry;
-                list.AddEntry(Entry(e), () => { _chosen = e.Path; screen.Rebuild(); }, ReferenceEquals(e, chosen));
+                var row = list.RowCount;
+                list.AddEntry(Entry(e), () => Pick(list, row, e), e.Path == _chosen);
             }
         }
-        if (chosen != null) Details(screen, chosen);
-        _files = Files();
+    }
+
+    // A recording chosen in the list: the mark moves to its row and the details show it, both in place.
+    private static void Pick(MenuScreenWindow list, int row, ReplayEntry e)
+    {
+        if (e.Path == _chosen) return;
+        _chosen = e.Path;
+        list.Select(row);
+        _details?.Refresh();
     }
 
     // How long a problem and a confirmation stay when not closed.
@@ -208,7 +238,7 @@ internal static class ReplayList
 
     // Over the list, the sort choice: start (newest first by default), length, result or rundown; the one in use lit with v or ^, the same again turns it
     // round. How many are kept is on the pointer over it rather than a line of its own.
-    private static void SortRow(MenuScreen screen, MenuScreenWindow list)
+    private static void SortRow(MenuScreenWindow list)
     {
         list.Columns(Columns);
         var cells = new UIText[SortChoices.Length];
@@ -220,7 +250,7 @@ internal static class ReplayList
             // ASCII v and ^: the game's menu font has no arrow or triangle and would draw a box.
             cells[i] = on ? UIText.Plain(_ui.Text(SortKeys[i]) + (_descending ? " v" : " ^")) : UIText.Key(SortKeys[i]);
         }
-        list.AddHeader(column => { Sort(screen, SortChoices[column]); }, current, cells);
+        list.AddHeader(column => Sort(list, SortChoices[column]), current, cells);
         var limit = Math.Max(0, Plugin.DiskLimitMb.Value);
         list.Tooltip(UIText.Key("list.title"), limit > 0 ? UIText.Key("list.keeplimit", ReplayLibrary.Keep, limit) : UIText.Key("list.keep", ReplayLibrary.Keep));
     }
@@ -266,12 +296,13 @@ internal static class ReplayList
         return ordered.Concat(list.Where(e => e.Header == null).OrderByDescending(e => e.Start));
     }
 
-    // A sort chosen: by it, or the other way round when it already was (time starts newest first, the others from the top).
-    private static void Sort(MenuScreen screen, int column)
+    // A sort chosen: by it, or the other way round when it already was (time starts newest first, the others from the top). Only the list is drawn again.
+    private static void Sort(MenuScreenWindow list, int column)
     {
         if (column == _sort) _descending = !_descending;
         else { _sort = column; _descending = column == StartColumn; }
-        screen.Rebuild();
+        _entries = Sorted(_entries).ToList();
+        list.Refresh();
     }
 
     // A list entry, two lines: "Rundown · A1" (a star when starred) and how it ended (dimmed whole with "unavailable" there when this game cannot play it); when it started,
@@ -375,10 +406,11 @@ internal static class ReplayList
 
     /// <summary>The chosen recording: why it cannot play when it cannot; the three pages, chosen on a row in the window itself (this run: how it went, the team and the
     /// run in a few lines; the estimates; the file: size, build, how complete, the mods); and its buttons right under the window, play first and dim when it cannot
-    /// play, delete last.</summary>
-    private static void Details(MenuScreen screen, ReplayEntry e)
+    /// play, delete last. A change of page or of More draws only this window again.</summary>
+    private static void Details(MenuScreen screen, MenuScreenWindow details)
     {
-        var details = screen.AddWindow(UIText.Plain(LevelName(e) + "  " + (e.Header == null ? Alert(_ui.Text(ShortKey(e))) : Outcome(e))), DetailWidth, UnderDetails, fit: true);
+        if (Chosen() is not { } e) return;
+        details.SetHeader(UIText.Plain(LevelName(e) + "  " + (e.Header == null ? Alert(_ui.Text(ShortKey(e))) : Outcome(e))));
         // Why it cannot play is written under the dimmed play button, one sentence of what is missing and what to do.
         var why = Unplayable(e);
         if (e.Header == null)
@@ -389,7 +421,7 @@ internal static class ReplayList
         else
         {
             // The estimates and the file are pages of their own, opened from More; a row on top leads back to the run.
-            if (_page != 0) details.AddRow(UIText.Plain(Extra(_ui.Text("list.back")) + "   " + Dim(_ui.Text(_page == 1 ? "list.estimates" : "list.pagefile"))), () => { _page = 0; screen.Rebuild(); });
+            if (_page != 0) details.AddRow(UIText.Plain(Extra(_ui.Text("list.back")) + "   " + Dim(_ui.Text(_page == 1 ? "list.estimates" : "list.pagefile"))), () => { _page = 0; details.Refresh(); });
             if (_page == 0) RunPage(details, e);
             else if (_page == 1) { Estimates(details, e); RatingText(details, e); }
             else FilePage(details, e);
@@ -408,10 +440,10 @@ internal static class ReplayList
         if (ready && OthersInLobby()) details.AddConfirmButton("play:" + e.Path, UIText.Key("list.play"), UIText.Key("list.leaveplay"), UIText.Key("list.cancel"), () => Choose(e), true);
         else details.AddButton(UIText.Key("list.play"), () => Choose(e), true, 0, ready, why == null ? null : UIText.Plain(why));
         details.AddButton(UIText.Key(e.Starred ? "list.unstar" : "list.dostar"), () => Star(screen, e), false, 1);
-        details.AddButton(UIText.Plain(_ui.Text("list.more") + (_more ? " ^" : " v")), () => { _more = !_more; screen.Rebuild(); }, false, 2);
+        details.AddButton(UIText.Plain(_ui.Text("list.more") + (_more ? " ^" : " v")), () => { _more = !_more; details.Refresh(); }, false, 2);
         if (!_more) return;
-        details.AddButton(UIText.Key("list.estimates"), () => { _page = 1; screen.Rebuild(); }, false, 1);
-        details.AddButton(UIText.Key("list.pagefile"), () => { _page = 2; screen.Rebuild(); }, false, 2);
+        details.AddButton(UIText.Key("list.estimates"), () => { _page = 1; details.Refresh(); }, false, 1);
+        details.AddButton(UIText.Key("list.pagefile"), () => { _page = 2; details.Refresh(); }, false, 2);
         details.AddButton(UIText.Key("list.export"), () => Export(screen, e), false, 1);
         details.AddButton(UIText.Key("list.folder"), () => Reveal(e.Path), false, 2);
         DeleteButton(screen, details, e, 1);
@@ -747,7 +779,7 @@ internal static class ReplayList
         if (!done.Task.IsCompleted) return;
         _reading = null;
         if (done.Task.IsCanceled) return;
-        if (done.Task.IsFaulted) { Plugin.Logger.Error("The recording " + System.IO.Path.GetFileName(done.Path) + " could not be read for its details: " + done.Task.Exception?.GetBaseException().Message); Summaries[done.Path] = null; RatingStore.Skip(done.Path); _built?.Rebuild(); return; }
+        if (done.Task.IsFaulted) { Plugin.Logger.Error("The recording " + System.IO.Path.GetFileName(done.Path) + " could not be read for its details: " + done.Task.Exception?.GetBaseException().Message); Summaries[done.Path] = null; RatingStore.Skip(done.Path); ReadIn(done.Path, rows: false); return; }
         var analysis = done.Task.Result;
         int kills = 0, downs = 0;
         foreach (var p in analysis.Players) { kills += p.Kills; downs += p.Downs; }
@@ -756,7 +788,15 @@ internal static class ReplayList
         if (done.Complete) RatingStore.Record(done.Path, done.Header, analysis);
         if (done.Keep) { Summaries[done.Path] = analysis; Touch(done.Path); }
         // A read only the member rating asked for changes nothing on screen.
-        if (done.Keep || !RatingOnly.Remove(done.Path)) _built?.Rebuild();
+        if (done.Keep || !RatingOnly.Remove(done.Path)) ReadIn(done.Path, rows: true);
+    }
+
+    // A read came in: the details when they show that recording, and with `rows` the list when its row waits for the read (a client's kills), drawn again in place.
+    private static void ReadIn(string path, bool rows)
+    {
+        if (_list is not { Shown: true } list) return;
+        if (rows && _entries.Any(e => e.Path == path && e.Header is { RecorderIsHost: false } h && h.Players.Count > 1)) list.Refresh();
+        if (path == _chosen) _details?.Refresh();
     }
 
     /// <summary>The rundown's name and the level as players call it, for a title: "Name · A1". Never the rundown's number.</summary>

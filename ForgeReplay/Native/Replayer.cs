@@ -81,6 +81,7 @@ internal static class Replayer
             _analysing = Analyse(Pending.Path, Pending.Header!, _cancelAnalysis.Token);
             if (!_lateRegistered) { _lateRegistered = true; Frame.OnLateUpdate(Plugin.Id, Late); }
             _active = true;
+            StallWatch.Begin();
             PlaybackHooks.Begin();
             _preparing = true; _leftElevator = false; _prepareFrom = ForgeCore.Frame.UnscaledTime;
         }
@@ -294,7 +295,7 @@ internal static class Replayer
         // Each step is tried on its own: one that throws is logged and the ones after it still run, and the replay's flag always resets.
         foreach (var step in new Action[]
         {
-            () => Freeze(false), FirstPerson.Forget, RestoreFirstPerson, Puppeteer.ReportUnshown, Skipped.End,
+            () => Freeze(false), StallWatch.End, FirstPerson.Forget, RestoreFirstPerson, Puppeteer.ReportUnshown, Skipped.End,
             Carried.Clear, Recorded.Clear, Puppeteer.Clear, Observer.Exit, ReplayAssist.Reset, GameVoices.End,
             () => ForgeAudio.AudioKit.SilenceGame(false), EventPresenter.Reset, Setter.Reset, Listening.Reset,
         })
@@ -313,7 +314,9 @@ internal static class Replayer
         // The drop ended in failure (the level is not installed, the game refused it): nothing is on the way any more, the list says why,
         // and the next choice starts afresh.
         if (Pending != null && !_active && SoloDrop.State == SoloDropState.Failed) { Pending = null; Fail(SoloDrop.Failure); }
-        if (!_active || _timeline == null || _clock == null || !Analysed()) return;
+        if (!_active || _timeline == null || _clock == null) return;
+        StallWatch.Step("tick", ForgeCore.Frame.Count, _frozen);
+        if (!Analysed()) return;
         if (_preparing) Prepare();
         _clock.Advance(ForgeCore.Frame.UnscaledDeltaTime);
         _timeline.Advance(_clock.PositionMs, OnEvent);
@@ -336,12 +339,13 @@ internal static class Replayer
     }
 
     // Paused, the world stands still with the replay: the game's own time stops (its animations, its particle effects, an enemy attack's
-    // state and timers, the puppets' actions) and Wwise, where every game sound plays (an attack's loop, a gunshot's tail, a scan's hum)
-    // and every sound the replay posts (ReplaySounds), is suspended with its output off but its processing on (Suspend(true)): the game's
-    // thread keeps posting to Wwise while paused (the listener on the moving camera, puppets made and parked round a free camera, the
-    // room tone), and this Wwise (2017.1) blocks the caller when its command queue is full ("Audio command queue is full, blocking
-    // caller"); suspended without processing nothing empties the queue, so a free camera flown while paused froze the game for good after
-    // a few seconds. What was sounding goes on unheard meanwhile: a tail that ends during the pause is over when play resumes.
+    // state and timers, the puppets' actions) and every game sound is silenced the way the game's master volume slider does it
+    // (AudioKit.SilenceGame, the same silence as above 4x, set in Late). Wwise itself keeps running as in play: the game's thread keeps
+    // posting to it while paused (the listener on the moving camera, puppets made and parked round a free camera, the room tone), and this
+    // Wwise (2017.1) blocks the caller for good when its command queue is full. Wwise is therefore never suspended here: Suspend()
+    // without processing let the queue fill under a free camera, and Suspend(true), which stops and later restarts the audio output,
+    // still froze the game at the pause on a player's machine (remote-desktop virtual audio devices among its outputs).
+    // What was sounding goes on unheard meanwhile: a tail that ends during the pause is over when play resumes.
     // The replay itself runs on real time (its clock, camera, screen), so it keeps working while paused. Not while the level is being
     // prepared: the game's bots and drop need their time then.
     private static bool _frozen;
@@ -355,18 +359,11 @@ internal static class Replayer
         _frozen = frozen;
         try
         {
-            if (frozen)
-            {
-                var scale = Time.timeScale;
-                _scaleBefore = scale > 0f ? scale : 1f;
-                Time.timeScale = 0f;
-                AkSoundEngine.Suspend(true);
-            }
-            else
-            {
-                Time.timeScale = _scaleBefore;
-                AkSoundEngine.WakeupFromSuspend();
-            }
+            StallWatch.Step(frozen ? "pause: time scale 0" : "resume: time scale", ForgeCore.Frame.Count, frozen);
+            var scale = Time.timeScale;
+            if (frozen) _scaleBefore = scale > 0f ? scale : 1f;
+            Time.timeScale = frozen ? 0f : _scaleBefore;
+            Plugin.Notice("Replay " + (frozen ? "paused" : "resumed") + " at frame " + ForgeCore.Frame.Count + ": time scale " + Log.Num(scale) + " -> " + Log.Num(Time.timeScale) + ".");
         }
         catch (Exception error) { Plugin.Logger.ErrorOnce("The world could not be " + (frozen ? "frozen for the pause" : "let go after the pause") + ": " + error.Message); }
     }
@@ -411,10 +408,12 @@ internal static class Replayer
         try
         {
             var seconds = ForgeCore.Frame.UnscaledDeltaTime;
-            // Above 4x nothing sounds (PLAN 5.3): what the replay posts itself checks the tier; this holds the sounds the game's own handlers post too.
-            ForgeAudio.AudioKit.SilenceGame(_clock.Playing && PlaybackClock.Tier(_clock.Speed) == SoundTier.Mute);
             // Not while the game's own menu is open: its hold-to-exit button (Exit Expedition) fills on game time and never filled in a paused replay (11-05).
             Freeze(!_clock.Playing && !_preparing && !GameMenuOpen() && !FirstPerson.Settling);
+            StallWatch.Step("late: game sound", ForgeCore.Frame.Count, _frozen);
+            // Paused, and above 4x (PLAN 5.3), nothing sounds: what the replay posts itself checks the tier; this holds the sounds the game's own handlers post too.
+            ForgeAudio.AudioKit.SilenceGame(_frozen || _clock.Playing && PlaybackClock.Tier(_clock.Speed) == SoundTier.Mute);
+            StallWatch.Step("late: effects and observer", ForgeCore.Frame.Count, _frozen);
             ClearEffects();
             var eyes = FirstPerson.Active;
             if (!eyes) FirstPerson.Reset();
@@ -426,11 +425,14 @@ internal static class Replayer
             Vector3? view = ReplayCamera.Mode == ViewMode.Free ? ReplayCamera.Shown : null;
             // The camera inside a head would see its inside: the viewed player's stand-in is not shown while the eyes are the view.
             var inEyes = ReplayCamera.Mode == ViewMode.Eye || FirstPerson.Active;
+            StallWatch.Step("late: puppets", ForgeCore.Frame.Count, _frozen);
             Puppeteer.Sync(_timeline.State, _clock.PositionMs, _follow, inEyes, view, _clock.Playing ? _clock.Speed : 0f, seconds, Pending!.Header!.Players);
             Carried.Frame(_timeline.State);
             if (ForgeCore.Frame.UnscaledTime >= _nextSweep) { _nextSweep = ForgeCore.Frame.UnscaledTime + 1f; Observer.Sweep(); }
             ReplayAssist.Frame(_follow, ReplayCamera.Mode == ViewMode.Eye || FirstPerson.Active);
+            StallWatch.Step("late: room tone", ForgeCore.Frame.Count, _frozen);
             Listening.Frame();
+            StallWatch.Step("late done: the game's own code runs until the next tick", ForgeCore.Frame.Count, _frozen);
         }
         catch (Exception error) { Plugin.Logger.ErrorOnce("Placing the replay puppets failed: " + error); }
     }

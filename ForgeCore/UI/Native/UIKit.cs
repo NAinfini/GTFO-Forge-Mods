@@ -360,7 +360,7 @@ public sealed class MenuBarButton
 public sealed partial class MenuBarPage
 {
     private readonly Action _closed;
-    private readonly List<IntPtr> _routes = new();
+    private readonly List<RouteKey> _routes = new();
     private readonly CM_PageBase? _nativePage;
     private readonly IntPtr _listener;
 

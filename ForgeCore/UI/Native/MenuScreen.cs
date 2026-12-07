@@ -54,7 +54,7 @@ public sealed class MenuScreen
     internal CM_SettingsItem RowTemplate { get; }
     internal readonly List<GameObject> Created = new();
     internal readonly HashSet<IntPtr> Mine = new();
-    internal readonly List<IntPtr> Routes = new();
+    internal readonly List<RouteKey> Routes = new();
 
     internal string Text(UIText text) => (text ?? UIText.Empty).In(_texts);
 
@@ -122,9 +122,10 @@ public sealed class MenuScreen
         // copy starts where the settings window itself started.
         window.m_posStart = WindowTemplate.m_posStart;
         window.SetSize(new Vector2(width, height));
-        window.SetHeader(Text(header));
+        var headerText = Text(header);
+        window.SetHeader(headerText);
         go.transform.localPosition = new Vector3(_nextX, top, 0f);
-        var result = new MenuScreenWindow(this, window, width, height, fit, _nextX, top - height - BelowWindow);
+        var result = new MenuScreenWindow(this, window, headerText, width, height, fit, _nextX, top - height - BelowWindow);
         _nextX += width + _gap;
         _windows.Add(result);
         return result;
@@ -181,7 +182,9 @@ public sealed class MenuScreen
         return size.x <= 0f ? minimum : Math.Max(minimum, size.x / 2f / unit - EdgeGap - _nextX - reserve);
     }
 
-    /// <summary>Builds the screen again at once (after a click changed what it shows).</summary>
+    /// <summary>Builds the whole screen again at once, every window, tab and button new: for a change of what the screen is made of (another
+    /// section, another filter). A change inside one window goes through that window's <see cref="MenuScreenWindow.Refresh"/> and
+    /// <see cref="MenuScreenWindow.Select"/>, which leave the rest of the screen standing.</summary>
     public void Rebuild() => MenuScreens.Rebuild();
 
     /// <summary>The windows use the whole screen, for a screen with no sections: they start at its left edge just under the menu bar, stand closer together and reach
@@ -200,30 +203,133 @@ public sealed class MenuScreen
         _fillRoom = (FillTop + size.y / 2f / unit - EdgeGap) / Math.Min(1f, width / minimumWidth);
     }
 
-    /// <summary>What a window that shares the bottom of the screen leaves under it while <see cref="Toast"/> has a message there.</summary>
-    public float ToastRoom => MenuScreens.ToastShowing ? RowHeight + BelowWindow : 0f;
+    // The room a toast takes under the window it stands under: its row and the gap under a window.
+    internal const float ToastHeight = RowHeight + BelowWindow;
+
+    /// <summary>0: the widest window keeps the toast's room under itself (<see cref="Toast"/>). Kept for screens built against ForgeCore 1.0, which
+    /// passed it as <c>below</c> to <see cref="AddWindow"/>; such a screen now passes 0 and gets the same room.</summary>
+    public float ToastRoom => 0f;
 
     /// <summary>A one-line message under the widest window for <paramref name="seconds"/> (the game's menu shows no HUD, so the corner notices
     /// cannot be seen here): what could not be done, in the alert colour, or what was done. It covers nothing, a long text is cut with an ellipsis, and it has
-    /// a close button, <paramref name="action"/> beside that when given (<paramref name="onAction"/> runs on a press). It stays over rebuilds; a new one replaces it.</summary>
+    /// a close button, <paramref name="action"/> beside that when given (<paramref name="onAction"/> runs on a press). The widest window keeps room for it
+    /// under itself while it shows, given back when it goes. It is put in place without building the screen again, stays over rebuilds, and a new one replaces it.</summary>
     public void Toast(UIText text, NoticeTone tone = NoticeTone.Alert, float seconds = 4f, UIText? action = null, Action? onAction = null)
         => MenuScreens.Toast(Text(text), tone, seconds, action == null ? null : Text(action), onAction);
 
-    internal void ShowToast(string text, NoticeTone tone, string? action, Action? onAction)
+    // The window the toast stands under: the widest.
+    private MenuScreenWindow? ToastHost
     {
-        MenuScreenWindow? widest = null;
-        foreach (var window in _windows) if (widest == null || window.Width > widest.Width) widest = window;
-        ToastPiece = widest?.Strip(MenuText.Tint(text, tone switch { NoticeTone.Alert => MenuTone.Alert, NoticeTone.Warn => MenuTone.Warn, _ => MenuTone.Bright }), action, onAction);
+        get
+        {
+            MenuScreenWindow? widest = null;
+            foreach (var window in _windows) if (widest == null || window.Width > widest.Width) widest = window;
+            return widest;
+        }
     }
 
+    internal void ShowToast(string text, NoticeTone tone, string? action, Action? onAction)
+        => ToastPiece = ToastHost?.Strip(MenuText.Tint(text, tone switch { NoticeTone.Alert => MenuTone.Alert, NoticeTone.Warn => MenuTone.Warn, _ => MenuTone.Bright }), action, onAction, _toastRoutes);
+
     internal GameObject? ToastPiece { get; private set; }
+    private readonly List<RouteKey> _toastRoutes = new();
+
+    /// <summary>The toast changed (a new one, or it closed): the old strip goes, the widest window takes or gives back the room under it in place,
+    /// and the new strip (if any) stands under it. Nothing else of the screen is built again.</summary>
+    internal void Retoast()
+    {
+        if (ToastPiece is { } old) Release(_toastRoutes, new List<GameObject> { old });
+        ToastPiece = null;
+        ToastHost?.Relayout(MenuScreens.ToastShowing ? ToastHeight : 0f);
+        MenuScreens.ShowToast(this);
+        if (ToastPiece != null) Adopt(ToastPiece);
+        Refit();
+    }
+
+    /// <summary>A window under which the toast stands was laid out again: the strip follows it.</summary>
+    internal void ToastFollows(MenuScreenWindow window)
+    {
+        if (ToastPiece is { } strip && !strip.WasCollected && ReferenceEquals(ToastHost, window)) Put(strip.transform, new Vector3(window.Left, window.Under, 0f));
+    }
+
+    internal IReadOnlyList<MenuScreenWindow> Windows => _windows;
 
     internal void Finish()
     {
+        ToastHost?.KeepToastRoom(MenuScreens.ToastShowing ? ToastHeight : 0f);
         foreach (var window in _windows) window.Finish();
         MenuScreens.ShowToast(this);
         _rest.Clear();
         foreach (var go in Created) _rest.Add((go.transform, go.transform.localPosition, go.transform.localScale));
+        Refit();
+    }
+
+    /// <summary>A piece made after the screen was finished (a button of a refreshed window, a new toast): it is held, scaled and shifted with the rest
+    /// from where it was built, and switched off with the rest while a game pop-up is up.</summary>
+    internal void Adopt(GameObject go)
+    {
+        var t = go.transform;
+        _rest.Add((t, t.localPosition, t.localScale));
+        MenuScreens.Adopted(go);
+    }
+
+    /// <summary>Takes pieces of the screen away in place (a refreshed window's rows and buttons, an old toast): their presses, their tooltips and the
+    /// pieces themselves, no longer held or counted with the screen. Both lists are emptied.</summary>
+    internal void Release(List<RouteKey> routes, List<GameObject> pieces)
+    {
+        if (routes.Count > 0)
+        {
+            var gone = new HashSet<RouteKey>(routes);
+            foreach (var route in routes) Input.Unroute(route);
+            Routes.RemoveAll(gone.Contains);
+            routes.Clear();
+        }
+        foreach (var go in pieces)
+        {
+            if (go == null || go.WasCollected) continue;
+            var pointer = go.Pointer;
+            if (Mine.Remove(pointer))
+            {
+                Created.Remove(go);
+                var t = go.transform.Pointer;
+                _rest.RemoveAll(r => r.Piece != null && !r.Piece.WasCollected && r.Piece.Pointer == t);
+            }
+            _tips.RemoveAll(tip => tip.Item == null || tip.Item.WasCollected || tip.Item.gameObject.Pointer == pointer);
+            MenuScreens.Forget(go);
+            Drop(go);
+        }
+        pieces.Clear();
+    }
+
+    /// <summary>Moves a held piece's rest position (where <see cref="Hold"/> keeps it before the scale and shift) by <paramref name="up"/>; a piece not
+    /// held yet (the screen is being built) moves itself.</summary>
+    internal void Shift(Transform piece, float up)
+    {
+        var i = RestIndex(piece);
+        if (i < 0) { piece.localPosition += new Vector3(0f, up, 0f); return; }
+        var (p, position, scale) = _rest[i];
+        _rest[i] = (p, position + new Vector3(0f, up, 0f), scale);
+    }
+
+    // Puts a held piece's rest position at `position`; a piece not held yet moves itself.
+    private void Put(Transform piece, Vector3 position)
+    {
+        var i = RestIndex(piece);
+        if (i < 0) { piece.localPosition = position; return; }
+        _rest[i] = (_rest[i].Piece, position, _rest[i].Scale);
+    }
+
+    private int RestIndex(Transform piece)
+    {
+        var pointer = piece.Pointer;
+        for (var i = 0; i < _rest.Count; i++) if (_rest[i].Piece != null && !_rest[i].Piece.WasCollected && _rest[i].Piece.Pointer == pointer) return i;
+        return -1;
+    }
+
+    /// <summary>The scale and shift that keep the screen inside the screen edges are worked out again now, and every piece put there: after the
+    /// screen was built and after a window changed size in place.</summary>
+    internal void Refit()
+    {
         _fitFor = Vector2.zero;
         Hold();
     }
@@ -300,13 +406,22 @@ public sealed class MenuScreen
         return go;
     }
 
-    internal CM_Item Button(GameObject template, string text, Action onClick)
+    internal CM_Item Button(GameObject template, string text, Action onClick, List<RouteKey>? owner = null)
     {
         var item = Copy(template, "ForgeUI.ScreenButton").GetComponent<CM_Item>() ?? throw new InvalidOperationException("the settings button copy has no CM_Item");
         NoTooltip(item);
         item.SetText(text);
-        Routes.Add(Input.Route(item, Guard(onClick), null));
+        Route(item, onClick, owner);
         return item;
+    }
+
+    /// <summary>A press on <paramref name="item"/> runs <paramref name="onClick"/> (<see cref="Guard"/>); the route is the screen's, and also
+    /// <paramref name="owner"/>'s when a window takes its pieces away in place.</summary>
+    internal void Route(CM_Item item, Action onClick, List<RouteKey>? owner = null)
+    {
+        var key = Input.Route(item, Guard(onClick), null);
+        Routes.Add(key);
+        owner?.Add(key);
     }
 
     /// <summary>A copy keeps the hover tooltip of the setting it was copied from ("Toggles the crouch mode..."): ours have none.</summary>
@@ -325,24 +440,26 @@ public sealed class MenuScreen
         item.CheckAndSetTextAlpha();
     }
 
-    // Every press on the screen ends an asking button's question first (AddConfirmButton); when one was asking, the screen is built again
-    // after the press so the button shows as it was.
+    // Every press on the screen ends an asking button's question first (AddConfirmButton); when one was asking, its window is drawn again
+    // after the press so the button shows as it was, unless the press already drew it again.
     internal static Action Guard(Action onClick) => () =>
     {
-        var asked = MenuScreens.StopAsking();
+        var asked = MenuScreens.StopAsking(out var window);
+        var drawn = window?.Refreshes ?? 0;
         try { onClick(); }
         catch (Exception error) { Plugin.Error("ui-menu-screen-click-failed", "Menu screen click failed: " + error); }
-        if (asked) MenuScreens.Rebuild();
+        if (asked && (window == null || window.Refreshes == drawn)) MenuScreens.Redraw(window);
     };
 
-    private static void Drop(GameObject go)
+    internal static void Drop(GameObject go)
     {
         go.SetActive(false);
         Object.Destroy(go);
     }
 }
 
-/// <summary>A window of a <see cref="MenuScreen"/>: rows like the settings rows, buttons under it.</summary>
+/// <summary>A window of a <see cref="MenuScreen"/>: rows like the settings rows, buttons under it. Filled through <see cref="Content"/>, it can
+/// be drawn again in place (<see cref="Refresh"/>) and its selected row moved (<see cref="Select"/>) while the rest of the screen stands.</summary>
 public sealed class MenuScreenWindow
 {
     // The selected row's fill and outline, warm against the cool hover box (#6B8594). The width is in the row's own units (a row is 50 high).
@@ -350,30 +467,144 @@ public sealed class MenuScreenWindow
     private const float OutlineWidth = 2f;
     private readonly MenuScreen _screen;
     private readonly CM_ScrollWindow _window;
-    private readonly float _width, _height, _x;
+    private string _header;
+    private readonly float _width, _height, _x, _baseUnder;
     private readonly bool _fit;
-    private float _under;
+    // Where the buttons start under the window (its bottom at its full height, moved up with a window that fits its rows), how far the buttons now
+    // stand above where they were placed, the height the window was last given, and the room it keeps under itself for the screen's toast.
+    private float _under, _shift, _shown, _toastRoom;
     private readonly Il2CppSystem.Collections.Generic.List<iScrollWindowContent> _rows = new();
     // Each row's height, and the buttons placed under the window (they move up with a window that fits its rows).
     private readonly List<float> _rowHeights = new();
     private readonly List<CM_SettingsItem> _items = new();
     private readonly List<Transform> _buttons = new();
+    // Per row: the pieces that mark it selected (null when it is not) and the cells that are bold while it is; the row selected; the presses of
+    // the rows and buttons (taken away with them by Refresh).
+    private readonly List<List<GameObject>?> _marks = new();
+    private readonly List<List<TMPro.TextMeshPro>> _strong = new();
+    private int _selected = -1;
+    private readonly List<RouteKey> _routes = new();
+    private Action<MenuScreenWindow>? _fill;
     private CM_SettingsItem? _lastRow;
     private float[] _stops = Array.Empty<float>();
     private int[] _right = Array.Empty<int>();
     // A row of more than one line (AddEntry) is this much taller for each line past the first; the window's frame around its rows (header tab, insets).
     private const float LineStep = 36f, FramePad = 100f;
 
-    internal MenuScreenWindow(MenuScreen screen, CM_ScrollWindow window, float width, float height, bool fit, float x, float under)
+    internal MenuScreenWindow(MenuScreen screen, CM_ScrollWindow window, string header, float width, float height, bool fit, float x, float under)
     {
+        _header = header;
         _under = under;
+        _baseUnder = under;
         _cursor = new[] { under };
         _screen = screen;
         _window = window;
         _width = width;
         _height = height;
+        _shown = height;
         _fit = fit;
         _x = x;
+    }
+
+    /// <summary>Fills the window: <paramref name="fill"/> adds its rows and buttons now, and again on each <see cref="Refresh"/>.</summary>
+    public void Content(Action<MenuScreenWindow> fill)
+    {
+        _fill = fill;
+        fill(this);
+    }
+
+    /// <summary>True while the window is on the open screen; false once that screen closed or was built again (a new window stands in its place).</summary>
+    public bool Shown => ReferenceEquals(MenuScreens.Current, _screen) && _window != null && !_window.WasCollected;
+
+    /// <summary>How many times <see cref="Refresh"/> drew the window.</summary>
+    internal int Refreshes { get; private set; }
+
+    /// <summary>Filled through <see cref="Content"/>, so <see cref="Refresh"/> can draw it again in place.</summary>
+    internal bool Refillable => _fill != null;
+
+    /// <summary>Draws the window again in place from its <see cref="Content"/>: its rows and the buttons under it are made new, the window keeps how
+    /// far it was scrolled (as far as its rows now reach), a window that fits its rows takes their height and its buttons and the toast under it follow;
+    /// the other windows, the tabs and the sections are not touched. Nothing while the window is not <see cref="Shown"/>; without
+    /// <see cref="Content"/> the whole screen is built again (logged once).</summary>
+    public void Refresh()
+    {
+        if (!Shown) return;
+        if (_fill == null)
+        {
+            Plugin.Error("ui-menu-window-refresh-without-content", "Menu screen window '" + _header + "' was refreshed but was not filled through Content; the whole screen is built again instead.");
+            MenuScreens.Rebuild();
+            return;
+        }
+        var scrolled = Scrolled;
+        Empty();
+        try { _fill(this); }
+        catch (Exception error) { Plugin.Error("ui-menu-window-refresh-failed", "Menu screen window '" + _header + "' could not be filled again; it shows what was added before the failure: " + error); }
+        Finish();
+        foreach (var button in _buttons) _screen.Adopt(button.gameObject);
+        _screen.ToastFollows(this);
+        _screen.Refit();
+        ScrollTo(scrolled);
+        Refreshes++;
+    }
+
+    // Takes the rows and buttons away (the window, its scroll bar and its place stay) and starts the layout afresh, as a new window.
+    private void Empty()
+    {
+        var pieces = new List<GameObject>(_items.Count + _buttons.Count);
+        foreach (var row in _items) if (row != null) pieces.Add(row.gameObject);
+        foreach (var button in _buttons) if (button != null) pieces.Add(button.gameObject);
+        _screen.Release(_routes, pieces);
+        _rows.Clear();
+        _rowHeights.Clear();
+        _items.Clear();
+        _buttons.Clear();
+        _marks.Clear();
+        _strong.Clear();
+        _selected = -1;
+        _lastRow = null;
+        _stops = Array.Empty<float>();
+        _widths = null;
+        _right = Array.Empty<int>();
+        _weights = new[] { 1f };
+        _cursor = new[] { _baseUnder };
+        _under = _baseUnder;
+        _shift = 0f;
+    }
+
+    /// <summary>The index the next row added gets (headers count): what <see cref="Select"/> takes.</summary>
+    public int RowCount => _items.Count;
+
+    /// <summary>Marks row <paramref name="row"/> selected in place (its fill, outline and bold cells as <c>selected</c> draws them) and takes the
+    /// mark off any other row; -1 or a row that is not there leaves none selected. Nothing else of the window changes.</summary>
+    public void Select(int row)
+    {
+        for (var i = 0; i < _marks.Count; i++) if (i != row) Mark(i, false);
+        if (row >= 0 && row < _items.Count) Mark(row, true);
+        _selected = row >= 0 && row < _items.Count ? row : -1;
+    }
+
+    private void Mark(int row, bool on)
+    {
+        var marks = _marks[row];
+        if (on == (marks != null)) return;
+        if (on) _marks[row] = MarkPieces(_items[row]);
+        else
+        {
+            foreach (var piece in marks!) if (piece != null && !piece.WasCollected) MenuScreen.Drop(piece);
+            _marks[row] = null;
+        }
+        // Off, a cell is bold only as the row's own title (which the cells are copied from) is.
+        var title = _items[row].m_title;
+        var own = title != null ? title.fontStyle & TMPro.FontStyles.Bold : TMPro.FontStyles.Normal;
+        foreach (var cell in _strong[row])
+            if (cell != null && !cell.WasCollected) cell.fontStyle = on ? cell.fontStyle | TMPro.FontStyles.Bold : (cell.fontStyle & ~TMPro.FontStyles.Bold) | own;
+    }
+
+    /// <summary>Gives the window another header in place.</summary>
+    public void SetHeader(UIText header)
+    {
+        _header = _screen.Text(header);
+        _window.SetHeader(_header);
     }
 
     /// <summary>One line of an <see cref="AddEntry"/>: its cells (rich text), where each column after the first starts in per cent of the row's width,
@@ -386,7 +617,7 @@ public sealed class MenuScreenWindow
     public void AddEntry(IReadOnlyList<MenuLine> lines, Action? onClick = null, bool selected = false)
     {
         var row = Row(onClick, selected, MenuScreen.RowHeight + Math.Max(0, lines.Count - 1) * LineStep);
-        for (var i = 0; i < lines.Count; i++) Cells(row, lines[i].Cells, lines[i].Stops, lines[i].RightAligned, selected && i == 0, i, lines.Count);
+        for (var i = 0; i < lines.Count; i++) Cells(row, lines[i].Cells, lines[i].Stops, lines[i].RightAligned, i == 0, i, lines.Count);
     }
 
     /// <summary>A row like the settings rows with one line of rich text; with <paramref name="onClick"/> it answers the cursor like a
@@ -486,7 +717,7 @@ public sealed class MenuScreenWindow
     public void AddRow(IReadOnlyList<string> cells, Action? onClick = null, bool selected = false)
     {
         var row = Row(onClick, selected);
-        Cells(row, cells, StopsFor(row), _right, selected);
+        Cells(row, cells, StopsFor(row), _right, true);
     }
 
     /// <summary>A label and value row of a details window: <paramref name="label"/> dim at the left, <paramref name="value"/> (rich text)
@@ -558,14 +789,14 @@ public sealed class MenuScreenWindow
         var end = Math.Max(a, b);
         // Never past what the window shows: in a narrow window the row box runs under the window's clipping on both sides, and cells
         // placed by the box were cut off at the window's edges.
-        if (Shown(row) is { } shown) { left = Math.Max(left, shown.Left); end = Math.Min(end, shown.Right); }
+        if (ClipAcross(row) is { } shown) { left = Math.Max(left, shown.Left); end = Math.Min(end, shown.Right); }
         left += MenuScreen.CellPad;
         var width = end - left - MenuScreen.CellPad;
         return width > 0f ? (left, width) : fallback;
     }
 
     // The window's clipping area across, in the row's own units; null when the window has none.
-    private (float Left, float Right)? Shown(CM_SettingsItem row)
+    private (float Left, float Right)? ClipAcross(CM_SettingsItem row)
     {
         var clip = _window.m_clipRect;
         if (clip == null) return null;
@@ -583,7 +814,7 @@ public sealed class MenuScreenWindow
 
     /// <summary>The screen's message under this window: a row of its own that scrolls with nothing, the text, then the action and the close cell, told apart by
     /// where the press lands (as a clickable header's are).</summary>
-    internal GameObject Strip(string text, string? action, Action? onAction)
+    internal GameObject Strip(string text, string? action, Action? onAction, List<RouteKey> routes)
     {
         var row = BareRow(null);
         row.transform.localPosition = new Vector3(_x, _under, 0f);
@@ -592,14 +823,18 @@ public sealed class MenuScreenWindow
         var stops = hasAction ? new[] { closeAt - StripActionShare, closeAt } : new[] { closeAt };
         var cells = hasAction ? new[] { text, MenuText.Tint(action!, MenuTone.Mark), MenuText.Tint("X", MenuTone.Bright) } : new[] { text, MenuText.Tint("X", MenuTone.Bright) };
         Cells(row, cells, stops, Array.Empty<int>(), false);
-        _screen.Routes.Add(Input.Route(row, MenuScreen.Guard(() =>
+        _screen.Route(row, () =>
         {
             if (!Column(row, stops, out var column)) return;
             if (column == cells.Length - 1) MenuScreens.CloseToast();
             else if (column == 1) onAction?.Invoke();
-        }), null));
+        }, routes);
         return row.gameObject;
     }
+
+    // Where the toast under this window stands: the window's left edge and the top of the room under it.
+    internal float Left => _x;
+    internal float Under => _under;
 
     // A copy of the settings row with nothing of the setting it was copied from. A row of this window is made beside the content, not in it: the window's
     // SetContentItems clears its content container and moves the items in, as the settings page does with the rows it makes.
@@ -656,41 +891,45 @@ public sealed class MenuScreenWindow
     private CM_SettingsItem Row(Action? onClick, bool selected, float height = MenuScreen.RowHeight)
     {
         var row = BareRow(_window.transform, height);
-        if (selected) Select(row);
         if (onClick == null) { if (row.m_collider != null) row.m_collider.enabled = false; }
-        else _screen.Routes.Add(Input.Route(row, MenuScreen.Guard(onClick), null));
+        else _screen.Route(row, onClick, _routes);
         _rows.Add(new iScrollWindowContent(row.Pointer));
         _items.Add(row);
         _rowHeights.Add(height);
+        _strong.Add(new List<TMPro.TextMeshPro>());
+        _marks.Add(selected ? MarkPieces(row) : null);
+        if (selected) _selected = _items.Count - 1;
         _lastRow = row;
         return row;
     }
 
     /// <summary>A selected row has a fill and an outline of their own over its box, copies of the box the game's hover never touches, so hovering it or
     /// another row does not change them and a hovered row (the box itself turning the hover colour) looks different. They are children of the row: they
-    /// scroll with it, and a rebuild draws them on whichever row is selected then. The cells are bold too (<see cref="Cells"/>).</summary>
-    private static void Select(CM_SettingsItem row)
+    /// scroll with it, and <see cref="Select"/> takes them off and puts them on another row in place. The cells are bold too (<see cref="Cells"/>).
+    /// Returns the pieces made (none without a measurable box).</summary>
+    private static List<GameObject> MarkPieces(CM_SettingsItem row)
     {
+        var made = new List<GameObject>(5);
         var box = row.m_background;
-        if (box == null) return;
-        if (box.sprite == null) return;
+        if (box == null || box.sprite == null) return made;
         var simple = box.drawMode == SpriteDrawMode.Simple;
         var scale = box.transform.localScale;
         var drawn = simple ? (Vector2)box.sprite.bounds.size : box.size;
         var size = new Vector2(drawn.x * Mathf.Abs(scale.x), drawn.y * Mathf.Abs(scale.y));
-        if (size.x <= 0f || size.y <= 0f) return;
+        if (size.x <= 0f || size.y <= 0f) return made;
         var x = OutlineWidth / size.x;
         var y = OutlineWidth / size.y;
-        Piece(box, SelectedFill, size, 0f, 0f, 1f, 1f);
-        Piece(box, SelectedLine, size, 0f, 0.5f - y / 2f, 1f, y);
-        Piece(box, SelectedLine, size, 0f, y / 2f - 0.5f, 1f, y);
-        Piece(box, SelectedLine, size, x * 2f - 0.5f, 0f, x * 4f, 1f);
-        Piece(box, SelectedLine, size, 0.5f - x / 2f, 0f, x, 1f);
+        made.Add(Piece(box, SelectedFill, size, 0f, 0f, 1f, 1f));
+        made.Add(Piece(box, SelectedLine, size, 0f, 0.5f - y / 2f, 1f, y));
+        made.Add(Piece(box, SelectedLine, size, 0f, y / 2f - 0.5f, 1f, y));
+        made.Add(Piece(box, SelectedLine, size, x * 2f - 0.5f, 0f, x * 4f, 1f));
+        made.Add(Piece(box, SelectedLine, size, 0.5f - x / 2f, 0f, x, 1f));
+        return made;
     }
 
     // A copy of the box at the given share of its size, its centre moved by a share of its size, in the box's parent's units: worked out from the sprite and
     // not from what is drawn, because a row being built may not be drawn yet. The sprite's pivot decides where the middle of a piece is from its position.
-    private static void Piece(SpriteRenderer box, Color colour, Vector2 size, float dx, float dy, float width, float height)
+    private static GameObject Piece(SpriteRenderer box, Color colour, Vector2 size, float dx, float dy, float width, float height)
     {
         var copy = Object.Instantiate(box.gameObject, box.transform.parent);
         copy.name = "ForgeUI.Selected";
@@ -706,6 +945,7 @@ public sealed class MenuScreenWindow
         var middle = new Vector2((0.5f - pivot.x) * size.x, (0.5f - pivot.y) * size.y);
         var move = new Vector2(middle.x * (1f - width) + dx * size.x, middle.y * (1f - height) + dy * size.y);
         copy.transform.localPosition = box.transform.localPosition + box.transform.localRotation * (Vector3)move;
+        return copy;
     }
 
     // The row's box from bottom to top, in the row's own units, measured from its sprite as Span and Select do (the box the selection
@@ -731,10 +971,14 @@ public sealed class MenuScreenWindow
     // ellipsis; the row's title itself stays empty. Vertically, line <paramref name="line"/> of <paramref name="lines"/> is centred in its
     // equal share of the box (<see cref="Band"/>), so every column of a line stands at one height and every line inside the box: the title's
     // own place is not the box's middle, and lines placed from it ran over the box's top edge.
-    // Returns the cells made.
+    // With `strong` the cells are bold while the row is selected (now, or later through Select). Returns the cells made.
     private List<TMPro.TextMeshPro> Cells(CM_SettingsItem row, IReadOnlyList<string> cells, IReadOnlyList<float> stops, IReadOnlyList<int> right, bool strong = false, int line = 0, int lines = 1)
     {
         var made = new List<TMPro.TextMeshPro>();
+        // Only a row of this window's list has a selection to follow (the toast strip is not one).
+        var index = ReferenceEquals(row, _lastRow) ? _items.Count - 1 : -1;
+        if (index < 0) strong = false;
+        var bold = strong && _marks[index] != null;
         var title = row.m_title;
         row.SetText("");
         if (title == null) return made;
@@ -764,7 +1008,8 @@ public sealed class MenuScreenWindow
             cell.enableWordWrapping = false;
             cell.overflowMode = TMPro.TextOverflowModes.Ellipsis;
             cell.alignment = Contains(right, i) ? TMPro.TextAlignmentOptions.MidlineRight : TMPro.TextAlignmentOptions.MidlineLeft;
-            if (strong) cell.fontStyle |= TMPro.FontStyles.Bold;
+            if (bold) cell.fontStyle |= TMPro.FontStyles.Bold;
+            if (strong) _strong[index].Add(cell);
             cell.text = cells[i];
             made.Add(cell);
         }
@@ -821,7 +1066,7 @@ public sealed class MenuScreenWindow
     public void AddButton(UIText text, Action onClick, bool main = false, int column = 0, bool enabled = true, UIText? why = null)
     {
         var template = main && enabled && _screen.RedTemplate != null ? _screen.RedTemplate : _screen.SectionTemplate;
-        var item = _screen.Button(template, enabled ? _screen.Text(text) : MenuText.Tint(_screen.Text(text), MenuTone.Dim), enabled ? onClick : () => { });
+        var item = _screen.Button(template, enabled ? _screen.Text(text) : MenuText.Tint(_screen.Text(text), MenuTone.Dim), enabled ? onClick : () => { }, _routes);
         Place(item, column, main);
         MenuScreen.Bright(item, main && enabled);
         if (enabled) return;
@@ -840,34 +1085,25 @@ public sealed class MenuScreenWindow
     /// <summary>A button under the window that asks before it acts, in place and without a pop-up: the first press turns it into the red
     /// <paramref name="confirm"/> button with a <paramref name="cancel"/> button under it in the same column; <paramref name="onConfirm"/>
     /// runs only when <paramref name="confirm"/> is pressed. Cancel, a press anywhere else on the screen or a few seconds without one put it
-    /// back. <paramref name="id"/> names what it acts on (for example the recording), so the asking state never carries over to another one.</summary>
+    /// back. <paramref name="id"/> names what it acts on (for example the recording), so the asking state never carries over to another one.
+    /// The window is drawn again for each change (in place when it was filled through <see cref="Content"/>, otherwise the whole screen).</summary>
     public void AddConfirmButton(string id, UIText text, UIText confirm, UIText cancel, Action onConfirm, bool main = false, int column = 0)
     {
-        if (!MenuScreens.Asking(id)) { AddButton(text, () => MenuScreens.Ask(id), main, column); return; }
-        var yes = _screen.Button(_screen.RedTemplate ?? _screen.SectionTemplate, _screen.Text(confirm), onConfirm);
+        if (!MenuScreens.Asking(id, this)) { AddButton(text, () => MenuScreens.Ask(id, this), main, column); return; }
+        var yes = _screen.Button(_screen.RedTemplate ?? _screen.SectionTemplate, _screen.Text(confirm), onConfirm, _routes);
         Place(yes, column, main);
         MenuScreen.Bright(yes, true);
-        // Its own handler has nothing to do: any press on the screen ends the asking and builds the screen again.
-        Place(_screen.Button(_screen.SectionTemplate, _screen.Text(cancel), () => { }), column, false);
+        // Its own handler has nothing to do: any press on the screen ends the asking and draws this window again.
+        Place(_screen.Button(_screen.SectionTemplate, _screen.Text(cancel), () => { }, _routes), column, false);
     }
+
     internal void Finish()
     {
         // Glyphs the game's font lacks (Chinese, among others) are drawn by sub-mesh objects a text makes when it first builds them, normally
         // just before it renders: built here, they exist when SetContentItems hands the rows to the window's clipping, and
         // ClipFallbackGlyphs then gives them their text's clipping.
         foreach (var label in _window.GetComponentsInChildren<TMPro.TextMeshPro>(true)) label.ForceMeshUpdate(true);
-        if (_fit)
-        {
-            var need = FramePad;
-            foreach (var h in _rowHeights) need += h + MenuScreen.RowGap;
-            if (need < _height)
-            {
-                _window.SetSize(new Vector2(_width, need));
-                var up = _height - need;
-                _under += up;
-                foreach (var button in _buttons) button.localPosition += new Vector3(0f, up, 0f);
-            }
-        }
+        Layout();
         _window.SetContentItems(_rows, MenuScreen.RowGap);
         NativeUi.ClipFallbackGlyphs(_window.m_uiClipFeeder);
         // SetContentItems has the window follow each row's hover (OnHoverUpdateFromContent) and scroll it into view by the place it worked
@@ -875,6 +1111,67 @@ public sealed class MenuScreenWindow
         // scrolled it up and down. A row under the pointer is in view already: hovering only lights it, and the wheel and the bar scroll.
         foreach (var item in _items) item.OnHoverUpdateFromContent = null;
         _window.SetVisible(true);
+    }
+
+    /// <summary>How far the rows are scrolled (the window's own offset, which the wheel and the bar move), and the header it is known by
+    /// across a rebuild.</summary>
+    internal float Scrolled => _window.m_posOffset;
+    internal string Header => _header;
+
+    // The window's height for its rows now: the room it has less what it keeps for the toast, and a window that fits its rows only as tall as they
+    // need within that. The buttons under it, and where the toast goes, follow its bottom.
+    private void Layout()
+    {
+        var room = _height - _toastRoom;
+        var want = room;
+        if (_fit)
+        {
+            var need = FramePad;
+            foreach (var h in _rowHeights) need += h + MenuScreen.RowGap;
+            want = Math.Min(need, room);
+        }
+        var shift = _height - want;
+        if (shift != _shift)
+        {
+            foreach (var button in _buttons) if (button != null && !button.WasCollected) _screen.Shift(button, shift - _shift);
+            _shift = shift;
+        }
+        _under = _baseUnder + shift;
+        if (want != _shown)
+        {
+            _window.SetSize(new Vector2(_width, want));
+            _shown = want;
+        }
+    }
+
+    /// <summary>The room this window keeps under itself for the screen's toast, set before it is finished.</summary>
+    internal void KeepToastRoom(float room) => _toastRoom = room;
+
+    /// <summary>The window keeps <paramref name="room"/> under itself for the toast from now, laid out again in place (rows untouched, scroll kept).</summary>
+    internal void Relayout(float room)
+    {
+        if (room == _toastRoom) return;
+        var scrolled = Scrolled;
+        _toastRoom = room;
+        Layout();
+        ScrollTo(scrolled);
+    }
+
+    /// <summary>Puts the rows at <paramref name="offset"/> (clamped to the rows there are now; nothing while they all fit) and the scroll bar's handle
+    /// where that offset puts it. The game moves both only together in <c>ScrollFromHandle</c> (the wheel over the window or the bar, a drag of the handle,
+    /// a hold on the bar), and only by a step from where they stand: <c>ScrollDelta</c> alone moves the rows and leaves the handle, and
+    /// <c>SetSize</c> (through <c>OnWindowHeightUpdate</c>) puts the handle at the top whatever the offset. So the rows go through
+    /// <c>ScrollDelta</c> and the handle is set from the offset with the bar's own <c>SetHandlePosition(share, windowHeight)</c>, the call
+    /// <c>OnWindowHeightUpdate</c> makes, so that the game's later relative steps start in step. Call after <see cref="Finish"/>.</summary>
+    internal void ScrollTo(float offset)
+    {
+        var delta = offset - _window.m_posOffset;
+        if (delta != 0f) _window.ScrollDelta(delta);
+        var bar = _window.m_scrollBar;
+        if (bar == null || bar.WasCollected) return;
+        // The handle runs from the top (share 0) to the bottom (1) as the offset runs from 0 to the rows' height past the window.
+        var range = _window.m_contentContainerHeight - _window.m_windowHeight;
+        bar.SetHandlePosition(range > 0f ? Mathf.Clamp01(_window.m_posOffset / range) : 0f, _window.m_windowHeight);
     }
 }
 
@@ -889,6 +1186,9 @@ internal static class MenuScreens
 
     internal static bool IsOpen(MenuBarButton button) => _open != null && ReferenceEquals(_button, button);
 
+    /// <summary>The screen open now; null when none is.</summary>
+    internal static MenuScreen? Current => _open;
+
     // The one toast of the open screen: its text, tone and the moment it goes (unscaled time), kept over rebuilds.
     private static string _toast = "";
     private static NoticeTone _toastTone;
@@ -900,8 +1200,7 @@ internal static class MenuScreens
     {
         _toast = text ?? ""; _toastTone = tone; _toastUntil = ForgeCore.Frame.UnscaledTime + Math.Max(0.5f, seconds);
         _toastAction = action; _toastDo = onAction;
-        if (_open?.ToastPiece is { } old && !old.WasCollected) old.SetActive(false);
-        if (_open != null) Rebuild();
+        _open?.Retoast();
     }
 
     internal static bool ToastShowing => _toast.Length > 0 && ForgeCore.Frame.UnscaledTime < _toastUntil;
@@ -911,33 +1210,71 @@ internal static class MenuScreens
         if (ToastShowing) screen.ShowToast(_toast, _toastTone, _toastAction, _toastDo);
     }
 
+    /// <summary>The toast goes: its strip is taken away and the window it stood under gets the room back, in place.</summary>
     internal static void CloseToast()
     {
-        _toast = ""; _toastUntil = -1f; _toastAction = null; _toastDo = null;
-        if (_open?.ToastPiece is { } piece && !piece.WasCollected) piece.SetActive(false);
+        ClearToast();
+        _open?.Retoast();
     }
 
-    // The button of the open screen asking to be confirmed (MenuScreenWindow.AddConfirmButton) and when it gives up (unscaled time).
+    private static void ClearToast()
+    {
+        _toast = ""; _toastUntil = -1f; _toastAction = null; _toastDo = null;
+    }
+
+    // The button of the open screen asking to be confirmed (MenuScreenWindow.AddConfirmButton), the window it stands under and when it gives up (unscaled time).
     private const float AskSeconds = 5f;
     private static string? _asking;
+    private static MenuScreenWindow? _askingIn;
     private static float _askUntil;
 
-    internal static bool Asking(string id) => _asking == id;
+    /// <summary>True when the button <paramref name="id"/> is asking; <paramref name="window"/>, which draws it, is then the window drawn again when
+    /// the asking ends (after a whole rebuild that is the new window).</summary>
+    internal static bool Asking(string id, MenuScreenWindow window)
+    {
+        if (_asking != id) return false;
+        _askingIn = window;
+        return true;
+    }
 
-    internal static void Ask(string id)
+    internal static void Ask(string id, MenuScreenWindow window)
     {
         _asking = id;
+        _askingIn = window;
         _askUntil = ForgeCore.Frame.UnscaledTime + AskSeconds;
-        Rebuild();
+        Redraw(window);
     }
 
-    /// <summary>Ends the asking, if any; true when a button was asking.</summary>
-    internal static bool StopAsking()
+    /// <summary>Ends the asking, if any; true when a button was asking, with the window it stands under.</summary>
+    internal static bool StopAsking(out MenuScreenWindow? window)
     {
         var was = _asking != null;
+        window = _askingIn;
         _asking = null;
+        _askingIn = null;
         return was;
     }
+
+    /// <summary>Draws a window again after its asking button changed: in place when it was filled through <c>Content</c>, otherwise the whole
+    /// screen. Nothing when the window is gone (the screen was built again or closed since, and shows the button as it is now).</summary>
+    internal static void Redraw(MenuScreenWindow? window)
+    {
+        if (window == null) { Rebuild(); return; }
+        if (!window.Shown) return;
+        if (window.Refillable) window.Refresh();
+        else Rebuild();
+    }
+
+    /// <summary>A piece made after the screen was finished: switched off with the rest while a game pop-up is up.</summary>
+    internal static void Adopted(GameObject go)
+    {
+        if (Yielded.Count == 0 || !go.activeSelf) return;
+        go.SetActive(false);
+        Yielded.Add(go);
+    }
+
+    /// <summary>A piece taken away in place is no longer switched back on when a game pop-up closes.</summary>
+    internal static void Forget(GameObject go) => Yielded.Remove(go);
 
     /// <summary>Switches the main menu to the settings page and builds <paramref name="button"/>'s screen there.</summary>
     internal static bool Open(MenuBarButton button)
@@ -958,11 +1295,19 @@ internal static class MenuScreens
         return _open != null;
     }
 
+    /// <summary>Builds the open screen again in place (a click, new data, a toast). Each window keeps how far it was scrolled when the
+    /// rebuilt screen has a window with the same header at the same place; a window that now shows something else (another header) starts at the top.</summary>
     internal static void Rebuild()
     {
         if (_button == null || _page == null) return;
+        var scrolled = new List<(string Header, float Offset)>();
+        if (_open != null) foreach (var window in _open.Windows) scrolled.Add((window.Header, window.Scrolled));
         Discard();
         Build();
+        if (_open == null) return;
+        var windows = _open.Windows;
+        for (var i = 0; i < windows.Count && i < scrolled.Count; i++)
+            if (windows[i].Header == scrolled[i].Header) windows[i].ScrollTo(scrolled[i].Offset);
     }
 
     private static void Build()
@@ -1027,7 +1372,7 @@ internal static class MenuScreens
         {
             CloseToast();
         }
-        if (_asking != null && ForgeCore.Frame.UnscaledTime >= _askUntil) { _asking = null; Rebuild(); }
+        if (_asking != null && ForgeCore.Frame.UnscaledTime >= _askUntil && StopAsking(out var asked)) Redraw(asked);
         if (_open == null) return;
         Yield(ForgeCore.Frame.Focus == eFocusState.GlobalPopupMessage);
         Hide();
@@ -1121,8 +1466,9 @@ internal static class MenuScreens
     internal static void Close()
     {
         _asking = null;
+        _askingIn = null;
         if (_open == null) return;
-        CloseToast();
+        ClearToast();
         Discard();
         Restore();
         _button = null;

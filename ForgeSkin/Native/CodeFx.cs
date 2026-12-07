@@ -67,9 +67,12 @@ sealed class CodeFx : ITriggered
 // skin's order, is blended over the UV islands of the meshes that wear the material (ForgeCore Procedural.Painter with `over`), then the
 // mips are made. So the order on one texture is fixed: base texture, dynamic layers, code effects in document order. The copy and its
 // painters exist only while the gear is in hand (Acquire / Release); otherwise the material shows the channel's texture again.
+// The copy shows its base from the moment it is put on the material, and a copy whose GPU contents were lost is made and drawn again.
 sealed class FxCanvas
 {
+    readonly Skin _skin;
     readonly Material _material;
+    readonly TextureChannel _channel;
     readonly int _property;
     readonly bool _albedo;
     readonly LayerTarget? _layers;
@@ -79,12 +82,15 @@ sealed class FxCanvas
     readonly List<ProceduralPainter> _painters = new(); // per effect, one per mesh
     Texture? _source;
     RenderTexture? _out;
-    bool _drawn;
+    bool _drawn, _sourceLost;
+    static bool _lostSaid;
 
-    public FxCanvas(Material material, int property, bool albedo, LayerTarget? layers, List<(Mesh, int)> meshes, Renderer[] renderers)
+    public FxCanvas(Skin skin, Material material, TextureChannel channel, LayerTarget? layers, List<(Mesh, int)> meshes, Renderer[] renderers)
     {
-        (_material, _property, _albedo, _layers, _meshes, _renderers) = (material, property, albedo, layers, meshes, renderers);
-        _source = material.GetTexture(property);
+        (_skin, _material, _channel, _layers, _meshes, _renderers) = (skin, material, channel, layers, meshes, renderers);
+        _property = SkinnedGear.Property(channel);
+        _albedo = channel == TextureChannel.Albedo;
+        _source = material.GetTexture(_property);
     }
 
     public Material Material => _material;
@@ -99,6 +105,7 @@ sealed class FxCanvas
         var now = _material.GetTexture(_property);
         if (_out != null && now == _out) return;
         _source = now;
+        _sourceLost = false;
         if (_out != null) _material.SetTexture(_property, _out);
         _drawn = true; // draw once with the new base even if no effect is on
     }
@@ -107,7 +114,8 @@ sealed class FxCanvas
     public bool Acquire(string label)
     {
         if (_out != null) return true;
-        var rt = new RenderTexture(_source?.width ?? 1024, _source?.height ?? 1024, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB)
+        var source = _source != null ? _source : null;
+        var rt = new RenderTexture(source?.width ?? 1024, source?.height ?? 1024, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB)
         { useMipMap = true, autoGenerateMips = false, name = _material.name + " code effects" };
         rt.Create();
         foreach (var (fx, blend) in _effects)
@@ -118,15 +126,20 @@ sealed class FxCanvas
                 _painters.Add(painter);
             }
         _out = ForgeCore.Assets.Keep(rt);
+        // Filled before the material shows it: the first full draw may wait for the gear to be seen (Update), and an unfilled copy is blank.
+        Fill();
         _material.SetTexture(_property, _out);
         _drawn = true;
+        if (ForgeSkinPlugin.Logging)
+            ForgeSkinPlugin.Info($"{label}: code-effect canvas acquired on {_material.name} {_channel}: source {SourceState()}, seen {Seen()}, {rt.width} x {rt.height}");
         return true;
     }
 
+    // Puts the channel's texture back only where the material still shows this copy: something that replaced it since keeps its own.
     public void Release()
     {
         if (_out == null) return;
-        _material.SetTexture(_property, _source);
+        if (_material != null && _material.GetTexture(_property) == _out) _material.SetTexture(_property, _source);
         Free(_out);
         _out = null;
     }
@@ -142,12 +155,25 @@ sealed class FxCanvas
     public void Update(float time)
     {
         if (_out == null) return;
+        // A render texture's GPU contents can go while the object stays (a device reset, a lost surface); it then samples blank.
+        // IsCreated is a property read, the one check made every frame.
+        if (!_out.IsCreated())
+        {
+            if (!_lostSaid)
+            {
+                _lostSaid = true;
+                ForgeSkinPlugin.Fail("skin-fx-canvas-lost", $"the code-effect copy of {_material.name} {_channel} lost its contents on the GPU; it is made and drawn again");
+            }
+            _out.Create();
+            Fill();
+            _drawn = true;
+        }
         bool any = false;
         for (int i = 0; i < _effects.Count && !any; i++) any = _effects[i].Fx.On(time);
         if (!any && !_drawn && _layers?.Dirty != true) return;
         // Nothing of it on screen (culled, a third-person copy no camera draws): the last picture stays until it is.
         if (any && !Seen()) return;
-        Graphics.Blit(_source != null ? _source : _albedo ? Texture2D.whiteTexture : Texture2D.blackTexture, _out);
+        Graphics.Blit(Base(), _out);
         int at = 0;
         foreach (var (fx, _) in _effects)
         {
@@ -159,6 +185,29 @@ sealed class FxCanvas
         _out.GenerateMips();
         _drawn = any;
     }
+
+    // The base alone, with its mips.
+    void Fill()
+    {
+        Graphics.Blit(Base(), _out);
+        _out!.GenerateMips();
+    }
+
+    // What every draw starts from: the channel's texture, or ForgeCore's plain one when the channel has none. A texture that was there
+    // and is destroyed (another holder unloaded it) is said once per cause (skin-asset-dead) and the skin is read from its pack and put
+    // on again (Skins.Reload); until then the plain one shows. Never Unity's built-ins (ForgeVisual.SolidTextures).
+    Texture Base()
+    {
+        if (_source != null) return _source;
+        if (_source is not null && !_sourceLost)
+        {
+            _sourceLost = true;
+            Skins.Reload(_skin, "a code-effect canvas's base texture", $"skin {_skin.Doc.Id}, {_material.name} {_channel}");
+        }
+        return _albedo ? SolidTextures.White : SolidTextures.Black;
+    }
+
+    string SourceState() => _source is null ? "none" : _source == null ? "destroyed" : $"{_source.name} alive";
 
     bool Seen()
     {
@@ -227,7 +276,7 @@ sealed partial class SkinnedGear
             try
             {
                 var fx = new CodeFx(skin.Doc.Id, e, _mate?.Picks);
-                if (e.Material != null) PaintOver(fx, e);
+                if (e.Material != null) PaintOver(skin, fx, e);
                 else DrawOn(fx, e);
                 _fx.Add(fx);
                 _animated.Add(fx);
@@ -242,7 +291,7 @@ sealed partial class SkinnedGear
         return _fx.Count;
     }
 
-    void PaintOver(CodeFx fx, CodeEffect e)
+    void PaintOver(Skin skin, CodeFx fx, CodeEffect e)
     {
         var o = _looks.FirstOrDefault(l => l.Key.Material == e.Material);
         var look = o.Value ?? throw new InvalidOperationException($"material {e.Material} is on no renderer of this gear");
@@ -262,7 +311,7 @@ sealed partial class SkinnedGear
                 }
             if (meshes.Count == 0) throw new InvalidOperationException($"material {e.Material} is on no mesh of this gear");
             if (e.Channel == TextureChannel.Emissive) SetEmissive(look, true);
-            canvas = new FxCanvas(look, property, e.Channel == TextureChannel.Albedo, _targets.Find(t => t.Material == look && t.Property == property), meshes, renderers.ToArray());
+            canvas = new FxCanvas(skin, look, e.Channel, _targets.Find(t => t.Material == look && t.Property == property), meshes, renderers.ToArray());
             _canvases.Add(canvas);
         }
         canvas.Add(fx, e.Blend == CodeEffectBlend.Additive ? FxBlend.Additive : FxBlend.Alpha);

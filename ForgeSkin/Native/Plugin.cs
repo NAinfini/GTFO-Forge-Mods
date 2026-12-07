@@ -12,7 +12,7 @@ namespace ForgeSkin.Plugin;
 // The toon setting's three choices, in the picker's order.
 enum ToonMode { Forward, Deferred, Off }
 
-[BepInPlugin(Guid, "ForgeSkin", "1.0.8")] // package-version: NAinfini-ForgeSkin
+[BepInPlugin(Guid, "ForgeSkin", "1.0.9")] // package-version: NAinfini-ForgeSkin
 [BepInDependency("NAinfini.ForgeCore", ">=1.0.9")] // package-version: NAinfini-ForgeCore
 [BepInProcess("GTFO.exe")]
 public sealed class ForgeSkinPlugin : BasePlugin

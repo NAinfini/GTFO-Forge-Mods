@@ -334,7 +334,7 @@ sealed class Skin
         _decoding = 0;
         _failure = null;
         foreach (var (key, t) in _textures)
-            if (_held.TryGetValue(key, out var shared)) SharedTextures.Release(shared);
+            if (_held.TryGetValue(key, out var shared)) SharedTextures.Release(shared, t);
             else Object.Destroy(t);
         _held.Clear();
         foreach (var m in _meshes.Values) Object.Destroy(m);
@@ -350,6 +350,15 @@ sealed class Skin
         _sounds = null;
         State = SkinState.Unloaded;
     }
+
+    // The first texture or mesh of this loaded skin that no longer exists in the game (its path), or null: everything it loaded is kept
+    // from the unused-asset sweep and freed only by Unload, so one gone means another holder destroyed it.
+    public string? Dead()
+    {
+        foreach (var (key, t) in _textures) if (t == null) return key[2..];
+        foreach (var (path, m) in _meshes) if (m == null) return path;
+        return null;
+    }
 }
 
 // Textures of a mod's shared store (SkinPack.SharedKey): one upload for every loaded skin that names the same stored bytes, freed
@@ -361,6 +370,14 @@ static class SharedTextures
     public static Texture2D? Use(string key)
     {
         if (!Loaded.TryGetValue(key, out var t)) return null;
+        if (t.Texture == null)
+        {
+            // Destroyed while counted: the skin asking uploads it again; the holders of the destroyed one let it go without touching
+            // the new upload (Release).
+            Skins.DeadAsset("a shared skin texture", key);
+            Loaded.Remove(key);
+            return null;
+        }
         Loaded[key] = (t.Texture, t.Users + 1);
         return t.Texture;
     }
@@ -377,9 +394,10 @@ static class SharedTextures
         return texture;
     }
 
-    public static void Release(string key)
+    // A skin lets go of `texture`, the upload it was given for `key`: counted only against that same upload, never a newer one.
+    public static void Release(string key, Texture2D texture)
     {
-        if (!Loaded.TryGetValue(key, out var t)) return;
+        if (!Loaded.TryGetValue(key, out var t) || !ReferenceEquals(t.Texture, texture)) return;
         if (t.Users > 1) Loaded[key] = (t.Texture, t.Users - 1);
         else
         {
@@ -919,6 +937,7 @@ static class Skins
         Choices[key] = id;
         Resolve();
         Picked(key);
+        if (ById.TryGetValue(id, out var chosen)) CheckDead(chosen); // a skin picked again is worn from its pack, never from destroyed content
         ForgeSkinPlugin.Info($"picked {key}: {(id == "" ? "vanilla" : id)}");
         Save(_choicesFile, Choices, "skin-choices-write-failed");
     }
@@ -957,6 +976,46 @@ static class Skins
         if (skin.State == SkinState.Unloaded) Resident.Add(skin);
         skin.Request(now);
         return false;
+    }
+
+    /// <summary>At a scene change (SkinnedGear.StateChanged: the lobby, a level built or entered), when the unused-asset sweep runs:
+    /// every loaded skin is checked for content another holder destroyed (CheckDead). Not on the per-frame waits.</summary>
+    public static void CheckResident()
+    {
+        for (int i = Resident.Count - 1; i >= 0; i--) CheckDead(Resident[i]);
+    }
+
+    // A loaded skin with a texture or mesh gone: worn from what is left, the gear would show the shader's blank defaults. It is freed,
+    // read from the pack again at the next ask, and every gear showing it puts it on again once it is read.
+    static void CheckDead(Skin skin)
+    {
+        if (skin.State != SkinState.Ready || skin.Dead() is not { } dead) return;
+        Reload(skin, "a loaded skin's texture or mesh", $"skin {skin.Doc.Id}: {dead}");
+    }
+
+    /// <summary>Content a gear wears from this skin was found destroyed (CheckDead, or a code-effect canvas whose base texture went,
+    /// FxCanvas): said once per cause (skin-asset-dead), the skin freed and read from its pack again, and every live gear puts its
+    /// skin on again once it is read.</summary>
+    internal static void Reload(Skin skin, string cause, string detail)
+    {
+        DeadAsset(cause, detail);
+        if (skin.State == SkinState.Ready)
+        {
+            skin.Unload();
+            Resident.Remove(skin);
+        }
+        Picked(null);
+    }
+
+    static readonly HashSet<string> DeadCauses = new();
+
+    /// <summary>A cached skin asset (a loaded skin's texture or mesh, a shared texture, a picker picture, a code-effect canvas's base
+    /// texture) found destroyed while ForgeSkin
+    /// still kept it: said once per kind of cache (skin-asset-dead); the caller reads it again from its pack.</summary>
+    internal static void DeadAsset(string cause, string detail)
+    {
+        if (DeadCauses.Add(cause))
+            ForgeSkinPlugin.Fail("skin-asset-dead", $"{cause} was destroyed while ForgeSkin still kept it ({detail}); it is read again from its pack");
     }
 
     // True once since a skin finished loading or failed to: gear waiting for one tries again.

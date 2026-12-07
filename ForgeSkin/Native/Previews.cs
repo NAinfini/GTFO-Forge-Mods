@@ -12,7 +12,8 @@ namespace ForgeSkin.Plugin;
 // character in the lobby, not here. A pack without a picture (packed by an older editor) has none; the picker shows a placeholder.
 // Only the pictures near what the picker shows are kept (Want, from Picker.Wanted): the cards in view and the nearest around them,
 // read nearest first, at most Kept; every other is let go (its texture destroyed) and read again when its card comes back into view.
-// With the picker closed the kept ones are those it shows first on opening, so its first view is ready. A picture that could not be
+// With the picker closed the kept ones are those it shows first on opening, so its first view is ready. A kept picture is marked
+// against the unused-asset sweep of every scene change (a level and back), which otherwise unloads it under the cache. A picture that could not be
 // read is logged once and not tried again until its pack is read again (a rebuilt pack is a new Skin).
 static class Previews
 {
@@ -47,7 +48,14 @@ static class Previews
     {
         coming = false;
         if (PathOf(skin) == null || Failed.Contains(skin)) return null;
-        if (Made.TryGetValue(skin, out var p) && p.Done) return p.Sprite;
+        if (Made.TryGetValue(skin, out var p) && p.Done)
+        {
+            if (p.Sprite != null) return p.Sprite;
+            // Destroyed while kept here: read again from the pack (Tick), never handed out.
+            Skins.DeadAsset("a skin picture", $"picture of {skin.Doc.Id}");
+            Made.Remove(skin);
+            _due = true;
+        }
         coming = true;
         return null;
     }
@@ -122,14 +130,14 @@ static class Previews
             Failed.Add(skin);
             Made.Remove(skin);
         }
-        else p.Sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), new Vector2(0.5f, 0.5f));
+        else p.Sprite = ForgeCore.Assets.Keep(Sprite.Create(ForgeCore.Assets.Keep(texture), new Rect(0, 0, texture.width, texture.height), new Vector2(0.5f, 0.5f)));
         Picker.Changed();
     }
 
     static void Free(Picture p)
     {
         p.Decoding?.Cancel();
-        if (p.Sprite == null) return;
+        if (p.Sprite == null) return; // none, or already destroyed (Of says so)
         Object.Destroy(p.Sprite.texture);
         Object.Destroy(p.Sprite);
     }

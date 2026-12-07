@@ -63,7 +63,7 @@ function css(bar: NonNullable<ChromeInfo['bar']>): string {
 #forge-titlebar::before{content:'';position:absolute;inset:0 auto auto 0;width:min(420px,45%);height:2px;background:linear-gradient(90deg,var(--ftb-accent),transparent);transition:opacity .15s}
 #forge-titlebar .ftb-brand{display:flex;align-items:center;gap:8px;padding:0 12px;min-width:0;white-space:nowrap;transition:opacity .15s}
 #forge-titlebar .ftb-brand img{width:18px;height:18px}
-#forge-titlebar .ftb-brand span{overflow:hidden;text-overflow:ellipsis;letter-spacing:.02em}
+#forge-titlebar .ftb-brand span{overflow:hidden;text-overflow:ellipsis;letter-spacing:.02em;line-height:1.4}
 #forge-titlebar .ftb-drag{flex:1;min-width:24px}
 #forge-titlebar .ftb-slot{display:flex;align-items:center;gap:8px;padding-right:6px;-webkit-app-region:no-drag}
 #forge-titlebar .ftb-slot:empty{display:none}

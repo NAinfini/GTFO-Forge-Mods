@@ -214,7 +214,7 @@ internal sealed class PickerRowSkin
     }
 }
 
-/// <summary>One slot tile in the column (see <see cref="PickerSkin"/>), drawn on the copy of the APPAREL button that takes its clicks.</summary>
+/// <summary>One slot tile in the column (see <see cref="PickerSkin"/>), drawn on the slot card that takes its clicks.</summary>
 internal sealed class PickerSlotSkin
 {
     private readonly MenuCanvas _canvas;

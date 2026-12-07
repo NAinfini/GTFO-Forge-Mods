@@ -13,24 +13,40 @@ namespace ForgeUI;
 /// </summary>
 internal static class Input
 {
-    private static readonly Dictionary<IntPtr, (CM_Item Item, Action Click, Action<bool>? Hover, int Index)> Routes = new();
+    private static readonly Dictionary<IntPtr, (CM_Item Item, Action Click, Action<bool>? Hover, int Index, int Serial)> Routes = new();
     private static readonly List<IntPtr> Keys = new();
     private const int SweepBudget = 8;
-    private static int _sweep;
+    private static int _sweep, _serial;
 
     /// <summary>Routes presses on <paramref name="item"/> to <paramref name="onClick"/>; <paramref name="onHover"/>, when given, is
-    /// told after the game handled the cursor entering (true) or leaving (false) the item.</summary>
-    internal static IntPtr Route(CM_Item item, Action onClick, Action<bool>? onHover)
+    /// told after the game handled the cursor entering (true) or leaving (false) the item. The key releases only this registration:
+    /// once a destroyed item's route is pruned its native address can be reused by a new item, and a late <see cref="Unroute"/> with
+    /// the old key must not take the new item's route.</summary>
+    internal static RouteKey Route(CM_Item item, Action onClick, Action<bool>? onHover)
     {
         PatchGroups.Ensure(PatchGroup.Clicks);
         var key = item.Pointer;
         var index = Routes.TryGetValue(key, out var previous) ? previous.Index : Keys.Count;
         if (index == Keys.Count) Keys.Add(key);
-        Routes[key] = (item, onClick, onHover, index);
-        return key;
+        var serial = ++_serial;
+        Routes[key] = (item, onClick, onHover, index, serial);
+        return new RouteKey(key, serial);
     }
 
-    internal static void Unroute(IntPtr key)
+    internal static void Unroute(RouteKey route)
+    {
+        if (route.Serial == 0 || !Routes.TryGetValue(route.Item, out var current)) return;
+        if (current.Serial != route.Serial)
+        {
+            // The owner releases a route that was pruned or replaced, and the address now belongs to another registration.
+            Plugin.Error("ui-menu-route-released-late",
+                "A menu item's route was released after its item was gone; the route now on that address (" + Name(current.Item) + ") was kept.");
+            return;
+        }
+        Remove(route.Item);
+    }
+
+    private static void Remove(IntPtr key)
     {
         if (!Routes.Remove(key, out var removed)) return;
         var last = Keys[^1];
@@ -39,7 +55,7 @@ internal static class Input
         {
             Keys[removed.Index] = last;
             var moved = Routes[last];
-            Routes[last] = (moved.Item, moved.Click, moved.Hover, removed.Index);
+            Routes[last] = (moved.Item, moved.Click, moved.Hover, removed.Index, moved.Serial);
         }
     }
 
@@ -54,20 +70,29 @@ internal static class Input
             if (_sweep >= Keys.Count) _sweep = 0;
             var key = Keys[_sweep];
             var route = Routes[key];
-            if (route.Item == null || route.Item.WasCollected) Unroute(key);
+            if (route.Item == null || route.Item.WasCollected) Remove(key);
             else _sweep++;
         }
     }
 
-    private static bool Press(Il2CppSystem.Object instance)
+    private static string Name(CM_Item item) => item == null || item.WasCollected ? "gone" : item.gameObject.name;
+
+    private static bool Press(CM_Item instance)
     {
-        if (!Routes.TryGetValue(instance.Pointer, out var route)) return true;
+        if (!Routes.TryGetValue(instance.Pointer, out var route))
+        {
+            // Our own items are all routed; one that reaches the game's handler lost its route.
+            var name = instance.gameObject.name;
+            if (name.StartsWith("ForgeUI.", StringComparison.Ordinal))
+                Plugin.Error("ui-menu-press-has-no-route", "A press on " + name + " has no route; the game's own handler gets it.");
+            return true;
+        }
         try { route.Click(); }
         catch (Exception error) { Plugin.Error("ui-menu-click-failed", "Menu click failed: " + error); }
         return false;
     }
 
-    private static void Hover(Il2CppSystem.Object instance, bool inside)
+    private static void Hover(CM_Item instance, bool inside)
     {
         if (!Routes.TryGetValue(instance.Pointer, out var route) || route.Hover == null) return;
         try { route.Hover(inside); }
@@ -114,3 +139,6 @@ internal static class Input
         private static void Postfix(CM_LobbyScrollItem __instance) => Hover(__instance, false);
     }
 }
+
+/// <summary>One registration made by <see cref="Input.Route"/>: the item's native address and the registration's serial number.</summary>
+internal readonly record struct RouteKey(IntPtr Item, int Serial);

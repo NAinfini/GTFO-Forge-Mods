@@ -20,7 +20,7 @@ namespace ForgeEngine.Presentation;
 internal static class PresentationContract
 {
     public const string ProviderId = "forge.module.presentation";
-    public const string Version = "1.0.0"; // package-version: NAinfini-ForgeEngine
+    public const string Version = "1.0.2"; // package-version: NAinfini-ForgeEngine
 
     /// <summary>`a-fx`: one member of `EffectMembers` played at the position (and direction, end and size)
     /// a plan names, on each addressed client. It never damages anything.</summary>

@@ -40,7 +40,7 @@ internal static class MenuBar
     {
         internal MenuBarButton Registration = null!;
         internal CM_MenuBarItem Item = null!;
-        internal IntPtr Route;
+        internal RouteKey Route;
         internal MenuBarPage? Page;
         internal int ClosedFrame = -1;
         internal MenuItemTooltip? Tip;

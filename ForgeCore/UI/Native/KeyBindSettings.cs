@@ -49,7 +49,7 @@ internal static class KeyBindSettings
         internal KeyBox Box;
         internal int Action = -1;
         internal string Group = "", Mod = "";
-        internal IntPtr Route;
+        internal RouteKey Route;
         internal string Tip = "";
         internal MenuItemTooltip? Tooltip;
         internal bool TooltipTried;

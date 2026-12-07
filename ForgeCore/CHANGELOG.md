@@ -1,8 +1,17 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
+- Fixed: the slot column on the left of a picker (such as GEAR in the skin picker) sometimes ignored clicks after returning from a level.
 - Fixed: a consumable carried in the backpack (such as glow sticks) gets its picture in the HUD and menus from its item type's own model, instead of none.
+- Fixed: a menu screen (such as the ForgeReplay list) keeps its scroll position when it is built again: clicking a recording, a toast, or a new or converted recording no longer jumps the list back to the top.
+- Fixed: choosing a row of a menu screen (such as a recording in the ForgeReplay list), a toast, or a page change inside one window no longer makes the whole screen flash: only what changed is drawn again, in place.
+- Fixed: the scroll bar of a menu screen window stays level with the list after the list is drawn again or changes height, not only after the mouse wheel.
+- For mod authors: `MenuScreenWindow.Content`, `Refresh`, `Select`, `RowCount`, `SetHeader` and `Shown` draw one window again in place. The widest window now keeps the toast's room itself, so `MenuScreen.ToastRoom` is always 0 (kept so screens built against 1.0 still load and lay out the same).
+
+## 1.0.10
+
+Only inside the local map workshop 1.0.3, not on Thunderstore. Its change is listed under 1.1.0.
 
 ## 1.0.9
 

@@ -9,13 +9,15 @@ using GTFO.API;
 namespace ForgeReplay;
 
 [BepInPlugin(Id, "Forge Replay", Version)]
-[BepInDependency("NAinfini.ForgeCore", ">=1.0.6")] // package-version: NAinfini-ForgeCore
+[BepInDependency("NAinfini.ForgeCore", ">=1.1.0")] // package-version: NAinfini-ForgeCore
 [BepInDependency("dev.gtfomodding.gtfo-api", ">=0.6.1")]
 internal sealed class Plugin : BasePlugin
 {
-    internal const string Id = "NAinfini.ForgeReplay", Version = "1.0.5"; // package-version: NAinfini-ForgeReplay
+    internal const string Id = "NAinfini.ForgeReplay", Version = "1.0.6"; // package-version: NAinfini-ForgeReplay
 
     internal static ModLog Logger { get; private set; } = null!;
+    /// <summary>A developer line (ForgeCore <c>Log.Developer</c>: [Logging] DeveloperLogs in NAinfini.ForgeCore.cfg, or ForgeDevelopment installed); nothing otherwise.</summary>
+    internal static Action<string> Notice { get; private set; } = _ => { };
     internal static ConfigEntry<bool> RecordingEnabled = null!;
     private static bool _sessionRecordingOff;
     internal static bool RecordingAllowed => !_sessionRecordingOff && RecordingEnabled.Value;
@@ -29,6 +31,8 @@ internal sealed class Plugin : BasePlugin
     public override void Load()
     {
         Logger = ForgeCore.Log.For(Id);
+        var own = base.Log;
+        Notice = message => { if (ForgeCore.Log.Developer) own.LogInfo(message); };
         ReplayLibrary.ConversionFailed = Logger.ErrorOnce;
         var chosen = Config.Bind("Recording", "Folder", "", "Where recordings are kept, as a full path. Empty: the replay folder beside the game, which every mod manager profile shares. A folder that does not exist is created; one that cannot be created or written is not used, the replay folder beside the game is, and the replays list says so. Changing it does not move the recordings already in the old place: move them yourself. Takes effect when the game starts.").Value;
         _sessionRecordingOff = Array.IndexOf(Environment.GetCommandLineArgs(), "--forge-replay-no-recording") >= 0;

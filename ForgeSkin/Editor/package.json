@@ -1,7 +1,7 @@
 {
   "name": "forgeskin",
   "productName": "ForgeSkin",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "GTFO 武器皮肤工坊",
   "private": true,
   "type": "module",

@@ -75,9 +75,8 @@ sealed partial class SkinnedGear
         var mine = at >= 0 ? _swaps[at].Mine : renderer.sharedMaterials;
         for (int i = 0; i < mine.Length; i++)
         {
-            // Off the renderer, the game's material is kept from the unused-asset sweep until the revert puts it back (ApplyMaterials).
-            if (original != null && original[i] == mine[i] && original[i] != null && (original[i].hideFlags & HideFlags.DontUnloadUnusedAsset) == 0)
-                _held.Add(ForgeCore.Assets.Keep(original[i]));
+            // Off the renderer, the game's material is kept from the unused-asset sweep until the revert puts it back (Hold).
+            if (original != null && original[i] == mine[i] && original[i] != null) Hold(original[i]);
             mine[i] = look;
         }
         renderer.sharedMaterials = mine;

@@ -51,8 +51,12 @@ sealed partial class SkinnedGear
     readonly List<(Renderer Renderer, Il2CppReferenceArray<Material>? Original, Il2CppReferenceArray<Material> Mine)> _swaps = new();
     readonly HashSet<IntPtr> _dropped = new(); // swapped renderers of dropped magazines
     readonly List<Object> _created = new();
-    // The game's materials taken off renderers while ours show, kept from the unused-asset sweep until the revert puts them back.
-    readonly List<Material> _held = new();
+    // The game's materials taken off renderers while ours show, kept from the unused-asset sweep until the revert puts them back (Hold).
+    readonly List<(Material Material, IntPtr Key)> _held = new();
+    // Per game material, how many holds every gear has on it: two gears (or two slots) take the same one, and the protection is ours
+    // to clear only when the last of them lets it go (LetGo).
+    static readonly Dictionary<IntPtr, int> HeldBy = new();
+    static bool _staleSaid; // a stale HeldBy entry was logged (Hold)
     readonly List<LayerTarget> _targets = new();
     readonly HashSet<IntPtr> _pictureGlows = new(); // attachment surfaces that show their picture as their glow (unlit, hologram)
     readonly List<ITriggered> _animated = new(); // layers and effects, ticked every frame
@@ -283,6 +287,8 @@ sealed partial class SkinnedGear
         if (state == eGameStateName.Generating) Skins.InLevel = true;
         else if (state is eGameStateName.AfterLevel or eGameStateName.Lobby or eGameStateName.NoLobby) Skins.InLevel = false;
         if (state == eGameStateName.InLevel) LevelLights.Entered(ForgeCore.Frame.UnscaledTime);
+        // Back in the lobby or dropped into a level: past the scene change's unused-asset sweep, loaded skins are checked once.
+        if (state is eGameStateName.Lobby or eGameStateName.InLevel) Skins.CheckResident();
         if (state != eGameStateName.Generating) return;
         LastHeld.Clear();
         Wear.Save(Time.unscaledTime, true);
@@ -704,6 +710,32 @@ sealed partial class SkinnedGear
                              $"{attachments} attachments, {_screens.Count} screens, {sounds} sounds, {_layerCount} layers, {_poses.Count} part poses ({hidden} hidden), {codeEffects} code effects, {_motions.Count - colourMotions} attachment motions, {colourMotions} colour motions");
         foreach (var screen in _screens) ForgeSkinPlugin.Info($"{_label}: screen after creation: {screen.Describe()}");
         LogAttachments();
+        if (_firstPerson && weapon != null) AuditLooks(weapon);
+    }
+
+    // The texture slots of a look the audit reads.
+    static readonly (string Name, int Id)[] AuditedSlots = { ("_MainTex", MainTex), ("_BumpMap", BumpMap), ("_MetallicGlossMap", MetallicGlossMap), ("_EmissiveMap", EmissiveMap) };
+    string? _audited; // the skin the audit last read on this gear
+
+    // Author mode, once per first-person gear and skin, after it put the skin on: every look whose material is destroyed and every
+    // texture slot of a look with no texture or a destroyed one, so a gun that shows flat white or grey says which slot is blank.
+    void AuditLooks(Skin weapon)
+    {
+        if (!ForgeSkinPlugin.Logging || _audited == weapon.Doc.Id) return;
+        _audited = weapon.Doc.Id;
+        var gaps = new List<string>();
+        foreach (var (o, look) in _looks)
+        {
+            if (look == null) { gaps.Add($"{o.Material}: material destroyed"); continue; }
+            foreach (var (name, id) in AuditedSlots)
+            {
+                if (!look.HasProperty(id)) continue;
+                var t = look.GetTexture(id);
+                if (t is null) gaps.Add($"{o.Material} {name}: none");
+                else if (t == null) gaps.Add($"{o.Material} {name}: destroyed");
+            }
+        }
+        ForgeSkinPlugin.Info($"{_label}: look audit, skin {weapon.Doc.Id}, {_looks.Count} looks: {(gaps.Count == 0 ? "every slot has a texture" : string.Join("; ", gaps))}");
     }
 
     // A first-person gun's ejected casings in its skin's materials, as world-projection copies of its looks (a casing
@@ -791,10 +823,7 @@ sealed partial class SkinnedGear
             }
             renderer.sharedMaterials = original;
         }
-        // Back on their renderers, the game's materials are the game's to unload again.
-        foreach (var m in _held)
-            if (m != null) m.hideFlags &= ~HideFlags.DontUnloadUnusedAsset;
-        _held.Clear();
+        LetGo();
         foreach (var o in _created)
             if (o != null) Object.Destroy(o);
         _swaps.Clear();
@@ -820,6 +849,51 @@ sealed partial class SkinnedGear
         _faceCamera.Clear();
         _roots.Clear();
         _hiddenBySetting.Clear();
+    }
+
+    // Keeps a game material this gear took off a renderer from the unused-asset sweep. One its own holder already keeps (the game,
+    // another package) is left to that holder; one a gear of ours keeps is counted again. A counted key whose material lacks the
+    // protection is stale (the counted one was destroyed and a new material took its address, or another holder cleared the flag):
+    // the material is kept again and the count goes on, so the stale holders' LetGo only lowers it and the last one still clears it.
+    void Hold(Material source)
+    {
+        var key = source.Pointer;
+        if (HeldBy.TryGetValue(key, out var holds))
+        {
+            HeldBy[key] = holds + 1;
+            if ((source.hideFlags & HideFlags.DontUnloadUnusedAsset) == 0)
+            {
+                ForgeCore.Assets.Keep(source);
+                if (!_staleSaid && ForgeSkinPlugin.Logging)
+                {
+                    _staleSaid = true;
+                    ForgeSkinPlugin.Info($"{_label}: held material {Describe(source)} was counted ({holds}) but unprotected, a stale entry; kept again");
+                }
+            }
+        }
+        else if ((source.hideFlags & HideFlags.DontUnloadUnusedAsset) == 0)
+        {
+            HeldBy[key] = 1;
+            ForgeCore.Assets.Keep(source);
+        }
+        else return;
+        _held.Add((source, key));
+    }
+
+    // Back on their renderers, the game's materials are the game's to unload again once no gear of ours holds them.
+    void LetGo()
+    {
+        foreach (var (m, key) in _held)
+        {
+            if (HeldBy.TryGetValue(key, out var holds) && holds > 1)
+            {
+                HeldBy[key] = holds - 1;
+                continue;
+            }
+            HeldBy.Remove(key);
+            if (m != null) m.hideFlags &= ~HideFlags.DontUnloadUnusedAsset;
+        }
+        _held.Clear();
     }
 
     // The skin's look per material override, kept until the revert (the casing pool copies them).
@@ -900,7 +974,7 @@ sealed partial class SkinnedGear
                 if (dropped) look = WorldLook(look);
                 // Off the renderer, the game's first-person copy (MakeUnique) is held by nothing the game sees: the unused-asset sweep
                 // of the next scene change (a drop) unloaded it, and the revert put back nothing, a magenta gun.
-                if ((source.hideFlags & HideFlags.DontUnloadUnusedAsset) == 0) _held.Add(ForgeCore.Assets.Keep(source));
+                Hold(source);
                 mine ??= renderer.sharedMaterials;
                 mine[i] = look;
                 if (ForgeSkinPlugin.Logging) ForgeSkinPlugin.Info($"{_label}: swap {at}[{i}] mesh '{mesh}' {Describe(source)} -> {Describe(look)}" +
@@ -1139,7 +1213,7 @@ sealed partial class SkinnedGear
         if (m.HasProperty(EmissiveColor)) Glow.Write(m, colour, gain, m.GetTexture(EmissiveMap));
     }
 
-    static int Property(TextureChannel channel) => Shader.PropertyToID(channel.Property());
+    internal static int Property(TextureChannel channel) => Shader.PropertyToID(channel.Property());
 
     public T Own<T>(T o) where T : Object
     {

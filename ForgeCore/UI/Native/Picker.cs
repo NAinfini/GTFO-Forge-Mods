@@ -16,7 +16,7 @@ namespace ForgeUI;
 /// and apparel pickers share), opened and closed through the bar's own <c>ShowPopup</c> / <c>HidePopup</c>, so its layer and
 /// click-outside behaviour are the game's. It is sized and placed like the game's weapon picker (<c>SetSize(1600, 760)</c>,
 /// <c>SetPosition(0, 350)</c>), the list and tabs fill the window and the details go in the weapon info box
-/// (<c>m_popupInfoBoxWeaponPrefab</c>). The slots are a column of copies of the bar's APPAREL button, each made as tall as a tile,
+/// (<c>m_popupInfoBoxWeaponPrefab</c>). The slots are a column of copies of the window's card prefab, each made as tall as a tile,
 /// parented to the window against its left edge; each is registered as one of the window's non-content items, the way the game
 /// registers its header tabs, because the window's ray filter drops every hit inside it that lies outside its list unless the item is one.
 /// The game's pieces keep the clicks; their look is drawn over them (<see cref="PickerSkin"/>).
@@ -62,8 +62,8 @@ internal sealed class Picker
     private readonly GameObject _column;
     private readonly GameObject _decoration;
     private readonly GameObject _cardPrefab;
-    private readonly List<(CM_LobbyScrollItem Item, PickerSlotSkin? Skin, IntPtr Route)> _slots = new();
-    private readonly List<(CM_LobbyScrollItem Card, int Entry, PickerRowSkin? Skin, IntPtr Route)> _entryCards = new();
+    private readonly List<(CM_LobbyScrollItem Item, PickerSlotSkin? Skin, RouteKey Route)> _slots = new();
+    private readonly List<(CM_LobbyScrollItem Card, int Entry, PickerRowSkin? Skin, RouteKey Route)> _entryCards = new();
     private readonly PickerTabsSkin _tabSkin = new();
     /// <summary>The window's shared tab headers <see cref="SettleLayout"/> moved, with their place before it did; put back on closing.</summary>
     private readonly List<(Transform Header, Vector3 Place)> _lifted = new();
@@ -72,7 +72,7 @@ internal sealed class Picker
     private IntPtr _detailBox;
     private Rect _tile;
     private CM_Item? _columnHitArea;
-    private IntPtr _columnRoute;
+    private RouteKey _columnRoute;
     /// <summary>The slot column in window units, and its scroll: more slots than fit show <see cref="_slotRows"/> at a time from
     /// <see cref="_slotFirst"/>, a whole tile per step like the game's list hides what leaves its clip, with an arrow strip above and below
     /// that scrolls on a press (the gamepad's way, as the cursor's press) and the wheel over the column. <see cref="_revealed"/> is the slot
@@ -81,7 +81,7 @@ internal sealed class Picker
     private float _tilesTop;
     private int _slotFirst, _slotRows = int.MaxValue, _revealed = -1;
     private CM_Item? _scrollUp, _scrollDown;
-    private IntPtr _scrollUpRoute, _scrollDownRoute;
+    private RouteKey _scrollUpRoute, _scrollDownRoute;
     private readonly Vector3 _windowScale, _windowPosition;
     private Vector2 _pinned;
     private bool _opening, _disposed;
@@ -100,7 +100,7 @@ internal sealed class Picker
     /// settings are open in the side panel.</summary>
     private PickerFrameSkin? _frame;
     private CM_Item? _gear, _titleBar;
-    private IntPtr _gearRoute, _barRoute;
+    private RouteKey _gearRoute, _barRoute;
     private bool _settings, _more;
     /// <summary>The side panel as last drawn (<see cref="PickerSource.Panel"/>, or the settings), the details it was drawn under, what was
     /// drawn as press targets, the press targets themselves (pooled under the details box), and the span of the control being dragged.</summary>
@@ -108,7 +108,7 @@ internal sealed class Picker
     private PickerInfo? _info;
     private PickerPanelView _view = new() { Focus = -1, Drag = -1 };
     private readonly List<PickerHit> _hits = new();
-    private readonly List<(CM_Item Item, IntPtr Route)> _hitAreas = new();
+    private readonly List<(CM_Item Item, RouteKey Route)> _hitAreas = new();
     private Rect _dragTrack;
     /// <summary>The details box's transform as of the last draw: the space the side panel's spans are in.</summary>
     private Transform? _detailSpace;
@@ -436,18 +436,21 @@ internal sealed class Picker
 
     // ---- slot column ---------------------------------------------------------------------------------------
 
-    /// <summary>A slot: a copy of the bar's APPAREL button for its click, its own label emptied (the tile draws the slot).</summary>
-    private (CM_LobbyScrollItem, PickerSlotSkin?, IntPtr) SlotButton(CM_LobbyScrollItem prefab, int slot)
+    /// <summary>A slot: a card from the window's card prefab (not set up as a weapon card) for its click, its own labels emptied (the tile
+    /// draws the slot). The prefab carries no lobby state; a copy of the live APPAREL button would carry whatever the game last did to it,
+    /// a switched-off click box included.</summary>
+    private (CM_LobbyScrollItem, PickerSlotSkin?, RouteKey) SlotButton(int slot)
     {
-        var go = Object.Instantiate(prefab.gameObject, _column.transform);
-        go.name = "ForgeUI.Slot" + (slot + 1);
-        NativeUi.StripLocalization(go);
+        var item = Card(_column.transform, "ForgeUI.Slot" + (slot + 1), false);
+        var go = item.gameObject;
         if (!go.activeSelf) go.SetActive(true);
-        var item = go.GetComponent<CM_LobbyScrollItem>() ?? throw new InvalidOperationException("the APPAREL button copy has no CM_LobbyScrollItem");
-        item.m_onBtnPress = new UnityEvent();
-        item.m_parentBar = _bar;
-        item.m_useInfoPopup = false;
-        item.ForcePopupLayer(true, null);
+        var box = item.m_collider ?? item.GetComponent<BoxCollider2D>();
+        if (box == null) throw new InvalidOperationException("the card prefab has no click box");
+        if (!box.enabled)
+        {
+            Plugin.Error("ui-picker-slot-click-box-was-off", "A picker slot's click box was off when it was made; it was switched on.");
+            box.enabled = true;
+        }
         var labels = go.GetComponentsInChildren<TextMeshPro>(true);
         foreach (var label in labels) NativeUi.SetText(label, "");
         var route = Input.Route(item, () =>
@@ -457,13 +460,13 @@ internal sealed class Picker
             ChooseSlot(slot);
         }, null);
         _window.AddNonContentItem(item);
-        return (item, PickerSlotSkin.On(item, labels.Length > 0 ? labels[0] : null), route);
+        return (item, PickerSlotSkin.On(item, item.m_nameText ?? (labels.Length > 0 ? labels[0] : null)), route);
     }
 
     /// <summary>Places the slot column against the left edge of the window's frame: as tall as the frame, a heading inside its top,
     /// then one tile per slot, as tall as the room allows (between the APPAREL button's height and <see cref="MaxTile"/>); slots that do
     /// not fit at the button's height scroll (<see cref="PlaceSlots"/>). Each tile is
-    /// its APPAREL copy with the clickable box made the tile's size. The column sits at the depth of the window's list, where the game's
+    /// its slot card with the clickable box made the tile's size. The column sits at the depth of the window's list, where the game's
     /// cards are in front of the window's background collider. Returns the column's left edge in window units.</summary>
     private void LayOutColumn(out float columnLeft)
     {
@@ -472,7 +475,9 @@ internal sealed class Picker
         var (frameLeft, _, bottom, top) = LocalBounds(background.bounds, windowTransform);
         var height = top - bottom;
 
-        var button = _slots.Count > 0 ? ItemRect(_slots[0].Item) : new Rect(-225f, -27.5f, 450f, 55f);
+        // Only measured: a slot is a card prefab copy, but a tile is never shorter than APPAREL.
+        var apparel = _bar.m_clothesButton;
+        var button = apparel != null && !apparel.WasCollected ? ItemRect(apparel) : new Rect(-225f, -27.5f, 450f, 55f);
         var count = Math.Max(1, _slots.Count);
         var room = height - TitleHeight - ColumnPadding;
         // A tile is never shorter than the APPAREL button; slots that do not fit scroll, with an arrow strip above and below.
@@ -593,7 +598,7 @@ internal sealed class Picker
     /// <summary>An invisible press target under <paramref name="parent"/>: a plain item with a box collider, on the pop-up layer and registered
     /// as one of the window's non-content items (the window's ray filter drops hits outside its list otherwise); presses go to
     /// <paramref name="click"/>. Place it with <see cref="Place"/>.</summary>
-    private CM_Item HitArea(Transform parent, string name, Action click, out IntPtr route)
+    private CM_Item HitArea(Transform parent, string name, Action click, out RouteKey route)
     {
         var go = new GameObject(name) { layer = _column.layer };
         go.transform.SetParent(parent, false);
@@ -706,14 +711,16 @@ internal sealed class Picker
         catch (Exception error) { Plugin.Error("ui-switching-picker-tab-failed", "Switching the picker to tab " + tab + " failed: " + error); }
     }
 
-    private CM_LobbyScrollItem Card(Transform parent, string name)
+    /// <summary>A copy of the window's card prefab whose presses and hovers this picker handles; <paramref name="weaponCard"/> sets it up
+    /// as the game's weapon card (list and grid cards), otherwise it stays the bare prefab (slot tiles).</summary>
+    private CM_LobbyScrollItem Card(Transform parent, string name, bool weaponCard = true)
     {
         var go = Object.Instantiate(_cardPrefab, parent);
         go.name = name;
         NativeUi.StripLocalization(go);
         var card = go.GetComponent<CM_LobbyScrollItem>() ?? throw new InvalidOperationException("the card prefab has no CM_LobbyScrollItem");
         var slotItem = card.TryCast<CM_InventorySlotItem>();
-        if (slotItem != null) slotItem.SetupAsWeaponPicker();
+        if (weaponCard && slotItem != null) slotItem.SetupAsWeaponPicker();
         // The weapon picker setup turns on the card's gear pop-up, which would show on hover with nothing behind it.
         card.m_useInfoPopup = false;
         if (card.m_infoPopup != null) card.m_infoPopup.gameObject.SetActive(false);
@@ -775,7 +782,7 @@ internal sealed class Picker
         catch (Exception error) { Plugin.Error("ui-picker-source-failed-describe-cards", "Picker source " + Source.GetType().FullName + " failed to describe its cards: " + error); }
     }
 
-    private static void Release(CM_LobbyScrollItem? card, IntPtr route)
+    private static void Release(CM_LobbyScrollItem? card, RouteKey route)
     {
         Input.Unroute(route);
         if (card == null || card.WasCollected) return;
@@ -818,7 +825,13 @@ internal sealed class Picker
     private void ChooseSlot(int slot)
     {
         if (_disposed) return;
-        if (slot < 0 || slot >= Source.SlotCount) { Refresh(); return; }
+        if (slot < 0 || slot >= Source.SlotCount)
+        {
+            Plugin.Error("ui-picker-slot-press-out-of-range",
+                "Picker source " + Source.GetType().FullName + " has fewer slots than the column showed; a slot press was dropped and the column rebuilt.");
+            Refresh();
+            return;
+        }
         if (slot != _slot) _view = new PickerPanelView { Focus = -1, Drag = -1 };
         _slot = slot;
         _focus = -1;
@@ -930,8 +943,7 @@ internal sealed class Picker
                     Release(item, route);
                 }
                 _slots.Clear();
-                var prefab = _bar.m_clothesButton ?? throw new InvalidOperationException("the bar has no APPAREL button");
-                for (var i = 0; i < slotCount; i++) _slots.Add(SlotButton(prefab, i));
+                for (var i = 0; i < slotCount; i++) _slots.Add(SlotButton(i));
             }
             _controls = _tab < 0 || _slot < 0 ? null : Source.Controls(_slot, _tab);
             _grid = _controls == null && Source.Layout == PickerLayout.Grid;

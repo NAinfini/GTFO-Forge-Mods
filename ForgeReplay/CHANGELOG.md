@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.6
+
+- Fixed: clicking a recording in the list no longer makes the screen flash; the list keeps its place and only the details change. Sorting, More, the details pages and a finished read no longer flash the screen either.
+- Fixed: pausing a replay could freeze the game for good a few seconds later on some machines (seen with remote-desktop virtual audio devices). The pause now silences the game's sound through its master volume instead of suspending the sound engine.
+- New: when the game stops responding during a replay, the log says where it stopped (`replay-main-thread-stalled`).
+
+Requires ForgeCore 1.1.0.
+
 ## 1.0.5
 
 - Fixed: the terminal panel no longer covers the screen in the first-person view of the player at the terminal, where the game's own terminal screen already shows what is typed; it still opens in the orbit, follow and free cameras.

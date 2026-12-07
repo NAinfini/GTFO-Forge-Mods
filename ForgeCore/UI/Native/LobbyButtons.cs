@@ -52,7 +52,7 @@ internal static class LobbyButtons
     private sealed class Copy
     {
         internal GameObject Root = null!;
-        internal IntPtr Route;
+        internal RouteKey Route;
         internal LobbyButtonSkin? Skin;
         internal string? Title, Note, Tip;
         internal bool Hover, ShownHover, Drawn;
