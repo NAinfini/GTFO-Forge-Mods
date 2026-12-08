@@ -17,6 +17,9 @@
 - 灯光数据是全局量，前向物体能读：分簇表 `_LightCluster`（StructuredBuffer，步长 16 字节，每格 uint4：x 点光、y 效果灯、z 聚光灯的 32 位掩码）、`_ClusterSize`、`_ClusterFarZ`；cbuffer `LightData`（14336 字节）：`_PointPosInvRangeSq[32]` @0、`_PointColorPhysical[32]` @512、`_EffectPosInvRangeSq[32]` @1536、`_EffectColorPhysical[32]` @2048、`_SpotVP[32]` @5120、`_SpotPosInvRangeSq[32]` @7168、`_SpotColor[32]` @7680、`_SpotParams[32]` @8192；阴影图集 `_ShadowAtlas`（8 × 5 格，指数阴影图）、`VSM_ShadowResInv`、`_NearPeak`。
 - 雾与环境光：`PreLitVolume` 的视锥体素 `_FogVolume`（rgb 内散射、a 光学深度，透射率 `exp(-a × _FogColor.rgb)`）与间接光 `_IndirectVolume`，坐标为屏幕 uv 与 `sqrt(距离 / 远裁面 × _FogConversionFrom)`；开关 `_VolumesEnabled`。
 - 第一人称：物品用 `_FPS_VP` 投影、按 `_FPSWeight` 混合（装备着色器顶点程序里 `_FPSWeight > 0` 时 `lerp(VP·p, _FPS_VP·p, _FPSWeight)`），关键字 `FPS_RENDERING_ALLOWED`；`PlayerBackpackManager.ENABLE_FPS_RENDERING` 是运行时字符串字段，值未读回，所以卡通着色器同时认 `FPS_RENDERING_ALLOWED` 与 `ENABLE_FPS_RENDERING`。
+- 只有一台世界相机：`ClusteredRendering` 与 `PreLitVolume` 各一个实例（`Current`），挂在主相机上，在它的 `OnPreCull`/`OnPreRender` 里按本相机建分簇表和体积；`FPSCamera.m_itemCamera` 只给 `FPS_Render` 算 `_FPS_VP`，第一人称物品仍由主相机画。`Clustering/ClusterDeferred` 的格子取屏幕上的像素位置（全屏 uv）与深度缓冲换算的视深。
+- 开镜（原版 `Sight_13`，HEL 步枪 Omneco LRG 的瞄具）：预制体里没有 Camera、没有 RenderTexture，镜片是 `Unlit/HolographicSight_3Layers`（透明队列、不写深度、One One 叠加）；瞄准只改两台相机的视场角，`SightProperties.WorldFovZoom` 25、`GearFovZoom` 10。两者差得远时，第一人称内容的真实世界位置按世界相机投影落在屏幕外很远，所以卡通着色器按像素位置（`SV_Position / _ScreenParams`，与 ClusterDeferred、Glass 相同）取分簇格和体积格，深度维仍用真实位置的距离；非第一人称物体两种算法结果相同。
+- 本地玩家手电：全局 `_FPSSpotIndex`（`Clustering/ClusterDeferred` 的 cb0[40].w）是它在聚光灯表里的序号，运行时读回 14（位置在相机前 0.3 m，`_SpotParams` 图集格 2，−1 为没有）。ClusterDeferred 的聚光灯循环只对 G 缓冲 RT2.a 为 0 的第一人称像素跳过这盏灯，其余像素与 Glass 同一套图集阴影公式；Glass 不读它。关内实测（R8A1，Forward 卡通，机器人约 6.7 m）：拿 HEL 步枪时手电照到的卡通人物上半身全黑，开镜与不开镜都一样；关掉手电整个人物变暗，换 HEL 左轮或改 Deferred、Off 时都正常受光，原版人物在同一位置也正常。所以前向画面读到的图集格里有玩家自己枪（瞄具）挡住手电的阴影，而游戏的延迟光照同一帧没有这块阴影（推断，图集内容未直接读回）。卡通前向对这盏灯不取图集阴影：灯在眼前，它照出的阴影落在被照物的背后，少掉的很少。
 
 ## 玩家装备着色器 `Cell/Player/CustomGearShader`
 

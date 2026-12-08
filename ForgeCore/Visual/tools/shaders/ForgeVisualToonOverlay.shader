@@ -70,10 +70,11 @@ Shader "ForgeVisual/ToonOverlay"
                 float3 n = ToonNormal(i);
                 float3 toEye = normalize(_WorldSpaceCameraPos - i.world);
                 float3 emission = ToonEmission(i.uv);
+                float2 pixel = ToonPixel(i.pos);
                 float3 surface = frame, transmit = float3(1.0, 1.0, 1.0), inscatter = float3(0.0, 0.0, 0.0);
                 if (_VolumesEnabled != 0.0)
                 {
-                    float4 fog = tex3Dlod(_FogVolume, float4(ToonFroxel(i.world), 0.0));
+                    float4 fog = tex3Dlod(_FogVolume, float4(ToonFroxel(i.world, pixel), 0.0));
                     transmit = exp2(-fog.a * _FogColor.rgb * 1.442695);
                     inscatter = fog.rgb;
                     surface = max(frame - inscatter, 0.0) / max(transmit, 0.001);
@@ -81,14 +82,14 @@ Shader "ForgeVisual/ToonOverlay"
                 float3 albedo = max(ToonBase(i.uv).rgb, 0.02);
                 float3 light = max(surface - emission, 0.0) / albedo;
                 float level = max(ToonLuminance(light), 1e-5);
-                float ambient = max(ToonLuminance(ToonAmbient(i.world, n)), 1e-5);
+                float ambient = max(ToonLuminance(ToonAmbient(i.world, pixel, n)), 1e-5);
                 // The measured step: light no brighter than the ambient is shade, 16 times the ambient fully lit. It holds every shadow the game
                 // drew and every light, also one the clustered table does not have (a Unity light such as a flashlight), but no direction.
                 float measured = saturate(log2(max(level / ambient, 1.0)) / 4.0);
                 // The clustered lights summed into one equivalent light, as the forward entry does, give the direction; they are trusted as far as
                 // they explain the direct light measured here (the game's light * N.L / pi), so where an unlisted light dominates the measure decides.
                 // Where the measure says shadow the step stays shaded whatever the direction says.
-                ToonLights g = ToonGather(i.world, n, false);
+                ToonLights g = ToonGather(i.world, pixel, n, false);
                 float coherent;
                 float3 toLight = ToonDirection(g, n, coherent);
                 float wrap = saturate(dot(n, toLight) * 0.5 + 0.5);

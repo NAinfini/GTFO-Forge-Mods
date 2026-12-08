@@ -4,7 +4,7 @@ Source code and release notes for NAinfini's GTFO mods, published on Thunderstor
 
 | Package | Version | What it is | Thunderstore |
 |---|---|---|---|
-| [ForgeCore](ForgeCore/README.md) | 1.1.0 | The one shared library: asset bundles, logging, settings, pools, networking, input leases and local saves, plus its interface (lobby buttons, pickers, menu pages, HUD), audio (Ogg Vorbis cues, positioned playback) and world-visuals (effects, markers, model loading) parts. | [NAinfini/ForgeCore](https://thunderstore.io/c/gtfo/p/NAinfini/ForgeCore/) |
+| [ForgeCore](ForgeCore/README.md) | 1.1.1 | The one shared library: asset bundles, logging, settings, pools, networking, input leases and local saves, plus its interface (lobby buttons, pickers, menu pages, HUD), audio (Ogg Vorbis cues, positioned playback) and world-visuals (effects, markers, model loading) parts. | [NAinfini/ForgeCore](https://thunderstore.io/c/gtfo/p/NAinfini/ForgeCore/) |
 | [ForgeOrdnance](ForgeOrdnance/README.md) | 1.0.3 | Call-in system: enter a directional code and throw a beacon. Includes the Arsenal (supply pods, turrets, strikes, heavy weapons) and four powered exosuits. | [NAinfini/ForgeOrdnance](https://thunderstore.io/c/gtfo/p/NAinfini/ForgeOrdnance/) |
 | [ForgeWeapon_EnergyLab](ForgeWeapon_EnergyLab/README.md) | 1.0.4 | Eight standalone energy guns: beams, chain lightning, charged plasma, explosions, ricochets, flame and gravity control. | [NAinfini/ForgeWeapon_EnergyLab](https://thunderstore.io/c/gtfo/p/NAinfini/ForgeWeapon_EnergyLab/) |
 | [ForgeReplay](ForgeReplay/README.md) | 1.0.6 | Records your runs and plays them back in game: free and first-person cameras, team stats and member ratings. | [NAinfini/ForgeReplay](https://thunderstore.io/c/gtfo/p/NAinfini/ForgeReplay/) |

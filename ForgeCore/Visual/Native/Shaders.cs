@@ -159,6 +159,8 @@ public static class Shaders
                 Forget();
                 return false;
             }
+            // Which shader source the game draws with (developer log), so a test run can tell whether a shader fix is the one installed.
+            Plugin.Notice("visual-forgevisual-shaders-loaded source " + ShaderBundle.SourceSha256.Substring(0, 12));
             return true;
         }
         catch (Exception error)

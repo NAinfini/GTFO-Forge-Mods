@@ -58,6 +58,8 @@ float4 _SpotPosInvRangeSq[32];
 float4 _SpotColor[32];
 float4 _SpotParams[32];
 float4x4 _SpotVP[32];
+// The local player's flashlight among the spot lights (-1: none), set by the game's ClusteredRendering (ToonGather).
+int _FPSSpotIndex;
 sampler3D _FogVolume;
 sampler3D _IndirectVolume;
 sampler2D _ShadowAtlas;
@@ -193,38 +195,45 @@ float ToonRim(float3 n, float3 toEye) { return pow(saturate(1.0 - dot(n, toEye))
 
 // ---- reading the game's light, fog and ambient volumes at a world point ----
 
-// Screen position of a world point in the main camera (top-left origin, as the game's own volume lookups use), and its distance coordinate
-// in the game's froxel volumes (fog and indirect light): sqrt of the distance over the far plane, scaled by _FogConversionFrom.
-float3 ToonFroxel(float3 world)
+// Where a pixel looks up the game's screen-aligned lighting data (the light cluster, the fog and indirect-light volumes): the pixel it is
+// drawn on, SV_Position over _ScreenParams (top-left origin), exactly as the game's own Clustering/ClusterDeferred and GTFO/Glass do; not the
+// world point projected by UNITY_MATRIX_VP. A first-person surface is drawn with the item camera's projection (_FPS_VP), and while a sight is
+// raised the world camera's field of view shrinks far more than the item camera's (the HEL rifle's Sight_13: world 25 degrees, item 10), so
+// the real position of the arms and body projects far off the screen and read the edge cells and the far side of the volumes.
+float2 ToonPixel(float4 svPosition) { return svPosition.xy / _ScreenParams.xy; }
+
+// A world point's coordinate in the game's froxel volumes (fog and indirect light) where it is drawn at screen position `uv`: the distance
+// coordinate is sqrt of the distance over the far plane, scaled by _FogConversionFrom.
+float3 ToonFroxel(float3 world, float2 uv)
 {
-    float4 clip = mul(UNITY_MATRIX_VP, float4(world, 1.0));
-    float2 uv = clip.xy / clip.w * float2(0.5, -0.5) + 0.5;
     float z = sqrt(saturate(distance(world, _WorldSpaceCameraPos) / _ProjectionParams.z * _FogConversionFrom));
     return float3(uv, z);
 }
 
-// The game's indirect (ambient) light at a surface point: sampled a little off the surface along its normal, as its forward glass does; in
-// the lobby the lobby's ambient cube along the normal at its blurriest level, as the gear shader takes it there.
-float3 ToonAmbient(float3 world, float3 n)
+// The game's indirect (ambient) light at a surface point drawn at screen position `uv`: at the distance of a point a little off the surface
+// along its normal, as its forward glass does; in the lobby the lobby's ambient cube along the normal at its blurriest level, as the gear
+// shader takes it there.
+float3 ToonAmbient(float3 world, float2 uv, float3 n)
 {
 #ifdef LOBBY_RENDERING_ENABLED
     return max(texCUBElod(_LobbyCubemap, float4(n, 7.0)).rgb * _LobbyAmbientIntensity, 0.0);
 #else
     float d = distance(world, _WorldSpaceCameraPos);
     float3 p = world + n * (min(d * 0.05, 0.5) * (1.0 - exp2(-d * 1.442695)));
-    float3 ambient = max(tex3Dlod(_IndirectVolume, float4(ToonFroxel(p), 0.0)).rgb, 0.0);
+    float3 ambient = max(tex3Dlod(_IndirectVolume, float4(ToonFroxel(p, uv), 0.0)).rgb, 0.0);
     return _VolumesEnabled != 0.0 ? ambient : float3(0.0, 0.0, 0.0);
 #endif
 }
 
-// The game's volumetric fog in front of a surface point: colour times exp(-depth * _FogColor) plus the in-scattered light. The lobby has
-// none (its gear shader variant binds no fog volume); a level's _VolumesEnabled and fog volume may still be set there from the last level.
-float3 ToonFog(float3 colour, float3 world)
+// The game's volumetric fog in front of a surface point drawn at screen position `uv`: colour times exp(-depth * _FogColor) plus the
+// in-scattered light. The lobby has none (its gear shader variant binds no fog volume); a level's _VolumesEnabled and fog volume may still be
+// set there from the last level.
+float3 ToonFog(float3 colour, float3 world, float2 uv)
 {
 #ifdef LOBBY_RENDERING_ENABLED
     return colour;
 #else
-    float4 fog = tex3Dlod(_FogVolume, float4(ToonFroxel(world), 0.0));
+    float4 fog = tex3Dlod(_FogVolume, float4(ToonFroxel(world, uv), 0.0));
     float3 fogged = colour * exp2(-fog.a * _FogColor.rgb * 1.442695) + fog.rgb;
     return _VolumesEnabled != 0.0 ? fogged : colour;
 #endif
@@ -243,12 +252,10 @@ float3 ToonLobbyLight(float3 c)
     return lin * UNITY_PI;
 }
 
-// The game's light-cluster cell of a world point (Glass and ClusterDeferred: x across, y down the screen, z by sqrt of eye depth over
-// _ClusterFarZ; cell index (z * Y + y) * X + x).
-uint4 ToonCluster(float3 world)
+// The game's light-cluster cell of a world point drawn at screen position `uv` (Glass and ClusterDeferred: x across, y down the screen, z by
+// sqrt of eye depth over _ClusterFarZ; cell index (z * Y + y) * X + x).
+uint4 ToonCluster(float3 world, float2 uv)
 {
-    float4 clip = mul(UNITY_MATRIX_VP, float4(world, 1.0));
-    float2 uv = clip.xy / clip.w * float2(0.5, -0.5) + 0.5;
     float eye = -mul(UNITY_MATRIX_V, float4(world, 1.0)).z;
     float3 cell = floor(float3(uv.x * _ClusterSize.x, uv.y * _ClusterSize.y, sqrt(saturate(eye / _ClusterFarZ)) * _ClusterSize.z - 0.5));
     cell = clamp(cell, 0.0, _ClusterSize - 1.0);
@@ -354,13 +361,16 @@ void ToonAdd(inout ToonLights g, float3 c, float shadow, float3 toLight, float3 
     g.direct += c * (shadow * saturate(nl));
 }
 
-// The game's clustered point, effect and spot lights at a world point; the spot lights' shadows from its atlas when `shadows` (the deferred
-// overlay takes the shadows from the frame the game lit instead and skips the atlas).
-ToonLights ToonGather(float3 world, float3 n, bool shadows)
+// The game's clustered point, effect and spot lights at a world point drawn at screen position `uv`; the spot lights' shadows from its atlas
+// when `shadows` (the deferred overlay takes the shadows from the frame the game lit instead and skips the atlas). The local player's
+// flashlight (_FPSSpotIndex) is taken unshadowed: when forward surfaces draw, its atlas tile holds the shadow of the player's own gun (a
+// rifle's scope over the beam darkens the upper half of whatever it lights), which the game's deferred lighting of the same frame does not
+// show; a light at the eye casts its shadows behind what it lights, so little else is lost (evidence/toon-render-pipeline.md).
+ToonLights ToonGather(float3 world, float2 uv, float3 n, bool shadows)
 {
     ToonLights g = (ToonLights)0;
     float3 toLight;
-    uint4 cell = ToonCluster(world);
+    uint4 cell = ToonCluster(world, uv);
     uint mask = cell.x;
     [loop] while (mask != 0u)
     {
@@ -384,7 +394,7 @@ ToonLights ToonGather(float3 world, float3 n, bool shadows)
         float3 c = ToonSpotUnshadowed(k, world, toLight, s);
         // HLSL's ?: evaluates both sides; a branch skips the atlas.
         float shadow = 1.0;
-        [branch] if (shadows) shadow = ToonSpotShadow(k, s);
+        [branch] if (shadows && (int)k != _FPSSpotIndex) shadow = ToonSpotShadow(k, s);
         ToonAdd(g, c, shadow, toLight, n);
     }
     return g;
@@ -416,7 +426,8 @@ float4 ToonForwardFrag(ToonV2F i) : SV_Target
     float4 base = ToonBase(i.uv);
     float3 n = ToonNormal(i);
     float3 toEye = normalize(_WorldSpaceCameraPos - i.world);
-    ToonLights g = ToonGather(i.world, n, true);
+    float2 pixel = ToonPixel(i.pos);
+    ToonLights g = ToonGather(i.world, pixel, n, true);
 #ifdef LOBBY_RENDERING_ENABLED
     // The lobby's three directional lights (direction toward the light), unshadowed as the gear shader draws them there, in the same sum.
     ToonAdd(g, ToonLobbyLight(_LobbyLightColor), 1.0, _LobbyLightDir, n);
@@ -430,7 +441,7 @@ float4 ToonForwardFrag(ToonV2F i) : SV_Target
     float3 lit = ToonStep(wrap);
     float3 shade = g.shade * ToonShadeTint(base.rgb, wrap) * wrap;
     float3 diffuse = coherent * lerp(shade, max(g.lit * saturate(nl), shade), lit) + (1.0 - coherent) * g.soft;
-    float3 ambient = ToonAmbient(i.world, n);
+    float3 ambient = ToonAmbient(i.world, pixel, n);
     // The game's diffuse is albedo * light * N.L / pi; the ambient takes the deep shade's tint.
     float3 lightAll = diffuse * FORGE_INV_PI + ambient * ToonShadeTint(base.rgb, 0.0);
     float metal;
@@ -438,7 +449,7 @@ float4 ToonForwardFrag(ToonV2F i) : SV_Target
     float3 colour = base.rgb * (1.0 - metal) * lightAll + reflected;
     colour += _RimColor.rgb * ToonRim(n, toEye) * ToonLuminance(lightAll + ambient);
     colour += ToonEmission(i.uv);
-    return float4(ToonFog(colour, i.world), 1.0);
+    return float4(ToonFog(colour, i.world, pixel), 1.0);
 }
 
 // ---- the shadow: Unity's shadow caster (a pass with `#pragma multi_compile_shadowcaster`), cut out like the surface ----
@@ -522,8 +533,9 @@ float4 ToonOutlineFrag(ToonV2F i) : SV_Target
     float depth = dot(i.world - _WorldSpaceCameraPos, -UNITY_MATRIX_V[2].xyz);
     clip(-dot(float2(ddx(depth), ddy(depth)), i.tangent.xy));
     ToonCut(i.uv);
-    float3 light = ToonAmbient(i.world, n) + 0.02;
-    return float4(ToonFog(_OutlineColor.rgb * light, i.world), 1.0);
+    float2 pixel = ToonPixel(i.pos);
+    float3 light = ToonAmbient(i.world, pixel, n) + 0.02;
+    return float4(ToonFog(_OutlineColor.rgb * light, i.world, pixel), 1.0);
 }
 
 #endif

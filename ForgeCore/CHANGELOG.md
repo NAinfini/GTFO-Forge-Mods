@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1
+
+- Fixed: toon and cut-out surfaces worn on your own first-person body take their light from where they are drawn on the screen, as the game's own surfaces do. While aiming through a high-zoom sight (such as the HEL rifle's), they no longer read the light of the screen edge, which turned the lighting sideways and left dark patches.
+- Fixed: with Toon set to Forward, characters lit by your own flashlight no longer turn dark on the upper body while you hold a rifle whose sight sits over the flashlight (such as the HEL rifle): your own gun's shadow is no longer cast from your flashlight onto them.
+- Changed: with developer logs on, loading ForgeVisual's shaders writes which shader source is installed (`visual-forgevisual-shaders-loaded`).
+
 ## 1.1.0
 
 - Fixed: the slot column on the left of a picker (such as GEAR in the skin picker) sometimes ignored clicks after returning from a level.

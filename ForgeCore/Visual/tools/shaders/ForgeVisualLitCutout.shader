@@ -93,7 +93,8 @@ Shader "ForgeVisual/LitCutout"
                 float3 base = ToonBase(i.uv).rgb * (1.0 - tex2D(_MetallicGlossMap, i.uv).r);
                 float3 n = ToonNormal(i);
                 float3 light = float3(0.0, 0.0, 0.0), toLight;
-                uint4 cell = ToonCluster(i.world);
+                float2 pixel = ToonPixel(i.pos);
+                uint4 cell = ToonCluster(i.world, pixel);
                 uint mask = cell.x;
                 [loop] while (mask != 0u)
                 {
@@ -119,8 +120,8 @@ Shader "ForgeVisual/LitCutout"
                     float3 c = ToonSpotLight(k, i.world, toLight, shadow);
                     light += c * (shadow * saturate(dot(n, toLight)));
                 }
-                float3 colour = base * (light * FORGE_INV_PI + ToonAmbient(i.world, n)) + ToonEmission(i.uv);
-                return float4(ToonFog(colour, i.world), 1.0);
+                float3 colour = base * (light * FORGE_INV_PI + ToonAmbient(i.world, pixel, n)) + ToonEmission(i.uv);
+                return float4(ToonFog(colour, i.world, pixel), 1.0);
             }
             ENDCG
         }
