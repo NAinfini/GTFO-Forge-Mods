@@ -19,25 +19,31 @@ internal static unsafe partial class WorldPass
     // Development driver: rows flipped into swap-chain order (1) or left as Unity stores them (0), for the first in-game check.
     private static int _flipRows = 1;
 
-    private static DlssBridge.FrameGenerationParams* GenerationFrame(Camera camera, Matrix4x4 projection, float jitterX, float jitterY, bool reset, int frameNumber)
+    private static DlssBridge.FrameGenerationParams* GenerationFrame(
+        Matrix4x4 projection,
+        Matrix4x4 worldToView,
+        float jitterX,
+        float jitterY,
+        bool reset,
+        bool suppress,
+        bool srgbColour,
+        int frameNumber)
     {
         var p = DlssBridge.NextGenerationFrame();
         p->Frame = frameNumber;
-        p->Enabled = !Plugin.FrameGenerationOn ? 0 : Frame.Focus is eFocusState.Map or eFocusState.MainMenu or eFocusState.ComputerTerminal ? 2 : 1;
-        p->Depth = _depthPointer;
-        p->Motion = _motionPointer;
+        p->Enabled = !Plugin.FrameGenerationOn ? 0 : suppress || Frame.Focus is eFocusState.Map or eFocusState.MainMenu or eFocusState.ComputerTerminal ? 2 : 1;
+        p->Depth = _depthSlot.Resolve(_lastDepth!, _renderWidth, _renderHeight, out var depthPtr) ? depthPtr : IntPtr.Zero;
+        p->Motion = _motionSlot.Resolve(_lastMotion!, _renderWidth, _renderHeight, out var motionPtr) ? motionPtr : IntPtr.Zero;
         p->Hudless = _outputPointer;
-        p->HudOnBlack = _hudOnBlackPointer;
-        p->HudOnWhite = _hudOnWhitePointer;
+        p->HudOnBlack = _measureHud ? _hudOnBlackPointer : IntPtr.Zero;
+        p->HudOnWhite = _measureHud ? _hudOnWhitePointer : IntPtr.Zero;
         p->RenderWidth = (uint)_renderWidth;
         p->RenderHeight = (uint)_renderHeight;
         p->OutputWidth = (uint)_outputWidth;
         p->OutputHeight = (uint)_outputHeight;
 
-        // Two reads of the camera a frame, the GPU projection and the view matrix. The rest is worked out here: every operator and
-        // property of Unity's vector and matrix types, and of the camera and its transform, is a call into the game.
+        // One read of the GPU projection; the rest is worked out here without calling into the game.
         var viewToClip = GL.GetGPUProjectionMatrix(projection, _flipRows == 0);
-        var worldToView = camera.worldToCameraMatrix;
         // The view matrix is the camera's rotation transposed (Unity leaves the scale out) with Z negated, applied after moving the
         // camera to the origin: its rows are the camera's right, up and minus forward, its last column those axes dotted with minus
         // the position (plus, for forward).
@@ -78,7 +84,7 @@ internal static unsafe partial class WorldPass
         p->Reset = reset ? 1 : 0;
         p->DepthInverted = _reversedDepth ? 1 : 0;
         p->FlipRows = _flipRows;
-        p->EncodeSrgb = _linearColour ? 1 : 0;
+        p->EncodeSrgb = !srgbColour && _linearColour ? 1 : 0;
         return p;
     }
 

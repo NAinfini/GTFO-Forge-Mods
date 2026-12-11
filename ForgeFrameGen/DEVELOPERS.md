@@ -33,3 +33,13 @@ With this mod installed, every finished frame is handed to the screen through Di
 
 - The first-person weapon and particles have no motion vectors, so they can smear while they move fast.
 - DLSS works after the game's own post-processing, so film grain and similar effects are upscaled with it.
+
+## External world source API
+
+Other mods (such as split-screen or custom camera setups) can supply the world picture to ForgeFrameGen instead of ForgeFrameGen taking over `Players.Local.FPSCamera`:
+
+- Call `ForgeFrameGen.WorldSource.Register(modId, source)` with an `IWorldSource` implementation and keep the returned `IDisposable` handle to detach and restore the built-in single-player path (`LocalWorldSource`).
+- For each camera, `Classify(camera)` returns `WorldCameraRole` (`Ignore`, `Prepare`, `Evaluate`, or `PrepareAndEvaluate`). `OnPrepareCamera(camera, in setup)` runs on `Prepare` cameras with the current `FrameSetup` (`RenderWidth`, `RenderHeight`, `OutputWidth`, `OutputHeight`, `JitterX`, `JitterY`, `MipBias`, `FrameGenerationActive`, `MeasureHud`, `FrameNumber`); `WorldSource.ApplyJitter(...)` applies the Halton offset to a projection matrix.
+- On the `Evaluate` camera, `BuildFrame(camera, in setup, command, out frame)` returns a `WorldFrame` holding render-sized `Color`, `Depth`, and `Motion` `RenderTexture`s (Unity UV delta convention), unjittered `Projection` and `WorldToCamera` matrices, `PresenterDepth`, `Reset`, `SuppressFrameGeneration`, and `SrgbColour`. Call `WorldSource.InvalidateTextures()` whenever source textures are recreated in place.
+- HUD presentation: either return an existing `UI_Apply` from `StandInHud`, or leave `StandInHud` null and implement `Present(upscaledWorld, destination)` to composite custom HUDs onto the upscaled output without feeding them into FSR Frame Generation. For DLSS Frame Generation HUD separation, optionally set `SupportsHudMeasurement => true` and implement `MeasureHud(onBlack, onWhite)`.
+- Multi-camera notes: the external source owns disabling post-processing TAA and viewport sizing on its cameras. Note that both FSR and DLSS Frame Generation take a single camera pose/projection per frame (so multi-camera stitch frames treat frame generation as best-effort) and that multiple full-resolution cameras + upscaler/FG targets consume substantial VRAM on 8 GB GPUs.

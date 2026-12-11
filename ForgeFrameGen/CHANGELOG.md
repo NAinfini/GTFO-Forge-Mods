@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0
+
+Needs Forge Core 1.0.6.
+
+- Added: public external world-source API (`ForgeFrameGen.WorldSource` / `IWorldSource`, `WorldCameraRole`, `FrameSetup`, `WorldFrame`, `WorldSource.ApplyJitter`, `WorldSource.InvalidateTextures`) so split-screen and custom-camera mods can feed colour, depth, motion vectors, and HUD presentation into ForgeFrameGen; routed the built-in single-player path (`LocalWorldSource`) through the same interface.
+
 ## 1.0.1
 
 Needs Forge Core 1.0.4.

@@ -15,7 +15,7 @@ internal static unsafe partial class WorldPass
     /// <summary>Development driver: every command buffer on the world camera, per camera event, by name and size.</summary>
     internal static string CommandBuffers()
     {
-        var camera = WorldCamera();
+        var camera = LocalWorldSource.WorldCamera();
         if (camera == null) return "no world camera";
         var text = new StringBuilder("count=" + camera.commandBufferCount.ToString());
         foreach (CameraEvent at in Enum.GetValues(typeof(CameraEvent)))
@@ -36,7 +36,7 @@ internal static unsafe partial class WorldPass
     /// draws; an empty name puts the one taken back at its event.</summary>
     internal static string HoldBuffer(string name)
     {
-        var camera = WorldCamera();
+        var camera = LocalWorldSource.WorldCamera();
         if (camera == null) return "no world camera";
         if (_held != null)
         {
@@ -69,7 +69,7 @@ internal static unsafe partial class WorldPass
             _outline = null;
             return "outline removed";
         }
-        var camera = WorldCamera();
+        var camera = LocalWorldSource.WorldCamera();
         if (camera == null) return "no world camera";
         var from = camera.transform.position;
         Enemies.EnemyAgent? nearest = null;
@@ -94,10 +94,10 @@ internal static unsafe partial class WorldPass
     internal static string Probe()
     {
         var text = new StringBuilder("frame=" + Time.frameCount.ToString());
-        Stage(text, "world", _world, TextureFormat.RGBAFloat);
-        Stage(text, "colour", _color, TextureFormat.RGBAFloat);
-        Stage(text, "depth", _depth, TextureFormat.RGBAFloat);
-        Stage(text, "motion", _motion, TextureFormat.RGBAFloat);
+        Stage(text, "world", LocalWorldSource.Instance.WorldTexture, TextureFormat.RGBAFloat);
+        Stage(text, "colour", _lastColor, TextureFormat.RGBAFloat);
+        Stage(text, "depth", _lastDepth, TextureFormat.RGBAFloat);
+        Stage(text, "motion", _lastMotion, TextureFormat.RGBAFloat);
         Stage(text, "output", _output, TextureFormat.RGBAFloat);
         return text.ToString();
     }
