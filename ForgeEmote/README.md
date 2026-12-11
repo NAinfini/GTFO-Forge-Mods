@@ -1,9 +1,9 @@
 # Forge Emote
 
-An action wheel. Hold H in a level, pick an action, and your character does it where your teammates can see it. Teammates need this mod to see your actions.
+Action wheel for GTFO. Hold `H` in a level to play tactical signals, gestures, dances (with music), and paired teammate emotes (handshake, fist bump).
 
 ![The action wheel](https://raw.githubusercontent.com/NAinfini/GTFO-Forge-Mods/main/ForgeEmote/docs/images/wheel.jpg)
 
-Install with r2modman or the Thunderstore Mod Manager; it also installs BepInExPack_GTFO and ForgeCore. The keys, the full list of actions and the settings are in the [developer guide](https://github.com/NAinfini/GTFO-Forge-Mods/blob/main/ForgeEmote/DEVELOPERS.md).
-
-Report bugs on [GitHub](https://github.com/NAinfini/GTFO-Forge-Mods/issues), or find me on the GTFO Modding Discord as **nainfini**.
+- Requires `BepInExPack_GTFO` and `ForgeCore`. Teammates need this mod to see your animations.
+- Config: `BepInEx/config/NAinfini.ForgeEmote.cfg` (keybind in GTFO Controls).
+- [Developer Guide](https://github.com/NAinfini/GTFO-Forge-Mods/blob/main/ForgeEmote/DEVELOPERS.md) · [Issues](https://github.com/NAinfini/GTFO-Forge-Mods/issues) · Discord: **nainfini**

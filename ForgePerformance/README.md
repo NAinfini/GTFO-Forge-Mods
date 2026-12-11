@@ -1,13 +1,9 @@
 # Forge Performance
 
-Cuts visual work in GTFO to raise the frame rate: corpses, ambient dust, far decoration, decals, shadows, rooms behind closed doors and similar. Every cut has its own switch, and with every cut off the plugin does nothing.
+Client-side frame-rate optimization mod for GTFO (`NAinfini.ForgePerformance`): toggles for corpses, ragdolls, decals, ambient particles, shadows, wind, foliage tick rate, closed-door culling depth, and optional enemy crowd/voice adjustments.
 
-All switches are in `BepInEx/config/NAinfini.ForgePerformance.cfg`, section `[Performance]`; restart the game after editing. A few defaults change play or looks (corpses stop blocking shots sooner, far rooms behind closed doors are not drawn, enemies far away look coarser, plants sway and react in visible steps, 24 times a second); the developer guide lists each one and how to turn it off.
+- Configure in `BepInEx/config/NAinfini.ForgePerformance.cfg` (`[Performance]`, restart after edits).
+- Does not alter damage, hitboxes, or spawning. A few defaults (`FastCorpseHide`, `CorpseRecycle`, `ClosedDoorDepthLimit`, `PathfindingIterations`) trade small visual/timing fidelity for FPS and can be disabled individually.
+- Requires `BepInExPack_GTFO` and `GTFO_API` only (no other Forge dependency).
 
-It does not change damage, hit detection, enemy count or spawning, objectives, level layout or player controls. No frame-rate gain has been measured yet.
-
-Install with r2modman or the Thunderstore Mod Manager (BepInExPack_GTFO and GTFO_API come with it). No Forge package is needed.
-
-Report bugs on [GitHub](https://github.com/NAinfini/GTFO-Forge-Mods/issues), or find me on the GTFO Modding Discord as **nainfini**. Settings, measurements and the build: [developer guide](https://github.com/NAinfini/GTFO-Forge-Mods/blob/main/ForgePerformance/DEVELOPERS.md).
-
-[MIT license](https://github.com/NAinfini/GTFO-Forge-Mods/blob/main/ForgePerformance/LICENSE).
+[Developer Guide](https://github.com/NAinfini/GTFO-Forge-Mods/blob/main/ForgePerformance/DEVELOPERS.md) · [Issues](https://github.com/NAinfini/GTFO-Forge-Mods/issues) · [MIT License](https://github.com/NAinfini/GTFO-Forge-Mods/blob/main/ForgePerformance/LICENSE) · Discord: **nainfini**

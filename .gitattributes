@@ -1,2 +1,6 @@
 # Embedded JSON resources are compiled into ForgeCore.dll; keep them LF so the bytes match the release.
 *.json text eol=lf
+
+# Vendored third-party code and generated wire definitions
+ForgeCore/Audio/vendor/** linguist-vendored
+Web/src/forge/generated/** linguist-generated=true

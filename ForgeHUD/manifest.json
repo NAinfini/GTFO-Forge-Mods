@@ -1,0 +1,10 @@
+{
+  "name": "ForgeHUD",
+  "version_number": "1.0.0",
+  "website_url": "https://github.com/NAinfini/GTFO-Forge-Mods",
+  "description": "A restyled HUD in three styles (tactical brackets, minimal line, Helldivers 2 style): what the game shows, plus your teammates' guns, packs and infection. Pick it on the game's HUD settings page.",
+  "dependencies": [
+    "BepInEx-BepInExPack_GTFO-3.2.4",
+    "NAinfini-ForgeCore-1.0.6"
+  ]
+}

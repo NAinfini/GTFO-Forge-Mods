@@ -1,14 +1,20 @@
-# Forge Engine
+# ForgeEngine
 
-The game-side Forge runtime for GTFO: loads Rundown and mod content packs, runs level/enemy/weapon behaviour plans in step with the game, and keeps multiplayer sessions synchronized. Vanilla levels remain untouched unless a Rundown or mod supplies content for them.
+Runtime mod for custom GTFO Rundowns built with the **GTFO Forge** web editor (`https://gtfo-forge.ca`). It leaves vanilla levels untouched until a Forge Rundown pack is installed.
 
-- **Dependencies**: BepInExPack_GTFO, GTFO-API, MTFO, and ForgeCore (installed automatically by r2modman / Thunderstore Mod Manager).
-- **Docs & Support**: [Developer guide](https://github.com/NAinfini/GTFO-Forge-Mods/blob/main/ForgeEngine/DEVELOPERS.md) · [GitHub Issues](https://github.com/NAinfini/GTFO-Forge-Mods/issues) · Discord: **nainfini** · [MIT License](https://github.com/NAinfini/GTFO-Forge-Mods/blob/main/ForgeEngine/LICENSE)
+- **Custom maps & Geomorphs**: Non-vanilla room shapes, static models, collisions, and custom `WardenObjective` / `ChainedPuzzle` / terminal logic.
+- **Custom enemies & scout waves**: Custom `EnemyDataBlock` profiles and 4-level scout wave overrides (per-scout > zone > enemy type > level default).
+- **Custom gear & triggers**: Custom weapons, thermal sights, and event-driven triggers synced automatically from host to clients.
+
+Requires `BepInExPack_GTFO`, `GTFO_API`, `MTFO`, and `ForgeCore`. Everyone in the lobby needs matching versions.
+
+- **Web Editor**: https://gtfo-forge.ca
+- **Source & Releases**: https://github.com/NAinfini/GTFO-Forge-Mods
+- **Developer Guide**: [ForgeEngine/DEVELOPERS.md](https://github.com/NAinfini/GTFO-Forge-Mods/blob/main/ForgeEngine/DEVELOPERS.md)
+- **Issues / Discord**: [GitHub Issues](https://github.com/NAinfini/GTFO-Forge-Mods/issues) · **nainfini**
 
 ---
 
 ## 中文说明
 
-GTFO 的 Forge 模组运行时核心：负责加载关卡（Rundown）与内容包，按游戏帧步调执行关卡、敌人与武器行为计划，并保持联机全员版本与状态同步。未安装 Forge 内容包时不会改动原版关卡。
-
-依赖 `BepInExPack_GTFO`、`GTFO-API`、`MTFO` 与 `ForgeCore`（使用模组管理器安装时会自动拉取）。开发文档与问题反馈请见上方链接或前往 GTFO Modding Discord 联系 **nainfini**。
+**GTFO Forge** 网页编辑器（https://gtfo-forge.ca ）所制作自定义 Rundown 的运行时模组；未安装 Forge 关卡包时不会改动原版内容。支持自定义房间与静态模型、脚本化门禁/终端/扫描目标、自定义敌人与四级触手波次覆盖、自定义武器与热成像，并自动完成房主到客户端的多人同步（联机须保持版本一致）。

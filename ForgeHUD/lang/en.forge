@@ -1,0 +1,8 @@
+{
+  "style.title": "HUD style",
+  "style.Vanilla": "Game default",
+  "style.Tactical": "Tactical brackets",
+  "style.Minimal": "Minimal line",
+  "style.Helldivers": "Helldivers 2 style",
+  "style.hint": "How the HUD looks in a level. Game default keeps the game's own HUD."
+}

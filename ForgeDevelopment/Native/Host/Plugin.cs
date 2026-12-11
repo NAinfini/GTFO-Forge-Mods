@@ -13,7 +13,7 @@ public sealed class Plugin : BasePlugin
 {
     public const string PluginGuid = "NAinfini.ForgeDevelopment";
     public const string PluginName = "Forge Development";
-    public const string PluginVersion = "1.0.3"; // package-version: NAinfini-ForgeDevelopment
+    public const string PluginVersion = "1.0.4"; // package-version: NAinfini-ForgeDevelopment
     private bool _loadAttempted;
     private bool _sharedCleanupArmed;
     private bool _hookRequestsEnabled;

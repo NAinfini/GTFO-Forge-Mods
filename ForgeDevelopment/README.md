@@ -1,7 +1,14 @@
 # ForgeDevelopment
 
-给地图作者用的可选诊断包：观察关卡生成、空间、性能和异常，记录证据并输出报告。普通玩家不需要它，也不要把它装进玩家的模组档。
+Optional diagnostic, state-capture, and CLI test-driver plugin for GTFO map and mod authors (`NAinfini.ForgeDevelopment`). **Do not include in player modpacks.**
 
-在 r2modman 或 Thunderstore 模组管理器里安装，会一并装上 GTFO_API 和 ForgeCore；不需要 ForgeEngine，原版、MTFO 和 Forge 关卡都能用。配置键、记录器、抓取方法、离线工具和边界见[开发者指南](https://github.com/NAinfini/GTFO-Forge-Mods/blob/main/ForgeDevelopment/DEVELOPERS.md)。
+Works on vanilla, MTFO, and Forge Rundowns (depends on `GTFO_API` and `ForgeCore` only). All capture and trace profiles default to off in `BepInEx/config/NAinfini.ForgeDevelopment.cfg`.
 
-问题请到 [GitHub](https://github.com/NAinfini/GTFO-Forge-Mods/issues) 反馈，或在 GTFO Modding Discord 找 **nainfini**。
+- **Developer Guide**: [ForgeDevelopment/DEVELOPERS.md](https://github.com/NAinfini/GTFO-Forge-Mods/blob/main/ForgeDevelopment/DEVELOPERS.md)
+- **Issues / Discord**: [GitHub Issues](https://github.com/NAinfini/GTFO-Forge-Mods/issues) · **nainfini**
+
+---
+
+## 中文说明
+
+面向地图与模组作者的可选诊断与脚本测试插件（仅依赖 `GTFO_API` 与 `ForgeCore`，默认关闭所有录制与追踪，**请勿放进玩家包**）。用法见上方开发者文档。

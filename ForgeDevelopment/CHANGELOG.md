@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.4
+
+Rebuilt alongside ForgeEngine 1.0.4. Cleaned up public developer documentation.
+
 ## 1.0.3
 
 Rebuilt alongside ForgeEngine 1.0.3 against ForgeCore 1.1.2; no changes of its own. Ships inside the local map workshop 1.0.5.

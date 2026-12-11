@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.4
+
+- Updated the Thunderstore package description and README with links to the GTFO Forge web editor (`https://gtfo-forge.ca`), source repository, and developer documentation.
+- Rewrote the public developer documentation for clarity and removed internal development notes.
+
 ## 1.0.3
 
 - Added: per-scout wave overrides (`scout-waves.json`, 4-level priority: fixed scout > zone > enemy type > level default) with map package admission support.
