@@ -62,6 +62,7 @@ internal sealed partial class MapPluginSession : IDisposable
     /// is kept for the lifetime of the documents it read and the slot the hook answers through.</summary>
     internal WaveAnchorSession? WaveAnchors { get; private set; }
     internal WaveResourceSession? WaveResources { get; private set; }
+    internal ScoutWaveSession? ScoutWaves { get; private set; }
     /// <summary>The scan-coverage half: the authored coverage rows this install declared, applied to each level's
     /// own chained-puzzle instances once that level's generation finished and again for an instance created later.
     /// It holds no native object beyond the plan table of the level it applied, so it lives with the documents it
@@ -419,6 +420,8 @@ internal sealed partial class MapPluginSession : IDisposable
                 Array.Empty<WaveAnchor>());
             session.WaveResources = WaveResourceSession.Start(kernel, session.MapObjects.Registration, report,
                 new WaveResourceRegistry());
+            session.ScoutWaves = ScoutWaveSession.Start(LevelIdentity.Read, () => session.Placements, () => session.WaveResources,
+                Array.Empty<ScoutWaveDocument>());
             // Scan startup waits for the same prepared package snapshot as every Map sidecar (CommitContent).
             // The one clock. Zones and interaction points are asked for work every time it looks; the light table and
             // the label table have no way to be asked — new work is announced from inside the command
@@ -578,6 +581,8 @@ internal sealed partial class MapPluginSession : IDisposable
         if (extractionPoints != null) DomainSession.Cleanup(extractionPoints.Dispose, errors);
         var waveResources = WaveResources; WaveResources = null;
         if (waveResources != null) DomainSession.Cleanup(waveResources.Dispose, errors);
+        var scoutWaves = ScoutWaves; ScoutWaves = null;
+        if (scoutWaves != null) DomainSession.Cleanup(scoutWaves.Dispose, errors);
         if (coverage != null) DomainSession.Cleanup(coverage.Dispose, errors);
         // A released registration must never be minted through again: the static rows read this attachment, and a
         // session that can restart would otherwise hand the next registration's commands a dead one.
@@ -979,6 +984,7 @@ internal sealed partial class MapPluginSession : IDisposable
         _interiorDoors!.Admit(accepted.InteriorDoors);
         WaveAnchors!.AdmitRows(accepted.WaveAnchors);
         WaveResources!.AdmitRegistry(accepted.Waves);
+        ScoutWaves!.Admit(accepted.ScoutWaves);
         // A half whose hook Runtime refused is not built: its authored rows are refused by name, once, instead of
         // standing in a session whose native entry never calls them.
         // The scan-step callbacks go on with the first authored coverage row; a level without one never carries them.

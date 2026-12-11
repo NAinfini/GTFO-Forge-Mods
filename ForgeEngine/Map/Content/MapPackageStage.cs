@@ -34,6 +34,7 @@ internal sealed class MapPackageStage
     internal List<CarryItem> CarryItems { get; } = new();
     internal List<WaveAnchor> WaveAnchors { get; } = new();
     internal List<WaveResourceDocument> Waves { get; } = new();
+    internal List<ScoutWaveDocument> ScoutWaves { get; } = new();
     internal List<ScanCoverageRow> ScanCoverage { get; } = new();
     internal List<ScanPlacement> ScanPlacements { get; } = new();
     internal List<ExtractionPoint> ExtractionPoints { get; } = new();
@@ -112,7 +113,7 @@ internal sealed class MapPackageStage
         Fields.Clear(); Recipes.Clear(); RoomBuild = null; Furnishings = null;
         InteriorDoors.Clear();
         Items.Clear(); Enemies.Clear(); Sacks.Clear(); Landings.Clear(); Controllers.Clear(); Keys.Clear();
-        TriggerZones.Clear(); InteractionPoints.Clear(); PlacedModels.Clear(); CarryItems.Clear(); WaveAnchors.Clear(); Waves.Clear();
+        TriggerZones.Clear(); InteractionPoints.Clear(); PlacedModels.Clear(); CarryItems.Clear(); WaveAnchors.Clear(); Waves.Clear(); ScoutWaves.Clear();
         ScanCoverage.Clear(); ScanPlacements.Clear(); ExtractionPoints.Clear(); EntryLandings.Clear(); DoorLocks.Clear(); ObjectiveRounds.Clear(); GlobalLight.Clear(); GeneratorSources.Clear();
         Images.Clear(); Areas.Clear(); AreaTables.Clear();
         Generation = null; GenerationPlan = null;
@@ -188,6 +189,7 @@ internal sealed class MapPackageStage
                 Require(WaveAnchorManifest.TryParse(text, out var anchors, out var ac, out var ar), ac, ar);
                 Refusals(anchors!.Refusals); WaveAnchors.AddRange(anchors.Anchors); break;
             case "wave-resources.forge": Waves.Add(WaveResourceDocuments.Read(text)); break;
+            case ScoutWaveDocument.FileNameOnly: ScoutWaves.Add(ScoutWaveDocuments.Read(text)); break;
             case "scan-coverage.forge":
                 Require(ScanCoverageManifest.TryParse(text, out var scans, out var xc, out var xr), xc, xr);
                 if (scans!.Refusals.Count != 0) throw new MapPackageDocumentException(scans.Refusals[0].Code, scans.Refusals[0].Reason, scanCoverage: scans.Refusals);

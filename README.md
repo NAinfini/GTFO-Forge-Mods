@@ -4,7 +4,7 @@ Source code and release notes for NAinfini's GTFO mods, published on Thunderstor
 
 | Package | Version | What it is | Thunderstore |
 |---|---|---|---|
-| [ForgeCore](ForgeCore/README.md) | 1.1.1 | The one shared library: asset bundles, logging, settings, pools, networking, input leases and local saves, plus its interface (lobby buttons, pickers, menu pages, HUD), audio (Ogg Vorbis cues, positioned playback) and world-visuals (effects, markers, model loading) parts. | [NAinfini/ForgeCore](https://thunderstore.io/c/gtfo/p/NAinfini/ForgeCore/) |
+| [ForgeCore](ForgeCore/README.md) | 1.1.2 | The one shared library: asset bundles, logging, settings, pools, networking, input leases and local saves, plus its interface (lobby buttons, pickers, menu pages, HUD), audio (Ogg Vorbis cues, positioned playback) and world-visuals (effects, markers, model loading) parts. | [NAinfini/ForgeCore](https://thunderstore.io/c/gtfo/p/NAinfini/ForgeCore/) |
 | [ForgeOrdnance](ForgeOrdnance/README.md) | 1.0.3 | Call-in system: enter a directional code and throw a beacon. Includes the Arsenal (supply pods, turrets, strikes, heavy weapons) and four powered exosuits. | [NAinfini/ForgeOrdnance](https://thunderstore.io/c/gtfo/p/NAinfini/ForgeOrdnance/) |
 | [ForgeWeapon_EnergyLab](ForgeWeapon_EnergyLab/README.md) | 1.0.4 | Eight standalone energy guns: beams, chain lightning, charged plasma, explosions, ricochets, flame and gravity control. | [NAinfini/ForgeWeapon_EnergyLab](https://thunderstore.io/c/gtfo/p/NAinfini/ForgeWeapon_EnergyLab/) |
 | [ForgeReplay](ForgeReplay/README.md) | 1.0.6 | Records your runs and plays them back in game: free and first-person cameras, team stats and member ratings. | [NAinfini/ForgeReplay](https://thunderstore.io/c/gtfo/p/NAinfini/ForgeReplay/) |
@@ -17,13 +17,13 @@ Map-maker runtime (not on Thunderstore in this first version):
 
 | Package | Version | What it is |
 |---|---|---|
-| [ForgeEngine](ForgeEngine/README.md) | 1.0.2 | Forge runtime for map makers: loads the behaviour plans that Rundown packages ship and runs them on the game's players, maps, enemies and weapons. Download the zip from this repository's releases and import it in r2modman, or let the Forge map workshop install it. Needs ForgeCore, BepInExPack_GTFO, GTFO-API and MTFO. |
+| [ForgeEngine](ForgeEngine/README.md) | 1.0.3 | Forge runtime for map makers: loads the behaviour plans that Rundown packages ship and runs them on the game's players, maps, enemies and weapons. Download the zip from this repository's releases and import it in r2modman, or let the Forge map workshop install it. Needs ForgeCore, BepInExPack_GTFO, GTFO-API and MTFO. |
 
 Development tool (not on Thunderstore, never part of a player modpack):
 
 | Package | Version | What it is |
 |---|---|---|
-| [ForgeDevelopment](ForgeDevelopment/README.md) | 1.0.2 | Development and verification tooling: an out-of-game console and test scripts that drive the game and read its state back, a recorder (traces, snapshots, reports) and performance diagnostics. Depends only on ForgeCore; works on vanilla and MTFO levels. |
+| [ForgeDevelopment](ForgeDevelopment/README.md) | 1.0.3 | Development and verification tooling: an out-of-game console and test scripts that drive the game and read its state back, a recorder (traces, snapshots, reports) and performance diagnostics. Depends only on ForgeCore; works on vanilla and MTFO levels. |
 
 ## Layout
 

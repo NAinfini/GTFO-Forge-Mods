@@ -347,7 +347,9 @@ public sealed class MapNativeLayoutTests
                 // The scan graphics state writes the authored ring label and restores the original while it still shows.
                 "ScanGraphicsState",
                 // The scan speed lease assigns its private speed table and restores the original only while still owned.
-                "ScanSpeedInput", "SessionActions",
+                "ScanSpeedInput",
+                // Temporarily sets ExpeditionData scout wave defaults while a scout scream triggers an override, then restores them.
+                "ScoutWaveSession", "SessionActions",
                 // The space-point spawn row draws the group's facing through the native `EnemyGroup.GetRandomRotation`, the same call the native zone spawn makes.
                 "SpacePointActions",
                 // The spawn-rule session owns its factory batch-done subscription and removes it on disposal.

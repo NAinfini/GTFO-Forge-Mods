@@ -35,6 +35,7 @@ internal static class SurvivalWaveAnchorRewrite
     {
         WaveHostFrame.Caller = null;
         if (!Session.IsHost) return;
+        if (ScoutWaveSession.TryIntercept(call)) return;
         // The caller's own frame, before any anchor rewrite: the host reference a later Forge start reuses.
         WaveHostFrame.Caller = new WaveHostFrame(call.RefNode, call.SpawnType, call.AreaDistance, call.Position, call.CustomSpawnDirection,
             call.SpawnDirection, call.WorldEventFilter ?? "", call.SettingsId, call.PopulationDataId);

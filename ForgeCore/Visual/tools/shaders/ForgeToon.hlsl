@@ -306,23 +306,29 @@ float3 ToonSpotUnshadowed(uint k, float3 world, out float3 toLight, out float4 s
     return _SpotColor[k].rgb * (inside * falloff);
 }
 
-// A spot light's shadow at `s` from the game's 8 x 5 shadow atlas (exponential shadow map).
-float ToonSpotShadow(uint k, float4 s)
+// A spot light's shadow-atlas sample at `s` from the game's 8 x 5 RGHalf atlas (x: exponential shadow depth, y: cookie mask from _CookieTex).
+float2 ToonSpotAtlas(uint k, float4 s)
 {
     float2 xy = s.xy / s.w;
     float tile = _SpotParams[k].y;
     float2 atlas = saturate(xy * 0.5 + 0.5) * float2(0.125, 0.2) + float2(floor(tile / 5.0) * 0.125, fmod(tile, 5.0) * 0.2);
-    float2 map = ToonShadowTaps(atlas);
-    return min(exp2((abs(map.x) - (1.0 - s.z * _SpotParams[k].x)) * 144.2695), 1.0) * map.y;
+    return ToonShadowTaps(atlas);
 }
 
-// A spot light with `shadow`, its shadow, left for the caller to apply.
+// A spot light's exponential shadow occlusion from the atlas's red channel (`depth`).
+float ToonSpotOcclusion(uint k, float4 s, float depth)
+{
+    return min(exp2((abs(depth) - (1.0 - s.z * _SpotParams[k].x)) * 144.2695), 1.0);
+}
+
+// A spot light with its cookie applied and its occlusion `shadow` left for the caller to apply.
 float3 ToonSpotLight(uint k, float3 world, out float3 toLight, out float shadow)
 {
     float4 s;
     float3 c = ToonSpotUnshadowed(k, world, toLight, s);
-    shadow = ToonSpotShadow(k, s);
-    return c;
+    float2 map = ToonSpotAtlas(k, s);
+    shadow = ToonSpotOcclusion(k, s, map.x);
+    return c * map.y;
 }
 
 // ---- every light at a point as one equivalent light (both lighting entries) ----
@@ -361,11 +367,12 @@ void ToonAdd(inout ToonLights g, float3 c, float shadow, float3 toLight, float3 
     g.direct += c * (shadow * saturate(nl));
 }
 
-// The game's clustered point, effect and spot lights at a world point drawn at screen position `uv`; the spot lights' shadows from its atlas
-// when `shadows` (the deferred overlay takes the shadows from the frame the game lit instead and skips the atlas). The local player's
-// flashlight (_FPSSpotIndex) is taken unshadowed: when forward surfaces draw, its atlas tile holds the shadow of the player's own gun (a
-// rifle's scope over the beam darkens the upper half of whatever it lights), which the game's deferred lighting of the same frame does not
-// show; a light at the eye casts its shadows behind what it lights, so little else is lost (evidence/toon-render-pipeline.md).
+// The game's clustered point, effect and spot lights at a world point drawn at screen position `uv`; the spot lights' cookie and shadow from
+// its atlas when `shadows` (the deferred overlay takes both from the frame the game lit instead and skips the atlas). The local player's
+// flashlight (_FPSSpotIndex) keeps its cookie (atlas G) and skips only its shadow depth (atlas R): when forward surfaces draw, that tile's R
+// channel holds the shadow of the player's own gun (a rifle's scope over the beam darkens the upper half of whatever it lights), which the
+// game's deferred lighting of the same frame does not show; a light at the eye casts its shadows behind what it lights, so little else is lost
+// (evidence/toon-render-pipeline.md).
 ToonLights ToonGather(float3 world, float2 uv, float3 n, bool shadows)
 {
     ToonLights g = (ToonLights)0;
@@ -394,7 +401,12 @@ ToonLights ToonGather(float3 world, float2 uv, float3 n, bool shadows)
         float3 c = ToonSpotUnshadowed(k, world, toLight, s);
         // HLSL's ?: evaluates both sides; a branch skips the atlas.
         float shadow = 1.0;
-        [branch] if (shadows && (int)k != _FPSSpotIndex) shadow = ToonSpotShadow(k, s);
+        [branch] if (shadows)
+        {
+            float2 map = ToonSpotAtlas(k, s);
+            c *= map.y;
+            if ((int)k != _FPSSpotIndex) shadow = ToonSpotOcclusion(k, s, map.x);
+        }
         ToonAdd(g, c, shadow, toLight, n);
     }
     return g;

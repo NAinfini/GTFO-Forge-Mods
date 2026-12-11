@@ -405,7 +405,7 @@ removes the managed patch call while the native detour stays.
 
 ## Quick start
 
-This is the one way to depend on any part of the library, UI, Audio and Visual included. Add `NAinfini-ForgeCore-1.1.1` to the `dependencies` of your `manifest.json` and `[BepInDependency("NAinfini.ForgeCore")]` to your plugin. Reference the DLL (do not copy it into your package) and the game assemblies your code uses:
+This is the one way to depend on any part of the library, UI, Audio and Visual included. Add `NAinfini-ForgeCore-1.1.2` to the `dependencies` of your `manifest.json` and `[BepInDependency("NAinfini.ForgeCore")]` to your plugin. Reference the DLL (do not copy it into your package) and the game assemblies your code uses:
 
 ```xml
 <ItemGroup>

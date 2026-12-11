@@ -1,12 +1,21 @@
 import {
     WebIO,
+    type Accessor as GltfAccessor,
     type Node as GltfNode,
     type Primitive,
     type Material as GltfMaterial,
     type Skin as GltfSkin,
     type Texture as GltfTexture
 } from '@gltf-transform/core';
-import {KHRMaterialsEmissiveStrength, KHRMaterialsIOR, KHRMaterialsSpecular, type EmissiveStrength} from '@gltf-transform/extensions';
+import {
+    KHRMaterialsEmissiveStrength,
+    KHRMaterialsIOR,
+    KHRMaterialsSpecular,
+    KHRMaterialsUnlit,
+    KHRTextureTransform,
+    type EmissiveStrength,
+    type Transform
+} from '@gltf-transform/extensions';
 import {sha256Bytes} from './lib/hash.ts';
 import {cofactors3, invertAffine, multiplyMatrices} from './affine-matrix.ts';
 import {bakeOcclusion, decodePixels, encodePixels, packMetalSmooth, scaleNormals, tintPixels, type Pixels} from './imported-model-surface.ts';
@@ -180,12 +189,6 @@ function accessorFits(json: GlbJson, index: unknown, bin: number, component: rea
     return accessor;
 }
 
-/** A texture transform that changes nothing (a character's files often carry one). */
-function identityTransform(value: unknown): boolean {
-    const t = value as {offset?: number[]; scale?: number[]; rotation?: number; texCoord?: number} | undefined;
-    return !!t && (t.offset ?? [0, 0]).every(v => v === 0) && (t.scale ?? [1, 1]).every(v => v === 1) && (t.rotation ?? 0) === 0 && t.texCoord === undefined;
-}
-
 /** Alpha at which a character's see-through material with a colour map is cut out. */
 export const characterBlendCutoff = 0.5;
 
@@ -205,15 +208,20 @@ function dropped(material: Record<string, unknown>, character: GlbCharacter | un
 /** 在任何数据被读出前，对原始 JSON 做全部拒收与边界检查，并算出模型的面数与解码后的贴图字节。 */
 function inspect(json: GlbJson, bin: Uint8Array, character?: GlbCharacter): void {
     const allowed: readonly string[] = character
-        ? [...importedModelAllowedExtensions, 'KHR_texture_transform', ...character.ignore]
+        ? [...importedModelAllowedExtensions, 'KHR_texture_transform', 'KHR_materials_unlit', ...character.ignore]
         : importedModelAllowedExtensions;
     const used = json.extensionsUsed ?? [],
         required = json.extensionsRequired ?? [];
     requireImported(Array.isArray(used) && Array.isArray(required), 'glb-json');
-    for (const name of [...required, ...used]) {
+    for (const name of required) {
         requireImported(typeof name === 'string', 'glb-json');
         requireImported(!compressionExtensions.includes(name), 'compressed', {name});
         requireImported(allowed.includes(name), 'extension', {name});
+    }
+    for (const name of used) {
+        requireImported(typeof name === 'string', 'glb-json');
+        requireImported(!compressionExtensions.includes(name), 'compressed', {name});
+        if (!character) requireImported(allowed.includes(name), 'extension', {name});
     }
     // One skin at most (one skeleton the whole model is bound to); its own animations are not carried. A character joins its skins.
     const skins = json.skins ?? [];
@@ -224,31 +232,32 @@ function inspect(json: GlbJson, bin: Uint8Array, character?: GlbCharacter): void
             Array.isArray(joints) &&
                 joints.length >= 1 &&
                 joints.length <= maximumBones &&
-                new Set(joints).size === joints.length &&
+                (character || new Set(joints).size === joints.length) &&
                 joints.every(joint => isIndex(joint, (json.nodes ?? []).length)),
             'skin-bones',
             {limit: maximumBones}
         );
-        requireImported(accessorFits(json, skin.inverseBindMatrices, bin.length, [5126], ['MAT4']).count === joints.length, 'skin-bones', {
-            limit: maximumBones
-        });
+        if (!character || skin.inverseBindMatrices !== undefined)
+            requireImported(accessorFits(json, skin.inverseBindMatrices, bin.length, [5126], ['MAT4']).count === joints.length, 'skin-bones', {
+                limit: maximumBones
+            });
     }
     requireImported(character || !json.animations?.length, 'animation');
-    requireImported(!json.cameras?.length, 'camera');
+    requireImported(character || !json.cameras?.length, 'camera');
     requireImported((json.buffers ?? []).length <= 1 && (json.buffers ?? []).every(buffer => buffer.uri === undefined), 'external');
     requireImported(
         (json.images ?? []).every(image => image.uri === undefined),
         'external'
     );
     // gltf-transform reads every accessor, used or not, and copies interleaved, sparse and buffer-view-less ones into arrays of the claimed
-    // count: each one must lie inside the binary chunk, and a sparse one (a character's morph target, left out) claims no more elements
-    // than the largest accessor the file holds data for, so a damaged count cannot ask for memory the file does not back.
+    // count: each one must lie inside the binary chunk, and a sparse or buffer-view-less one (a character's morph target, left out) claims no
+    // more elements than the largest accessor the file holds data for, so a damaged count cannot ask for memory the file does not back.
     const accessors = json.accessors ?? [];
     requireImported(Array.isArray(accessors), 'glb-json');
     let backed = 0;
     const sparse: Accessor[] = [];
     for (let index = 0; index < accessors.length; index++) {
-        const accessor = character && accessors[index]?.sparse ? accessors[index]! : undefined;
+        const accessor = character && (accessors[index]?.sparse || accessors[index]?.bufferView === undefined) ? accessors[index]! : undefined;
         if (accessor) sparse.push(accessor);
         else backed = Math.max(backed, accessorFits(json, index, bin.length, anyComponent, anyType).count);
     }
@@ -291,13 +300,13 @@ function inspect(json: GlbJson, bin: Uint8Array, character?: GlbCharacter): void
             requireImported(node.skin === undefined, 'facing-skinned', {name: node.name!});
             facingNodes.push(node.name!);
         }
-        requireImported(node.camera === undefined && (character || node.weights === undefined), node.camera !== undefined ? 'camera' : 'morph');
+        requireImported((character || node.camera === undefined) && (character || node.weights === undefined), node.camera !== undefined ? 'camera' : 'morph');
         requireImported(
-            node.skin === undefined || ((character ? isIndex(node.skin, skins.length) : node.skin === 0 && skins.length === 1) && node.mesh !== undefined),
+            node.skin === undefined || (character ? isIndex(node.skin, skins.length) : node.skin === 0 && skins.length === 1 && node.mesh !== undefined),
             'skin-count'
         );
         if (node.mesh !== undefined) (node.skin === undefined ? rigidMeshes : skinnedMeshes).add(node.mesh);
-        requireImported(!node.extensions || Object.keys(node.extensions).every(name => allowed.includes(name)), 'extension', {
+        requireImported(!!character || !node.extensions || Object.keys(node.extensions).every(name => allowed.includes(name)), 'extension', {
             name: Object.keys(node.extensions ?? {})[0] ?? ''
         });
         if (node.mesh !== undefined) {
@@ -310,7 +319,7 @@ function inspect(json: GlbJson, bin: Uint8Array, character?: GlbCharacter): void
     requireImported(meshInstances.size > 0, 'empty');
     // A skinned model is skinned all through: every mesh follows the one skeleton, so every vertex has its bones. A character's rigid mesh follows its nearest bone.
     requireImported(character || !skinnedMeshes.size || (!rigidMeshes.size && skins.length === 1), 'skin-mixed');
-    requireImported(![...skinnedMeshes].some(mesh => rigidMeshes.has(mesh)), 'skin-mixed');
+    requireImported(character || ![...skinnedMeshes].some(mesh => rigidMeshes.has(mesh)), 'skin-mixed');
     // Collision is for still models: a collider stands where it was built and cannot follow a skeleton.
     requireImported(!collisionMeshes.size || !skinnedMeshes.size, 'collision-skinned', {name: [...collisionMeshes.values()][0] ?? ''});
     // A facing part turns on its own: a skinned model's parts follow its skeleton instead.
@@ -343,37 +352,70 @@ function inspect(json: GlbJson, bin: Uint8Array, character?: GlbCharacter): void
         );
         for (const primitive of mesh.primitives!) {
             requireImported(character || primitive.targets === undefined, 'morph');
-            requireImported((primitive.mode ?? 4) === 4, 'primitive-mode');
+            const mode = primitive.mode ?? 4;
+            if (character && mode < 4) continue;
+            requireImported(mode === 4, 'primitive-mode');
             const attributes = primitive.attributes ?? {};
+            const extraSkinSets: number[] = [];
+            const texCoordKeys: string[] = [];
             for (const name of Object.keys(attributes)) {
-                if (/^(JOINTS|WEIGHTS)_[1-9]/.test(name)) requireImported(false, 'skin-influences');
-                if (/^TEXCOORD_[1-9]/.test(name)) {
-                    requireImported(character, 'texcoord-second');
+                const skinMatch = /^(?:JOINTS|WEIGHTS)_([1-9]\d*)$/.exec(name);
+                if (skinMatch) {
+                    requireImported(character, 'skin-influences');
+                    const setIndex = Number(skinMatch[1]);
+                    if (!extraSkinSets.includes(setIndex)) extraSkinSets.push(setIndex);
                     continue;
                 }
+                if (/^TEXCOORD_[1-9]\d*$/.test(name)) {
+                    requireImported(character, 'texcoord-second');
+                    texCoordKeys.push(name);
+                    continue;
+                }
+                if (character) continue;
                 requireImported(allowedAttributes.has(name), 'attribute', {name});
             }
             const position = accessorFits(json, attributes.POSITION, bin.length, [5126], ['VEC3']);
             const skinned = skinnedMeshes.has(meshIndex);
-            requireImported((attributes.JOINTS_0 !== undefined) === skinned && (attributes.WEIGHTS_0 !== undefined) === skinned, 'skin-mixed');
-            if (skinned) {
+            if (!character) requireImported((attributes.JOINTS_0 !== undefined) === skinned && (attributes.WEIGHTS_0 !== undefined) === skinned, 'skin-mixed');
+            if (skinned && (!character || (attributes.JOINTS_0 !== undefined && attributes.WEIGHTS_0 !== undefined))) {
                 requireImported(accessorFits(json, attributes.JOINTS_0, bin.length, [5121, 5123], ['VEC4']).count === position.count, 'accessor');
                 const weights = accessorFits(json, attributes.WEIGHTS_0, bin.length, [5126, 5121, 5123], ['VEC4']);
                 requireImported(weights.count === position.count && (weights.componentType === 5126 || weights.normalized === true), 'accessor');
+                for (const setIndex of extraSkinSets) {
+                    const jAttr = attributes[`JOINTS_${setIndex}`],
+                        wAttr = attributes[`WEIGHTS_${setIndex}`];
+                    if (jAttr === undefined || wAttr === undefined) continue;
+                    requireImported(accessorFits(json, jAttr, bin.length, [5121, 5123], ['VEC4']).count === position.count, 'accessor');
+                    const extraWeights = accessorFits(json, wAttr, bin.length, [5126, 5121, 5123], ['VEC4']);
+                    requireImported(
+                        extraWeights.count === position.count && (extraWeights.componentType === 5126 || extraWeights.normalized === true),
+                        'accessor'
+                    );
+                }
             }
-            requireImported(attributes.NORMAL !== undefined, 'normal-missing');
-            const normal = accessorFits(json, attributes.NORMAL, bin.length, [5126], ['VEC3']);
-            requireImported(normal.count === position.count, 'accessor');
-            if (attributes.TEXCOORD_0 !== undefined)
-                requireImported(accessorFits(json, attributes.TEXCOORD_0, bin.length, [5126], ['VEC2']).count === position.count, 'accessor');
+            if (attributes.NORMAL !== undefined) {
+                const normal = accessorFits(json, attributes.NORMAL, bin.length, [5126], ['VEC3']);
+                requireImported(normal.count === position.count, 'accessor');
+            } else requireImported(character, 'normal-missing');
+            if (attributes.TEXCOORD_0 !== undefined) {
+                const uv0 = accessorFits(json, attributes.TEXCOORD_0, bin.length, character ? [5126, 5121, 5123] : [5126], ['VEC2']);
+                requireImported(uv0.count === position.count && (uv0.componentType === 5126 || uv0.normalized === true), 'accessor');
+            }
+            for (const key of texCoordKeys) {
+                const uvExtra = accessorFits(json, attributes[key], bin.length, [5126, 5121, 5123], ['VEC2']);
+                requireImported(uvExtra.count === position.count && (uvExtra.componentType === 5126 || uvExtra.normalized === true), 'accessor');
+            }
             let indexCount = position.count;
             if (primitive.indices !== undefined) indexCount = accessorFits(json, primitive.indices, bin.length, [5121, 5123, 5125], ['SCALAR']).count;
             requireImported(indexCount % 3 === 0, 'accessor');
-            requireImported(isIndex(primitive.material, materials.length), 'no-material');
-            if (dropped(materials[primitive.material]!, character)) continue;
-            if (!usedMaterials.includes(primitive.material)) usedMaterials.push(primitive.material);
-            // A double-sided surface is written twice (front and reversed back), so it counts twice.
-            const sides = materials[primitive.material]!.doubleSided === true ? 2 : 1;
+            let sides = 1;
+            if (primitive.material !== undefined) {
+                requireImported(isIndex(primitive.material, materials.length), 'no-material');
+                if (dropped(materials[primitive.material]!, character)) continue;
+                if (!usedMaterials.includes(primitive.material)) usedMaterials.push(primitive.material);
+                // A double-sided surface is written twice (front and reversed back), so it counts twice.
+                sides = materials[primitive.material]!.doubleSided === true ? 2 : 1;
+            } else requireImported(character, 'no-material');
             faces += (sides * count * indexCount) / 3;
             // A character's primitives often share one vertex buffer and keep only the vertices they draw: at most one per index.
             vertices += sides * count * (character ? Math.min(position.count, indexCount) : position.count);
@@ -384,7 +426,7 @@ function inspect(json: GlbJson, bin: Uint8Array, character?: GlbCharacter): void
         importedMeshFits(
             vertices,
             faces * 3,
-            skinnedMeshes.size > 0,
+            skinnedMeshes.size > 0 || (character ? skins.length > 0 : false),
             collisionMeshes.size ? [{vertices: collisionVertices, indices: collisionIndices}] : undefined
         ),
         'mesh-too-large'
@@ -394,17 +436,11 @@ function inspect(json: GlbJson, bin: Uint8Array, character?: GlbCharacter): void
         textures = json.textures ?? [];
     /** One texture reference of a material (colour, normal or emission): first UV set, no per-texture extension, a PNG or JPEG inside the binary chunk within the size limits. */
     const checkTexture = (info: TextureInfo, name: string) => {
-        const extensions = Object.entries(info.extensions ?? {});
-        requireImported(
-            (info.texCoord ?? 0) === 0 &&
-                (info.extensions === undefined ||
-                    (character && extensions.every(([key, value]) => key === 'KHR_texture_transform' && identityTransform(value)))),
-            'texcoord-second'
-        );
+        if (!character) requireImported((info.texCoord ?? 0) === 0 && info.extensions === undefined, 'texcoord-second');
         requireImported(
             isIndex(info.index, textures.length) &&
                 isIndex(textures[info.index]!.source, (json.images ?? []).length) &&
-                textures[info.index]!.extensions === undefined,
+                (!!character || textures[info.index]!.extensions === undefined),
             'texture-source',
             {name}
         );
@@ -438,7 +474,9 @@ function inspect(json: GlbJson, bin: Uint8Array, character?: GlbCharacter): void
         const emissive = material.emissiveFactor;
         requireImported(
             emissive === undefined ||
-                (Array.isArray(emissive) && emissive.length === 3 && emissive.every(channel => typeof channel === 'number' && channel >= 0 && channel <= 1)),
+                (Array.isArray(emissive) &&
+                    emissive.length === 3 &&
+                    emissive.every(channel => isFiniteNumber(channel) && (character || (channel >= 0 && channel <= 1)))),
             'material-emissive',
             {name}
         );
@@ -449,14 +487,14 @@ function inspect(json: GlbJson, bin: Uint8Array, character?: GlbCharacter): void
         requireImported(
             occlusion === undefined ||
                 occlusion.strength === undefined ||
-                (typeof occlusion.strength === 'number' && occlusion.strength >= 0 && occlusion.strength <= 1),
+                (isFiniteNumber(occlusion.strength) && (character || (occlusion.strength >= 0 && occlusion.strength <= 1))),
             'material-surface',
             {name}
         );
         for (const factor of [pbr.metallicFactor, pbr.roughnessFactor])
-            requireImported(factor === undefined || (typeof factor === 'number' && factor >= 0 && factor <= 1), 'material-surface', {name});
+            requireImported(factor === undefined || (isFiniteNumber(factor) && (character || (factor >= 0 && factor <= 1))), 'material-surface', {name});
         requireImported(
-            material.extensions === undefined || Object.keys(material.extensions as object).every(extension => allowed.includes(extension)),
+            !!character || material.extensions === undefined || Object.keys(material.extensions as object).every(extension => allowed.includes(extension)),
             'extension',
             {name: Object.keys((material.extensions ?? {}) as object)[0] ?? ''}
         );
@@ -467,11 +505,13 @@ function inspect(json: GlbJson, bin: Uint8Array, character?: GlbCharacter): void
         const factor = pbr.baseColorFactor;
         requireImported(
             factor === undefined ||
-                (Array.isArray(factor) && factor.length === 4 && factor.every(channel => typeof channel === 'number' && channel >= 0 && channel <= 1)),
+                (Array.isArray(factor) &&
+                    factor.length === 4 &&
+                    factor.every(channel => isFiniteNumber(channel) && (character || (channel >= 0 && channel <= 1)))),
             'material-color',
             {name}
         );
-        requireImported(info !== undefined || material.alphaMode !== 'MASK', 'material-mask-texture', {name});
+        requireImported(!!character || info !== undefined || material.alphaMode !== 'MASK', 'material-mask-texture', {name});
         if (info !== undefined) {
             requireImported(character || factor === undefined || (factor as number[]).every(channel => channel === 1), 'material-tinted-texture', {name});
             checkTexture(info, name);
@@ -547,7 +587,7 @@ interface Collected {
 
 /** A `FACE_` node's mesh as a part of its own: appended as the drawn mesh is, then moved into the part's frame, origin at the node's
  *  origin and turned by minus the node's yaw (its +Z, in Unity's axes, about the vertical), so the game turns it from there. */
-function appendFacing(node: GltfNode, out: Collected, materialIds: Map<GltfMaterial, number>): void {
+function appendFacing(node: GltfNode, out: Collected, materialIds: Map<GltfMaterial | null, number>): void {
     const world = node.getWorldMatrix(),
         {n, flip} = normalMatrix(world),
         part: Collected = {positions: [], normals: [], uvs: [], indices: new Map(), joints: [], weights: [], skeleton: null, collision: [], facing: []};
@@ -613,27 +653,17 @@ function appendCollision(node: GltfNode, out: Collected): void {
 }
 
 const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-function collect(node: GltfNode, out: Collected, materialIds: Map<GltfMaterial, number>, character: GlbCharacter | undefined): void {
+function collect(node: GltfNode, out: Collected, materialIds: Map<GltfMaterial | null, number>, character: GlbCharacter | undefined): void {
     const mesh = node.getMesh();
     if (mesh && isCollisionNode(node.getName(), character)) appendCollision(node, out);
     else if (mesh && isFacingNode(node.getName(), character)) appendFacing(node, out, materialIds);
     else if (mesh) {
         const skin = node.getSkin();
-        // glTF places a skinned mesh by its joints alone: the node's own transform does not apply. A character's rigid mesh rides its nearest bone.
-        const world = skin ? identity : node.getWorldMatrix(),
-            {n, flip} = normalMatrix(world);
-        let bones: number[] | null = null;
-        if (out.skeleton && skin) bones = out.skeleton.skinBones.get(skin)!;
-        else if (out.skeleton) {
-            let bone = 0;
-            for (let at: GltfNode | null = node; at; at = at.getParentNode())
-                if (out.skeleton.nodeBone.has(at)) {
-                    bone = out.skeleton.nodeBone.get(at)!;
-                    break;
-                }
-            bones = [bone];
-        }
+        let rigidWorld: ArrayLike<number> | null = null,
+            rigidNormals: {n: number[]; flip: boolean} | null = null,
+            rigidBone: number[] | null = null;
         for (const primitive of mesh.listPrimitives()) {
+            if (character && primitive.getMode() < 4) continue;
             const material = primitive.getMaterial();
             if (
                 material &&
@@ -642,7 +672,38 @@ function collect(node: GltfNode, out: Collected, materialIds: Map<GltfMaterial, 
                 characterBlend(!!material.getBaseColorTexture(), material.getBaseColorFactor()[3]!) === 'drop'
             )
                 continue;
-            append(primitive, world, n, flip, out, materialIds, bones, !skin, !!character, skin ? (out.skeleton?.fixes.get(skin) ?? null) : null);
+            const primitiveSkinned = !!(skin && primitive.getAttribute('JOINTS_0') && primitive.getAttribute('WEIGHTS_0'));
+            // glTF places a skinned mesh by its joints alone: the node's own transform does not apply. A character's rigid mesh rides its nearest bone.
+            if (primitiveSkinned) {
+                const {n, flip} = normalMatrix(identity);
+                append(
+                    primitive,
+                    identity,
+                    n,
+                    flip,
+                    out,
+                    materialIds,
+                    out.skeleton?.skinBones.get(skin) ?? null,
+                    false,
+                    !!character,
+                    out.skeleton?.fixes.get(skin) ?? null
+                );
+                continue;
+            }
+            if (!rigidWorld) {
+                rigidWorld = node.getWorldMatrix();
+                rigidNormals = normalMatrix(rigidWorld);
+                if (out.skeleton) {
+                    let bone = 0;
+                    for (let at: GltfNode | null = node; at; at = at.getParentNode())
+                        if (out.skeleton.nodeBone.has(at)) {
+                            bone = out.skeleton.nodeBone.get(at)!;
+                            break;
+                        }
+                    rigidBone = [bone];
+                }
+            }
+            append(primitive, rigidWorld, rigidNormals!.n, rigidNormals!.flip, out, materialIds, rigidBone, true, !!character, null);
         }
     }
     for (const child of node.listChildren()) collect(child, out, materialIds, character);
@@ -654,23 +715,30 @@ function collect(node: GltfNode, out: Collected, materialIds: Map<GltfMaterial, 
  * are listed parents first; a bone's parent is its nearest ancestor that is a bone, or the bone `follow` names for it (unless that bone hangs
  * below it).
  */
-function readSkeleton(skins: GltfSkin[], extra: GltfNode[], follow: ReadonlyMap<GltfNode, GltfNode> = new Map()): Skeleton {
+function readSkeleton(skins: GltfSkin[], extra: GltfNode[], follow: ReadonlyMap<GltfNode, GltfNode> = new Map(), characterMode = false): Skeleton {
     const nodes: GltfNode[] = [],
         rests = new Map<GltfNode, number[]>(),
         fixes = new Map<GltfSkin, (number[] | null)[] | null>();
     for (const skin of skins) {
         const joints = skin.listJoints(),
-            inverse = skin.getInverseBindMatrices()!,
+            inverse = skin.getInverseBindMatrices(),
             fix: (number[] | null)[] = joints.map(() => null);
         joints.forEach((joint, index) => {
-            const rest = invertAffine(inverse.getElement(index, []));
+            const rawInv = inverse ? inverse.getElement(index, []) : [...identity];
+            let rest = invertAffine(rawInv);
+            if (characterMode && (!rest || !rest.every(Number.isFinite))) {
+                const world = [...joint.getWorldMatrix()];
+                rest = world.every(Number.isFinite) ? world : [...identity];
+            }
             requireImported(rest !== null, 'skin-bones', {limit: maximumBones});
             requireImported(rest.every(Number.isFinite), 'non-finite');
             const seen = rests.get(joint);
             if (!seen) {
                 rests.set(joint, rest);
                 nodes.push(joint);
-            } else if (seen.some((value, at) => Math.abs(value - rest[at]!) > 1e-6)) fix[index] = multiplyMatrices(seen, inverse.getElement(index, []));
+            } else if (seen.some((value, at) => Math.abs(value - rest[at]!) > 1e-6)) {
+                fix[index] = inverse ? multiplyMatrices(seen, rawInv) : null;
+            }
         });
         fixes.set(skin, fix.some(Boolean) ? fix : null);
     }
@@ -701,14 +769,24 @@ function readSkeleton(skins: GltfSkin[], extra: GltfNode[], follow: ReadonlyMap<
         place[node] = at;
     });
     const names = new Set<string>();
-    const bones = order.map(index => {
-        const name = nodes[index]!.getName();
-        requireImported(name.length > 0 && !/[\u0000-\u001f\u007f]/.test(name) && !names.has(name), 'skin-bone-name', {name});
+    const bones = order.map((index, at) => {
+        let name = nodes[index]!.getName();
+        if (characterMode) {
+            name = name.replace(/[\u0000-\u001f\u007f]/g, '').trim();
+            if (!name) name = `bone_${at}`;
+            if (names.has(name)) {
+                let suffix = 2;
+                while (names.has(`${name}_${suffix}`)) suffix++;
+                name = `${name}_${suffix}`;
+            }
+        } else {
+            requireImported(name.length > 0 && !/[\u0000-\u001f\u007f]/.test(name) && !names.has(name), 'skin-bone-name', {name});
+        }
         names.add(name);
         return {
             name,
             parent: parents[index]! < 0 ? -1 : place[parents[index]!]!,
-            rest: rests.get(nodes[index]!)!.map((value, at) => ((at % 4 === 0) !== (Math.floor(at / 4) === 0) ? -value : value) + 0)
+            rest: rests.get(nodes[index]!)!.map((value, colRow) => ((colRow % 4 === 0) !== (Math.floor(colRow / 4) === 0) ? -value : value) + 0)
         };
     });
     const nodeBone = new Map(nodes.map((node, index) => [node, place[index]!]));
@@ -721,32 +799,98 @@ function append(
     n: number[],
     flip: boolean,
     out: Collected,
-    materialIds: Map<GltfMaterial, number>,
+    materialIds: Map<GltfMaterial | null, number>,
     bones: number[] | null,
     rigid: boolean,
     compact: boolean,
     fix: (number[] | null)[] | null
 ): void {
-    let position = primitive.getAttribute('POSITION')!.getArray()!,
-        normal = primitive.getAttribute('NORMAL')!.getArray()!;
-    const uv = primitive.getAttribute('TEXCOORD_0')?.getArray() ?? null;
+    let position = primitive.getAttribute('POSITION')!.getArray()!;
+    const source = primitive.getIndices()?.getArray() ?? null,
+        full = position.length / 3;
+    let normal = primitive.getAttribute('NORMAL')?.getArray() ?? null;
+    if (!normal) {
+        const computed = new Float32Array(full * 3);
+        const triCount = source ? source.length : full;
+        for (let at = 0; at + 2 < triCount; at += 3) {
+            const ia = source ? source[at]! : at,
+                ib = source ? source[at + 1]! : at + 1,
+                ic = source ? source[at + 2]! : at + 2;
+            if (ia >= full || ib >= full || ic >= full) continue;
+            const ax = position[ia * 3]!,
+                ay = position[ia * 3 + 1]!,
+                az = position[ia * 3 + 2]!,
+                bx = position[ib * 3]!,
+                by = position[ib * 3 + 1]!,
+                bz = position[ib * 3 + 2]!,
+                cx = position[ic * 3]!,
+                cy = position[ic * 3 + 1]!,
+                cz = position[ic * 3 + 2]!;
+            const abx = bx - ax,
+                aby = by - ay,
+                abz = bz - az,
+                acx = cx - ax,
+                acy = cy - ay,
+                acz = cz - az;
+            const nx = aby * acz - abz * acy,
+                ny = abz * acx - abx * acz,
+                nz = abx * acy - aby * acx;
+            if (!Number.isFinite(nx) || !Number.isFinite(ny) || !Number.isFinite(nz)) continue;
+            for (const vi of [ia, ib, ic]) {
+                computed[vi * 3]! += nx;
+                computed[vi * 3 + 1]! += ny;
+                computed[vi * 3 + 2]! += nz;
+            }
+        }
+        for (let v = 0; v < full; v++) {
+            const x = computed[v * 3]!,
+                y = computed[v * 3 + 1]!,
+                z = computed[v * 3 + 2]!;
+            const len = Math.hypot(x, y, z);
+            if (len > 1e-8) {
+                computed[v * 3] = x / len;
+                computed[v * 3 + 1] = y / len;
+                computed[v * 3 + 2] = z / len;
+            } else {
+                computed[v * 3] = 0;
+                computed[v * 3 + 1] = 1;
+                computed[v * 3 + 2] = 0;
+            }
+        }
+        normal = computed;
+    }
+    const skinAccessors: {joints: GltfAccessor; weights: GltfAccessor}[] = [];
+    if (bones && !rigid) {
+        for (let setIndex = 0; ; setIndex++) {
+            const ja = primitive.getAttribute(`JOINTS_${setIndex}`),
+                wa = primitive.getAttribute(`WEIGHTS_${setIndex}`);
+            if (!ja || !wa) break;
+            skinAccessors.push({joints: ja, weights: wa});
+        }
+    }
     // Vertices bound in another pose than the skeleton's: each moved by its joints' fixes, blended by its weights.
     if (fix) {
         const moved = Float32Array.from(position),
             turned = Float32Array.from(normal),
-            jointAccessor = primitive.getAttribute('JOINTS_0')!,
-            weightAccessor = primitive.getAttribute('WEIGHTS_0')!,
             joint: number[] = [],
             weight: number[] = [];
         for (let vertex = 0; vertex < moved.length / 3; vertex++) {
-            jointAccessor.getElement(vertex, joint);
-            weightAccessor.getElement(vertex, weight);
-            const sum = weight.reduce((total, value) => total + value, 0) || 1,
-                m = new Array<number>(16).fill(0);
-            for (let k = 0; k < 4; k++) {
-                const by = (weight[k] ?? 0) / sum;
-                if (by > 0) (fix[joint[k]!] ?? identity).forEach((value, at) => (m[at]! += by * value));
+            let sum = 0;
+            for (const set of skinAccessors) {
+                set.weights.getElement(vertex, weight);
+                for (let k = 0; k < 4; k++) sum += weight[k] ?? 0;
             }
+            const m = new Array<number>(16).fill(0);
+            if (sum > 0) {
+                for (const set of skinAccessors) {
+                    set.joints.getElement(vertex, joint);
+                    set.weights.getElement(vertex, weight);
+                    for (let k = 0; k < 4; k++) {
+                        const by = (weight[k] ?? 0) / sum;
+                        if (by > 0) (fix[joint[k]!] ?? identity).forEach((value, at) => (m[at]! += by * value));
+                    }
+                }
+            } else for (let at = 0; at < 16; at++) m[at] = identity[at]!;
             const [x, y, z] = [position[vertex * 3]!, position[vertex * 3 + 1]!, position[vertex * 3 + 2]!],
                 [a, b, c] = [normal[vertex * 3]!, normal[vertex * 3 + 1]!, normal[vertex * 3 + 2]!];
             for (let row = 0; row < 3; row++) {
@@ -757,8 +901,6 @@ function append(
         position = moved;
         normal = turned;
     }
-    const source = primitive.getIndices()?.getArray() ?? null,
-        full = position.length / 3;
     // A character keeps only the vertices its triangles use (its primitives often share one vertex buffer): keep lists them, slot renumbers.
     let keep: number[] | null = null,
         slot: Int32Array | null = null;
@@ -780,15 +922,14 @@ function append(
             out.joints.push(bones[0]!, 0, 0, 0);
             out.weights.push(1, 0, 0, 0);
         }
-    else if (bones) {
+    else if (bones && !compact) {
         // Four influences per vertex in the skeleton's bone order, weights scaled to sum to 1 (a normalised integer weight reads as its fraction either way).
-        const jointAccessor = primitive.getAttribute('JOINTS_0')!,
-            weightAccessor = primitive.getAttribute('WEIGHTS_0')!,
+        const {joints: jointAccessor, weights: weightAccessor} = skinAccessors[0]!,
             joint: number[] = [],
             weight: number[] = [];
         for (let vertex = 0; vertex < count; vertex++) {
-            jointAccessor.getElement(keep ? keep[vertex]! : vertex, joint);
-            weightAccessor.getElement(keep ? keep[vertex]! : vertex, weight);
+            jointAccessor.getElement(vertex, joint);
+            weightAccessor.getElement(vertex, weight);
             const sum = weight.reduce((total, value) => total + value, 0);
             requireImported(weight.every(value => Number.isFinite(value) && value >= 0) && sum > 0, 'skin-weights');
             for (let k = 0; k < 4; k++) {
@@ -798,7 +939,53 @@ function append(
                 out.weights.push(weight[k]! / sum);
             }
         }
+    } else if (bones) {
+        let fallbackBone = bones[0] ?? 0;
+        for (const b of bones) if (b < fallbackBone) fallbackBone = b;
+        const joint: number[] = [],
+            weight: number[] = [],
+            byBone = new Map<number, number>();
+        for (let vertex = 0; vertex < count; vertex++) {
+            const v = keep ? keep[vertex]! : vertex;
+            byBone.clear();
+            for (const set of skinAccessors) {
+                set.joints.getElement(v, joint);
+                set.weights.getElement(v, weight);
+                for (let k = 0; k < 4; k++) {
+                    const w = weight[k]!;
+                    requireImported(Number.isFinite(w) && w >= 0, 'skin-weights');
+                    if (w > 0) {
+                        requireImported(Number.isSafeInteger(joint[k]) && joint[k]! >= 0 && joint[k]! < bones.length, 'skin-weights');
+                        const bone = bones[joint[k]!]!;
+                        byBone.set(bone, (byBone.get(bone) ?? 0) + w);
+                    }
+                }
+            }
+            const top = [...byBone.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
+            const sum = top.reduce((total, [, w]) => total + w, 0);
+            if (sum <= 0) {
+                out.joints.push(fallbackBone, 0, 0, 0);
+                out.weights.push(1, 0, 0, 0);
+            } else {
+                for (let k = 0; k < 4; k++) {
+                    out.joints.push(top[k]?.[0] ?? 0);
+                    out.weights.push((top[k]?.[1] ?? 0) / sum);
+                }
+            }
+        }
     }
+    const material = primitive.getMaterial();
+    requireImported(compact || material !== null, 'no-material');
+    const baseColorInfo = material?.getBaseColorTextureInfo() ?? null;
+    const uvTransform = compact ? (baseColorInfo?.getExtension<Transform>('KHR_texture_transform') ?? null) : null;
+    const uvIndex = compact ? (uvTransform?.getTexCoord() ?? baseColorInfo?.getTexCoord() ?? 0) : 0;
+    const uvAccessor = primitive.getAttribute(`TEXCOORD_${uvIndex}`) ?? primitive.getAttribute('TEXCOORD_0');
+    const [uvOx, uvOy] = uvTransform?.getOffset() ?? [0, 0];
+    const [uvSx, uvSy] = uvTransform?.getScale() ?? [1, 1];
+    const uvRot = uvTransform?.getRotation() ?? 0;
+    const uvCos = Math.cos(uvRot),
+        uvSin = Math.sin(uvRot);
+    const uvScratch = [0, 0];
     for (let item = 0; item < count; item++) {
         const vertex = keep ? keep[item]! : item;
         const x = position[vertex * 3]!,
@@ -828,20 +1015,25 @@ function append(
             tz /= length;
         } else [tx, ty, tz] = [0, 1, 0];
         out.normals.push(-tx, ty, tz);
-        if (uv) {
-            const u = uv[vertex * 2]!,
-                v = uv[vertex * 2 + 1]!;
+        if (uvAccessor) {
+            uvAccessor.getElement(vertex, uvScratch);
+            let u = uvScratch[0]!,
+                v = uvScratch[1]!;
             requireImported(Number.isFinite(u) && Number.isFinite(v), 'non-finite');
+            if (uvTransform) {
+                const u1 = u * uvSx * uvCos + v * uvSy * uvSin + uvOx;
+                const v1 = -u * uvSx * uvSin + v * uvSy * uvCos + uvOy;
+                u = u1;
+                v = v1;
+            }
             out.uvs.push(u, 1 - v);
         } else out.uvs.push(0, 0);
     }
-    const material = primitive.getMaterial();
-    requireImported(material !== null, 'no-material');
-    if (!materialIds.has(material!)) materialIds.set(material!, materialIds.size);
-    const list = out.indices.get(materialIds.get(material!)!) ?? [];
-    out.indices.set(materialIds.get(material!)!, list);
+    if (!materialIds.has(material)) materialIds.set(material, materialIds.size);
+    const list = out.indices.get(materialIds.get(material)!) ?? [];
+    out.indices.set(materialIds.get(material)!, list);
     // 游戏的装备着色器固定剔除背面、没有双面开关：双面材质在这里补一份背面——同样的顶点与 UV、法线取反、绕向反过来。
-    const back = material!.getDoubleSided() ? count : 0;
+    const back = material?.getDoubleSided() ? count : 0;
     if (back) {
         for (let k = base * 3; k < (base + count) * 3; k++) {
             out.positions.push(out.positions[k]!);
@@ -877,7 +1069,11 @@ function append(
 export async function convertGlbModel(bytes: Uint8Array, codec: ImportedImageCodec, character?: GlbCharacter): Promise<ConvertedGlb> {
     const {json, bin} = splitGlb(bytes);
     inspect(json, bin, character);
-    const io = new WebIO().registerExtensions([KHRMaterialsIOR, KHRMaterialsSpecular, KHRMaterialsEmissiveStrength]);
+    const io = new WebIO().registerExtensions(
+        character
+            ? [KHRMaterialsIOR, KHRMaterialsSpecular, KHRMaterialsEmissiveStrength, KHRMaterialsUnlit, KHRTextureTransform]
+            : [KHRMaterialsIOR, KHRMaterialsSpecular, KHRMaterialsEmissiveStrength]
+    );
     const document = await io.readBinary(bytes).catch(error => {
         throw new ImportedModelError('glb-json', {detail: errorMessage(error)});
     });
@@ -890,9 +1086,9 @@ export async function convertGlbModel(bytes: Uint8Array, codec: ImportedImageCod
         follow = new Map(
             [...(character?.follow ?? [])].flatMap(([bone, under]) => (nodeList[bone] && nodeList[under] ? [[nodeList[bone], nodeList[under]] as const] : []))
         ),
-        skeleton = skins.length || extra.length ? readSkeleton(skins, [...extra, ...follow.values()], follow) : null;
+        skeleton = skins.length || extra.length ? readSkeleton(skins, [...extra, ...follow.values()], follow, !!character) : null;
     const out: Collected = {positions: [], normals: [], uvs: [], indices: new Map(), joints: [], weights: [], skeleton, collision: [], facing: []},
-        materialIds = new Map<GltfMaterial, number>();
+        materialIds = new Map<GltfMaterial | null, number>();
     for (const node of scene!.listChildren()) collect(node, out, materialIds, character);
     // The game builds the still part as the model's own mesh: a model needs one besides its facing parts.
     requireImported(out.positions.length > 0 || !out.facing.length, 'facing-alone');
@@ -963,12 +1159,30 @@ export async function convertGlbModel(bytes: Uint8Array, codec: ImportedImageCod
         return decoded.get(texture)!;
     };
     const storePixels = (pixels: Pixels) => store(encodePixels(pixels), pixels.width, pixels.height);
+    const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
     for (const [material, id] of [...materialIds].sort((left, right) => left[1] - right[1])) {
+        if (!material) {
+            materials.push({
+                name: 'default',
+                baseColor: [0.8, 0.8, 0.8, 1],
+                texture: -1,
+                metallic: 0,
+                roughness: 0.9,
+                alpha: 'opaque',
+                cutoff: 0.5,
+                normalTexture: -1,
+                metalTexture: -1,
+                emissiveColor: [0, 0, 0],
+                emissiveTexture: -1
+            });
+            continue;
+        }
         const label = material.getName() || String(id),
-            factor = material.getBaseColorFactor();
+            rawFactor = material.getBaseColorFactor(),
+            factor = (character ? rawFactor.map(clamp01) : rawFactor) as [number, number, number, number];
         const colorTexture = material.getBaseColorTexture(),
             occlusionTexture = material.getOcclusionTexture(),
-            occlusionStrength = material.getOcclusionStrength();
+            occlusionStrength = character ? clamp01(material.getOcclusionStrength()) : material.getOcclusionStrength();
         // The gear shader has no occlusion input: the occlusion (red) is multiplied into the colour. A strength of 0 changes nothing.
         // A character's tinted colour map is multiplied out (the gear shader has no tint under a map).
         const tinted = !!character && !!colorTexture && factor.some(channel => channel !== 1);
@@ -988,25 +1202,29 @@ export async function convertGlbModel(bytes: Uint8Array, codec: ImportedImageCod
                 ? await storePixels(scaleNormals(await pixelsOf(normalTexture, label), normalScale))
                 : await pack(normalTexture, material.getNormalTextureInfo(), label);
         // The gear shader reads metal in red and smoothness (1 - roughness) in green of one map; the glTF factors are folded in.
-        const metalTexture = material.getMetallicRoughnessTexture();
-        const metalIndex = metalTexture
-            ? await storePixels(packMetalSmooth(await pixelsOf(metalTexture, label), material.getMetallicFactor(), material.getRoughnessFactor()))
-            : -1;
+        const metalTexture = material.getMetallicRoughnessTexture(),
+            metallicFactor = character ? clamp01(material.getMetallicFactor()) : material.getMetallicFactor(),
+            roughnessFactor = character ? clamp01(material.getRoughnessFactor()) : material.getRoughnessFactor();
+        const metalIndex = metalTexture ? await storePixels(packMetalSmooth(await pixelsOf(metalTexture, label), metallicFactor, roughnessFactor)) : -1;
         // 自发光颜色 = glTF 的 emissiveFactor × KHR_materials_emissive_strength（线性，1 为原色全亮，可大于 1）。
         const strength = material.getExtension<EmissiveStrength>('KHR_materials_emissive_strength')?.getEmissiveStrength() ?? 1;
-        const [red, green, blue] = material.getEmissiveFactor().map(channel => channel * strength) as [number, number, number],
+        const [red, green, blue] = material.getEmissiveFactor().map(channel => (character ? Math.max(0, channel) : channel) * strength) as [
+                number,
+                number,
+                number
+            ],
             glows = red > 0 || green > 0 || blue > 0;
         const emissiveTexture = glows ? await pack(material.getEmissiveTexture(), material.getEmissiveTextureInfo(), label) : -1;
         const blend = !!character && material.getAlphaMode() === 'BLEND',
-            mask = material.getAlphaMode() === 'MASK' || (blend && characterBlend(index >= 0, factor[3]!) === 'mask');
+            mask = (!character || index >= 0) && (material.getAlphaMode() === 'MASK' || (blend && characterBlend(index >= 0, factor[3]!) === 'mask'));
         materials.push({
             name: material.getName() || 'material ' + id,
             baseColor: index >= 0 ? [1, 1, 1, 1] : [factor[0]!, factor[1]!, factor[2]!, mask ? factor[3]! : 1],
             texture: index,
-            metallic: metalIndex >= 0 ? 1 : material.getMetallicFactor(),
-            roughness: metalIndex >= 0 ? 1 : material.getRoughnessFactor(),
+            metallic: metalIndex >= 0 ? 1 : metallicFactor,
+            roughness: metalIndex >= 0 ? 1 : roughnessFactor,
             alpha: mask ? 'mask' : 'opaque',
-            cutoff: blend ? characterBlendCutoff : material.getAlphaCutoff(),
+            cutoff: blend ? characterBlendCutoff : character ? clamp01(material.getAlphaCutoff()) : material.getAlphaCutoff(),
             normalTexture: normalIndex,
             metalTexture: metalIndex,
             emissiveColor: glows ? [red!, green!, blue!] : [0, 0, 0],

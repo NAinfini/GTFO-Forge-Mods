@@ -380,6 +380,67 @@ internal sealed class AlarmWaveActions
         }
     }
 
+    /// <summary>启动一条覆盖原版触手尖叫的独立波次资源（支持单行随机与多行精确名单及自定义锚点）。</summary>
+    internal static string? StartScoutOverride(
+        WaveResourceSession waveSession,
+        WaveResource resource,
+        AIGraph.AIG_CourseNode? refNode,
+        SurvivalWaveSpawnType spawnType,
+        float spawnDelay,
+        float areaDistance,
+        UnityEngine.Vector3 position,
+        bool customDirection,
+        UnityEngine.Vector3 spawnDirection,
+        string worldEventFilter)
+    {
+        var master = Mastermind.Current;
+        if (master == null || master.WasCollected) return ResultCode.WaveMastermindUnavailable;
+        var members = resource.NativeMembers;
+        foreach (var member in members)
+            if (GameDataBlockBase<SurvivalWaveSettingsDataBlock>.GetBlock(member.SettingsId) == null
+                || GameDataBlockBase<SurvivalWavePopulationDataBlock>.GetBlock(member.PopulationId) == null)
+                return ResultCode.ResourceUnavailable;
+        var node = refNode is { WasCollected: false } ? refNode : CourseNode();
+        if (node == null || node.WasCollected) return ResultCode.WaveCourseNodeUnavailable;
+        var request = new WaveRequest(node, spawnType, areaDistance, position, customDirection, spawnDirection, worldEventFilter ?? "");
+        NativeWaveLifetime? lifetime = null;
+        bool attempted = false, published = false;
+        try
+        {
+            var epoch = waveSession.WorldEpoch;
+            var run = waveSession.Registry.BeginRuntime(epoch, resource);
+            lifetime = new NativeWaveLifetime(waveSession, run, epoch);
+            for (int index = 0; index < members.Count; index++)
+            {
+                Mastermind.MastermindEvent? registered;
+                waveSession.Beginning = (run, index);
+                waveSession.StartingNativeWave = lifetime;
+                lifetime.BeginMember(index);
+                MapActionOutcome outcome;
+                try { attempted = true; outcome = StartWave(master, members[index], request, spawnDelay, out registered); }
+                finally { waveSession.Beginning = null; waveSession.StartingNativeWave = null; lifetime.EndMember(); }
+                if (outcome.Commit == MapActionCommit.Refused) return index == 0 ? outcome.Code : ResultCode.WaveMemberRefused;
+                if (registered != null) lifetime.ObserveCreated(registered.EventID);
+                if (registered == null || registered.WasCollected || Mastermind.Current is not { } current
+                    || !IsCurrentWave(current, registered) || !lifetime.Observed(index) || lifetime.EventOf(index) != registered.EventID)
+                    return ResultCode.WaveStartNotObserved;
+            }
+            if (!lifetime.IsLive()) return ResultCode.WaveStartNotObserved;
+            waveSession.Own(lifetime);
+            published = true;
+            return null;
+        }
+        catch (Exception error)
+        {
+            MapLog.Contained("scout-wave.start-override", error);
+            return ResultCode.NativeCommitException;
+        }
+        finally
+        {
+            if (!published && attempted) lifetime?.AbortUnpublished();
+        }
+    }
+
     /// <summary>The `forge.action.map.wave_stop` handler: the same handle mechanism on the wave side. The native
     /// stop resolves the provider-owned handle, checks the native instance, then calls StopEvent.
     /// A reusable native event ID alone never authorizes a stop.</summary>

@@ -23,7 +23,7 @@ const digit = /^(thumb|index|middle|mid|ring|pinky|pink|little|finger\d*|toe\d*|
 const named: [Part, RegExp][] = [
     ['hand', /^(hand|wrist)$/],
     ['foot', /^(foot|ankle)$/],
-    ['head', /^head$/],
+    ['head', /^head\d*$/],
     ['neck', /^neck\d*$/],
     ['hip', /^(hip|hips|pelvis)$/]
 ];
@@ -99,11 +99,18 @@ export function matchHumanBones<T extends Bone>(root: T): BoneMatch<T> {
     for (const side of ['left', 'right'] as const) {
         const hand = found.get(side + 'Hand');
         if (!hand) continue;
-        for (const [joint, names] of [
-            ['Index1', /^index$/],
-            ['Middle1', /^(middle|mid)$/],
-            ['Pinky1', /^(pinky|pink|little)$/]
-        ] as const) {
+        const zeroBased = !!fingerOf(hand, /^finger0$/);
+        for (const [joint, names] of (zeroBased
+            ? [
+                  ['Index1', /^(index|finger1)$/],
+                  ['Middle1', /^(middle|mid|finger2)$/],
+                  ['Pinky1', /^(pinky|pink|little|finger4)$/]
+              ]
+            : [
+                  ['Index1', /^index$/],
+                  ['Middle1', /^(middle|mid)$/],
+                  ['Pinky1', /^(pinky|pink|little)$/]
+              ]) as readonly [string, RegExp][]) {
             const bone = fingerOf(hand, names);
             if (bone) found.set(side + joint, bone);
         }
@@ -153,11 +160,19 @@ const fingerNames = [
     ['Ring', /^ring$/],
     ['Pinky', /^(pinky|pink|little)$/]
 ] as const;
+const fingerNamesZeroBased = [
+    ['Thumb', /^(thumb|finger0)$/],
+    ['Index', /^(index|finger1)$/],
+    ['Middle', /^(middle|mid|finger2)$/],
+    ['Ring', /^(ring|finger3)$/],
+    ['Pinky', /^(pinky|pink|little|finger4)$/]
+] as const;
 /** 一只手的规范手指关节（`HumanFingerJoints`，拇指到小指、每指三节）：每指取手下面最浅的那根，再沿子骨往下取两节，辅助骨跳过。
  * 某指不够三节就不给这根手指；手指全不全由调用方按自己的规则定。 */
 export function matchHumanFingers<T extends Bone>(hand: T, side: Side): Map<string, T> {
     const found = new Map<string, Bone>();
-    for (const [finger, names] of fingerNames) {
+    const patterns = fingerOf(hand, /^finger0$/) ? fingerNamesZeroBased : fingerNames;
+    for (const [finger, names] of patterns) {
         const chain: Bone[] = [];
         for (let at = fingerOf(hand, names); at && chain.length < 3; at = at.children.find(child => !isHelper(child))) chain.push(at);
         if (chain.length === 3) chain.forEach((bone, index) => found.set(side + finger + (index + 1), bone));

@@ -72,6 +72,16 @@ internal sealed partial class FixedPlacementSession : IDisposable
     internal LG_ResourceContainer_Storage? InspectContainer(string id, long epoch)
         => !_disposed && !_disposing && _placedEpoch == epoch && _worldEpoch() == epoch
             && _boxes.TryGetValue(id, out var row) && row.Item2 != null && !row.Item2.WasCollected ? row.Item2 : null;
+    internal string? TryFindFixedEnemyId(EnemyAgent? enemy)
+    {
+        if (_disposed || _disposing || enemy == null) return null;
+        var id = enemy.GlobalID;
+        var ptr = enemy.Pointer;
+        foreach (var (key, row) in _fixedEnemies)
+            if (row.NativeId == id || (ptr != IntPtr.Zero && row.NativePointer == ptr) || ForgeCore.NativeObjects.Same(row.Agent, enemy))
+                return key;
+        return null;
+    }
     private MapLevelReference? _placedLevel;
     private Transform? _container;
     private readonly Dictionary<string, (FixedItem Row, LG_ResourceContainer_Storage Storage, AIG_CourseNode Node)> _boxes = new(StringComparer.Ordinal);

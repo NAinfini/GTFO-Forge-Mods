@@ -38,7 +38,7 @@ export type PagePath = (typeof pageRoutes)[number]['path'] | (typeof pageSubRout
 export const rundownPages = ['general', 'levels', 'equipment', 'player'] as const;
 export type RundownPage = (typeof rundownPages)[number];
 /** 一关编辑器左栏的 8 页，也是地址里 `panel` 的取值（地图编辑器和行为编辑器都按它跳到某一页）。 */
-export const mapPanels = ['rooms', 'briefing', 'startup', 'objectives', 'enemies', 'environment', 'triggers', 'check'] as const;
+export const mapPanels = ['rooms', 'objectives', 'enemies', 'triggers', 'environment', 'check'] as const;
 export type MapPanelId = (typeof mapPanels)[number];
 export interface MapRepairLocationTarget {
     kind: 'fixed-item' | 'system-object' | 'native' | 'behavior';

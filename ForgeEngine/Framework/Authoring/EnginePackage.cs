@@ -5,5 +5,5 @@ namespace ForgeEngine.Framework;
 internal static class EnginePackage
 {
     public const string Name = "NAinfini-ForgeEngine";
-    public const string Version = "1.0.2"; // package-version: NAinfini-ForgeEngine
+    public const string Version = "1.0.3"; // package-version: NAinfini-ForgeEngine
 }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.2
+
+- Fixed: with Toon set to Forward, your own flashlight keeps its round beam shape (its cookie mask in the shadow atlas) instead of clipping to a hard square while still skipping your own gun's shadow.
+
 ## 1.1.1
 
 - Fixed: toon and cut-out surfaces worn on your own first-person body take their light from where they are drawn on the screen, as the game's own surfaces do. While aiming through a high-zoom sight (such as the HEL rifle's), they no longer read the light of the screen edge, which turned the lighting sideways and left dark patches.

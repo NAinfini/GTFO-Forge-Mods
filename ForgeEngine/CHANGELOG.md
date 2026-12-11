@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.3
+
+- Added: per-scout wave overrides (`scout-waves.json`, 4-level priority: fixed scout > zone > enemy type > level default) with map package admission support.
+
 ## 1.0.2
 
 Built against ForgeCore 1.1.0; no changes of its own. Ships inside the local map workshop 1.0.4.

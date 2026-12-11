@@ -31,6 +31,8 @@
     <Compile Include="../../Player/Framework/State/PlayerTeleportReport.cs" LinkBase="Player" />
     <!-- The one Map record whose replication the Network suite checks: the door-alarm native state key. -->
     <Compile Include="../../Map/Doors/DoorAlarmRecord.cs" LinkBase="Map" />
+    <Compile Include="../../Map/Objects/MapLevelReference.cs" LinkBase="Map" />
+    <Compile Include="../../Map/Waves/ScoutWaveDocument.cs" LinkBase="Map" />
     <Compile Include="../../../ForgeCore/Core/NativeDataBlockTables.cs;../../../ForgeCore/Core/NativeDataBlockTransaction.cs;../../../ForgeCore/Core/Store.cs;../../../ForgeCore/Core/Log.cs" LinkBase="ForgeCore" />
     <!-- The Network suite runs the engine's network on ForgeCore's real node, over the in-memory session ForgeCore's own tests use. -->
     <Compile Include="../../../ForgeCore/Net/*.cs;../../../ForgeCore/tests/Core/NetHub.cs" LinkBase="ForgeCore/Net" />

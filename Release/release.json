@@ -70,7 +70,7 @@
         "map-object",
         "player"
       ],
-      "version": "1.0.2",
+      "version": "1.0.3",
       "audience": "player",
       "dependencies": [
         "BepInEx-BepInExPack_GTFO-3.2.4",
@@ -102,7 +102,7 @@
       "pluginGuid": "NAinfini.ForgeDevelopment",
       "providerId": null,
       "providerIds": [],
-      "version": "1.0.2",
+      "version": "1.0.3",
       "audience": "author",
       "dependencies": [
         "GTFOModding-GTFO_API-0.6.1",
@@ -167,7 +167,7 @@
       "pluginGuid": "NAinfini.ForgeCore",
       "providerId": null,
       "providerIds": [],
-      "version": "1.1.1",
+      "version": "1.1.2",
       "audience": "player",
       "dependencies": [
         "BepInEx-BepInExPack_GTFO-3.2.4",

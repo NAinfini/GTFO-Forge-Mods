@@ -74,26 +74,42 @@ internal static class EnemyFeelerTendrilHook
     }
 }
 
-// `ES_ScoutScream.CommonUpdate()` (664702, private) reads the two static scream colours while the state runs.
+// `ES_ScoutScream.CommonUpdate()` (664702, private) reads the two static scream colours while the state runs,
+// and triggers `Mastermind.TriggerSurvivalWave` on host response.
 [HarmonyPatch(typeof(ES_ScoutScream), nameof(ES_ScoutScream.CommonUpdate))]
 internal static class EnemyScreamUpdateHook
 {
+    internal struct UpdateScope
+    {
+        internal EnemyColorWindow<EnemyModule.ScreamColors>.Scope Colors;
+        internal ForgeMap.Native.ScoutWaveSession.ScreamScope ScoutWave;
+
+        internal void Dispose()
+        {
+            ScoutWave.Dispose();
+            Colors.Dispose();
+        }
+    }
+
     [HarmonyPrefix]
-    private static void Prefix(ES_ScoutScream __instance, out EnemyColorWindow<EnemyModule.ScreamColors>.Scope __state)
+    private static void Prefix(ES_ScoutScream __instance, out UpdateScope __state)
     {
         __state = default;
         if (!EnemyAbilityFieldHooks.Wanted(EnemyAbilityHooks.ScreamColors, out var session))
         {
-            if (EnemyModule.ScreamWindow.Pending) __state = EnemyModule.ScreamWindow.Enter(null);
-            return;
+            if (EnemyModule.ScreamWindow.Pending) __state.Colors = EnemyModule.ScreamWindow.Enter(null);
         }
-        var call = (__instance, Scope: default(EnemyColorWindow<EnemyModule.ScreamColors>.Scope));
-        session.Guard(ref call, static (EnemyModule module, ref (ES_ScoutScream State, EnemyColorWindow<EnemyModule.ScreamColors>.Scope Scope) c) => c.Scope = module.ScreamUpdating(c.State));
-        __state = call.Scope;
+        else
+        {
+            var call = (__instance, Scope: default(EnemyColorWindow<EnemyModule.ScreamColors>.Scope));
+            session.Guard(ref call, static (EnemyModule module, ref (ES_ScoutScream State, EnemyColorWindow<EnemyModule.ScreamColors>.Scope Scope) c) => c.Scope = module.ScreamUpdating(c.State));
+            __state.Colors = call.Scope;
+        }
+        __state.ScoutWave = ForgeMap.Native.ScoutWaveSession.EnterScream(__instance?.m_enemyAgent);
     }
 
     [HarmonyPostfix]
-    private static void Postfix(ES_ScoutScream __instance, EnemyColorWindow<EnemyModule.ScreamColors>.Scope __state)
+    private static void Postfix(ES_ScoutScream __instance, UpdateScope __state)
     {
         __state.Dispose();
         // The state advances through its phases inside this update, so the phase fact is sampled here, for the scouts that scream.
@@ -101,7 +117,7 @@ internal static class EnemyScreamUpdateHook
     }
 
     [HarmonyFinalizer]
-    private static void Finalizer(EnemyColorWindow<EnemyModule.ScreamColors>.Scope __state) => __state.Dispose();
+    private static void Finalizer(UpdateScope __state) => __state.Dispose();
 }
 
 // `ES_ScoutScream.ActivateState(AgentTarget)` (664687) starts the scream on the host and sets `IsImortal`. ForgeCore patches it once

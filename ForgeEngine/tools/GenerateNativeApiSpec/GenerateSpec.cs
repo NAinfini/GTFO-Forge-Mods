@@ -266,6 +266,8 @@ internal static class GenerateSpec
         new("SNetwork.SNet_ReplicationManager`2<Enemies.pEnemySpawnData,Enemies.EnemyReplicator>", "get_m_prefabs", "cleanup-replication") { Evidence = InteropEvidence },
         new("SNetwork.SNet_ReplicationManager`2<Enemies.pEnemySpawnData,Enemies.EnemyReplicator>", "get_m_prefabsSyncVersion", "cleanup-replication") { Evidence = InteropEvidence },
         new("SNetwork.SNet_ReplicationManager`2<Enemies.pEnemySpawnData,Enemies.EnemyReplicator>", "AddPrefab", "cleanup-replication") { Evidence = InteropEvidence },
+        new("SNetwork.SNet_ReplicationManager`2<Enemies.pEnemySpawnData,Enemies.EnemyReplicator>", "ClearPrefabs", "cleanup-replication") { Evidence = InteropEvidence },
+        new("SNetwork.SNet_ReplicationManager`2<Enemies.pEnemySpawnData,Enemies.EnemyReplicator>", "TryGetPrefabID", "cleanup-replication") { Evidence = InteropEvidence },
         new("Enemies.ES_Base", "get_m_stateEnum", "movement-space") { Evidence = InteropEvidence },
         new("ES_HitreactBase", "get_HitreactForbidden", "damage-limbs-death") { Evidence = InteropEvidence },
         // Eq-enemy actions: the melee and explosion damage entries, the hit-reaction timers the stagger readback

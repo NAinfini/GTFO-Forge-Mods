@@ -3,7 +3,7 @@ namespace ForgeVisual;
 
 internal static class ShaderBundle
 {
-    internal const string SourceSha256 = "c142a95d6b8968062756c04b273b983401f3ba337e5611dc949a77eb51d8e810";
+    internal const string SourceSha256 = "003c36a5550377ce715b68021669ccd7883f77a6b8df4669318902442158a814";
     internal const string ParticleAsset = "Assets/ForgeVisualParticle.shader";
     internal const string MarkerAsset = "Assets/ForgeVisualMarker.shader";
     internal const string OutlineAsset = "Assets/ForgeVisualOutline.shader";

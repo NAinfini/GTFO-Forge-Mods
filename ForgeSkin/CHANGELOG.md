@@ -1,5 +1,13 @@
 # Changelog
 
+## Editor 1.2.2
+
+Not a plugin version: the editor's own release on GitHub. Comes with the ForgeSkin plugin 1.0.9 and ForgeCore 1.1.2 (the same files as on Thunderstore) and installs them into your profile, so the plugin fixes listed under 1.0.9 reach players who install through the editor.
+
+- Fixed: character `.glb` import now accepts models exported from Source Engine / Blender workflows (vertex colors or custom attributes, more than 4 bone weights normalized to the top 4, zero-weight vertices, optional extensions, scene cameras, missing normals or materials, `KHR_texture_transform`, duplicate bone names, and helper line/point primitives), with automatic fallback to the converted mesh when the raw file cannot be previewed directly.
+- Improved: Source Engine (`ValveBiped`) automatic bone matching now recognizes numbered head bones (`Head1`) and 0-based finger chains (`Finger0`–`Finger4`).
+- Improved: all character import error codes now show localized messages instead of raw error codes.
+
 ## Editor 1.2.1
 
 Not a plugin version: the editor's own release on GitHub. Comes with the ForgeSkin plugin 1.0.9 and ForgeCore 1.1.0 (the same files as on Thunderstore) and installs them into your profile, so the plugin fixes listed under 1.0.9 reach players who install through the editor.

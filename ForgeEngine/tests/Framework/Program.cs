@@ -8,7 +8,7 @@ internal static class FrameworkSuite
     internal static int Run(string[] args)
     {
         var checks = PlanAbiTests.Run() + ResultRowAbiTests.Run() + TypedOutputTests.Run() + PathChecks() + LeaseChecks() + ContentHeaderChecks() + ContentIdCollisionChecks()
-            + GenerationChecks();
+            + GenerationChecks() + ScoutWaveTests.Run();
         Console.WriteLine($"Framework checks: {checks} passed.");
         return 0;
     }

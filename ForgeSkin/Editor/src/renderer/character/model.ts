@@ -133,8 +133,8 @@ function tagSlots(model: Object3D, names: string[], order: (m: Material) => numb
     for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
       if (all.includes(m)) continue;
       all.push(m);
-      const key = order(m);
-      if (key === undefined || !m.visible) continue;
+      if (!m.visible) continue;
+      const key = order(m) ?? -1;
       if (!seen.has(key)) seen.set(key, seen.size);
       m.userData.slot = seen.get(key);
     }
@@ -153,9 +153,9 @@ const toast = (kind: 'ok' | 'error' | 'info', text: string) => useStore.getState
 
 /** Reads the model's copy into three.js for the view (turned round when the file faces the other way); its bones, null with a toast
  * when it has no skin or two bones share a name. */
-async function loadScene(source: string, turned: boolean, names: string[]): Promise<{ rows: BoneRow[]; vertices: number } | null> {
+async function loadScene(source: string, turned: boolean, names: string[], quiet = false): Promise<{ rows: BoneRow[]; vertices: number } | null> {
   const gltf = await new GLTFLoader().loadAsync(fileUrl(source));
-  if (!hasSkin(gltf.scene)) return null;
+  if (!hasSkin(gltf.scene, quiet)) return null;
   const fileIndex = new Map<object, number>();
   gltf.parser.associations.forEach((a, o) => void (a && 'materials' in a && a.materials !== undefined && fileIndex.set(o, a.materials)));
   // A see-through material is drawn as the game draws it (characterBlend), not blended: blended layers in one place draw over each other.
@@ -183,7 +183,7 @@ async function loadScene(source: string, turned: boolean, names: string[]): Prom
   const nodes = (gltf.parser.json as { nodes?: { name?: string }[] }).nodes ?? [];
   fileJoints = Object.fromEntries(vrm ? vrmJoints(vrm).map(([joint, node]) => [joint, nodes[node]?.name ?? '']) : []);
   tagSlots(gltf.scene, names, (m) => fileIndex.get(m));
-  return showScene(gltf.scene, turned);
+  return showScene(gltf.scene, turned, quiet);
 }
 
 /** The model as the pack holds it (a work moved from a character pack, which has no source file): built straight from its
@@ -210,15 +210,15 @@ async function buildPacked(files: PackedFiles): Promise<Object3D> {
 }
 
 /** Whether the model has a skinned mesh; a toast when not. */
-function hasSkin(model: Object3D): boolean {
+function hasSkin(model: Object3D, quiet = false): boolean {
   let skinned = false;
   model.traverse((o) => void ((o as SkinnedMesh).isSkinnedMesh && (skinned = true)));
-  if (!skinned) toast('error', t('character.notSkinned'));
+  if (!skinned && !quiet) toast('error', t('character.notSkinned'));
   return skinned;
 }
 
 /** Makes `model` the view's character: its bones listed and kept by name (null with a toast when two share one). */
-function showScene(model: Object3D, turned: boolean): { rows: BoneRow[]; vertices: number } | null {
+function showScene(model: Object3D, turned: boolean, quiet = false): { rows: BoneRow[]; vertices: number } | null {
   const meshes: SkinnedMesh[] = [];
   model.traverse((o) => void ((o as SkinnedMesh).isSkinnedMesh && meshes.push(o as SkinnedMesh)));
   // Bones in the order a walk from the scene meets them: parents first, as the format lists them.
@@ -238,7 +238,7 @@ function showScene(model: Object3D, turned: boolean): { rows: BoneRow[]; vertice
     bindLocal.set(o as Bone, o.quaternion.clone());
     bindPosition.set(o as Bone, o.position.clone());
   });
-  if (byName.size !== rows.length) return (toast('error', t('character.sameBoneNames')), null);
+  if (byName.size !== rows.length) return (quiet || toast('error', t('character.sameBoneNames')), null);
   model.rotation.y = turned ? Math.PI : 0;
   // The model's root faces +Z as the packed model does (a turned file turned inside it), so the pose copy reads it as the game does.
   const root = new GroupObject();
@@ -288,6 +288,7 @@ export async function importModel(path: string) {
     try {
       r = await convert(bytes);
     } catch (e) {
+      useStore.getState().log(`character import refused: ${e instanceof Error ? e.message : String(e)}`);
       return toast('error', refusal(e));
     }
     if (r.model.descriptor.format !== 2) return toast('error', t('character.notSkinned'));
@@ -312,7 +313,14 @@ export async function importModel(path: string) {
     for (const [i, png] of r.model.textures.entries()) await window.forge.writeFile(files.textures[i], png);
     await window.forge.writeFile(files.source, bytes);
     const materials = r.model.descriptor.materials.map((m) => m.name);
-    const loaded = await loadScene(files.source, r.turned, materials);
+    let loaded: { rows: BoneRow[]; vertices: number } | null = null;
+    try {
+      loaded = await loadScene(files.source, r.turned, materials, true);
+      if (!loaded) useStore.getState().log('character preview: source scene unusable, using converted mesh');
+    } catch (e) {
+      useStore.getState().log(`character preview: source failed (${friendly(e)}), using converted mesh`);
+    }
+    if (!loaded) loaded = await loadPacked(files);
     if (!loaded) return;
     useCharacter.setState({
       skinId,
@@ -636,13 +644,21 @@ export async function openCharacter(path: string) {
       textures: (c.model.textures ?? []).filter((x): x is string => !!x),
       source: saved.source ? `${c.model.descriptor.replace(/[\\/][^\\/]*$/, '')}\\${saved.source}` : '',
     };
-    const loaded = files.source
-      ? await loadScene(
+    let loaded: { rows: BoneRow[]; vertices: number } | null = null;
+    if (files.source) {
+      try {
+        loaded = await loadScene(
           files.source,
           saved.turned,
           (c.materials ?? []).map((m) => m?.name ?? ''),
-        )
-      : await loadPacked(files);
+          true,
+        );
+        if (!loaded) useStore.getState().log('character preview: source scene unusable, using converted mesh');
+      } catch (e) {
+        useStore.getState().log(`character preview: source failed (${friendly(e)}), using converted mesh`);
+      }
+    }
+    if (!loaded) loaded = await loadPacked(files);
     if (!loaded) return;
     editedAt = (doc.editor as { editedAt?: string } | null)?.editedAt ?? null;
     adopted = (doc.editor as { adopted?: boolean } | null)?.adopted === true;

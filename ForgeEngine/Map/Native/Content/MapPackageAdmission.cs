@@ -173,6 +173,9 @@ internal sealed class MapPackageAdmission
                 Check(stage.WaveAnchors.Select(row => row.Level), "wave-anchors.forge");
                 Check(stage.Waves.SelectMany(row => row.Waves).Select(row => MapLevelReference.TryParse(row.Level)
                     ?? throw Refusal(stage.Root + "/forge/wave-resources.forge", "level-owner", "Invalid wave level.")), "wave-resources.forge");
+                Check(stage.ScoutWaves.SelectMany(doc => doc.Fixed.Select(r => r.Level)
+                    .Concat(doc.Zones.Select(r => r.Level))
+                    .Concat(doc.EnemyTypes.Select(r => r.Level))), ScoutWaveDocument.FileNameOnly);
                 Check(stage.ScanCoverage.Select(row => row.Level), "scan-coverage.forge");
                 Check(stage.ScanPlacements.Select(row => row.Level), "scan-placements.forge");
                 Check(stage.ExtractionPoints.Select(row => row.Level), ExtractionPointManifest.FileNameOnly);
@@ -342,6 +345,9 @@ internal sealed class MapPackageAdmission
             Add("recipe", stage.Recipes.Select(row => row.ResourceKey), "room-build.forge");
             Add("functional-room", stage.Recipes.SelectMany(recipe => recipe.Hosts.Select(host => RoomBuildRecipe.FunctionalKey(host, recipe.Design!.Function!))), "room-build.forge");
             Add("wave", stage.Waves.SelectMany(document => document.Waves).Select(row => row.Address), "wave-resources.forge");
+            Add("scout-wave-fixed", stage.ScoutWaves.SelectMany(d => d.Fixed).Select(r => r.Level + "/" + r.FixedEnemyId), ScoutWaveDocument.FileNameOnly);
+            Add("scout-wave-zone", stage.ScoutWaves.SelectMany(d => d.Zones).Select(r => r.Level + "/" + r.Dimension + "/" + r.Layer + "/" + r.LocalIndex), ScoutWaveDocument.FileNameOnly);
+            Add("scout-wave-type", stage.ScoutWaves.SelectMany(d => d.EnemyTypes).Select(r => r.Level + "/" + r.EnemyTypeId), ScoutWaveDocument.FileNameOnly);
             Add("scan-coverage", stage.ScanCoverage.Select(row => row.Level + "/" + row.ChainedPuzzleId + "/" + row.Component), "scan-coverage.forge");
             Add("scan-placement-id", stage.ScanPlacements.Select(row => row.Level + "/" + row.Id), "scan-placements.forge");
             Add("scan-placement-filter", stage.ScanPlacements.Select(row => row.Level + "/" + row.Filter), "scan-placements.forge");
@@ -465,6 +471,7 @@ internal sealed class MapPreparedContent
     internal IReadOnlyList<GlobalLightLevel> GlobalLight { get; }
     internal IReadOnlyList<GeneratorSourceRow> GeneratorSources { get; }
     internal WaveResourceRegistry Waves { get; }
+    internal IReadOnlyList<ScoutWaveDocument> ScoutWaves { get; }
     internal TeleportAreaTable Areas { get; }
     internal PlacedImageTable Images { get; }
     private IReadOnlyList<WaveResourceDocument> WaveDocuments { get; }
@@ -501,6 +508,7 @@ internal sealed class MapPreparedContent
         AreaTables = Rows(stage => stage.AreaTables);
         Waves = new WaveResourceRegistry();
         foreach (var document in WaveDocuments) Waves.AddPrepared(document);
+        ScoutWaves = Rows(stage => stage.ScoutWaves);
         var seenAreas = new HashSet<string>(StringComparer.Ordinal);
         Areas = TeleportAreaTable.CombinePrepared(AreaTables
             .Where(table => table.Ids.Any() && seenAreas.Add(table.Ids.Single())));
@@ -532,6 +540,7 @@ internal sealed class MapPreparedContent
         WaveDocuments = Rows(part => part.WaveDocuments); AreaTables = Rows(part => part.AreaTables);
         Waves = new WaveResourceRegistry();
         foreach (var document in WaveDocuments) Waves.AddPrepared(document);
+        ScoutWaves = Rows(part => part.ScoutWaves);
         var seenAreas = new HashSet<string>(StringComparer.Ordinal);
         Areas = TeleportAreaTable.CombinePrepared(AreaTables.Where(table => table.Ids.Any() && seenAreas.Add(table.Ids.Single())));
         Images = PlacedImageTable.FromPrepared(parts.SelectMany(part => part.Images.All()));

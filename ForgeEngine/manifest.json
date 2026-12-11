@@ -1,6 +1,6 @@
 {
   "name": "ForgeEngine",
-  "version_number": "1.0.2",
+  "version_number": "1.0.3",
   "website_url": "https://github.com/NAinfini/GTFO-Forge-Mods",
   "description": "Forge runtime: loads the behaviour plans Rundown packages ship and runs them on the game's players, maps, enemies and weapons.",
   "dependencies": [

@@ -68,6 +68,7 @@ internal sealed class MapPackageDocuments
             [CarryItemManifest.FileNameOnly] = PublishedResources.MaximumFileBytes,
             [WaveAnchorManifest.FileNameOnly] = PublishedResources.MaximumFileBytes,
             ["wave-resources.forge"] = PublishedResources.MaximumFileBytes,
+            [ScoutWaveDocument.FileNameOnly] = PublishedResources.MaximumFileBytes,
             [ScanCoverageManifest.FileNameOnly] = PublishedResources.MaximumFileBytes,
             [ScanPlacementManifest.FileNameOnly] = PublishedResources.MaximumFileBytes,
             [ExtractionPointManifest.FileNameOnly] = PublishedResources.MaximumFileBytes,
