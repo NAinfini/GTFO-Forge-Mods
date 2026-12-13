@@ -136,22 +136,28 @@ internal static partial class CompiledMapGenerator
     // The release runs when PrepareZones starts, before PrepZone and the plug jobs (batch Plugs) read the mark.
     private static void ReleaseUnpairedRootSources(Run run)
     {
+        var plannedZoneSources = new HashSet<IntPtr>();
+        foreach (int otherIndex in run.LevelProgram.Zones)
+            if (HasPlanEntry(run, otherIndex) && run.Zones[otherIndex]?.m_sourceExpander is { } entry)
+                plannedZoneSources.Add(entry.Pointer);
         foreach (int zoneIndex in run.LevelProgram.Zones)
         {
             var zone = run.Program.Zones[zoneIndex];
             if (run.Zones[zoneIndex]?.m_sourceExpander is not { } source || !source.m_isZoneSource) continue;
-            bool paired = IsCompletePair(source);
-            // An elevator shaft's custom plug keeps its mark as in the game: the native custom job never copies it to the gate.
-            if (paired && (HasPlanEntry(run, zoneIndex) || source is LG_Plug { m_isCustom: true })) continue;
+            var plug = source.TryCast<LG_Plug>();
+            bool paired = IsCompletePair(source, plug);
+            // Keep m_isZoneSource when this expander is a real paired zone entry (including when a single-room root zone
+            // shares its exit with child zone 1) or an elevator shaft's custom plug (the native custom job never copies it to the gate).
+            if (paired && (plannedZoneSources.Contains(source.Pointer) || plug is { m_isCustom: true })) continue;
             source.m_isZoneSource = false;
             run.Record("root-source-released", zone.Id, new
             {
                 room = run.Program.Rooms[zone.RootRoom].Id,
                 completePair = paired,
-                zoneEntry = HasPlanEntry(run, zoneIndex),
+                zoneEntry = plannedZoneSources.Contains(source.Pointer),
                 source = source.Pointer.ToInt64(),
-                sourceType = source.GetType().Name,
-                paired = source is LG_Plug { m_pariedWith: not null },
+                sourceType = plug != null ? (plug.m_isCustom ? "LG_PlugCustom" : "LG_Plug") : source.GetType().Name,
+                paired = plug is { m_pariedWith: not null },
                 linksFrom = source.m_linksFrom != null,
                 linksTo = source.m_linksTo != null
             });
@@ -160,10 +166,10 @@ internal static partial class CompiledMapGenerator
 
     // PrepZone dereferences both linked areas; a base expander that carries them is enough. A plug additionally
     // has to name a live reciprocal partner: an unpaired plug is the nominal free exit this release exists for.
-    private static bool IsCompletePair(LG_ZoneExpander source)
+    private static bool IsCompletePair(LG_ZoneExpander source, LG_Plug? plug)
     {
         if (source.m_linksFrom == null || source.m_linksTo == null) return false;
-        if (source is not LG_Plug plug) return true;
+        if (plug == null) return true;
         var other = plug.m_pariedWith;
         return other is { WasCollected: false } && other.m_pariedWith?.Pointer == plug.Pointer
             && other.m_linksFrom != null && other.m_linksTo != null;

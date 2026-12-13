@@ -17,7 +17,7 @@ internal static class RundownPageProgressionReceived
     [HarmonyPriority(Priority.First)]
     // Deferring is only safe while the page-placed callback that replays it exists; without it the native
     // progression runs as it always did.
-    private static bool Prefix(object __instance)
+    private static bool Prefix(CellMenu.CM_PageRundown_New __instance)
     {
         RundownMenu.ApplyUnlockAll();
         return MapHost.Session?.Hooks.Offers(MapHookFeatures.RundownProgressionFeature) == false || RundownMenu.ProgressionReceived(__instance);
@@ -32,7 +32,7 @@ internal static class RundownPagePlaced
     private static bool Prefix(object __instance, object __0) => RundownMenu.SelectPlayerValues(__instance, __0);
     [HarmonyPostfix]
     [HarmonyPriority(Priority.Last)]
-    private static void Postfix(object __instance, object __0)
+    private static void Postfix(CellMenu.CM_PageRundown_New __instance, object __0)
     {
         RundownMenu.ProgressionPlaced(__instance, __0);
         RundownMenu.ArrangeTiers(__instance, __0);
@@ -44,7 +44,7 @@ internal static class RundownPageProgressionUpdate
 {
     [HarmonyPostfix]
     [HarmonyPriority(Priority.Last)]
-    private static void Postfix(object __instance) => RundownMenu.ProgressionUpdated(__instance);
+    private static void Postfix(CellMenu.CM_PageRundown_New __instance) => RundownMenu.ProgressionUpdated(__instance);
 }
 
 [HarmonyPatch(typeof(CellMenu.CM_PageRundown_New), "Setup")]

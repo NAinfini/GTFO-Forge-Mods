@@ -1148,9 +1148,9 @@ internal static class HeavyWeapons
     }
 
     /// <summary>Deliveries are transient; installed loans and checkpoint restoration have separate lifetimes.</summary>
-    internal static void Clear(ArsenalVoid why)
+    internal static void Clear(OrdnanceReset why)
     {
-        if (why == ArsenalVoid.HostChange) { HostChanged(); return; }
+        if (why == OrdnanceReset.HostChange) { HostChanged(); return; }
         foreach (var rack in Racks) Destroy(rack.Look);
         Racks.Clear();
         UnavailableRacks.Clear();
@@ -1159,7 +1159,7 @@ internal static class HeavyWeapons
         Supplies.Clear();
         Laid.Clear();
         // A reload keeps what the checkpoint saved: the level-start drops it places again take it up.
-        if (why != ArsenalVoid.CheckpointReload) SavedSupplies.Clear();
+        if (why != OrdnanceReset.CheckpointReload) SavedSupplies.Clear();
         Launchers.Clear();
         AdoptedLaunchers.Clear();
         _adoptLaunchers = false;
@@ -1169,7 +1169,7 @@ internal static class HeavyWeapons
         Loans.Clear();
         OwnBlocks.Clear();
         OwnRecoil.Clear();
-        if (why == ArsenalVoid.CheckpointReload)
+        if (why == OrdnanceReset.CheckpointReload)
         {
             // The framework has already put the shared slot back as it was at the checkpoint. A stashed heavy weapon does not survive
             // the reload; a heavy weapon the game brought back into the slot goes back for the own weapon as it was at the checkpoint.
@@ -1186,6 +1186,3 @@ internal static class HeavyWeapons
         End();
     }
 }
-
-/// <summary>Why everything of Arsenal's in flight is dropped (<see cref="HeavyWeapons.Clear"/> treats each its own way).</summary>
-internal enum ArsenalVoid { LevelCleanup, CheckpointReload, HostChange }

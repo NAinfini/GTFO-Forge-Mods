@@ -17,6 +17,8 @@
 // Copyright (c) 2026 Xander Frangos. MIT License; the full text ships as RiskOfRainUpscaling-LICENSE.txt.
 #include "frame_generation.h"
 #include "bridge_common.h"
+#include <shellapi.h>
+#include <cwchar>
 #include <wrl/client.h>
 #include <array>
 #include <atomic>
@@ -143,15 +145,37 @@ template <class T> T Original(void *object, int index)
 // The bridge swap chain.
 
 std::atomic<HWND> g_window{nullptr};
-class Bridge;
-Bridge *g_bridge = nullptr; // the game's chain, for readback; owned by the game
+
+// An embedded Unity player presents to a child of the host it named at launch.
+HWND PlayerParent()
+{
+    int count = 0;
+    auto args = CommandLineToArgvW(GetCommandLineW(), &count);
+    if (!args) return nullptr;
+    HWND parent = nullptr;
+    for (int i = 1; i + 1 < count; ++i)
+        if (_wcsicmp(args[i], L"-parentHWND") == 0)
+        {
+            wchar_t *end = nullptr;
+            const auto value = std::wcstoull(args[i + 1], &end, 10);
+            if (*end == 0) parent = reinterpret_cast<HWND>(value);
+            break;
+        }
+    LocalFree(args);
+    return parent;
+}
 
 bool WindowEligible(HWND window)
 {
     if (!g_requested || t_building || !IsWindow(window)) return false;
     DWORD process = 0;
     GetWindowThreadProcessId(window, &process);
-    if (process != GetCurrentProcessId() || (GetWindowLongPtrW(window, GWL_STYLE) & WS_CHILD)) return false;
+    if (process != GetCurrentProcessId()) return false;
+    if (GetWindowLongPtrW(window, GWL_STYLE) & WS_CHILD)
+    {
+        static const HWND parent = PlayerParent();
+        if (!parent || GetParent(window) != parent) return false;
+    }
     HWND selected = g_window;
     return !selected || selected == window || !IsWindow(selected);
 }
@@ -206,8 +230,7 @@ class Bridge final : public IDXGISwapChain2
     int _kind = 0;
     UINT _applicationFlags = 0;
     UINT64 _serial = 0;
-    UINT _lastIndex = 0;
-    bool _hasImage = false, _failed = false;
+    bool _failed = false;
     // Native: the bridge gave the window back to a D3D11 swap chain of the game's device (GoNative); _display is that chain, each present
     // copies buffer 0 into its back buffer, and nothing of D3D12 or frame generation runs any more.
     bool _native = false;
@@ -351,7 +374,6 @@ class Bridge final : public IDXGISwapChain2
             Require(slot.list->Close(), "Bridge command list close");
             slot.done = 0;
         }
-        _hasImage = false;
     }
 
     void ReleaseBuffers(bool producer = true)
@@ -430,7 +452,6 @@ class Bridge final : public IDXGISwapChain2
             MakeDisplay(from);
             CreateBuffers(false);
         }
-        _hasImage = false;
         QueryPerformanceCounter(&end);
         QueryPerformanceFrequency(&frequency);
         auto name = [](int kind) { return kind == 1 ? "DLSS" : kind == 2 ? "AMD FSR" : "none (plain swap chain)"; };
@@ -555,7 +576,6 @@ class Bridge final : public IDXGISwapChain2
         {
             if (!(flags & DXGI_PRESENT_DO_NOT_SEQUENCE)) UnbindProducer();
             ++g_presents;
-            _hasImage = true;
         }
         return result;
     }
@@ -595,7 +615,6 @@ class Bridge final : public IDXGISwapChain2
         if (_native) return native();
         try
         {
-            if (g_testFaults.fetch_and(~(unsigned)FaultPresent) & FaultPresent) throw std::runtime_error("a present failure the offline check asked for");
             // The player picked the other frame generation: the display moves to it before this present.
             // Without the plugin (it loads before the first present) the display parks on a plain chain, and comes back if it shows up.
             if (const int target = fg::Target(); target ? target != _kind : _kind && fg::Unclaimed())
@@ -655,8 +674,6 @@ class Bridge final : public IDXGISwapChain2
             fg::After();
             FollowFrameGeneration();
             slot.done = value;
-            _lastIndex = index;
-            _hasImage = true;
             if (result == DXGI_ERROR_DEVICE_REMOVED || result == DXGI_ERROR_DEVICE_RESET || result == DXGI_ERROR_DEVICE_HUNG)
             {
                 // The D3D12 device is gone while the game's D3D11 one may be fine: this frame goes out on the game's own swap chain.
@@ -695,7 +712,7 @@ public:
         ComPtr<ID3D11DeviceContext> context;
         device->GetImmediateContext(&context);
         Require(context.As(&_context), "D3D11.4 context interface");
-        Require(g_testFaults & FaultBridgeDevice ? E_FAIL : D3D12CreateDevice(adapter, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&_device12)),
+        Require(D3D12CreateDevice(adapter, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&_device12)),
                 "D3D12 device on the renderer's adapter");
         if (generating)
         {
@@ -813,96 +830,7 @@ public:
         if (_retireEvent) CloseHandle(_retireEvent);
         if (_event) CloseHandle(_event);
         if (_latency) CloseHandle(_latency);
-        if (g_bridge == this) g_bridge = nullptr;
         --g_active;
-    }
-
-    // On the game's own swap chain: buffer 0 as the game drew it, which the last present copied out (its back buffer is the next one by now).
-    HRESULT NativeReadback(void *bytes)
-    {
-        D3D11_TEXTURE2D_DESC desc{};
-        _producer->GetDesc(&desc);
-        desc.Format = _desc.Format;
-        desc.BindFlags = 0;
-        desc.Usage = D3D11_USAGE_STAGING;
-        desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-        ComPtr<ID3D11Texture2D> staging;
-        HRESULT result = _device11->CreateTexture2D(&desc, nullptr, &staging);
-        if (FAILED(result)) return result;
-        _context->CopyResource(staging.Get(), _producer.Get());
-        D3D11_MAPPED_SUBRESOURCE mapped{};
-        if (FAILED(result = _context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped))) return result;
-        for (UINT y = 0; y < _desc.Height; y++)
-            std::memcpy(static_cast<unsigned char *>(bytes) + (size_t)y * _desc.Width * 4, static_cast<unsigned char *>(mapped.pData) + (size_t)y * mapped.RowPitch,
-                        (size_t)_desc.Width * 4);
-        _context->Unmap(staging.Get(), 0);
-        return S_OK;
-    }
-
-    // Copies the last presented back buffer (4 bytes a pixel, top row first) for the offline check and the development driver.
-    HRESULT Readback(void *bytes, UINT size)
-    {
-        std::lock_guard<std::recursive_mutex> lock(_lock);
-        if (_failed) return DXGI_ERROR_DEVICE_REMOVED;
-        if (!_hasImage || !bytes || size != _desc.Width * _desc.Height * 4) return E_INVALIDARG;
-        if (_native) return NativeReadback(bytes);
-        try
-        {
-            auto &slot = _slots[_lastIndex];
-            Wait(slot.done);
-            auto source = slot.backbuffer->GetDesc();
-            D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
-            UINT64 total = 0;
-            _device12->GetCopyableFootprints(&source, 0, 1, 0, &footprint, nullptr, nullptr, &total);
-            D3D12_HEAP_PROPERTIES heap{};
-            heap.Type = D3D12_HEAP_TYPE_READBACK;
-            D3D12_RESOURCE_DESC buffer{};
-            buffer.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-            buffer.Width = total;
-            buffer.Height = buffer.DepthOrArraySize = buffer.MipLevels = 1;
-            buffer.SampleDesc.Count = 1;
-            buffer.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-            ComPtr<ID3D12Resource> readback;
-            Require(_device12->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &buffer, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&readback)), "Readback buffer");
-            Require(slot.allocator->Reset(), "Readback allocator reset");
-            Require(slot.list->Reset(slot.allocator.Get(), nullptr), "Readback list reset");
-            D3D12_RESOURCE_BARRIER barrier{};
-            barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-            barrier.Transition.pResource = slot.backbuffer.Get();
-            barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-            barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_PRESENT;
-            barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
-            slot.list->ResourceBarrier(1, &barrier);
-            D3D12_TEXTURE_COPY_LOCATION from{}, to{};
-            from.pResource = slot.backbuffer.Get();
-            from.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-            to.pResource = readback.Get();
-            to.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-            to.PlacedFootprint = footprint;
-            slot.list->CopyTextureRegion(&to, 0, 0, 0, &from, nullptr);
-            std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
-            slot.list->ResourceBarrier(1, &barrier);
-            Require(slot.list->Close(), "Readback list close");
-            ID3D12CommandList *lists[] = {slot.list.Get()};
-            _queue->ExecuteCommandLists(1, lists);
-            UINT64 value = ++_serial;
-            Require(_queue->Signal(_consumed12.Get(), value), "Readback signal");
-            slot.done = value;
-            Wait(value);
-            void *mapped = nullptr;
-            D3D12_RANGE range{0, (SIZE_T)total};
-            Require(readback->Map(0, &range, &mapped), "Readback map");
-            for (UINT y = 0; y < _desc.Height; y++)
-                std::memcpy(static_cast<unsigned char *>(bytes) + (size_t)y * _desc.Width * 4,
-                            static_cast<unsigned char *>(mapped) + footprint.Offset + (size_t)y * footprint.Footprint.RowPitch, (size_t)_desc.Width * 4);
-            D3D12_RANGE written{0, 0};
-            readback->Unmap(0, &written);
-            return S_OK;
-        }
-        catch (const std::exception &error)
-        {
-            return Fail("Readback", error);
-        }
     }
 
     // IUnknown
@@ -1130,7 +1058,6 @@ HRESULT CreateBridge(IDXGIFactory2 *factory, ID3D11Device *device, HWND window, 
         }
         auto *bridge = new Bridge(factory, device, window, *desc, fullscreen, output, adapter.Get(), generating);
         g_window = window;
-        g_bridge = bridge;
         *result = bridge;
         return S_OK;
     }
@@ -1420,9 +1347,6 @@ __declspec(dllexport) int ForgeFrameGen_PresentState()
 // own swap chain), for the preloader's line when no frame has come through for a while.
 __declspec(dllexport) int ForgeFrameGen_PresentStage() { return g_stage; }
 
-// Offline check only (BridgeCheck --fault): the failures to make happen (TestFault, bridge_common.h). Never called in the game.
-__declspec(dllexport) void ForgeFrameGen_TestFaults(unsigned faults) { g_testFaults = faults; }
-
 // Devices, factories and swap chains the hooks saw being created (0 when the hooks came too late), and frames the bridge presented.
 __declspec(dllexport) void ForgeFrameGen_GraphicsCounts(int *devices, int *factories, int *chains, long long *presents)
 {
@@ -1487,17 +1411,4 @@ __declspec(dllexport) void ForgeFrameGen_SetHudInGeneratedFrames(int on) { fg::S
 // present (fg::Enter(0)). Parked, for the preloader's log line: 1 once it has, -1 the plugin is there, 0 neither yet.
 __declspec(dllexport) void ForgeFrameGen_PluginConnected() { fg::PluginConnected(); }
 __declspec(dllexport) int ForgeFrameGen_Parked() { return fg::Parked() ? 1 : fg::Connected() ? -1 : 0; }
-
-// Offline check only: what AMD FSR Frame Generation's swap chain shows, rendered and generated frames (fg::WatchShown, fg::ShownFrames).
-__declspec(dllexport) void ForgeFrameGen_WatchShownFrames(int on) { fg::WatchShown(on != 0); }
-__declspec(dllexport) int ForgeFrameGen_ShownFrames(unsigned char *rows, int capacity, int *generated, unsigned *width)
-{
-    return fg::ShownFrames(rows, capacity, generated, width);
-}
-
-// The last frame the bridge presented, 4 bytes a pixel, top row first; size must be width * height * 4 of the swap chain.
-__declspec(dllexport) HRESULT ForgeFrameGen_BridgeReadback(void *bytes, unsigned size)
-{
-    return g_bridge ? g_bridge->Readback(bytes, size) : E_NOINTERFACE;
-}
 }

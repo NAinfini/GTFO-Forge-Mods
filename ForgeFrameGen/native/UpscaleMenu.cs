@@ -89,37 +89,6 @@ internal static class UpscaleMenu
             setting.BoxedValue = setting.DefaultValue;
     }
 
-    /// <summary>Development driver: one line per row as the game laid it out (exists, active, shown, extent, in view, text).</summary>
-    internal static string Rows() => UIKit.Mod(Plugin.Id).SettingsReadback(Name);
-
-    /// <summary>Development driver: opens the game's menu on the settings page and shows its settings window number <paramref name="window"/>
-    /// (the video windows hold these rows), or closes the menu again (a negative number).</summary>
-    internal static string Show(int window)
-    {
-        if (window < 0)
-        {
-            FocusStateManager.ExitMenu();
-            return "closed";
-        }
-        FocusStateManager.EnterMenu(eCM_MenuPage.CMP_SETTINGS, true);
-        if (GuiManager.MainMenuLayer?.GetPage(eCM_MenuPage.CMP_SETTINGS)?.TryCast<CellMenu.CM_PageSettings>() is not { } page) return "no settings page";
-        if (window >= page.m_allSettingsWindows.Count) return "windows: " + page.m_allSettingsWindows.Count;
-        page.ShowSettingsWindow(page.m_allSettingsWindows[window]);
-        return "page=" + page.m_currentSubMenuId + "\n" + Rows();
-    }
-
-    /// <summary>Development driver: what picking a row's value does (a mode name, an upscaler name, or "fg:Off" / "fg:Auto" / "fg:DLSS" /
-    /// "fg:FSR" for frame generation).</summary>
-    internal static string Choose(string row)
-    {
-        if (row.StartsWith("fg:")) Plugin.FrameGeneration.Value = Enum.Parse<FrameGenerationMethod>(row[3..]);
-        else if (Enum.TryParse<UpscalerMethod>(row, out var upscaler)) Plugin.Upscaler.Value = upscaler;
-        else Plugin.Mode.Value = (DlssMode)Enum.Parse(typeof(DlssMode), row);
-        return "upscaler=" + Plugin.Upscaler.Value + " running=" + DlssBridge.Upscaler().Running + " mode=" + Plugin.Mode.Value + " generation="
-               + Plugin.FrameGeneration.Value + " backend=" + DlssBridge.FrameGenerationBackend + " bridge=" + DlssBridge.PresentState + " status="
-               + GenerationStatus();
-    }
-
     /// <summary>An upscaler can run here. With the upscaler not Off, the rows start the bridge when the game builds them (as the first frame
     /// of a level does), so a PC without one shows them dimmed before any level was entered; with Off nothing is loaded until one is picked.</summary>
     private static bool Available()

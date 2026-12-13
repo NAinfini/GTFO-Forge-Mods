@@ -98,7 +98,7 @@ internal static class MapNativeHooks
 /// A group Runtime refuses is kept refused and the content that needed it is refused by name.</summary>
 internal static class MapLazyHooks
 {
-    internal enum Group { ZoneLights, FailRules, ScanCoverage, ObjectiveRounds }
+    internal enum Group { ZoneLights, FailRules, ScanCoverage, ObjectiveRounds, CompiledGeneration }
 
     private static readonly Type[][] Groups =
     {
@@ -122,7 +122,8 @@ internal static class MapLazyHooks
         {
             typeof(UplinkVerifyGate), typeof(TimedVerifyGate), typeof(TimedSequenceStart), typeof(TimedConfirmationStarted),
             typeof(ReactorVerifyGate)
-        }
+        },
+        new[] { typeof(CompiledMapGenerator), typeof(CompiledPlugCap), typeof(CompiledLoopStatus) }
     };
 
     internal static IReadOnlyList<Type> All { get; } = Array.AsReadOnly(Groups.SelectMany(group => group).ToArray());

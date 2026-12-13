@@ -76,6 +76,7 @@ public static class Emotes
             if (definition.Sound != null) sha.AppendData(System.Text.Encoding.UTF8.GetBytes(definition.Sound));
             // What changes how the action plays on a teammate's screen is part of what both sides must share.
             sha.AppendData(System.Text.Encoding.UTF8.GetBytes(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{definition.Loop}|{definition.Body}|{definition.Pair}|{definition.PairHold}")));
+            if (definition.Pair && !definition.PairClasp) sha.AppendData("|single-contact"u8);
             // Named, so a recording carries the action by name and a replay finds it again (ForgeCore Recording; the first-person clip is the local view only).
             var clip = JointClip.Read(bytes, Plugin.Id + "/" + definition.Id);
             if (definition.Pair && definition.PairHold >= clip.Duration) { error = definition.Id + ": PairHold must be less than the clip's length (" + clip.Duration.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + " s)."; return false; }

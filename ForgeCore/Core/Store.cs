@@ -52,12 +52,13 @@ public static class Store
         try
         {
             var value = JsonSerializer.Deserialize<T>(pending ?? File.ReadAllText(path), Json);
-            if (value == null) return new(StoreStatus.Corrupt, default, path + ": empty");
+            if (value == null) throw new JsonException("empty");
             lock (Pending) Known.Add(path);
             return new(StoreStatus.Read, value, path);
         }
         catch (Exception error) when (error is JsonException or IOException or NotSupportedException or UnauthorizedAccessException)
         {
+            lock (Pending) Known.Remove(path);
             if (report) Log.For(modId).Error("core-store-file-cannot-be-read-left", "Store file " + path + " cannot be read; it is left as it is: " + error);
             return new(StoreStatus.Corrupt, default, path + ": " + error);
         }
@@ -74,10 +75,10 @@ public static class Store
     {
         var folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
         Directory.CreateDirectory(folder);
-        var name = Path.GetFileName(path);
-        Sweep(path, folder, name);
+        var prefix = "." + Path.GetFileName(path) + ".";
+        Sweep(path, folder, prefix);
         // A name of its own, so two writers of one path never share a temporary file.
-        var temporary = Path.Combine(folder, "." + name + "." + Guid.NewGuid().ToString("N") + ".tmp");
+        var temporary = Path.Combine(folder, prefix + Guid.NewGuid().ToString("N") + ".tmp");
         try
         {
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write))
@@ -100,14 +101,19 @@ public static class Store
 
     /// <summary>A process that died between creating a temporary file and moving it leaves it behind; the first write of the path in the
     /// next process removes those older than the process itself (one still being written by a live writer is newer).</summary>
-    private static void Sweep(string path, string folder, string name)
+    private static void Sweep(string path, string folder, string prefix)
     {
         lock (Swept) if (!Swept.Add(path)) return;
-        var started = System.Diagnostics.Process.GetCurrentProcess().StartTime.ToUniversalTime();
-        foreach (var stale in Directory.EnumerateFiles(folder, "." + name + ".*.tmp"))
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        var started = process.StartTime.ToUniversalTime();
+        foreach (var stale in Directory.EnumerateFiles(folder, prefix + "*.tmp"))
+        {
+            var stem = Path.GetFileNameWithoutExtension(stale);
+            if (!stem.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || !Guid.TryParseExact(stem.AsSpan(prefix.Length), "N", out _)) continue;
             try { if (File.GetLastWriteTimeUtc(stale) < started) File.Delete(stale); }
             catch (IOException) { } // Left for the next process: a stale temporary file is never read.
             catch (UnauthorizedAccessException) { }
+        }
     }
 
     /// <summary>Writes the whole value (to a temporary file first, then over the old one). Refuses, with an error in the mod's log,
@@ -134,6 +140,7 @@ public static class Store
                 }
             }
             var text = JsonSerializer.Serialize(value, Json);
+            if (text == "null") throw new JsonException("empty");
             lock (Pending)
             {
                 Known.Add(path);
@@ -144,7 +151,7 @@ public static class Store
             ThreadPool.QueueUserWorkItem(_ => WritePending());
             return true;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException or JsonException or ArgumentException)
         {
             Log.For(modId).ErrorOnce("core-store-file-could-not-be-written", "Store file " + path + " could not be written: " + error);
             return false;

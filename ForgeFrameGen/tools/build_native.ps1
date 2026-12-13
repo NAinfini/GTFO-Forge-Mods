@@ -8,7 +8,7 @@
 #    The Streamline SDK pinned in Mods/ForgeFrameGen/streamline-sdk.json comes as one release archive (about 276 MB): it is downloaded
 #    anonymously into artifacts/cache/tools/streamline/<tag> once, checked against its SHA-256, and only the pinned files (production
 #    DLLs, headers, the two licences) are taken out of it and checked one by one. The development DLLs in the archive are never taken.
-# 2. Configures and builds native/ with CMake (Visual Studio generator, x64, Release) into artifacts/native/ForgeFrameGen.
+# 2. Configures and builds native/ with CMake (Visual Studio generator, x64, Release) into artifacts/native/ForgeFrameGen/production.
 # 3. Copies the packaged NVIDIA files (nvngx_dlss.dll, nvngx_dlssg.dll, the Streamline DLLs, the licences) and AMD files (the FSR loader,
 #    upscaler and frame generation DLLs, the SDK licence) beside the bridge.
 # Prints that folder; ForgeFrameGen.csproj copies everything in it into the plugin output.
@@ -71,10 +71,10 @@ if ($missing.Count -gt 0) {
     finally { $zip.Dispose() }
 }
 
-$build = Join-Path $repo 'artifacts/native/ForgeFrameGen'
+$build = Join-Path $repo 'artifacts/native/ForgeFrameGen/production'
 & cmake -S (Join-Path $package 'native') -B $build -G 'Visual Studio 18 2026' -A x64 ('-DDLSS_SDK=' + $sdk) ('-DSTREAMLINE_SDK=' + $slFiles) ('-DFFX_SDK=' + $ffx)
 if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed.' }
-& cmake --build $build --config Release
+& cmake --build $build --config Release --target ForgeFrameGen.Native
 if ($LASTEXITCODE -ne 0) { throw 'CMake build failed.' }
 # NVIDIA's and AMD's files go beside the bridge unchanged (byte for byte, signatures intact); the project copies this one folder into the plugin.
 $out = Join-Path $build 'Release'

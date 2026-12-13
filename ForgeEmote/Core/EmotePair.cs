@@ -72,11 +72,15 @@ internal sealed class EmotePair
         Partner = 0;
     }
 
-    /// <summary>Where in the clip a two-player action is, <paramref name="elapsed"/> seconds after its start: <paramref name="hold"/> (the hand out) while offered or answered; once paired the
-    /// clip runs to <paramref name="hold"/>, stays there for <see cref="ClaspSeconds"/> with the hands moving a little (the clip's own poses just after it), then goes on. Both players get the same answer
-    /// from the same start, so both hands move together.</summary>
-    internal static float ClipTime(Phase phase, float elapsed, float hold)
+    internal static float ClipTime(Phase phase, float elapsed, float hold, bool clasp = true)
     {
+        if (!clasp)
+            return phase switch
+            {
+                Phase.Offering => Math.Clamp(elapsed, 0f, hold),
+                Phase.Accepting => hold,
+                _ => MathF.Max(0f, elapsed)
+            };
         if (phase is Phase.Offering or Phase.Accepting) return hold;
         if (elapsed <= hold) return elapsed;
         var held = elapsed - hold;

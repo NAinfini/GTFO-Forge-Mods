@@ -10,7 +10,7 @@ namespace ForgeWeaponEnergyLab.Native;
 
 [BepInPlugin(Id, "Forge Weapon Energy Lab", Version)]
 [BepInDependency("dev.gtfomodding.gtfo-api", ">=0.6.1")]
-[BepInDependency("NAinfini.ForgeCore", ">=1.0.6")] // package-version: NAinfini-ForgeCore
+[BepInDependency("NAinfini.ForgeCore", ">=1.2.0")] // package-version: NAinfini-ForgeCore
 // MTFO marks the game as modded (achievements and public matchmaking off), so the guns stay out of official play.
 [BepInDependency("com.dak.MTFO", ">=4.6.3")]
 internal sealed class Plugin : BasePlugin
@@ -217,7 +217,7 @@ internal static class HolderPose
 {
     internal static void After(FirstPersonItemHolder holder, bool ran)
     {
-        try { Presentation.WeaponModels.TickSight(holder); }
+        try { Presentation.WeaponModels.TickSight(holder, EnergyController.HeldEnergy); }
         catch (System.Exception error) { Plugin.Logger.ErrorOnce("Energy sight update failed: " + error); }
     }
 }
@@ -249,7 +249,6 @@ internal static class EnergyGameHooks
     {
         EnergyController.NoteWield(weapon, true);
         if (EnergyGearRegistry.DefinitionOf(weapon) == null) return;
-        Presentation.WeaponModels.NoteHeld(weapon, true);
         EnergyLazyHooks.Hooks.Ensure();
         try { Presentation.WeaponModels.BindWeapon(weapon); }
         catch (System.Exception error) { Plugin.Logger.ErrorOnce("Energy wield model binding failed: " + error); }
@@ -267,7 +266,6 @@ internal static class EnergyGameHooks
     private static void NoteUnwield(BulletWeapon weapon, bool ran)
     {
         EnergyController.NoteWield(weapon, false);
-        Presentation.WeaponModels.NoteHeld(weapon, false);
     }
 
     private static void BindReloadModel(ItemEquippable item)

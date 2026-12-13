@@ -5,8 +5,7 @@ using Gear;
 
 namespace ForgeReplay;
 
-/// <summary>Read-only checks for a person or a driver (<c>drive_cli.py call static:ForgeReplay.ReplayProbe Held</c>): what every recorded player's body holds against what the
-/// recording says, and the sound events posted over a stretch of playback. It changes nothing in the replay and runs nothing until called (no switch, no per-frame code). Main thread only.</summary>
+/// <summary>Playback observations. Main thread only.</summary>
 public static class ReplayProbe
 {
     /// <summary>One JSON object per recorded slot: the recorded wield state now, what the body was asked to show, what its stand-in holds (the weapon shown in its hands) and whether each agrees; <c>itemOk</c> compares the held item's data block with the one the gear line names.</summary>
@@ -37,17 +36,34 @@ public static class ReplayProbe
         return "[" + string.Join(",", rows) + "]";
     }
 
-    /// <summary>Points the replay camera at recorded slot <paramref name="slot"/> (the observer's view only; nothing in the replay changes).</summary>
-    public static string Watch(int slot) { Replayer.Follow = slot & 3; return ReplayControl.State(); }
+    /// <summary>Compatibility entry for <see cref="ReplayControl.Watch"/>.</summary>
+    public static string Watch(int slot) => ReplayControl.Watch(slot & 3);
 
-    /// <summary>Starts collecting every sound event posted from now (the replay's own and the game's).</summary>
-    public static string TraceStart() { ReplaySounds.Trace = new List<(float, uint, bool)>(); return "tracing"; }
+    private static List<(float Time, uint Id, bool Own)>? _lastTrace;
+
+    // A driver may collect the result after leaving the replay, up to the next playback.
+    internal static void BeginPlayback() => _lastTrace = null;
+
+    internal static void EndPlayback()
+    {
+        _lastTrace = ReplaySounds.Trace;
+        ReplaySounds.Trace = null;
+    }
+
+    /// <summary>Collects game and replay sound events until TraceStop or the end of this replay.</summary>
+    public static string TraceStart()
+    {
+        if (!Replayer.Active) return "no replay";
+        _lastTrace = null;
+        ReplaySounds.Trace = new();
+        return "tracing";
+    }
 
     /// <summary>Stops collecting; one line per post: seconds since the first, the event name, "replay" or "game".</summary>
     public static string TraceStop()
     {
-        var trace = ReplaySounds.Trace;
-        ReplaySounds.Trace = null;
+        var trace = ReplaySounds.Trace ?? _lastTrace;
+        ReplaySounds.Trace = _lastTrace = null;
         if (trace == null) return "not tracing";
         var names = new Dictionary<uint, string>();
         foreach (var field in typeof(AK.EVENTS).GetFields(BindingFlags.Public | BindingFlags.Static))

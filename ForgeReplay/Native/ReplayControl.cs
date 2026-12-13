@@ -179,7 +179,7 @@ public static class ReplayControl
     public static string Exit()
     {
         if (!Replayer.Active) return "no replay";
-        ReplayScreen.Exit();
+        Replayer.Exit();
         return "leaving the replay";
     }
 }

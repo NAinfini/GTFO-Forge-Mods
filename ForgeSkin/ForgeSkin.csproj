@@ -10,8 +10,6 @@
     <RootNamespace>ForgeSkin.Plugin</RootNamespace>
     <IsPackable>false</IsPackable>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
-    <!-- Line numbers in error logs without the builder's local paths. -->
-    <DebugType>embedded</DebugType>
     <GTFOBepInExPath Condition="'$(GTFOBepInExPath)' == ''">$(GTFO_BEPINEX_PATH)</GTFOBepInExPath>
   </PropertyGroup>
   <Target Name="RequireGameReferences" BeforeTargets="ResolveReferences">
@@ -27,8 +25,7 @@
     <EmbeddedResource Include="Native/character-slot.png" LogicalName="ForgeSkin.character-slot.png" />
     <!-- The weapon inspect motions (PLAN §4.14): which gun is of which kind and the sounds, and one file per motion. -->
     <EmbeddedResource Include="Core/inspect-table.json" LogicalName="ForgeSkin.inspect-table.json" />
-    <!-- -p:ForgeSkinInspectBuiltin=false leaves them out (development: every motion comes from one hot-reloaded pack, tools/inspect_dev_pack.py). -->
-    <EmbeddedResource Include="Core/inspect/*.json" LogicalName="ForgeSkin.inspect/%(Filename).json" Condition="'$(ForgeSkinInspectBuiltin)' != 'false'" />
+    <EmbeddedResource Include="Core/inspect/*.json" LogicalName="ForgeSkin.inspect/%(Filename).json" />
     <ProjectReference Include="../ForgeCore/ForgeCore.csproj" Private="false" />
     <Reference Include="$(GTFOBepInExPath)/core/0Harmony.dll" Private="false" />
     <Reference Include="$(GTFOBepInExPath)/core/BepInEx.Core.dll" Private="false" />

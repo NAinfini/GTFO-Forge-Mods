@@ -82,82 +82,6 @@ ffxReturnCode_t Generate(ffxDispatchDescFrameGeneration *params, void *context)
     return ffxrt::Api().Dispatch(static_cast<ffxContext *>(context), &params->header);
 }
 
-// The offline check's view of what the SDK's swap chain shows (WatchShown): its present callback is set, so the swap chain hands every
-// frame it shows, rendered or generated, to Shown, which does the copy into the output buffer the swap chain does itself without one and
-// copies the middle row into a readback ring. Only the offline check turns this on.
-constexpr int kWatched = 128;
-struct Watch
-{
-    std::atomic<bool> on{false};
-    std::mutex lock;
-    ComPtr<ID3D12Resource> ring;
-    UINT width = 0, pitch = 0;
-    int count = 0;
-    std::array<int, kWatched> generated{};
-} g_watch;
-
-D3D12_RESOURCE_STATES Dx12State(uint32_t state)
-{
-    switch (state)
-    {
-    case FFX_API_RESOURCE_STATE_UNORDERED_ACCESS: return D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
-    case FFX_API_RESOURCE_STATE_COMPUTE_READ: return D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
-    case FFX_API_RESOURCE_STATE_PIXEL_READ: return D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
-    case FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ: return D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
-    case FFX_API_RESOURCE_STATE_COPY_SRC: return D3D12_RESOURCE_STATE_COPY_SOURCE;
-    case FFX_API_RESOURCE_STATE_COPY_DEST: return D3D12_RESOURCE_STATE_COPY_DEST;
-    case FFX_API_RESOURCE_STATE_GENERIC_READ: return D3D12_RESOURCE_STATE_GENERIC_READ;
-    case FFX_API_RESOURCE_STATE_RENDER_TARGET: return D3D12_RESOURCE_STATE_RENDER_TARGET;
-    default: return D3D12_RESOURCE_STATE_COMMON; // COMMON and PRESENT
-    }
-}
-
-ffxReturnCode_t Shown(ffxCallbackDescFrameGenerationPresent *params, void *)
-{
-    auto *list = static_cast<ID3D12GraphicsCommandList *>(params->commandList);
-    auto *source = static_cast<ID3D12Resource *>(params->currentBackBuffer.resource);
-    auto *target = static_cast<ID3D12Resource *>(params->outputSwapChainBuffer.resource);
-    D3D12_RESOURCE_BARRIER barriers[2]{};
-    UINT count = 0;
-    auto add = [&](ID3D12Resource *resource, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to) {
-        if (from == to) return;
-        auto &barrier = barriers[count++];
-        barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-        barrier.Transition.pResource = resource;
-        barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-        barrier.Transition.StateBefore = from;
-        barrier.Transition.StateAfter = to;
-    };
-    const D3D12_RESOURCE_STATES sourceState = Dx12State(params->currentBackBuffer.state), targetState = Dx12State(params->outputSwapChainBuffer.state);
-    add(source, sourceState, D3D12_RESOURCE_STATE_COPY_SOURCE);
-    add(target, targetState, D3D12_RESOURCE_STATE_COPY_DEST);
-    if (count) list->ResourceBarrier(count, barriers);
-    list->CopyResource(target, source);
-    {
-        std::lock_guard<std::mutex> lock(g_watch.lock);
-        auto desc = source->GetDesc();
-        if (g_watch.ring && g_watch.count < kWatched && desc.Width == g_watch.width)
-        {
-            D3D12_TEXTURE_COPY_LOCATION from{}, to{};
-            from.pResource = source;
-            from.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-            to.pResource = g_watch.ring.Get();
-            to.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-            to.PlacedFootprint.Offset = (UINT64)g_watch.count * g_watch.pitch;
-            to.PlacedFootprint.Footprint = {desc.Format, g_watch.width, 1, 1, g_watch.pitch};
-            const UINT row = desc.Height / 2;
-            D3D12_BOX box{0, row, 0, g_watch.width, row + 1, 1};
-            list->CopyTextureRegion(&to, 0, 0, 0, &from, &box);
-            g_watch.generated[g_watch.count++] = params->isGeneratedFrame ? 1 : 0;
-        }
-    }
-    count = 0;
-    add(source, D3D12_RESOURCE_STATE_COPY_SOURCE, sourceState);
-    add(target, D3D12_RESOURCE_STATE_COPY_DEST, targetState);
-    if (count) list->ResourceBarrier(count, barriers);
-    return FFX_API_RETURN_OK;
-}
-
 // Frame generation off on the swap chain (it waits for the presents that use its resources) and, release, its context gone.
 void SwitchOff(bool release)
 {
@@ -372,29 +296,6 @@ public:
         config.frameGenerationCallbackUserContext = &g_context;
         config.frameGenerationEnabled = true;
         config.allowAsyncWorkloads = false;
-        if (g_watch.on)
-        {
-            std::lock_guard<std::mutex> lock(g_watch.lock);
-            if (!g_watch.ring || g_watch.width != desc.Width)
-            {
-                g_watch.width = desc.Width;
-                // Each row starts at a placement-aligned offset (512 bytes, a multiple of the 256-byte pitch alignment).
-                g_watch.pitch = (desc.Width * 4 + D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT - 1) & ~(D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT - 1);
-                D3D12_HEAP_PROPERTIES heap{};
-                heap.Type = D3D12_HEAP_TYPE_READBACK;
-                D3D12_RESOURCE_DESC buffer{};
-                buffer.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-                buffer.Width = (UINT64)g_watch.pitch * kWatched;
-                buffer.Height = buffer.DepthOrArraySize = buffer.MipLevels = 1;
-                buffer.SampleDesc.Count = 1;
-                buffer.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-                g_watch.ring.Reset();
-                g_watch.count = 0;
-                if (FAILED(g_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &buffer, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&g_watch.ring))))
-                    throw std::runtime_error("the watch readback buffer");
-            }
-            config.presentCallback = &Shown;
-        }
         // Read by the interpolation on the bridge's queue inside this present, before the slot is used again.
         if (g_hudWanted) config.HUDLessColor = ffxApiGetResourceDX12(inputs.hudless.texture12.Get(), FFX_API_RESOURCE_STATE_COMMON);
         config.generationRect = {0, 0, (int32_t)desc.Width, (int32_t)desc.Height};
@@ -473,39 +374,5 @@ Backend &FsrBackend()
 {
     static Fsr backend;
     return backend;
-}
-
-void WatchShown(bool on)
-{
-    std::lock_guard<std::mutex> lock(g_watch.lock);
-    g_watch.on = on;
-    g_watch.count = 0;
-    if (!on) g_watch.ring.Reset();
-}
-
-int ShownFrames(unsigned char *rows, int capacity, int *generated, unsigned *width)
-{
-    // Every present handed to the SDK's swap chain is shown before the rows are read.
-    if (g_swapChain)
-    {
-        ffxDispatchDescFrameGenerationSwapChainWaitForPresentsDX12 wait{};
-        wait.header.type = FFX_API_DISPATCH_DESC_TYPE_FRAMEGENERATIONSWAPCHAIN_WAIT_FOR_PRESENTS_DX12;
-        ffxrt::Api().Dispatch(&g_swapChain, &wait.header);
-    }
-    std::lock_guard<std::mutex> lock(g_watch.lock);
-    if (width) *width = g_watch.width;
-    if (!g_watch.ring || !rows) return 0;
-    int count = std::min(g_watch.count, capacity);
-    void *mapped = nullptr;
-    D3D12_RANGE range{0, (SIZE_T)g_watch.pitch * kWatched};
-    if (FAILED(g_watch.ring->Map(0, &range, &mapped))) return 0;
-    for (int i = 0; i < count; i++)
-    {
-        std::memcpy(rows + (size_t)i * g_watch.width * 4, static_cast<unsigned char *>(mapped) + (size_t)i * g_watch.pitch, (size_t)g_watch.width * 4);
-        if (generated) generated[i] = g_watch.generated[i];
-    }
-    D3D12_RANGE written{0, 0};
-    g_watch.ring->Unmap(0, &written);
-    return count;
 }
 } // namespace fg

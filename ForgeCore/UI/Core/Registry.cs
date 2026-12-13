@@ -119,9 +119,10 @@ public enum LobbyWidth
 /// of a copy's pivot, relative to the APPAREL button's pivot, in its parent's units.</summary>
 internal readonly struct LobbySpots
 {
-    internal LobbySpots(int rows, float length, float x, float y, float stepY, float scale, float squash = 1f)
+    internal LobbySpots(int rows, float length, float x, float y, float stepY, float scale, float squash = 1f, int reserved = 0)
     {
-        Rows = Math.Max(0, rows);
+        StripRows = Math.Min(reserved, rows);
+        Rows = rows - StripRows;
         Length = length;
         X = x;
         Y = y;
@@ -131,6 +132,7 @@ internal readonly struct LobbySpots
     }
 
     internal int Rows { get; }
+    internal int StripRows { get; }
     internal float Length { get; }
     internal float X { get; }
     internal float Y { get; }
@@ -193,7 +195,7 @@ internal static class LobbyLayout
         // Row 0's top is gap under APPAREL's bottom and the row is height * squash tall about the box's middle; each next row that and a gap lower.
         var low = height * squash;
         var y = button.Bottom - gap - low / 2f - (button.Bottom + button.Top) / 2f;
-        return new LobbySpots(rows - reserved, button.Width, 0f, y, -(low + gap), 1f, squash);
+        return new LobbySpots(rows, button.Width, 0f, y, -(low + gap), 1f, squash, reserved);
     }
 
     /// <summary>The spots of <paramref name="area"/> beside the panel (<see cref="Below"/> has its own): right of the panel the rows are

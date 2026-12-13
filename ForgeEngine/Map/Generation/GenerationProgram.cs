@@ -35,7 +35,11 @@ internal sealed class GenerationProgram
         int SubComplex, uint ComplexResourceSet, CellCoordinate[] Footprint, Identity[] Areas, ExitProgram[] Exits,
         bool ForgeRoom = false);
     public sealed record LevelProgram(int Index, string Id, string Reference, int[] Dimensions, int[] Zones,
-        int[] Rooms, int[] Connections, int[] UnpairedExits, int[] Links, int[] RequiredResources, uint[] RequiredResourceSets);
+        int[] Rooms, int[] Connections, int[] UnpairedExits, int[] Links, int[] RequiredResources, uint[] RequiredResourceSets)
+    {
+        internal MapLevelReference Address { get; } = MapLevelReference.TryParse(Reference)
+            ?? throw new GenerationRefusal("gen-reference-missing", Id + "/reference");
+    }
     public sealed record DimensionProgram(int Index, string Id, int Level, int NativeAddress, bool Enabled,
         DimensionKind Mode, int RootRoom, int[] Zones, int[] ExtraResources, uint ResourceSet,
         uint? DimensionBlock, GridProgram Grid);
@@ -576,11 +580,6 @@ internal sealed class GenerationProgram
             throw new GenerationRefusal("gen-coverage-unsatisfied", $"{row.Id}/coverage: actual={actualCoverage:R}, minimum={minimum:R}, maximum={maximum:R}");
         if (row.ExpansionCount is { } expansionCount && expansionCount != expansions)
             throw new GenerationRefusal("gen-expansion-count-unsatisfied", $"{row.Id}/expansionCount: requested={expansionCount}, actual={expansions}");
-    }
-    public LevelProgram? Level(string reference)
-    {
-        foreach (var level in Levels) if (level.Reference == reference) return level;
-        return null;
     }
     public int? DimensionAt(LevelProgram level, int nativeAddress)
     {

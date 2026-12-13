@@ -322,9 +322,9 @@ internal static class WeaponModels
 
     // After the native pose update, project the optic's virtual mark back onto its authored reticle plane.
     // The virtual point belongs to SightLook, never to the camera's look/raycast target.
-    internal static void TickSight(FirstPersonItemHolder? fp)
+    internal static void TickSight(FirstPersonItemHolder? fp, ItemEquippable? held)
     {
-        if (_heldWeapon == null || fp == null || !WeaponBindings.TryGet(_heldWeapon, out var binding) || binding.Reticles.Length == 0) return;
+        if (fp == null || !WeaponBindings.TryGet(held, out var binding) || binding.Reticles.Length == 0) return;
         var camera = fp.m_LookCamera;
         // Leaving aim hides the mark at once; it would otherwise hang at the screen centre while the gun lowers.
         var weight = fp.m_aimWeight;
@@ -412,21 +412,6 @@ internal static class WeaponModels
             }
             return;
         }
-    }
-
-    // The local player's energy gun in the hand, kept by the wield events (the holder's per-frame sight callback acts only for it).
-    private static ItemEquippable? _heldWeapon;
-
-
-    /// <summary>A bullet weapon went into or out of a hand: only the local player's energy gun is kept as the held one.</summary>
-    internal static void NoteHeld(BulletWeapon weapon, bool held)
-    {
-        if (held)
-        {
-            if (weapon.Owner?.Owner is not { IsLocal: true, IsBot: false }) return;
-            _heldWeapon = weapon;
-        }
-        else if (_heldWeapon != null && _heldWeapon.Pointer == weapon.Pointer) _heldWeapon = null;
     }
 
     /// <summary>A native reload action can precede the queued mount: its actual visibility value is kept, so the first model frame does not

@@ -38,9 +38,10 @@ internal sealed record ContentPart(string Participant, string Digest, object? Va
 internal sealed class ContentGenerationRefusal : Exception
 {
     internal ContentGenerationRefusal(string code, string participant, string detail, Exception? inner = null)
-        : base(code + " (" + participant + "): " + detail, inner) { Code = code; Participant = participant; }
+        : base(code + " (" + participant + "): " + detail, inner) { Code = code; Participant = participant; Detail = detail; }
     internal string Code { get; }
     internal string Participant { get; }
+    internal string Detail { get; }
     /// <summary>The participant cannot yet replace its content in a running game; its lane implements the swap.</summary>
     internal const string Unsupported = "reload-participant-unsupported";
     internal const string NotClean = "reload-lobby-not-clean";

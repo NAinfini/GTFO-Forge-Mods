@@ -11,14 +11,16 @@ It loads compiled behaviour plans, custom `Geomorph` layouts, custom `DataBlock`
 - `dakkhuza-MTFO` (4.6.3+)
 - `NAinfini-ForgeCore-1.0.6` (`>= 1.0.6`)
 
-Keep sibling folders (`ForgeCore/`, `Build/`, `Directory.Build.props`) side by side when compiling from source.
+For the unreleased build, compile ForgeCore and ForgeEngine from the same checkout. The published minimum above predates temporary progression registration. Keep the sibling folders (`ForgeCore/`, `Build/`, `Directory.Build.props`) together.
+
+Forge reads the active MTFO startup table at launch. A conflicting menu declaration is excluded from map loading, bot assignments, and the lobby content list. Switching the MTFO startup table requires a game restart. A Forge reload can replace its own content only.
 
 ## Building from Source
 
 Build the BepInEx plugin against an installed GTFO profile (requires generated `BepInEx/interop/` assemblies):
 
 ```powershell
-dotnet build ForgeEngine/ForgeEngine.csproj -c Release --artifacts-path artifacts/dotnet -p:GTFOBepInExPath="<path-to-profile>/BepInEx"
+dotnet build ForgeEngine/ForgeEngine.csproj -c Release -p:ForgeNativeSchemaSource="<schema.json>" -p:NativeResourceRuntimeProjection="<projection.json>" --artifacts-path artifacts/dotnet -p:GTFOBepInExPath="<path-to-profile>/BepInEx"
 ```
 
 Build the Unity/GTFO-free core SDK and plan loader offline:
@@ -61,7 +63,7 @@ public override void Load()
 }
 ```
 
-- **SDK Reference**: See [Framework/README.md](Framework/README.md) for `RuntimeModule`, `ProviderDeclaration`, `CommandHandler`, and a minimal compiling provider + `.plan.forge` example.
+- See the [provider declaration](Framework/Authoring/ProviderDeclaration.cs) and [SDK contracts](Framework/Serialization/Contracts.cs) for registration and command handling.
 - **Cross-mod services**: Resolve shared delegates/interfaces via `runtime.TryService<T>(out var service)` (such as `IPlayerDirectory` and `EnemyAgentResolver`).
 - **Host migration**: During SNet host migration (`SNet_MasterManager`), the kernel buffers events, restores replicated snapshots across machines, and emits `WorldChanged` (`IsMigration = true`) so live `Geomorph`, door, `ChainedPuzzle`, and `EnemyAgent` handles keep running without resetting the level.
 - **GTFO build guard**: If `GameAssembly.dll` does not match the supported Steam build hash, `Plugin.IsSuspended` is set (`startup-failed`) and domains do not hook. Check `BepInEx/LogOutput.log` and `BepInEx/forge-logs/*.jsonl` when diagnosing issues.

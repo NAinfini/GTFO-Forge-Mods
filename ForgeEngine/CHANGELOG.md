@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Workshop exports that change GameData wait for a restart. Reloads check the installed pack again on return to the lobby and before switching content. A refused reload keeps the previous dependencies.
+- The MTFO startup menu keeps priority even if Forge read another menu first. Reloading content preserves that choice. Forge releases temporary progress registrations on unload.
+- Play mode waits for a compiled map before installing generator-specific hooks. Disabled slots keep their position and cannot claim a map.
+- Switching Rundowns discards pending menu progress notifications for the previous selection.
+- ForgeCore now handles early start messages, including in lobbies without ForgeEngine.
+- Solo content reloads wait for exit scans to stop before leaving the level.
+- Kept private package records out of the runtime. Startup timing runs only with developer logging enabled.
+
 ## 1.0.4
 
 - Updated the Thunderstore package description and README with links to the GTFO Forge web editor (`https://gtfo-forge.ca`), source repository, and developer documentation.

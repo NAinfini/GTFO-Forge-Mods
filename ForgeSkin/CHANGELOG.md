@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.1.0
+
+- The player plugin no longer includes internal motion controls or frame capture. Skin pack hot reload and editor feedback remain available.
+- Wear counts each skin and item once across materials and views. Changing a skin while a result is pending keeps the original wear key. Menu previews and icons cannot earn wear.
+- The short shotgun inspection now starts with palm contact. The left hand clears the model before the upward flick. The front section finishes moving after the right hand stops.
+- Duplicate skin IDs and outdated selections can no longer assign a skin to the wrong item or block the next matching skin.
+- The plugin skips the inspect camera lookup when no inspection is active.
+
+## Editor (unreleased)
+
+- Editor — Every assistant command has field definitions and examples. Invalid array paths can no longer remove the wrong layer. Pass null to clear a finish or texture.
+- Editor — Invalid camera settings leave the character preview unchanged. Animated layers use the ID returned by the editor.
+- Editor — Switching skins cancels pending decal and tile edits. Character mode keeps the weapon skin’s undo history untouched, including edits requested by the assistant.
+- Editor — The Apply button and work cards track the same edits and color variant. Clear an empty property search with Escape or the reset button.
+- Editor — Saving, installing and equipping have separate results. A failed build or install stops an AI batch. Switching works during validation cancels the pending edit.
+
 ## Editor 1.2.2
 
 Not a plugin version: the editor's own release on GitHub. Comes with the ForgeSkin plugin 1.0.9 and ForgeCore 1.1.2 (the same files as on Thunderstore) and installs them into your profile, so the plugin fixes listed under 1.0.9 reach players who install through the editor.

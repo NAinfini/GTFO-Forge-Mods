@@ -79,9 +79,6 @@ internal sealed record SheddingSettings
     internal int AvoidanceType { get; init; }
     internal bool PathfindingIterations { get; init; }
     internal int PathfindingIterationsPerFrame { get; init; }
-    internal bool Probe { get; init; }
-    internal float ProbeSeconds { get; init; }
-    // The enemy-crowd options and the probe: they need the enemy setup and death hooks and the per-frame controller.
-    internal bool CrowdHooks => Probe || SpawnFrameDefer || FarSkinQuality
+    internal bool CrowdHooks => SpawnFrameDefer || FarSkinQuality
         || ClientHiddenSyncThrottle || UpdateBudgets || AvoidanceQuality || PathfindingIterations;
 }

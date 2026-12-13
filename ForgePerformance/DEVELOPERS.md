@@ -44,5 +44,4 @@ Set any of these four switches to `false` to preserve strict vanilla visibility/
 ## Profiling & Diagnostics
 
 - Set `[Performance] SummaryLog = true` to log per-cut counters (`load_shedding`) at level exit.
-- Set `[Performance] Probe = true` to write periodic frame/CPU/GC windows (`ForgePerformance_<utc>.log`) under `BepInEx/PerformanceLogs/` (newest 10 files kept). Optional native sampling/GPU timestamp capture builds from `tools/NativeProbe/` (`ForgePerformance.NativeProbe.dll`).
 - Every `[HarmonyPatch]` entry passes prologue safety checks (`Crowd/EntryAdmission.cs`) before detouring; refused hooks are skipped cleanly and logged once as `perf_native_hook`.

@@ -27,7 +27,7 @@ internal static partial class AuthoringGameDrive
     private static long _checkpointWorld = long.MinValue;
     // How long a confirm waits for the game to settle a save or reload before it answers with the native state it is stuck in.
     private const float CheckpointSettleSeconds = 60f;
-    private static ExitScanSettleGate? _returnGate;
+    private static ForgeCore.ExitScanSettleGate? _returnGate;
     private static bool _returnReady;
     private static Expedition? _expedition;
     private static readonly MenuDrive Menu = new(_ => { });
@@ -411,9 +411,7 @@ internal static partial class AuthoringGameDrive
         RequireHostLevelOrResult();
         if (_returnGate == null || CM_PageLoadout.Current == null)
             throw new InvalidOperationException("drive.return-native-gate-not-ready");
-        // The existing runner polls the shared native gate only until it is ready.
-        // Its bounded readback never issues quit twice.
-        if (!_returnReady) _returnReady = _returnGate.Tick(RecTime.WorldEpoch, RecTime.Frame);
+        if (!_returnReady) _returnReady = _returnGate.ReadyToQuit();
         if (!_returnReady) return ExperimentCallResult.Await(IssueReturn);
         return ExperimentRunner.ChangeWorld(true, () =>
         {

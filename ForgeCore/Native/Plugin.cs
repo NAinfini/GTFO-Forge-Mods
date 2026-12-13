@@ -12,21 +12,20 @@ namespace ForgeCore;
 [BepInDependency("dev.gtfomodding.gtfo-api", ">=0.6.1")]
 internal sealed class Plugin : BasePlugin
 {
-    internal const string Id = "NAinfini.ForgeCore", Version = "1.1.2"; // package-version: NAinfini-ForgeCore
+    internal const string Id = "NAinfini.ForgeCore", Version = "1.2.0"; // package-version: NAinfini-ForgeCore
 
     internal static ModLog Logger { get; private set; } = null!;
 
     public override void Load()
     {
         var own = base.Log;
-        // One startup.timing line per library too, so a slow start can be told apart from the packages that depend on it.
-        using var timing = new StartupTiming(Id, message => { if (ForgeCore.Log.Developer) own.LogInfo(message); });
         Settings.Adopt(Id, Config);
         // Before any package that depends on ForgeCore loads, so their own startup lines already follow it.
         var development = ForgeCore.Log.DevelopmentInstalled = DevelopmentInstalled();
         ForgeCore.Log.Developer = development || Settings.Bind(Id, "Logging", "DeveloperLogs", false,
             "Write Forge's information and debug lines (startup timings, progress, routine reports) to the BepInEx log. Off: only warnings and errors. Always on while ForgeDevelopment is installed.",
             on => ForgeCore.Log.Developer = on || development).Value;
+        using var timing = ForgeCore.Log.Developer ? new StartupTiming(Id, own.LogInfo) : null;
         ForgeCore.Log.Sinks = id =>
         {
             var source = id == Id ? own : BepInEx.Logging.Logger.CreateLogSource(id);
@@ -71,30 +70,30 @@ internal sealed class Plugin : BasePlugin
             ItemSpawnHook.Start();
         }
         catch (Exception error) { Logger.Error("core-items-spawned-hook", "The Items.Spawned hook could not be put on; handlers of Items.Spawned will not run: " + error); }
-        try { Progression.Start(); }
-        catch (Exception error) { Logger.Error("core-progression-hook", "Local progress could not be put on; Rundowns show the drop server's progress: " + error); }
         ReplicationMisses.Start(message => own.LogInfo(message));
         BorkenCells.Start();
         // After ForgeCore's own cleanup and recall, so a mod's GameEvents handler sees them done.
         GameEventSources.Start();
+        try { StartPlayingCatchUp.Install(message => own.LogInfo(message)); }
+        catch (Exception error) { Logger.Error("start-playing-hook-failed", "Late clients cannot recover an early StartPlaying: " + error); }
         // The UI, audio and visual parts start after the core and before any package that depends on ForgeCore, in this order, under ForgeCore's
         // own settings file, log source and Harmony ID. The frame's clock and screen size are read first, so what the parts build at load sees real values.
         Frame.Stamp();
-        timing.Mark("ui");
+        timing?.Mark("ui");
         ForgeUI.Plugin.Notice = message => { if (ForgeCore.Log.Developer) own.LogInfo(message); };
         ForgeUI.Plugin.Load();
-        timing.Mark("audio");
+        timing?.Mark("audio");
         ForgeAudio.Plugin.Load();
-        timing.Mark("visual");
+        timing?.Mark("visual");
         ForgeVisual.Plugin.Notice = message => { if (ForgeCore.Log.Developer) own.LogInfo(message); };
         ForgeVisual.Plugin.Load();
         AddComponent<CoreDriver>();
-        timing.Complete();
+        timing?.Complete();
     }
 
     public override bool Unload() => false;
 
-    // ForgeDevelopment loads after ForgeCore (it depends on ForgeEngine), so its DLL in the plugins folder is what says it is installed.
+    // ForgeDevelopment depends on Core and loads later.
     private static bool DevelopmentInstalled()
     {
         try { return Directory.EnumerateFiles(Paths.PluginPath, "ForgeDevelopment.Native.dll", SearchOption.AllDirectories).Any(); }
@@ -111,6 +110,7 @@ internal sealed class CoreDriver : MonoBehaviour
     private void Update()
     {
         Frame.Stamp();
+        StartPlayingCatchUp.Update();
         try
         {
             Net.Node!.Tick(Frame.UnscaledTime);

@@ -33,10 +33,4 @@ internal static class JobWorkers
     internal static int Get() { Resolve(); return _get!(); }
     internal static int Max() { Resolve(); return _max!(); }
     internal static void Set(int count) { Resolve(); _set!(count); }
-
-    // For the probe line: -1 when the icalls are not available (never throws, never logs).
-    internal static int Count()
-    {
-        try { return Get(); } catch { return -1; }
-    }
 }

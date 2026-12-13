@@ -1,9 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
-Needs the next ForgeCore release (`Gear.ItemOf`).
-
+- Clear support and equipment state on exit. ForgeCore now isolates errors from individual event listeners.
 - Fixed: a heavy weapon gets its look the moment its parts are assembled even while the item is hidden in the backpack.
 
 ## 1.0.3

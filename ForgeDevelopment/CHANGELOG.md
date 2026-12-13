@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Expedition loading times now follow the performance logging setting.
+- Return tools can check that the current floor's exit scans have stopped before unloading it.
+- Recording, tracing, and author commands stop when another player joins. Commands are refused if the game cannot confirm a solo session.
+- Failed startup and plugin shutdown now cancel pending network simulation and release its hooks.
+
 ## 1.0.4
 
 Rebuilt alongside ForgeEngine 1.0.4. Cleaned up public developer documentation.

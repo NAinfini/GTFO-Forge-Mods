@@ -15,7 +15,6 @@ internal static class Session
     /// <summary>How the level ended, from the game's expedition state; Left unless the game said success or failure.</summary>
     internal static Outcome Outcome { get; private set; } = Outcome.Left;
     private static FileStream? _stream;
-    private static ChunkWriter? _writer;
 
     private static List<PluginEntry>? _plugins;
 
@@ -113,7 +112,6 @@ internal static class Session
                 header.Players.Add(new PlayerEntry(slot, player.NickName, Loadout(player)));
                 if (player.IsLocal && !player.IsBot) header.RecorderSlot = slot;
             }
-        Header = header;
         yield return "header";
         Open(level, header);
     }
@@ -178,11 +176,21 @@ internal static class Session
         if (!Plugin.RecordingAllowed || Replayer.Pending != null) return;
         Directory.CreateDirectory(Plugin.ReplayFolder);
         Outcome = Outcome.Left;
-        FilePath = Path.Combine(Plugin.ReplayFolder, DateTime.Now.ToString("yyyyMMdd-HHmmss") + "_" + level.Coordinate + ".frpl");
-        _stream = new FileStream(FilePath, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
-        _writer = ChunkLog.Create(_stream, ReplayHeader.FormatVersion);
-        _writer.Append(ChunkTypes.Header, 0, 0, header.Encode());
-        PlayerRecorder.Start(_writer);
+        var path = Path.Combine(Plugin.ReplayFolder, DateTime.Now.ToString("yyyyMMdd-HHmmss") + "_" + level.Coordinate + ".frpl");
+        _stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+        FilePath = path;
+        Header = header;
+        try
+        {
+            var writer = ChunkLog.Create(_stream, ReplayHeader.FormatVersion);
+            writer.Append(ChunkTypes.Header, 0, 0, header.Encode());
+            PlayerRecorder.Start(writer);
+        }
+        catch
+        {
+            Close(complete: false);
+            throw;
+        }
     }
 
     internal static void StateChanged(eGameStateName from, eGameStateName to)
@@ -232,18 +240,18 @@ internal static class Session
 
     internal static void LevelCleanup() { _header = null; Close(); }
 
-    private static void Close()
+    private static void Close(bool complete = true)
     {
-        try { PlayerRecorder.Stop(); }
+        if (_stream == null) return;
+        try { PlayerRecorder.Stop(complete); }
         catch (Exception error) { Plugin.Logger.Error("Finishing the recording failed: " + error); }
-        var finished = _stream != null;
         var path = FilePath;
-        _stream?.Dispose();
-        // The file is finished and closed: from here it is an ordinary recording the list may star or delete.
-        _stream = null; _writer = null; FilePath = null;
+        try { _stream.Dispose(); }
+        catch (Exception error) { Plugin.Logger.Error("Closing the recording failed: " + error); return; }
+        finally { _stream = null; FilePath = null; Header = null; }
         // Only the newest non-starred recordings stay (PLAN: the list's retention rule). The folder and the closed file are read on a worker
         // thread, not on the frame that cleans the level up; the finished event is raised on the main thread when that is done.
-        if (!finished) return;
+        if (!complete) return;
         var folder = Plugin.ReplayFolder;
         var limit = Math.Max(0, Plugin.DiskLimitMb.Value) * 1048576L;
         System.Threading.Tasks.Task.Run(() =>

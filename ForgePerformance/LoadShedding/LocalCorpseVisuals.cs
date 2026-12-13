@@ -179,10 +179,8 @@ internal sealed class LocalCorpseVisuals
 public sealed class LoadSheddingWatch : MonoBehaviour
 {
     public LoadSheddingWatch(IntPtr pointer) : base(pointer) { }
-    public void Update()
-    {
-        ForgePerformance.Crowd.Probe.Frame();
-        LoadSheddingController.Current?.Tick();
-    }
-    public void OnDestroy() { if (!Plugin.Quitting) LoadSheddingController.Current?.EndLevel(); }
+    // Unity can deliver OnDestroy after a replacement controller has already started.
+    internal LoadSheddingController? Owner;
+    public void Update() => Owner?.Tick();
+    public void OnDestroy() { if (!Plugin.Quitting) Owner?.EndLevel(); }
 }

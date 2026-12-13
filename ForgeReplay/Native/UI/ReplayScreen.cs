@@ -5,7 +5,6 @@ using System.Globalization;
 using ForgeCore;
 using ForgeUI;
 using Player;
-using SNetwork;
 using UnityEngine;
 
 namespace ForgeReplay;
@@ -172,6 +171,7 @@ internal static partial class ReplayScreen
 
     internal static void Tick()
     {
+        if (Replayer.Leaving) return;
         var clock = Replayer.Clock;
         var track = Replayer.Track;
         if (!Replayer.Active || clock == null || track == null || Replayer.Pending?.Header == null)
@@ -318,7 +318,7 @@ internal static partial class ReplayScreen
         if (_closeFrom >= 0f)
         {
             var held = ForgeCore.Frame.UnscaledTime - _closeFrom;
-            if (ReplayKeys.Held(ReplayKeys.Close) && held >= ExitSeconds) { _closeFrom = -1f; Exit(); return; }
+            if (ReplayKeys.Held(ReplayKeys.Close) && held >= ExitSeconds) { _closeFrom = -1f; Replayer.Exit(); return; }
             if (!ReplayKeys.Held(ReplayKeys.Close)) { _closeFrom = -1f; if (held < TapSeconds) CloseTop(); }
         }
         if (ReplayKeys.Pressed(ReplayKeys.Help)) { _pinKeys = !_pinKeys; _showMenu = false; }
@@ -1166,11 +1166,4 @@ internal static partial class ReplayScreen
         ReplayAssist.Allies = on;
     }
 
-    /// <summary>Leaves the replay: the level is left as any expedition is, and the list opens again once the menu is back.</summary>
-    internal static void Exit()
-    {
-        Replayer.Clock?.Pause();
-        try { SNet.SessionHub.LeaveHub(); }
-        catch (Exception error) { Plugin.Logger.Error("Leaving the replay failed: " + error.Message); }
-    }
 }

@@ -9,6 +9,8 @@ using UnityEngine;
 
 namespace ForgeOrdnance;
 
+internal enum OrdnanceReset { LevelCleanup, CheckpointReload, HostChange }
+
 /// <summary>Everything the mod knows about the current level: slots, the calls waiting to arrive and what this peer has shown of them.
 /// The host decides (<see cref="DecideLanding"/>) and writes the result into its tables (<see cref="OrdnanceNetwork"/>); every peer,
 /// the host included, follows the rows. A peer acts on a row only while it is in the level and reads the rows it holds when it enters.</summary>
@@ -62,9 +64,7 @@ internal sealed class OrdnanceSession
     internal event Action<CallKey, CallRow, OrdnanceDefinition>? BeaconStarted;
     internal event Action<ArrivedMessage, OrdnanceDefinition>? BeaconArrived;
     internal event Action<ulong, uint>? BeaconFailed;
-    /// <summary>Level entry, checkpoint recovery or a host change: every beacon and ball in flight is void. The argument is true for a host change, which
-    /// keeps the arrivals still holding something to claim (<see cref="OrdnanceClaims.HostChanged"/>) instead of voiding them.</summary>
-    internal event Action<bool>? PresentationReset;
+    internal event Action<OrdnanceReset>? PresentationReset;
 
     internal SlotBook Book => _book;
     internal static ulong Local => ForgeCore.Session.LocalLookup;
@@ -107,7 +107,7 @@ internal sealed class OrdnanceSession
 
     internal void EnterLevel()
     {
-        Reset();
+        ResetLevel();
         _inLevel = true;
         _master = SNet.Master?.Lookup ?? 0UL;
         OrdnanceNetwork.Channel.Ready = true;
@@ -128,13 +128,13 @@ internal sealed class OrdnanceSession
 
     private void SeedDeveloperCalls() => _developerCalls = DeveloperDrops.SeedCalls((ulong)(DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond));
 
-    internal void LeaveLevel() { Reset(); _inLevel = false; }
-
-    private void Reset()
+    internal void ResetLevel()
     {
+        _inLevel = false;
         _submission.Reset();
         _book.Clear(); _scheduler.Clear(); _hostBeacons.Clear(); _presented.Clear();
-        PresentationReset?.Invoke(false);
+        Arrivals.Clear();
+        PresentationReset?.Invoke(OrdnanceReset.LevelCleanup);
     }
 
     /// <summary>ForgeCore matched a player's copy and is about to send it the tables. The host gives that player the level's authored
@@ -191,7 +191,7 @@ internal sealed class OrdnanceSession
         _loadoutDefinitions = null;
         _scheduler.Clear();
         _hostBeacons.Clear();
-        PresentationReset?.Invoke(true);
+        PresentationReset?.Invoke(OrdnanceReset.HostChange);
         if (!ForgeCore.Session.IsHost) return;
         // The tables go on from the rows this peer held. The calls still waiting went with their host, and a kept state is one only
         // its payload's code on this host sends again. The world did not roll back: a level-start drop that already arrived is still
@@ -223,7 +223,8 @@ internal sealed class OrdnanceSession
         CheckpointCopy.TrySplit(OrdnanceNetwork.Checkpoint.Value, out var slots, out _);
         _book.Restore(SlotSnapshot.Decode(slots) ?? new SlotSnapshot(Array.Empty<SlotSnapshot.Entry>()), Now);
         _presented.Clear();
-        PresentationReset?.Invoke(false);
+        Arrivals.Clear();
+        PresentationReset?.Invoke(OrdnanceReset.CheckpointReload);
         if (!ForgeCore.Session.IsHost) return;
         OrdnanceNetwork.CallRows.Clear();
         OrdnanceNetwork.StateRows.Clear();

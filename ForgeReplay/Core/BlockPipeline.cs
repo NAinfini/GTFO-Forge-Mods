@@ -20,7 +20,7 @@ internal static class DataChunks
 /// a free buffer (the writer is behind) keeps its buffer and loses samples, never events, until a buffer frees up; what was lost is
 /// counted and reported once. A failed write stops the recording: nothing is retried and no half block is written. Main thread calls
 /// <see cref="Tick"/>, <see cref="Sample"/> and <see cref="Event"/>; <see cref="Finish"/> ends it.</summary>
-internal sealed class BlockPipeline
+internal sealed partial class BlockPipeline : IDisposable
 {
     private sealed class Job { internal byte[] Buffer = Array.Empty<byte>(); internal int Length; internal uint StartMs, EndMs; internal ushort Type; }
 
@@ -38,7 +38,8 @@ internal sealed class BlockPipeline
     private bool _currentIsKeyframe, _keyframeNext, _finishing;
     // Written under the gate, read by the main thread on every sample and event without it.
     private volatile bool _failed;
-    private int _lostSamples, _lostEvents, _buffers, _maxQueue;
+    private readonly int _buffers;
+    private int _lostSamples, _lostEvents, _maxQueue;
 
     // writer: the chunk file to append to. error: called, from either thread, with a message for each failure (once per kind).
     // fullState: called at the start of every keyframe block; it writes every active entity (samples each one) now.
@@ -47,11 +48,11 @@ internal sealed class BlockPipeline
     {
         _writer = writer; _error = error; _fullState = fullState; _blockMs = blockMs; _keyframeMs = keyframeMs;
         _buffers = buffers;
-        for (var i = 1; i < buffers; i++) _free.Push(new byte[bufferBytes]);
+        for (var i = 1; i < _buffers; i++) _free.Push(new byte[bufferBytes]);
         _current = new byte[bufferBytes];
         _thread = new Thread(Run) { IsBackground = true, Name = "ForgeReplay writer" };
-        _thread.Start();
         BeginBlock(startMs, keyframe: true);
+        _thread.Start();
     }
 
     internal bool Failed => _failed;
@@ -78,12 +79,6 @@ internal sealed class BlockPipeline
 
     internal void Forget(int entity) => _encoder.Forget(entity);
 
-    /// <summary>Waits until the writer has written every closed block. For tests that run faster than real time.</summary>
-    internal void WaitForWriter()
-    {
-        lock (_gate) while (!_failed && (_queue.Count > 0 || _free.Count < _buffers - 1)) Monitor.Wait(_gate, 50);
-    }
-
     /// <summary>Makes the next <see cref="Tick"/> close the current block whatever its age and open a keyframe block (a checkpoint reload:
     /// the field changed at once, so a jump after it must start from a full state written after it).</summary>
     internal void KeyframeNext() => _keyframeNext = true;
@@ -107,11 +102,24 @@ internal sealed class BlockPipeline
     internal void Finish(uint nowMs, byte[]? footer = null)
     {
         if (!Failed) Close(_current, nowMs);
-        lock (_gate) { _finishing = true; Monitor.PulseAll(_gate); }
-        _thread.Join();
+        Drain();
         if (!Failed)
             try { if (footer != null) _writer.Append(DataChunks.Footer, nowMs, nowMs, footer); _writer.Finish(); }
             catch (Exception error) { Fail("Finishing the recording failed: " + error.Message); }
+    }
+
+    /// <summary>Drains already closed blocks without marking an interrupted recording complete.</summary>
+    public void Dispose() => Drain();
+
+    private void Drain()
+    {
+        lock (_gate)
+        {
+            if (_finishing) return;
+            _finishing = true;
+            Monitor.PulseAll(_gate);
+        }
+        _thread.Join();
     }
 
     private void BeginBlock(uint startMs, bool keyframe)

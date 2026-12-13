@@ -15,13 +15,13 @@ namespace ForgeOrdnance;
 /// It is the only place that names all three: each of the game's moments has one handler here, which runs the parts' steps in order.</summary>
 [BepInPlugin(Id, "Forge Ordnance", Version)]
 [BepInDependency("dev.gtfomodding.gtfo-api", ">=0.6.1")]
-[BepInDependency("NAinfini.ForgeCore", ">=1.0.6")] // package-version: NAinfini-ForgeCore
+[BepInDependency("NAinfini.ForgeCore", ">=1.2.0")] // package-version: NAinfini-ForgeCore
 // MTFO marks the game as modded (achievements and public matchmaking off) and provides the CustomPath the definitions live in.
 [BepInDependency("com.dak.MTFO", ">=4.6.3")]
 internal sealed class Plugin : BasePlugin
 {
     internal const string Id = "NAinfini.ForgeOrdnance";
-    internal const string Version = "1.0.3"; // package-version: NAinfini-ForgeOrdnance
+    internal const string Version = "1.1.0"; // package-version: NAinfini-ForgeOrdnance
     private static OrdnanceController? _controller;
     private static OrdnanceHud? _hud;
     /// <summary>The content parts that loaded; the steps of one that did not are left out everywhere.</summary>
@@ -246,16 +246,14 @@ internal sealed class Plugin : BasePlugin
     private static void LeaveLevel()
     {
         _levelBuilt = _arsenalLevel = _framesLevel = false;
-        Guard("Leaving the level (session)", Session.LeaveLevel);
-        Guard("Leaving the level (sentries)", GearPayload.Clear);
+        Guard("Leaving the level (session)", Session.ResetLevel);
         Guard("Leaving the level (beacon looks)", BeaconLook.Clear);
         Guard("Leaving the level (turret looks)", TurretLooks.Clear);
         Guard("Leaving the level (turret sounds)", OrdnanceTurrets.Clear);
-        Guard("Leaving the level (controller)", () => _controller?.LevelLeft());
         if (_arsenal)
         {
             Guard("Leaving the level (strike effects)", StrikeBursts.LeaveLevel);
-            VoidArsenal(ArsenalVoid.LevelCleanup);
+            VoidArsenal(OrdnanceReset.LevelCleanup);
         }
         if (_frames) Guard("Exosuit level cleanup", FrameWorld.LevelCleanup);
     }
@@ -277,7 +275,7 @@ internal sealed class Plugin : BasePlugin
         if (_arsenal)
         {
             Guard("Checkpoint reload (strike beams)", StrikeVisuals.CloseReplay);
-            VoidArsenal(ArsenalVoid.CheckpointReload);
+            VoidArsenal(OrdnanceReset.CheckpointReload);
         }
         if (_frames) Guard("Exosuit checkpoint reload", FrameWorld.CheckpointReloaded);
     }
@@ -292,7 +290,7 @@ internal sealed class Plugin : BasePlugin
     {
         Guard("Host change", carrier);
         // Everything of Arsenal's in flight is void, except the racks still lying in their pods.
-        if (_arsenal) VoidArsenal(ArsenalVoid.HostChange);
+        if (_arsenal) VoidArsenal(OrdnanceReset.HostChange);
         if (_frames) Guard("Exosuit host change", FrameWorld.AuthorityChanged);
     }
 
@@ -306,18 +304,18 @@ internal sealed class Plugin : BasePlugin
 
     /// <summary>Everything of Arsenal's in flight is dropped: shells, zones, beams, racks (not at a host change); a lent weapon goes back
     /// (except on level exit, where the game resets the inventory itself).</summary>
-    private static void VoidArsenal(ArsenalVoid why) => Guard("Clearing the Arsenal state (" + why + ")", () =>
+    private static void VoidArsenal(OrdnanceReset why)
     {
-        Strikes.Clear();
-        StrikeVisuals.Clear();
-        HeavyWeapons.Clear(why);
-        Grenades.Clear();
-        HomingFire.Clear();
-        Deployables.Clear();
-    });
+        Guard("Clearing strikes", Strikes.Clear);
+        Guard("Clearing strike effects", StrikeVisuals.Clear);
+        Guard("Clearing loans (" + why + ")", () => HeavyWeapons.Clear(why));
+        Guard("Clearing grenades", Grenades.Clear);
+        Guard("Clearing homing effects", HomingFire.Clear);
+        Guard("Clearing deployables", Deployables.Clear);
+    }
 
     /// <summary>A step whose failure is logged and stops there, so the steps after it still run.</summary>
-    private static void Guard(string what, Action step)
+    internal static void Guard(string what, Action step)
     {
         try { step(); }
         catch (Exception error) { Logger.ErrorOnce(what + " failed: " + error); }

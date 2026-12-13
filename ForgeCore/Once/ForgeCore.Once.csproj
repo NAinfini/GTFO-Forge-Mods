@@ -5,7 +5,5 @@
     <RootNamespace>ForgeCore</RootNamespace>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
-    <!-- Line numbers in error logs without the builder's local paths. -->
-    <DebugType>embedded</DebugType>
   </PropertyGroup>
 </Project>

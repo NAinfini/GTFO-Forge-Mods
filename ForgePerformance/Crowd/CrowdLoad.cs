@@ -12,7 +12,7 @@ namespace ForgePerformance.Crowd;
 /// <summary>The enemy-crowd options that act on living enemies or on the game's global enemy settings, run from the plugin's
 /// per-frame update during a level. Living enemies are registered at EnemyAgent.Setup and dropped at death or when destroyed.
 /// Every change remembers the game's value and puts it back when its option is switched off or the enemy dies.</summary>
-internal sealed class CrowdLoad
+internal sealed partial class CrowdLoad
 {
     internal static int Frame;
     // EnemyTransformSync pointers ClientHiddenSyncThrottle throttles this tick.
@@ -55,9 +55,9 @@ internal sealed class CrowdLoad
     internal CrowdLoad(SheddingSettings settings, Action<string> error)
     {
         _settings = settings; _error = error;
-        Current = this;
-        _captureRenderers = settings.Probe || settings.FarSkinQuality;
-        _captureSync = settings.Probe || settings.ClientHiddenSyncThrottle;
+        CrowdPatches.SyncSkippedTotal = 0;
+        _captureRenderers = settings.FarSkinQuality;
+        _captureSync = settings.ClientHiddenSyncThrottle;
         _budgets = ParseBudgets(settings);
     }
 
@@ -112,46 +112,13 @@ internal sealed class CrowdLoad
         Frame = frame;
         if (now < _nextSlowTick) return;
         _nextSlowTick = now + SlowTickSeconds;
-        var started = Probe.Begin();
         try { SlowTick(); }
         catch (Exception error) { _error("type=load_shedding_error\titem=crowd\treason=" + error.GetType().Name + ": " + error.Message); }
-        Probe.End(ProbePoint.OwnCrowdTick, started);
-    }
-
-    // Developer measurement of how enemies chase (PerformanceControl.Chase / ChaseState): after the player teleports away, the
-    // time until the expected number of living registered enemies stand within the radius of the local player. Read on demand.
-    private static int _chaseExpected;
-    private static float _chaseRadius, _chaseStart;
-    internal static CrowdLoad? Current;
-
-    internal static string Chase(int expected, float radius)
-    {
-        _chaseExpected = expected; _chaseRadius = radius; _chaseStart = Time.time;
-        return "chase=started;expected=" + expected + ";radius_m=" + radius.ToString("0.#", CultureInfo.InvariantCulture);
-    }
-
-    internal static string ChaseState()
-    {
-        var player = PlayerManager.GetLocalPlayerAgent();
-        if (player == null || Current == null) return "unavailable";
-        var origin = player.Position;
-        var near = 0; var alive = 0; var far = 0f;
-        foreach (var entry in Current._enemies)
-        {
-            if (entry.Enemy == null || !entry.Enemy.Alive) continue;
-            alive++;
-            var distance = Vector3.Distance(entry.Enemy.Position, origin);
-            if (distance <= _chaseRadius) near++; else far = Math.Max(far, distance);
-        }
-        var seconds = Time.time - _chaseStart;
-        var state = near >= _chaseExpected ? "done" : seconds >= 45f ? "done-timeout" : "waiting";
-        return state + ";seconds=" + seconds.ToString("0.00", CultureInfo.InvariantCulture) + ";near=" + near + ";alive=" + alive
-            + ";not_arrived=" + (alive - near) + ";farthest_m=" + far.ToString("0.0", CultureInfo.InvariantCulture);
     }
 
     private void SlowTick()
     {
-        _host = Probe.HostNow = SNetwork.SNet.IsMaster;
+        _host = SNetwork.SNet.IsMaster;
         if ((CrowdSwitches.UpdateBudgets && _host) != _budgetsApplied || (CrowdSwitches.AvoidanceQuality && _host) != _avoidanceApplied
             || (CrowdSwitches.PathfindingIterations && _host) != _pathApplied
             || (_avoidanceApplied && (int)_appliedAvoidance != CrowdSwitches.AvoidanceType) || (_pathApplied && _appliedPath != CrowdSwitches.PathfindingIterationsPerFrame))
@@ -162,7 +129,6 @@ internal sealed class CrowdLoad
         var skinFar = _settings.FarSkinDistance * _settings.FarSkinDistance;
         var syncFar = _settings.HiddenSyncDistance * _settings.HiddenSyncDistance;
         ThrottledSyncs.Clear();
-        var farSkins = 0;
         for (var i = _enemies.Count - 1; i >= 0; i--)
         {
             var entry = _enemies[i];
@@ -172,17 +138,14 @@ internal sealed class CrowdLoad
             if (hasPlayer) { var d = enemy.Position - origin; distance = d.x * d.x + d.y * d.y + d.z * d.z; }
             var farSkin = CrowdSwitches.FarSkinQuality && hasPlayer && distance > skinFar;
             if (farSkin != entry.FarSkin) SetSkins(entry, farSkin);
-            if (entry.FarSkin) farSkins++;
             if (CrowdSwitches.ClientHiddenSyncThrottle && !_host && hasPlayer && entry.Sync != IntPtr.Zero && distance > syncFar
                 && enemy.MovingCuller is { } culler && !culler.IsShown)
                 ThrottledSyncs.Add(entry.Sync);
         }
-        Probe.Enemies = _enemies.Count; Probe.FarSkins = farSkins; Probe.ThrottledSyncs = ThrottledSyncs.Count;
     }
 
     private void SetSkins(Entry entry, bool far)
     {
-        Probe.Count(ProbePoint.OwnSkinFlip);
         for (var i = 0; i < entry.Skins.Length; i++)
         {
             var skin = entry.Skins[i];
@@ -265,16 +228,6 @@ internal sealed class CrowdLoad
         for (var i = 0; i < groups.Length; i++) groups[i].m_maxUpdateCountPerFrame = values[i];
     }
 
-    internal string ReadGlobals()
-    {
-        var manager = EnemyUpdateManager.Current;
-        var budgets = manager == null ? "unavailable" : string.Join(",", ReadBudgets(manager));
-        return "budgets=" + budgets + ";vanilla_budgets=" + (_vanillaBudgets == null ? "unread" : string.Join(",", _vanillaBudgets))
-            + ";avoidance=" + (int)EnemyAI.s_defaultAvoidanceType + ";vanilla_avoidance=" + (_avoidanceApplied ? ((int)_vanillaAvoidance).ToString(CultureInfo.InvariantCulture) : "current")
-            + ";pathfinding_iterations=" + NavMesh.pathfindingIterationsPerFrame + ";host=" + (_host ? 1 : 0)
-            + ";agents_retyped=" + _agentsRetyped + ";sync_skipped=" + CrowdPatches.SyncSkippedTotal + ";deferred_ticks=" + DeferredTicks;
-    }
-
     internal string Summary()
         => "enemies_registered_now=" + _enemies.Count + "\tfar_skin_changes=" + _skinsChanged
             + "\tsync_frames_skipped=" + CrowdPatches.SyncSkippedTotal
@@ -289,6 +242,5 @@ internal sealed class CrowdLoad
         _host = false;
         SyncGlobals();
         _budgetManager = IntPtr.Zero; _vanillaBudgets = null;
-        Probe.Enemies = Probe.FarSkins = Probe.ThrottledSyncs = 0;
     }
 }

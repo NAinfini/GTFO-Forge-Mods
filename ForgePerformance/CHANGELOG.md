@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
-- `IrfPhysicsHalfRate` 改为 `IrfPhysicsHz`（数值，默认 24，0 为关）：植物弹动与摆动按真实时间每秒更新固定次数，不再隔帧，换帧率也是同样频率；跳过的时间加到下一次更新里，摆动速度不变。代价：植物摆动和被碰到时的反应会一顿一顿的。设置项改名，旧的 `IrfPhysicsHalfRate` 不再生效，之前关过的需要把 `IrfPhysicsHz` 重新设为 0；旧项可以删掉。控制台 `Set "IrfPhysicsHz" true|false`、`Value "IrfPhysicsHz" <n>`；关卡结束日志项改名 `irf-physics-rate`（`rate=24hz`）。
+- 植物摆动从隔帧计算改为按时间计算。`IrfPhysicsHz` 默认每秒更新 24 次，动作速度不变，低频更新时可能看见跳动。原先关闭了 `IrfPhysicsHalfRate` 的玩家请把新选项设为 `0`，恢复每帧更新。
+- 如果负责关卡队列的组件加载失败，撤销已安装的优化并记录错误。
 
 ## 1.0.3
 

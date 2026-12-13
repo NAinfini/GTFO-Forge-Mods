@@ -77,7 +77,8 @@ internal static class PlayerRecorder
         return -1;
     }
 
-    internal static uint Now => (uint)Clock.ElapsedMilliseconds;
+    private static uint? _captureMs;
+    internal static uint Now => _captureMs ?? (uint)Clock.ElapsedMilliseconds;
 
     /// <summary>Counts an event the recorder just wrote, for the summary at the end of the file. Only the kinds the summary holds are read.</summary>
     internal static void Count(ushort kind, ReadOnlySpan<byte> payload)
@@ -102,9 +103,7 @@ internal static class PlayerRecorder
         // while the level loads, not in the first frame of play.
         _ = ForgeCore.Enemies.Live.Length;
         Array.Clear(Parts);
-        _pipeline = new BlockPipeline(writer, Plugin.Logger.Error, FullState, 0);
-        // The keyframe the pipeline writes as it is made runs before _pipeline is set: the first tick writes the opening aim state instead.
-        Array.Fill(LastAim, (sbyte)-1);
+        _pipeline = new BlockPipeline(writer, Plugin.Logger.Error, (p, ms) => Capture(p, ms, FullState), 0);
         ShownRecorder.Start();
         Hooks.ItemCensus();
         _settled = false;
@@ -117,18 +116,24 @@ internal static class PlayerRecorder
     internal static void Unsettled() => _settled = false;
 
     /// <summary>Ends the recording and finishes the file; what the writer lost goes to the log.</summary>
-    internal static void Stop()
+    internal static void Stop(bool complete)
     {
-        ShownRecorder.Stop();
         var pipeline = _pipeline;
         _pipeline = null;
-        if (pipeline == null) return;
-        var end = Now;
-        _health.LostSamples = pipeline.LostSamples; _health.LostEvents = pipeline.LostEvents; _health.HookFailures = Rec.HookFailures; _health.MaxQueue = pipeline.MaxQueue;
-        pipeline.Finish(end, RunSummary.Of(Session.Outcome, end, new DateTimeOffset(_startedUtc).ToUnixTimeMilliseconds(), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), _counted, _health).Encode());
-        Clock.Stop();
-        // Nothing of the finished level stays held: the wrappers of its enemies and players, the remembered states.
-        EnemyRecorder.Reset(); Array.Clear(Parts); Rec.Reset(); BodyRecorder.Reset();
+        try
+        {
+            ShownRecorder.Stop();
+            if (!complete || pipeline == null) return;
+            var end = Now;
+            _health.LostSamples = pipeline.LostSamples; _health.LostEvents = pipeline.LostEvents; _health.HookFailures = Rec.HookFailures; _health.MaxQueue = pipeline.MaxQueue;
+            pipeline.Finish(end, RunSummary.Of(Session.Outcome, end, new DateTimeOffset(_startedUtc).ToUnixTimeMilliseconds(), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), _counted, _health).Encode());
+        }
+        finally
+        {
+            pipeline?.Dispose();
+            Clock.Stop();
+            EnemyRecorder.Reset(); Array.Clear(Parts); Rec.Reset(); BodyRecorder.Reset();
+        }
         if (pipeline.LostSamples + pipeline.LostEvents > 0)
             Plugin.Logger.Error($"The recording lost {pipeline.LostSamples} samples and {pipeline.LostEvents} events because the writer fell behind.");
     }
@@ -139,7 +144,21 @@ internal static class PlayerRecorder
         if (pipeline == null || pipeline.Failed) return;
         if (ForgeCore.Checkpoint.Recalling) _settled = false;
         else if (!_settled && ForgeCore.Checkpoint.Settled) { _settled = true; pipeline.KeyframeNext(); }
-        var now = Now;
+        Capture(pipeline, Now, Poll);
+    }
+
+    // The opening keyframe runs inside the pipeline constructor. Its events need the same writer as its samples,
+    // and a poll uses one timestamp throughout because the codec writes unsigned time deltas.
+    private static void Capture(BlockPipeline pipeline, uint now, Action<BlockPipeline, uint> write)
+    {
+        var previous = (_pipeline, _captureMs);
+        (_pipeline, _captureMs) = (pipeline, now);
+        try { write(pipeline, now); }
+        finally { (_pipeline, _captureMs) = previous; }
+    }
+
+    private static void Poll(BlockPipeline pipeline, uint now)
+    {
         var frameAt = Clock.Elapsed.TotalMilliseconds;
         if (_lastFrameMs >= 0) _health.Frame(now, frameAt - _lastFrameMs);
         _lastFrameMs = frameAt;

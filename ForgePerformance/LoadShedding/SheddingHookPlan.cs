@@ -130,8 +130,8 @@ internal sealed class SheddingHookPlan
         Add(settings.TentacleLimitErrorFold, SheddingHookId.TentacleError);
         Add(settings.DroppedMagazineCleanup, SheddingHookId.MagazineDrop);
         Add(settings.SpentFogRepellerCleanup, SheddingHookId.RepellerState);
-        Add(settings.VoiceRestartGuard || settings.VoiceFrameSkipFilter || settings.Probe, SheddingHookId.VoiceRestart);
-        Add(settings.ShadowProxyHold || settings.Probe, SheddingHookId.ShadowProxy);
+        Add(settings.VoiceRestartGuard || settings.VoiceFrameSkipFilter, SheddingHookId.VoiceRestart);
+        Add(settings.ShadowProxyHold, SheddingHookId.ShadowProxy);
         return new SheddingHookPlan(settings, hooks.ToArray());
     }
 }

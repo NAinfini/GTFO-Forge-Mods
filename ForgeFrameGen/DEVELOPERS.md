@@ -2,17 +2,16 @@
 
 `ForgeFrameGen` adds NVIDIA DLSS Super Resolution, DLSS Frame Generation (+ Reflex), AMD FSR 3.1 / 4 upscaling, and FSR Frame Generation to GTFO. It consists of a BepInEx IL2CPP plugin (`ForgeFrameGen.csproj`), a C++ DirectX 12 / SDK bridge (`native/` -> `ForgeFrameGen.Native.dll`), and a preloader patcher (`preloader/`).
 
-## Build and Package
+## Building
 
 Run from the repository root against an installed GTFO BepInEx profile:
 
 ```powershell
 pwsh ForgeFrameGen/tools/build_native.ps1
 dotnet build ForgeFrameGen/ForgeFrameGen.csproj -c Release --artifacts-path artifacts/dotnet -p:GTFOBepInExPath="<profile>/BepInEx"
-python ForgeFrameGen/tools/package_release.py --artifacts-path artifacts/dotnet --output <out-dir>
 ```
 
-`build_native.ps1` downloads and SHA-256 checks the pinned NVIDIA/AMD SDK binaries (`dlss-sdk.json`, `streamline-sdk.json`, `fidelityfx-sdk.json`). `package_release.py` only ships vendor DLLs matching those pins.
+`build_native.ps1` downloads and SHA-256 checks the pinned NVIDIA/AMD SDK binaries (`dlss-sdk.json`, `streamline-sdk.json`, `fidelityfx-sdk.json`).
 
 ## Feature Requirements
 

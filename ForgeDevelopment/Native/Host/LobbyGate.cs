@@ -54,30 +54,6 @@ internal static class LobbyGate
         return backpack.HasGear(expected, inventory);
     }
 
-    /// <summary>One membership check for setup and the entire run, including humans not yet slotted. Bots are allowed.</summary>
-    internal static bool HasOtherHuman()
-    {
-        // Each of these properties is an interop call that wraps a native object: read them once, not once per iteration.
-        var slots = SNet.Slots;
-        var slotCount = slots != null ? slots.PlayerSlots.Length : 0;
-        for (var slot = 0; slot < slotCount; slot++)
-        {
-            var player = slots!.GetPlayerInSlot(slot);
-            if (player != null && !player.IsLocal && !player.IsBot) return true;
-        }
-        var lobby = SNet.LobbyPlayers;
-        if (lobby != null)
-        {
-            var lobbyCount = lobby.Count;
-            for (var index = 0; index < lobbyCount; index++)
-            {
-                var player = lobby[index];
-                if (player != null && !player.IsLocal && !player.IsBot) return true;
-            }
-        }
-        return false;
-    }
-
     /// <summary>Slot permissions outlive the hub (build 20403457: a hub created after a level whose roster opened a bot
     /// slot spawns that bot before the host is slotted, kicks it as Kick_GameFull and then refuses the drop). The roster
     /// that opened a slot closes it again before the host leaves, so the next level starts from the closed default.</summary>

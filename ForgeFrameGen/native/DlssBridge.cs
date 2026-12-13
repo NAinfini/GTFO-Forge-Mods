@@ -13,7 +13,7 @@ namespace ForgeFrameGen;
 /// FSR, as <see cref="Plugin.Upscaler"/> and the card allow) on Unity's render thread, hands out per-frame parameter slots and turns the
 /// bridge's messages into log lines. The structs here mirror the bridge's InitParams and FrameParams byte for byte; <see cref="AbiVersion"/>
 /// must match its kAbiVersion.</summary>
-internal static unsafe class DlssBridge
+internal static unsafe partial class DlssBridge
 {
     internal const uint AbiVersion = 3;
     internal const int EventInitialize = 1, EventEvaluate = 2, EventShutdown = 3, EventFrameGeneration = 4;
@@ -131,6 +131,7 @@ internal static unsafe class DlssBridge
     /// <summary>The bridge is loaded and the packaged DLSS library is present; false means the game renders unchanged.</summary>
     internal static bool Loaded { get; private set; }
 
+    private static IntPtr _nativeHandle;
     private static bool _initIssued;
     private static IntPtr _init;
     private static readonly byte[] MessageBuffer = new byte[1024];
@@ -152,7 +153,7 @@ internal static unsafe class DlssBridge
         }
         try
         {
-            var handle = NativeLibrary.Load(native);
+            var handle = _nativeHandle = NativeLibrary.Load(native);
             var abi = (delegate* unmanaged<uint>)NativeLibrary.GetExport(handle, "ForgeFrameGen_AbiVersion");
             if (abi() != AbiVersion)
             {
@@ -342,61 +343,6 @@ internal static unsafe class DlssBridge
         }
         return "frame generation state " + state + " (" + reason + "), frames " + frames + ", generated " + generated + ", last present showed " + last
             + " (frame " + Time.frameCount + "); " + Counters();
-    }
-
-    /// <summary>Development driver, AMD FSR Frame Generation: 1 starts watching what its swap chain shows (the middle row of up to 128 shown
-    /// frames, rendered and generated); 0 stops and compares. A generated frame G between game frames A and B flickers when it is further
-    /// from both than they are from each other (mean absolute difference, plus 8 levels of slack), or its brightness is more than 10 levels
-    /// off theirs.</summary>
-    internal static string ShownFrames(int start)
-    {
-        if (!Loaded) return "native bridge not loaded";
-        var handle = NativeLibrary.Load(Path.Combine(Plugin.Folder, Plugin.NativeFile));
-        var watch = (delegate* unmanaged<int, void>)NativeLibrary.GetExport(handle, "ForgeFrameGen_WatchShownFrames");
-        if (start != 0)
-        {
-            watch(1);
-            return "watching";
-        }
-        var read = (delegate* unmanaged<byte*, int, int*, uint*, int>)NativeLibrary.GetExport(handle, "ForgeFrameGen_ShownFrames");
-        var rows = new byte[8192 * 4 * 128];
-        var generated = new int[128];
-        uint width;
-        int count;
-        fixed (byte* r = rows)
-        fixed (int* g = generated)
-            count = read(r, 128, g, &width);
-        watch(0);
-        int w = (int)width;
-        if (count == 0 || w == 0) return "nothing watched (AMD FSR Frame Generation not on?)";
-        double Mean(int i)
-        {
-            double sum = 0;
-            for (int x = 0; x < w; x++) sum += rows[(i * w + x) * 4] + rows[(i * w + x) * 4 + 1] + rows[(i * w + x) * 4 + 2];
-            return sum / (3.0 * w);
-        }
-        double Difference(int i, int j)
-        {
-            double sum = 0;
-            for (int x = 0; x < w * 4; x++)
-                if ((x & 3) != 3) sum += Math.Abs(rows[i * w * 4 + x] - rows[j * w * 4 + x]);
-            return sum / (3.0 * w);
-        }
-        int judged = 0, flickers = 0;
-        double worst = 0;
-        for (int i = 1; i + 1 < count; i++)
-        {
-            if (generated[i] == 0 || generated[i - 1] != 0 || generated[i + 1] != 0) continue;
-            judged++;
-            double ga = Difference(i, i - 1), gb = Difference(i, i + 1), ab = Difference(i - 1, i + 1);
-            double off = Math.Abs(Mean(i) - (Mean(i - 1) + Mean(i + 1)) / 2);
-            worst = Math.Max(worst, Math.Min(ga, gb) - ab);
-            if (Math.Min(ga, gb) > ab + 8 || off > 10) flickers++;
-        }
-        int generatedCount = 0;
-        for (int i = 0; i < count; i++) generatedCount += generated[i];
-        return "shown " + count + ", generated " + generatedCount + ", judged " + judged + ", flickering " + flickers + ", worst excess difference "
-            + worst.ToString("F1");
     }
 
     /// <summary>Frame generation's counters since the game started: presents, presents with it on, frames generated, and the presents it

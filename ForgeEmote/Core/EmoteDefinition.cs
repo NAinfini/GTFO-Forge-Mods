@@ -64,6 +64,8 @@ public sealed class EmoteDefinition
     public bool Pair { get; init; }
     /// <summary>For a <see cref="Pair"/> action: seconds into the clip at which the hands are out, where the clip waits for the other player and where the clasp is held.</summary>
     public float PairHold { get; init; }
+    /// <summary>Hold a clasp after the partner answers. Set to false for a single contact and release.</summary>
+    public bool PairClasp { get; init; } = true;
     /// <summary>The folder the files are relative to.</summary>
     public string Folder { get; init; } = "";
 }

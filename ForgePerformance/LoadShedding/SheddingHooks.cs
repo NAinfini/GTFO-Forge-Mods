@@ -130,13 +130,11 @@ internal sealed partial class SheddingHooks : IDisposable
         private static void Prefix(EnemyAgent __instance)
         {
             if (LoadSheddingController.Current is not { } current) return;
-            var started = ForgePerformance.Crowd.Probe.Begin();
             if (current.Settings.FastCorpseHide || current.Settings.CorpseShadows)
             {
                 current.EnemySetup(__instance);
                 if (!current.IsRefused(SheddingCut.CorpseTimer)) current.Corpses.BeforeEnemySetup(__instance);
             }
-            ForgePerformance.Crowd.Probe.End(ForgePerformance.Crowd.ProbePoint.OwnSetupPrefix, started);
         }
         [HarmonyPostfix]
         private static void Postfix(EnemyAgent __instance) => LoadSheddingController.Current?.CrowdWork?.Spawned(__instance);
@@ -148,11 +146,9 @@ internal sealed partial class SheddingHooks : IDisposable
         private static void Postfix(ES_Dead __instance)
         {
             if (LoadSheddingController.Current is not { } current) return;
-            var started = ForgePerformance.Crowd.Probe.Begin();
             var enemy = __instance.m_enemyAgent;
             current.CrowdWork?.Died(enemy);
             if (current.Settings.FastCorpseHide || current.Settings.CorpseShadows) current.EnemyDied(enemy);
-            ForgePerformance.Crowd.Probe.End(ForgePerformance.Crowd.ProbePoint.OwnDeath, started);
         }
     }
     [HarmonyPatch(typeof(ES_Dead._DecayDelayed_d__20), nameof(ES_Dead._DecayDelayed_d__20.MoveNext))]
@@ -167,16 +163,10 @@ internal sealed partial class SheddingHooks : IDisposable
     private static class RagdollToggle
     {
         // Whether the body was a ragdoll before the call: only a ragdoll that stops is refreshed, never a setup call.
-        // The probe also times the call that turns a ragdoll on (it can instantiate a ragdoll body).
-        [HarmonyPrefix]
-        private static void Prefix(ES_Dead __instance, out (bool WasRagdoll, long Started) __state)
-            => __state = (__instance.m_isRagdoll, ForgePerformance.Crowd.Probe.Begin());
+        [HarmonyPrefix] private static void Prefix(ES_Dead __instance, out bool __state) => __state = __instance.m_isRagdoll;
         [HarmonyPostfix]
-        private static void Postfix(ES_Dead __instance, bool enabled, (bool WasRagdoll, long Started) __state)
-        {
-            if (enabled) ForgePerformance.Crowd.Probe.End(ForgePerformance.Crowd.ProbePoint.RagdollOn, __state.Started);
-            LoadSheddingController.Current?.Ragdoll(__instance, enabled, __state.WasRagdoll);
-        }
+        private static void Postfix(ES_Dead __instance, bool enabled, bool __state)
+            => LoadSheddingController.Current?.Ragdoll(__instance, enabled, __state);
     }
     [HarmonyPatch(typeof(ES_Dead), nameof(ES_Dead.OnDecayRendererHidden))]
     private static class DecayHidden

@@ -2,7 +2,7 @@
 
 `ForgeSkin` (`ForgeSkin.Plugin.dll`) applies `.forgeskin` resource packs in GTFO (custom weapon textures, whole-gun/part meshes, optics, charms, character outfits, wear stages, animated layers, live ammo/status screens, audio triggers, and custom weapon inspect animations). It depends only on `BepInExPack_GTFO` and `ForgeCore`.
 
-This repository also ships the cross-platform Electron + .NET desktop skin editor (`ForgeSkin/Editor/` + `ForgeSkin/Backend/`).
+Download the [Windows editor](https://github.com/NAinfini/GTFO-Forge-Mods/releases/latest) separately. It has its own version and update feed.
 
 ## Building the Plugin
 
@@ -10,29 +10,9 @@ Run from the repository root (or mirror root) against an installed GTFO BepInEx 
 
 ```powershell
 dotnet build ForgeSkin/ForgeSkin.csproj -c Release --artifacts-path artifacts/dotnet -p:GTFOBepInExPath="<profile>/BepInEx"
-python ForgeSkin/tools/package_release.py --artifacts-path artifacts/dotnet --output <out-dir>
 ```
 
 > **Note on reproducible release builds**: `ForgeCore` embeds media from `ForgeCore/Assets/Sights/` and `ForgeCore/Assets/Vfx/`. The public mirror includes those files; in a monorepo checkout without them, pass `-p:ForgeModsRoot=<path-to-Mods>/`.
-
-## Building the Desktop Skin Editor
-
-Prerequisites: **.NET 10 SDK**, **Node 26.5.1+**, and **pnpm 11+**. No GTFO game install is needed to run the editor UI in dev mode.
-
-```powershell
-cd ForgeSkin/Editor
-pnpm install --frozen-lockfile
-pnpm lint
-pnpm start
-```
-
-- `Editor/` shares TypeScript modules under `Web/` (included in the mirror) and reads shader definitions from `ForgeCore/Visual/Data/`.
-- Dev server runs on port `5190` (`FORGESKIN_DEV_PORT` overrides it).
-- To build the Squirrel Windows installer and portable ZIP (requires a built `ForgeCore` and `ForgeSkin` zip from `Release/`):
-  ```powershell
-  pwsh ForgeSkin/tools/build-editor-release.ps1 -ForgeCore <path>/NAinfini-ForgeCore-<ver>.zip -ForgeSkin <path>/NAinfini-ForgeSkin-<ver>.zip -BepInEx "<profile>/BepInEx"
-  ```
-- Plugin and editor versions are independent: plugin versions are controlled by `Release/release.json` (`NAinfini-ForgeSkin`), while editor versions live in `ForgeSkin/Editor/package.json`.
 
 ## Installing & Loading Skin Packs
 
@@ -53,12 +33,11 @@ Invalid packs fail safely without crashing GTFO and log `skin-pack-rejected` wit
 
 ## Weapon Inspect Motions
 
-Custom inspect animations (`Core/inspect/<action>-<gear>.json` or `inspect/<id>.json` inside packs) animate weapon root (`gun`), hand targets/fingers (`grip`, `off`), moving parts (`move.<part>`), FOV curves (`itemFovScale`), view framing (`placementXY`), and audio cues (`cues`).
+The plugin and offline player align each forearm roll bone with its share of the wrist twist when the native rotation points the opposite way. Only twist around the aim axis changes. Consecutive frames also ease rapid turns using `forearmTwistDegreesPerSecond` in `Core/inspect-table.json`. The pose correction ends first so the sleeve can settle before native playback resumes. Missing roll bones keep the native pose and log `no matching` with the arm name once.
 
-See the scripts under `ForgeSkin/tools/` (`inspect_trace.py`, `inspect_arm.py`, `inspect_game.py`) for offline Blender rendering, IK elbow solving, and ergonomics checks.
+Custom inspect animations (`Core/inspect/<action>-<gear>.json` or `inspect/<id>.json` inside packs) animate weapon root (`gun`), hand targets/fingers (`grip`, `off`), moving parts (`move.<part>`), FOV curves (`itemFovScale`), view framing (`placementXY`), and audio cues (`cues`).
 
 ## Multiplayer & Logs
 
 - Players see their own skins locally and automatically sync active weapon/character looks over `ForgeCore.Net` (`(owner, gearId)` keys). Sentries inherit the placer's skin.
-- Errors log to `BepInEx/LogOutput.log`. Enabling `Development = true` in `NAinfini.ForgeSkin.cfg` enables live hot-reload integration with the editor and detailed swap logs in `BepInEx/ForgeSkin/forgeskin.log`.
-- Launching the editor with `--ai-control` (or `FORGESKIN_AI_CONTROL=1`) exposes Chromium DevTools on `127.0.0.1` (`9333` default) and `window.forgeAI` for automated testing.
+- The editor reads load and equip results from `BepInEx/ForgeSkin/forgeskin.log`. Set `Development = true` in `BepInEx/config/ForgeSkin.cfg` for detailed logs and live reload of packs in the plugins folder.

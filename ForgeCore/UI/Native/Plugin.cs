@@ -107,7 +107,6 @@ internal static class UIKitFrame
         ConfirmDialogs.Update();
         HudFocus.Update();
         Hud.Update();
-        LobbyStrips.Update();
         if (PatchGroups.Has(PatchGroup.Objectives)) UIKit.ObjectivesReading.Tick();
         Picker.Tick();
     }

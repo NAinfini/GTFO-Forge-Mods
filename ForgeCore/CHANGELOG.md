@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0
+
+- Reloadable Rundowns can release local progression tracking and cancel a queued reply without deleting any saves.
+- Hosts can now stop exit scans before unloading a floor, including when closing a replay.
+- Lobby buttons and loadout strips now share the available rows in the same frame. If a strip cannot fit below APPAREL, it stays hidden and the log reports the available space.
+- Clients now process an early start signal after the elevator lands, even without ForgeEngine.
+- Local progression hooks load when a mod first delegates a Rundown. Existing records and explicit progress reads and resets still work.
+- The solo session check covers both player slots and the lobby list.
+
 ## 1.1.2
 
 - Fixed: with Toon set to Forward, your own flashlight keeps its round beam shape (its cookie mask in the shadow atlas) instead of clipping to a hard square while still skipping your own gun's shadow.
@@ -63,7 +72,7 @@ ForgeSkin 1.0.5 needs this version.
 - Changed: toon characters in the lobby are lit at the lobby lights' real strength (the red fill no longer drowns the white light), ignore fog left from the last level, and get highlights in their own colour instead of white.
 - Fixed: the skin picker no longer fills the log with red "Could not get a valid path for gearIDChecksum" lines: a gear icon is read only once the game has drawn it (`GearIcons.TryGetDrawn`).
 - Added: character models can carry pre-compressed DDS textures (`Dds`).
-- Added: the HUD parts and fonts ForgeHUD draws with.
+- Added: HUD components and fonts for custom in-game displays.
 - Changed: toon surfaces under several lights show one shade line: all lights at a point are summed into one equivalent light stepped once, and the light without a common direction is added softly, in both toon lightings and in the lobby. The deferred toon takes that direction from the level's lights where they explain the light it sees, no longer splits its lit side into half-stop bands, and still follows the game's shadows and lights such as flashlights.
 - Changed: toon shade keeps the surface's own colour instead of going grey, with a warmer mid-tone band along the shade line (`_MidTone`, default 0.5); a shade ramp is read in colour.
 - Changed: toon surfaces reflect only where their metal map says metal: metal parts show a reflection made in the shader (no texture) and a highlight whose width follows smoothness; skin, cloth and hair no longer get a highlight. Character packs and weapon skins need no re-export; packs exported before the importer stopped marking toon materials as metal still show those materials as metal until re-exported.

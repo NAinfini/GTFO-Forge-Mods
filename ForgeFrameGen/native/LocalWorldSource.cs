@@ -7,7 +7,7 @@ using UnityEngine.Rendering.PostProcessing;
 namespace ForgeFrameGen;
 
 /// <summary>ForgeFrameGen's built-in <see cref="IWorldSource"/> for the local player's <c>FPSCamera</c>.</summary>
-internal sealed class LocalWorldSource : IWorldSource
+internal sealed partial class LocalWorldSource : IWorldSource
 {
     private const DepthTextureMode InputTextures = DepthTextureMode.Depth | DepthTextureMode.MotionVectors;
 
@@ -26,20 +26,13 @@ internal sealed class LocalWorldSource : IWorldSource
     private RenderTexture? _world, _color, _depth, _motion;
     private RenderTargetIdentifier _colorId, _depthId, _motionId;
     private Matrix4x4 _projection;
-    private bool _jittered, _localReset, _fovPending;
-    private int _lastPreparedFrame = -1, _fovFrames, _fovLate;
-    private float _fovAtPreCull;
+    private bool _jittered, _localReset;
+    private bool _transparentJitter;
+    private DepthTextureMode _addedTextures;
+    partial void BeforeJitter(Camera camera, int frame);
+    partial void AfterJitter();
 
     private LocalWorldSource() { }
-
-    internal RenderTexture? WorldTexture => _world;
-    internal Camera? ActiveCamera => _camera;
-    internal UI_Apply? Hud => _hud;
-    internal bool HasHudMaterial => _hudMaterial != null;
-    internal PostProcessLayer? Layer => _layer;
-    internal PostProcessLayer.Antialiasing LayerMode => _layerMode;
-    internal int FovLate => _fovLate;
-    internal int FovFrames => _fovFrames;
 
     internal static Camera? WorldCamera()
     {
@@ -75,13 +68,15 @@ internal sealed class LocalWorldSource : IWorldSource
             }
             _camera = camera;
             _cameraPointer = camera.Pointer;
+            _transparentJitter = camera.useJitteredProjectionMatrixForTransparentRendering;
+            _addedTextures = InputTextures & ~camera.depthTextureMode;
             _hud = hud;
             _hudMaterial = hud.GetUIBlitterInstance(); // the game's own getter: makes the instance when there is none or it was destroyed
             camera.useJitteredProjectionMatrixForTransparentRendering = true;
 
             var adapter = Players.Local?.FPSCamera?.postProcessing;
-            _layer = adapter == null || adapter.WasCollected ? null : adapter.m_ppLayer;
-            if (_layer == null || adapter!.m_useOldStack)
+            _layer = adapter == null || adapter.WasCollected || adapter.m_useOldStack ? null : adapter.m_ppLayer;
+            if (_layer == null)
                 Plugin.Logger.ErrorOnce("framegen-postprocess-missing", "The world camera has no post-processing v2 layer to take TAA off; DLSS runs, but the game's own anti-aliasing may run on top of it.");
             else
                 _layerMode = _layer.antialiasingMode;
@@ -98,12 +93,7 @@ internal sealed class LocalWorldSource : IWorldSource
         KeepStackAntiAliasingOff();
         var textures = camera.depthTextureMode;
         if ((textures & InputTextures) != InputTextures) camera.depthTextureMode = textures | InputTextures;
-        if (ForgeCore.Log.Developer)
-        {
-            _fovAtPreCull = camera.fieldOfView;
-            _fovPending = true;
-        }
-        _lastPreparedFrame = setup.FrameNumber;
+        BeforeJitter(camera, setup.FrameNumber);
 
         camera.ResetProjectionMatrix();
         _projection = camera.projectionMatrix;
@@ -142,12 +132,7 @@ internal sealed class LocalWorldSource : IWorldSource
             _jittered = false;
             if (!NativeObjects.Gone(_camera)) _camera!.ResetProjectionMatrix();
         }
-        if (ForgeCore.Log.Developer && _fovPending && _lastPreparedFrame == Time.frameCount && !NativeObjects.Gone(_camera))
-        {
-            _fovPending = false;
-            _fovFrames++;
-            if (_camera!.fieldOfView != _fovAtPreCull) _fovLate++;
-        }
+        AfterJitter();
     }
 
     public void OnLateUpdate(out bool keepActive, out bool showPresenter)
@@ -170,30 +155,35 @@ internal sealed class LocalWorldSource : IWorldSource
     {
         if (_hudMaterial == null) return;
         var active = RenderTexture.active;
-        Graphics.Blit(Texture2D.blackTexture, onBlack, _hudMaterial);
-        Graphics.Blit(Texture2D.whiteTexture, onWhite, _hudMaterial);
-        RenderTexture.active = active;
+        try
+        {
+            Graphics.Blit(Texture2D.blackTexture, onBlack, _hudMaterial);
+            Graphics.Blit(Texture2D.whiteTexture, onWhite, _hudMaterial);
+        }
+        finally { RenderTexture.active = active; }
     }
 
     public void OnDetached()
     {
+        if (_cameraPointer == IntPtr.Zero) return;
         _cameraPointer = IntPtr.Zero;
         if (_camera != null && !_camera.WasCollected)
         {
             if (_world != null && _camera.targetTexture != null && _camera.targetTexture.Pointer == _world.Pointer)
                 _camera.targetTexture = null;
             _camera.ResetProjectionMatrix();
-            _camera.useJitteredProjectionMatrixForTransparentRendering = false;
+            _camera.useJitteredProjectionMatrixForTransparentRendering = _transparentJitter;
+            _camera.depthTextureMode &= ~_addedTextures;
         }
         _jittered = false;
-        _fovPending = false;
         _camera = null;
 
         var clustered = ClusteredRendering.Current;
         if (clustered != null) clustered.OnResolutionchange(Math.Max(16, Screen.width), Math.Max(16, Screen.height));
         _hud = null;
         _hudMaterial = null;
-        if (_layer != null && !_layer.WasCollected) _layer.antialiasingMode = _layerMode;
+        if (_layer != null && !_layer.WasCollected && _layer.antialiasingMode == PostProcessLayer.Antialiasing.None)
+            _layer.antialiasingMode = _layerMode;
         _layer = null;
         ScreenSpace.Clear();
         ReleaseTargets();

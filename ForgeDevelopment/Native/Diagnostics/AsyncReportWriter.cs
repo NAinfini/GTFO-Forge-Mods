@@ -95,11 +95,12 @@ internal sealed class AsyncReportWriter : IDisposable
 
     public void Dispose()
     {
+        // Another disposer may hold the gate while joining this worker.
+        if (Thread.CurrentThread == _worker)
+            throw new InvalidOperationException("The report writer cannot be disposed from its error callback.");
         lock (_disposeGate)
         {
             if (_disposed) return;
-            if (Thread.CurrentThread == _worker)
-                throw new InvalidOperationException("The report writer cannot be disposed from its error callback.");
             lock (_gate) _accepting = false;
             _workAvailable.Set();
             if (!_worker.Join(DisposeTimeoutMilliseconds))
@@ -118,8 +119,8 @@ internal sealed class AsyncReportWriter : IDisposable
         }
         catch (Exception error)
         {
-            ReportError(error);
             lock (_gate) _accepting = false;
+            ReportError(error);
         }
     }
 

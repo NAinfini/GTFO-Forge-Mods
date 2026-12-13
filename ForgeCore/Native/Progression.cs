@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using BoosterImplants;
 using DropServer;
 using GameData;
@@ -6,11 +7,7 @@ using HarmonyLib;
 
 namespace ForgeCore;
 
-/// <summary>Local clear progress for every Forge Rundown (<see cref="IsCustom"/>: a package registered the block; the game's own
-/// Rundowns keep the player's own progress from the game's drop server, and another mod's Rundown its own, untouched): each machine records its own clears and the game's own Rundown page, unlock rules and lobby read them, so a Rundown needs no code
-/// to have progress. The unlock rules are the Rundown data block's own fields (tier requirements, each level's accessibility, the level
-/// that unlocks it, hide while locked); this class only supplies the record the game otherwise asks its drop server for.
-/// The records are kept per Rundown block id (<see cref="ProgressionBook"/>). Main thread only.</summary>
+/// <summary>Local clears for delegated Rundowns. The game still applies each Rundown's unlock rules. Main thread only.</summary>
 public static class Progression
 {
     /// <summary>Raised on this machine after one of its clears was recorded.</summary>
@@ -27,20 +24,55 @@ public static class Progression
         RundownManager.Current?.RequestRundownProgressionUpdate();
     }
 
-    private static readonly System.Collections.Generic.HashSet<uint> Supplied = new();
+    private static readonly Dictionary<uint, (bool Permanent, int Leases)> Supplied = new();
+    private static bool _hooksInstalled;
 
-    /// <summary>Called by a package that loads a Rundown block of its own (ForgeEngine for a Forge Rundown): that Rundown is custom.</summary>
-    public static void SuppliedByMod(uint rundownId) => Supplied.Add(rundownId);
-
-    /// <summary>Whether a Forge package said it supplied this Rundown's block. Only such a Rundown follows this machine's records; every
-    /// other one, the game's own and one another mod loaded (MTFO game data) alike, is left to the game and whatever else answers it.</summary>
-    internal static bool IsCustom(uint rundownId) => Supplied.Contains(rundownId);
-
-    internal static void Start()
+    /// <summary>Delegates this package's own Rundown for the rest of the process.</summary>
+    public static void SuppliedByMod(uint rundownId)
     {
-        Patches.Ensure(Modules.Progression, typeof(ProgressionHook));
-        GameHooks.ExpeditionEnded.After(Ended);
+        if (EnsureHooks()) Supplied[rundownId] = (true, Supplied.GetValueOrDefault(rundownId).Leases);
     }
+
+    /// <summary>Delegates a reloadable Rundown until disposal. Null means the game kept control of progress.</summary>
+    public static IDisposable? SupplyWhileLoaded(uint rundownId)
+    {
+        if (!EnsureHooks()) return null;
+        var current = Supplied.GetValueOrDefault(rundownId);
+        Supplied[rundownId] = (current.Permanent, current.Leases + 1);
+        return new Subscription(() =>
+        {
+            var remaining = Supplied[rundownId];
+            if (remaining.Permanent || remaining.Leases > 1)
+            {
+                Supplied[rundownId] = (remaining.Permanent, remaining.Leases - 1);
+                return;
+            }
+            Supplied.Remove(rundownId);
+            if (_pending?.Id == rundownId) _pending = null;
+        });
+    }
+
+    private static bool EnsureHooks()
+    {
+        if (_hooksInstalled) return true;
+        IDisposable? subscription = null;
+        try
+        {
+            subscription = GameHooks.ExpeditionEnded.After(Ended);
+            Patches.Ensure(Modules.Progression, typeof(ProgressionHook));
+            _hooksInstalled = true;
+            return true;
+        }
+        catch (Exception error)
+        {
+            try { subscription?.Dispose(); }
+            catch (Exception cleanup) { error = new AggregateException(error, cleanup); }
+            Plugin.Logger.ErrorOnce("core-progression-hook", "Local progress unavailable. The game keeps handling progress requests: " + error);
+            return false;
+        }
+    }
+
+    internal static bool IsCustom(uint rundownId) => Supplied.ContainsKey(rundownId);
 
     /// <summary>The game ended an expedition on this machine (every peer passes through its own success state): a success is recorded.</summary>
     private static void Ended(ExpeditionEndState end, bool ran)
@@ -77,10 +109,8 @@ public static class Progression
         return true;
     }
 
-    private static RundownManager? _asker;
-    private static string? _pending;
-    private static uint _pendingId;
-    private static bool _pendingCurrent, _pumping;
+    private static (RundownManager Manager, string Key, uint Id, bool Current)? _pending;
+    private static bool _pumping;
 
     /// <summary>Every progress request passes here first (any key). A custom Rundown's request is taken (true) and answered on a later frame
     /// by <see cref="Deliver"/>, as the drop server's answer arrives: every page caller asks before it places the Rundown it asked for, and
@@ -93,20 +123,16 @@ public static class Progression
             _pending = null;
             return false;
         }
-        _asker = manager;
-        _pending = rundownKey;
-        _pendingId = rundownId;
-        _pendingCurrent = updateCurrentRundown;
+        _pending = (manager, rundownKey, rundownId, updateCurrentRundown);
         if (!_pumping) { _pumping = true; Frame.OnUpdate(Plugin.Id, Deliver); }
         return true;
     }
 
     private static void Deliver()
     {
-        if (_pending == null) return;
-        var key = _pending;
+        if (_pending is not { } request) return;
         _pending = null;
-        try { Answer(_asker!, key, _pendingId, _pendingCurrent); }
+        try { Answer(request.Manager, request.Key, request.Id, request.Current); }
         catch (Exception error) { Plugin.Logger.ErrorOnce("core-progression-supply-failed", "Local progress could not be handed to the game; the Rundown shows no progress: " + error); }
     }
 
@@ -132,10 +158,7 @@ public static class Progression
     }
 }
 
-/// <summary>Put on when ForgeCore loads: <c>RundownManager.UpdateRundownProgression</c> is where every progress request starts (the Rundown
-/// page's selection and placement through <c>RequestRundownProgressionUpdate</c>, the login, the end of a game session, the chain that asks
-/// for every loaded Rundown, the debug refresh) before it asks the drop server. A prefix takes a custom Rundown's key and skips the request;
-/// every other key, the game's own Rundowns among them, passes untouched.</summary>
+/// <summary>All progress requests enter here before the game contacts the drop server.</summary>
 internal static class ProgressionHook
 {
     [HarmonyPatch(typeof(RundownManager), "UpdateRundownProgression")]

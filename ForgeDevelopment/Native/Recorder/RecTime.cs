@@ -87,7 +87,11 @@ internal static class RecTime
     /// <summary>One world is one built level: the count goes up when a level build starts and again when it is cleaned up, so
     /// a record, lease or readback taken in one world never matches the next. 0 before the first build.</summary>
     internal static long WorldEpoch => System.Threading.Interlocked.Read(ref _worldEpoch);
-    internal static void AdvanceWorld() => System.Threading.Interlocked.Increment(ref _worldEpoch);
+    internal static void AdvanceWorld()
+    {
+        _slotFailed = _snetFailed = _aimFailed = false;
+        System.Threading.Interlocked.Increment(ref _worldEpoch);
+    }
 
     /// <summary>Writes the producer part of every record. The writer is already inside the record object; the
     /// recorder's disk writer prefixes the schema version and sequence number.</summary>

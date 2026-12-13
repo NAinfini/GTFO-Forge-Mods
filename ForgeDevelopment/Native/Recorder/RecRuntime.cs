@@ -80,11 +80,9 @@ internal static class RecRuntime
     internal static void Start(string bepInExRootPath, bool requested = false)
     {
         RecGate.UseGameThread();
-        // A multiplayer session is not an authoring session: recording and tracing it would charge every player's
-        // game for evidence about somebody else's run.
-        if (MultiplayerSession()) return;
         // After a process-exit stop the trace hooks are still installed and still owned by that session.
         if (_processExit || (!requested && !Settings.RecorderEnabled.Value) || RecSession.WriterAlive) return;
+        if (MultiplayerSession()) return;
         using (RecGate.Enter(Gate, "recorder.lock-timeout"))
         {
             if (Started.Count != 0 || _stopInProgress || _starting || _ticking) return;
@@ -128,19 +126,35 @@ internal static class RecRuntime
         finally { FinishOperation(starting: true); }
     }
 
-    /// <summary>Whether another human is in the session, which makes this a multiplayer run rather than an authoring
-    /// one. The check is the lobby gate's existing membership rule, not a second roster implementation, and the one
-    /// info line is written when the state is first seen.</summary>
+    internal static bool CommandsBlocked => _stopping || MultiplayerSession();
+
+    internal static void PlayerJoined(ForgeCore.SessionPlayer player)
+    {
+        if (player.IsLocal || player.IsBot || _stopping) return;
+        try { NoteMultiplayer(); }
+        finally { Stop(); }
+    }
+
     private static bool MultiplayerSession()
     {
-        bool other;
-        try { other = LobbyGate.HasOtherHuman(); }
-        catch (Exception) { return false; } // Before SNet has a session there is no roster to read.
-        if (!other) return false;
-        if (_multiplayerNoted) return true;
+        try
+        {
+            if (!ForgeCore.Players.OtherHumanInLobby()) return false;
+        }
+        catch (Exception error)
+        {
+            Plugin.PluginLog.LogError("development.recorder inactive: could not verify the lobby roster: " + error);
+            return true;
+        }
+        NoteMultiplayer();
+        return true;
+    }
+
+    private static void NoteMultiplayer()
+    {
+        if (_multiplayerNoted) return;
         _multiplayerNoted = true;
         Plugin.PluginLog.LogInfo("development.recorder inactive: more than one player is in the session; recording and runtime trace stay off.");
-        return true;
     }
 
     /// <summary>Renews a session that reached its byte budget (<see cref="RecSession.RenewAtBudget"/>) before a command
@@ -353,9 +367,7 @@ internal static class RecRuntime
 #if FORGE_DEVELOPMENT_TIMING
         using var frameCost = ForgeCore.HookCounters.Measure(ForgeCore.HookSection.DevelopmentRecorderPump);
 #endif
-        // Joining another player turns this process into a multiplayer session; a recorder that was already open is
-        // closed rather than left tracing the session. The session check is one second, not one frame: it reads the
-        // game's lobby and slot lists.
+        // The lobby can list a joining player before the session raises Players.Joined.
         var clock = Environment.TickCount64;
         if (clock >= _nextMultiplayerCheck)
         {

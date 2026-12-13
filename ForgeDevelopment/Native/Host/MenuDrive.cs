@@ -122,7 +122,7 @@ internal sealed class MenuDrive
     internal static string LobbyPending(uint rundownId, int tier, int ordinal, string slotsJson)
     {
         if (!LobbyGate.SelectionApplied(rundownId, tier, ordinal)) return "selection-not-applied " + LobbyGate.SelectionText();
-        if (LobbyGate.HasOtherHuman()) return "a human occupies another player slot or is joining the lobby";
+        if (ForgeCore.Players.OtherHumanInLobby()) return "a human occupies another player slot or is joining the lobby";
         var pending = LobbyGate.LobbyRosterPending(LobbyGate.GroupBotSlots(JsonNode.Parse(slotsJson) as JsonArray
             ?? throw new ArgumentException("slotsJson must be a JSON array")));
         if (pending != null) return pending;

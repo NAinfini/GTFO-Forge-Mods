@@ -167,15 +167,19 @@
     {
       "id": "fist-bump",
       "file": "fist-bump.glb",
-      "sha256": "96689e2e92de42ccff559eef8f0918489cfb29c2b114c6e088c9e1d26d10488b",
-      "frames": 87,
+      "sha256": "5417230a4efa0980c3ff6cf5b92c7e7835d2a3a065ca6b54b922a101b1f2b6a5",
+      "frames": 63,
       "rate": 0.03333333333333333,
       "loop": false,
       "body": "full",
-      "source": "fist_bump_v2_60fps.fbx, supplied by the owner",
+      "source": "fist_bump_v2_60fps.fbx, created by NAinfini (author declaration)",
+      "range": [
+        0.8,
+        2.8666666666666667
+      ],
       "mirror": false,
-      "author": "owner supplied",
-      "licence": "owner-supplied-converted-owner-ruling"
+      "author": "NAinfini",
+      "licence": "owner-created-free-mod"
     },
     {
       "id": "follow-me",

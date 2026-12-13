@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0
+
+- First-person visuals now follow the currently equipped item when you switch gear or leave a level.
+- Packaging now rejects missing or outdated models, including files left over from an earlier build.
+
 ## 1.0.4
 
 Needs ForgeCore 1.0.4. No change to how the guns work: the game's shaders are now found through ForgeCore.

@@ -63,19 +63,6 @@ internal static class EmoteRunner
             return true;
         }
 
-        /// <summary>Heights of this body against the agent's own position (its feet), for the gated readback: hip, lowest foot, the body's root, the first-person eye, and whether the sync IK is on.</summary>
-        internal string Readout(PlayerAgent agent)
-        {
-            if (_joints == null || _joints.Root == null || _joints.Root.WasCollected || _joints.Bone(0) is not { } hip || hip.WasCollected) return "no-body";
-            var ground = agent.Position.y;
-            var low = float.MaxValue;
-            foreach (var joint in new[] { 3, 6 }) if (_joints.Bone(joint) is { } foot && !foot.WasCollected) low = Mathf.Min(low, foot.position.y);
-            var eye = agent.EyePosition.y - ground;
-            var sync = agent.SyncIK != null && !agent.SyncIK.WasCollected && agent.SyncIK.IsEnabled();
-            return "hipY=" + (hip.position.y - ground).ToString("0.000") + " footLowY=" + (low - ground).ToString("0.000") + " bodyRootY=" + (_joints.Root.position.y - ground).ToString("0.000") + " bodyScale=" + _joints.Root.lossyScale.y.ToString("0.000")
-                + " eyeY=" + eye.ToString("0.000") + " agentY=" + ground.ToString("0.000") + " syncIk=" + sync + " playing=" + Playing;
-        }
-
         /// <summary>Puts the clip at <paramref name="clipTime"/> seconds in, every frame, for an action that is held or stretched in time (a two-player action).</summary>
         internal void Hold(float clipTime) => _track.Seek(clipTime);
 
@@ -100,7 +87,10 @@ internal static class EmoteRunner
         internal EmotePair.Phase Phase;
         internal ulong Partner;
         internal float Start, Hold;
-        internal bool Pair;
+        internal bool Pair, Clasp;
+        internal PlayerAgent? Approaching;
+        internal float AnswerUntil;
+        internal byte OfferSeq;
     }
 
     /// <summary>What a player publishes: the action and which beginning of it. The same action done again has a new <see cref="Seq"/>, which tells a new start from a late joiner's resend.</summary>
@@ -130,7 +120,7 @@ internal static class EmoteRunner
 
     private static Emotes.Entry? _current;
     private static float _began;
-    private static readonly PlayedBody Body = new();
+    private static PlayedBody Body = new();
     private static InventorySlot _wielded;
     private static float _health;
     private static Dam_PlayerDamageBase _damage = null!;
@@ -156,7 +146,7 @@ internal static class EmoteRunner
         _prompt = UIKit.Mod(Plugin.Id).AddInteractPrompt("Answer");
         UIKit.LanguageChanged += () => _promptFor = null;
         // After ForgeCore dropped the values (it moves its world before it raises these) and ForgeVisual stopped its tracks (it loaded first).
-        GameEvents.LevelEnded += Cleanup;
+        GameEvents.LevelEnded += () => { Cleanup(); _arms = null; };
         GameEvents.CheckpointReloaded += Cleanup;
     }
 
@@ -177,9 +167,10 @@ internal static class EmoteRunner
         var motion = Players.Motion(local);
         if (!EmoteRules.CanStart(motion, definition.Move)) return "the player is " + motion + " and the action is " + definition.Move;
         if (UIKit.GameScreenOpen) return "a game screen is open";
-        // A two-player action starts with the hands out; with a teammate in range already offering it, this answers them.
         var offerer = definition.Pair ? Offerer(local, entry) : 0UL;
-        var now = definition.Pair ? Time.time - definition.PairHold : Follow(local, entry) ?? Time.time;
+        var now = definition.Pair
+            ? Time.time - (definition.PairClasp || offerer != 0 ? definition.PairHold : 0f)
+            : Follow(local, entry) ?? Time.time;
         // From the eye the body stays where it stands: its spine and hips turning or stepping (a whole-body clip travels half a metre) would carry it, or its shadow in the flashlight, across the view.
         var thirdPerson = ThirdPerson(definition);
         if (!Body.Play(local, entry, thirdPerson ? entry.Mask : entry.FirstPersonMask, now)) return "the body cannot play clips";
@@ -210,7 +201,6 @@ internal static class EmoteRunner
                 _arms?.Play(entry.FirstPerson, new JointPlayback(now, definition.Loop, fadeIn: definition.FadeIn, fadeOut: definition.FadeOut), definition.HideHeld);
             }
         }
-        Read("start", local, entry.Definition.Id);
         if (definition.Comms != 0 && !Comms.Say(local, definition.Comms)) Plugin.Logger.ErrorOnce("ForgeEmote: the game has no communication line " + definition.Comms + " or its menu is not up (" + definition.Id + ").");
         if (definition.Ping && UIKit.AimPoint(out var aim)) UIKit.Ping(local, aim);
         return null;
@@ -220,6 +210,7 @@ internal static class EmoteRunner
     internal static Emotes.Entry? Current => _current;
     internal static byte Seq => _seq;
     internal static float Elapsed => _current == null ? 0f : Time.time - _began;
+    internal static EmotePair.Phase PairPhase => Link.Now;
     internal static bool ThirdPersonView => _lease != null;
     internal static bool SoundPlaying => Body.SoundPlaying;
 
@@ -316,25 +307,13 @@ internal static class EmoteRunner
     private static void Stop(float fade, bool cut)
     {
         if (_current == null) return;
-        _readId = _current.Definition.Id;
         _current = null;
         Link.Clear();
         Body.Stop(fade);
-        if (Plugin.Readback.Value && _local != null) { Read("end", _local, _readId); _readAt = Time.time + 1f; }
         _slot.Clear();
         if (cut) _arms?.Stop(); else _arms?.Stop(fade);
         if (cut || _lease == null) EndView();
         else _leaving = true;
-    }
-
-    private static string _readId = "";
-    private static float _readAt;
-
-    /// <summary>One line of heights for the local player (the owner reported the body floating after an action and landing only after a step): at the start, the end and one second after it. Off unless <c>Debug / Readback</c> is on.</summary>
-    private static void Read(string when, PlayerAgent local, string id)
-    {
-        if (!Plugin.Readback.Value) return;
-        Plugin.Info.LogInfo("ForgeEmote readback " + when + " " + id + " " + Body.Readout(local) + " motion=" + Players.Motion(local) + " view=" + (_lease != null ? "third" : "first"));
     }
 
     private static void EndView()
@@ -353,6 +332,10 @@ internal static class EmoteRunner
     {
         Stop(0f, true);
         EndView();
+        HideAnswer();
+        _promptFor = null;
+        _useHeld = false;
+        Body = new PlayedBody();
         _local = null;
         _damage = null!;
         _inventory = null;
@@ -411,11 +394,23 @@ internal static class EmoteRunner
         EmoteWheel.Flush();
         if (!Emotes.Closed && SNet.IsInLobby) Emotes.Close();
         if (_anyWaiting) RetryWaiting();
-        if (_readAt > 0f && Time.time >= _readAt && Players.Local is { WasCollected: false } reading) { _readAt = 0f; Read("end+1s", reading, _readId); }
-        foreach (var other in Others.Values)
-            if (other.Pair && other.Shown != 0 && other.Body.Playing) other.Body.Hold(EmotePair.ClipTime(other.Phase, Time.time - other.Start, other.Hold));
+        foreach (var (player, other) in Others)
+        {
+            if (other.Approaching is { } agent)
+            {
+                if (Link.Now != EmotePair.Phase.Offering || _seq != other.OfferSeq || Time.time >= other.AnswerUntil
+                    || agent.WasCollected || _local == null || _local.WasCollected || Confirm(player, _local, agent))
+                    other.Approaching = null;
+            }
+            if (other.Pair && other.Shown != 0 && other.Body.Playing) other.Body.Hold(EmotePair.ClipTime(other.Phase, Time.time - other.Start, other.Hold, other.Clasp));
+        }
         var local = Players.Local;
-        if (local == null || local.WasCollected) return;
+        if (local == null || local.WasCollected)
+        {
+            HideAnswer();
+            Stop(0f, true);
+            return;
+        }
         // The wheel being up (its key down) binds everything at once; otherwise one step per idle frame. Motion is read only while the wheel is up or an action is going.
         if (EmoteWheel.IsOpen) for (var step = 0; step < 2 && _warm < 2 && _current == null; step++) Warm(local);
         Warm(local);
@@ -427,12 +422,11 @@ internal static class EmoteRunner
             AnswerPrompt(local);
             return;
         }
-        _promptUp = false;
-        _prompt?.Hide();
+        HideAnswer();
         var motion = Players.Motion(local);
         if (EmoteWheel.IsOpen) EmoteWheel.Refresh(motion);
         var now = Time.time;
-        if (_current.Definition.Pair) Body.Hold(EmotePair.ClipTime(Link.Now, now - _began, _current.Definition.PairHold));
+        if (_current.Definition is { Pair: true } pair) Body.Hold(EmotePair.ClipTime(Link.Now, now - _began, pair.PairHold, pair.PairClasp));
         if (Link.Expired(now)) Stop(CrossFade, false);
         else if (!Body.Playing) Stop(0f, false);
         // The damage and inventory read below are the ones the action began with: another local agent ends the action instead.
@@ -464,6 +458,12 @@ internal static class EmoteRunner
     private static bool GameActionKey(bool ignoreUse = false) => InputLease.Down(InputAction.Fire) || InputLease.Down(InputAction.Aim) || (!ignoreUse && InputLease.Down(InputAction.Use))
         || InputLease.Down(InputAction.Reload) || InputLease.Down(InputAction.Melee);
 
+    private static void HideAnswer()
+    {
+        _promptUp = _useWas = false;
+        _prompt?.Hide();
+    }
+
     /// <summary>The prompt for answering a teammate whose hand is out (a two-player action in range): the game's own interaction text with the use key; pressing it starts the same action as picking it on the wheel.</summary>
     private static void AnswerPrompt(PlayerAgent local)
     {
@@ -473,8 +473,7 @@ internal static class EmoteRunner
         // With the crosshair on something the game lets the player use, the use key is the game's: no prompt, no answer.
         if (entry == null || EmoteWheel.IsOpen || UIKit.GameScreenOpen || (local.Interaction != null && local.Interaction.HasWorldInteraction) || !EmoteRules.CanStart(Players.Motion(local), entry.Definition.Move))
         {
-            _promptUp = false;
-            _prompt?.Hide();
+            HideAnswer();
             return;
         }
         if (_promptFor != entry)
@@ -490,7 +489,7 @@ internal static class EmoteRunner
         _useWas = use;
         _promptUp = true;
         if (!pressed) return;
-        _prompt?.Hide();
+        HideAnswer();
         _useHeld = true;
         if (Start(entry) is not null) _useHeld = false;
     }
@@ -536,20 +535,32 @@ internal static class EmoteRunner
             other.Waiting = _anyWaiting = true;
             return;
         }
+        var phase = (EmotePair.Phase)state.Phase;
+        var continueReach = other.Shown == id && !entry.Definition.PairClasp && phase == EmotePair.Phase.Paired
+            && other.Phase is EmotePair.Phase.Offering or EmotePair.Phase.Accepting
+            && other.Body.Playing && other.Body.Bound(agent);
+        other.Approaching = null;
         other.Shown = id;
         other.ShownSeq = state.Seq;
         other.Pair = entry.Definition.Pair;
+        other.Clasp = entry.Definition.PairClasp;
         other.Hold = entry.Definition.PairHold;
-        other.Phase = (EmotePair.Phase)state.Phase;
+        other.Phase = phase;
         other.Partner = state.Partner;
         other.Start = start;
         if (_local != null && _current != null && _current.Definition.Pair) Pairing(player, other, agent);
+        if (continueReach)
+        {
+            other.Body.Hold(EmotePair.ClipTime(phase, Time.time - start, other.Hold, other.Clasp));
+            return;
+        }
         if (other.Body.Play(agent, entry, entry.Mask, start)) Watching(true);
     }
 
     /// <summary>A player stopped (or never showed): their body goes back to the game's animation, and a two-player action of ours that was with them ends rather than go on alone.</summary>
     private static void Forget(ulong player, Watched other, float fade)
     {
+        other.Approaching = null;
         other.Shown = 0;
         other.Phase = EmotePair.Phase.None;
         other.Partner = 0;
@@ -580,12 +591,14 @@ internal static class EmoteRunner
             return;
         }
         if (other.Shown != _current!.NetId || other.Partner != me) return;
-        if (Link.Now == EmotePair.Phase.Offering && other.Phase == EmotePair.Phase.Accepting && Link.Pair(player, Distance(local, agent), SameDimension(local, agent)))
+        if (Link.Now == EmotePair.Phase.Offering && other.Phase == EmotePair.Phase.Accepting)
         {
-            // The offerer sets the moment: the clip is at its hands-out point now. The answerer's confirmation carries the same start back.
-            _began = Time.time - _current.Definition.PairHold;
-            Players.Face(local, agent.Position);
-            _slot.Publish(new State { Id = _current.NetId, Seq = ++_seq, Phase = (byte)EmotePair.Phase.Paired, Partner = player }, _began);
+            if (Confirm(player, local, agent) || !SameDimension(local, agent)) return;
+            // The reply can arrive before the game has applied the teammate's movement.
+            other.Approaching = agent;
+            other.AnswerUntil = Time.time + EmotePair.AcceptSeconds;
+            other.OfferSeq = _seq;
+            Plugin.Info.LogInfo("emote-pair-awaiting-position");
         }
         else if (Link.Now == EmotePair.Phase.Accepting && Link.Partner == player && other.Phase == EmotePair.Phase.Paired)
         {
@@ -593,6 +606,15 @@ internal static class EmoteRunner
             _began = other.Start;
             _slot.Publish(new State { Id = _current.NetId, Seq = ++_seq, Phase = (byte)EmotePair.Phase.Paired, Partner = player }, _began);
         }
+    }
+
+    private static bool Confirm(ulong player, PlayerAgent local, PlayerAgent agent)
+    {
+        if (!Link.Pair(player, Distance(local, agent), SameDimension(local, agent))) return false;
+        _began = MathF.Max(_began, Time.time - _current!.Definition.PairHold);
+        Players.Face(local, agent.Position);
+        _slot.Publish(new State { Id = _current.NetId, Seq = ++_seq, Phase = (byte)Link.Now, Partner = player }, _began);
+        return true;
     }
 
     private static void RetryWaiting()

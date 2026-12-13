@@ -32,7 +32,7 @@ internal static class Observer
             catch (Exception error) { Plugin.Logger.Error("The replay cannot keep the expedition from ending: " + error); }
             // The observer is the host, and on the host a door's state handler starts the door's puzzle for real: a real alarm, its waves and music, which
             // no jump can stop. What the recording shows goes through the state handlers, as on a client, which is all a client ever has.
-            try { GameHooks.ChainedPuzzleInteract.Skip(static _ => _on); }
+            try { GameHooks.ChainedPuzzleInteract.Skip(static puzzle => _on && !Replayer.StoppingExitScan(puzzle)); }
             catch (Exception error) { Plugin.Logger.Error("The replay cannot keep the level's alarms from starting: " + error); }
             try { GameHooks.SurvivalWaveStarted.Before(static wave => { if (_on) wave.Refuse(); }); }
             catch (Exception error) { Plugin.Logger.Error("The replay cannot keep the level's waves from starting: " + error); }

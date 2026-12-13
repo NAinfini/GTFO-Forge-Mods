@@ -66,7 +66,8 @@ public static class EmoteControl
         if (current == null) return "idle motion=" + motion;
         var d = current.Definition;
         return "playing " + d.Id + " elapsed=" + EmoteRunner.Elapsed.ToString("0.00") + " view=" + (EmoteRunner.ThirdPersonView ? "third" : "first")
-            + " sound=" + (d.Sound == null ? "none" : EmoteRunner.SoundPlaying ? "playing" : "silent") + " body=" + d.Body + " move=" + (d.Move == EmoteMove.Free ? "free" : "locked") + " motion=" + motion;
+            + " sound=" + (d.Sound == null ? "none" : EmoteRunner.SoundPlaying ? "playing" : "silent") + " body=" + d.Body + " move=" + (d.Move == EmoteMove.Free ? "free" : "locked") + " motion=" + motion
+            + (d.Pair ? " phase=" + EmoteRunner.PairPhase : "");
     }
 
     /// <summary>Stars (<paramref name="mode"/> "on") or unstars ("off") an action, as the wheel's second button does; the stars hold at most 8.</summary>

@@ -33,6 +33,13 @@ public sealed class KeyAction
     /// <summary>The full ID, <c>modId/name</c>.</summary>
     public string Id => KeyBinds.Book[Index].FullId;
 
+    /// <summary>Finds a registered action by its full, case-sensitive modId/name.</summary>
+    public static KeyAction? Find(string fullId)
+    {
+        var index = KeyBinds.Book.IndexOf(fullId);
+        return index < 0 ? null : KeyBinds.Actions[index];
+    }
+
     /// <summary>The trigger mode the action has now (the player's, else the default).</summary>
     public KeyMode Mode => KeyBinds.Book[Index].Mode;
 

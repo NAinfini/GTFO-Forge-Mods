@@ -39,6 +39,7 @@ internal static class NetSim
     }
 
     private static readonly List<Held> Queue = new(256);
+    private static readonly List<IDisposable> Hooks = new();
     // The latest release time of the reliable packets for each player, so order is kept.
     private static readonly Dictionary<IntPtr, long> StreamTail = new();
     private static readonly Random Dice = new();
@@ -63,7 +64,25 @@ internal static class NetSim
     {
         if (_configDelay.Value == 0 && _configJitter.Value == 0 && _configLoss.Value == 0) return;
         _configured = true;
-        if (!_framed) { _framed = true; ForgeCore.Frame.OnUpdate(Writer, Tick); }
+        EnsureFrame();
+    }
+
+    private static void EnsureFrame()
+    {
+        if (_framed) return;
+        ForgeCore.Frame.OnUpdate(Writer, Tick);
+        _framed = true;
+    }
+
+    internal static void Stop()
+    {
+        _configured = _installed = false;
+        try { if (Active) Off(); }
+        finally
+        {
+            _core = null;
+            DevelopmentHookInstall.Release(Hooks);
+        }
     }
 
     /// <summary>Turns the simulation on: every packet waits <paramref name="delayMs"/> plus up to <paramref name="jitterMs"/>,
@@ -72,16 +91,19 @@ internal static class NetSim
     {
         if (!(delayMs >= 0 && delayMs <= 5000) || !(jitterMs >= 0 && jitterMs <= 5000) || !(lossPercent >= 0 && lossPercent <= 100))
             return Refused("delay and jitter are 0 to 5000 ms, loss is 0 to 100 percent");
+        if (delayMs == 0 && jitterMs == 0 && lossPercent == 0) return Off();
+        EnsureFrame();
         if (!_installed)
         {
-            var reasons = Install();
-            // A hook that is on stays on and passes everything through; a partial simulation would lie about the link.
-            if (reasons.Count > 0) return Refused(string.Join("; ", reasons));
-            _installed = true;
+            DevelopmentHookInstall.Release(Hooks);
+            try
+            {
+                var reasons = Install();
+                if (reasons.Count > 0) return Refused(string.Join("; ", reasons));
+                _installed = true;
+            }
+            finally { if (!_installed) DevelopmentHookInstall.Release(Hooks); }
         }
-        if (!_framed) { _framed = true; ForgeCore.Frame.OnUpdate(Writer, Tick); }
-        // All three at zero is the simulation off, and is said so.
-        if (delayMs == 0 && jitterMs == 0 && lossPercent == 0) return Off();
         _delayMs = delayMs; _jitterMs = jitterMs; _lossPercent = lossPercent;
         var line = "net-sim on delay=" + Text(delayMs) + "ms jitter=" + Text(jitterMs) + "ms loss=" + Text(lossPercent) + "% (send side of this machine)";
         Plugin.PluginLog.LogWarning(line);
@@ -202,7 +224,7 @@ internal static class NetSim
         var reasons = new List<string>();
         void Declare(string name, Func<System.Reflection.MethodInfo> target)
         {
-            try { DevelopmentHookInstall.Managed(Writer, target(), Prefix(name), prefixPriority: Priority.Normal); }
+            try { Hooks.Add(DevelopmentHookInstall.Managed(Writer, target(), Prefix(name), prefixPriority: Priority.Normal)); }
             catch (Exception error) when (error is NotSupportedException or ArgumentException or InvalidOperationException) { reasons.Add(name + ": " + error.Message); }
         }
         Declare(nameof(GroupSend), () =>

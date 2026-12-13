@@ -25,13 +25,15 @@ public sealed record RundownPack(string Package, string Version, string Title, s
     internal IReadOnlyList<string> Dependencies { get; init; } = Array.Empty<string>();
     internal bool DiscoveryAdmitted { get; init; }
 
-    /// <summary>The authored tier and index of every level of this package's Rundown.</summary>
-    internal IEnumerable<(char Tier, int Index)> AuthoredLevels()
+    /// <summary>Disabled placeholders keep later slot numbers but cannot own extensions.</summary>
+    internal IEnumerable<(char Tier, int Index, JsonObject Data)> AuthoredLevels()
     {
         var block = Blocks.Single(row => row.Type == "Rundown" && row.Id == Rundown);
         for (char tier = 'A'; tier <= 'E'; tier++)
             if (block.Data["Tier" + tier] is JsonArray rows)
-                for (int index = 0; index < rows.Count; index++) if (rows[index] is JsonObject) yield return (tier, index);
+                for (int index = 0; index < rows.Count; index++)
+                    if (rows[index] is JsonObject level && (level["Enabled"] == null || level["Enabled"] is JsonValue flag && flag.TryGetValue<bool>(out var enabled) && enabled))
+                        yield return (tier, index, level);
     }
 }
 public readonly record struct RundownDiagnostic(string Code, string Package, string Entry, string Other, string Detail,

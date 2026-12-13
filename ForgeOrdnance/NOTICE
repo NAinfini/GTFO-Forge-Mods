@@ -15,13 +15,8 @@ The grenade launcher's explosion (Vfx/HeavyBlast/forge-visual-fx.bundle) is rebu
 
 Carrier
 
-Models bundle (forge-ordnance.bundle): the summoning ball, the drop pod and the turret shell were generated for this project by its owner with Tripo (paid membership). Effect textures:
-- "Smoke Particles" and "Particle Pack" by Kenney (https://kenney.nl), CC0 1.0 (credit given anyway); repacked or converted to white-on-alpha.
-- "Free VFX image sequences and flipbooks" (Flame02) by Unity Technologies (Unity Labs), CC0 1.0.
-  https://unity.com/blog/engine-platform/free-vfx-image-sequences-flipbooks
-- "Particle Pack Starter Assets" (SmokePuff01) by Unity Technologies and "Free Quick Effects Vol 1" (Circle01_v1) by Gabriel Aguiar Prod, both free
-  Unity Asset Store packs used under the Asset Store EULA (commercial use allowed; embedded in this built product, not redistributed on their own).
-- The rock texture is drawn for this mod.
+The summoning ball, drop pod and turret shell in forge-ordnance.bundle were generated for this project by its owner with Tripo (paid membership).
+The landing dust uses a 2×2 atlas made from "Smoke Particles" by Kenney (https://kenney.nl/assets/smoke-particles), CC0 1.0.
 
 Sound effects (audio/*.ogg), converted to Ogg Vorbis from the recordings listed in audio/LICENSE.forge:
 - Sonniss GameAudioGDC sound effects (royalty-free; the Sonniss licence terms apply to the originals).

@@ -142,7 +142,15 @@ internal static partial class GameRuntimeBridge
     private static void GameStateChanged(eGameStateName previous, eGameStateName next) => _authoritySampled = false;
 
     /// <summary>The one discovery of the installed packages, run from Plugin.Load once the log level is raised.</summary>
-    internal static void DiscoverContent() => ContentPackages.Discover(Paths.BepInExRootPath);
+    internal static void DiscoverContent()
+    {
+        ContentReloadHandoff.Start(Kernel!);
+        var root = Paths.BepInExRootPath;
+        var setup = MTFO.API.MTFOPathAPI.HasRundownPath
+            ? Path.Combine(MTFO.API.MTFOPathAPI.RundownPath, "GameData_GameSetupDataBlock_bin.json")
+            : null;
+        ContentPackages.Discover(root, File.Exists(setup) ? PosixPath.ToPosix(Path.GetRelativePath(root, setup!)) : null);
+    }
 
     /// <summary>Checks the native GameAssembly identity and builds the kernel plus its writer. A hash mismatch is not a
     /// startup exception: the kernel is latched as suspended, one runtime.suspended record is written, and dependent
@@ -856,13 +864,17 @@ internal static partial class GameRuntimeBridge
         using var boundary = BeginDispatchBoundary();
         try
         {
-            // A reload is a new discovery, a new index and this level's files read again from it.
-            ContentPackages.Rediscover(Paths.BepInExRootPath);
-            _planIndex = PlanDiscovery.Index(Paths.BepInExRootPath, kernel);
+            if (ContentReloadHandoff.CheckInstall(null) is { } pending) throw pending;
+            using var discovery = new ContentPackages.Rediscovery(Paths.BepInExRootPath);
+            var index = PlanDiscovery.Index(Paths.BepInExRootPath, kernel);
+            var files = PlanDiscovery.Scan(Paths.BepInExRootPath, kernel, index.LevelFiles(_adoptedLevel));
+            if (ContentReloadHandoff.CheckInstall(null) is { } changed) throw changed;
+            _planIndex = index;
             _levelRead = null;
-            var candidates = Admit(kernel, PlanDiscovery.Scan(Paths.BepInExRootPath, kernel, _planIndex.LevelFiles(_adoptedLevel)));
+            var candidates = Admit(kernel, files);
             var outcomes = kernel.RestoreCheckpoint(kernel.CaptureCheckpoint(), candidates);
             _admittedPlans = AdmittedPlans(candidates, outcomes);
+            discovery.Commit();
             NetworkBinding.AdoptPlans(_planIndex);
             var rejected = outcomes.Count(outcome => !outcome.Loaded);
             var result = CommandResult.Create(rejected == 0 ? CommandStatuses.Succeeded : CommandStatuses.Partial,
@@ -871,6 +883,13 @@ internal static partial class GameRuntimeBridge
                 RuntimeJson.From(new { files = outcomes.Count, loaded = outcomes.Count - rejected, rejected, plans = kernel.LoadedPlans }));
             boundary.Complete();
             return result;
+        }
+        catch (ContentGenerationRefusal refusal)
+        {
+            LogGeneration(kernel, RuntimeLogLevel.Error, RuntimeHostLogCodes.ContentGenerationRefused, Generations.Current.Number,
+                refusal.Code, refusal.Participant, refusal.Detail);
+            boundary.Complete();
+            return CommandResult.Rejected(refusal.Code, refusal.Message);
         }
         catch (Exception error)
         {

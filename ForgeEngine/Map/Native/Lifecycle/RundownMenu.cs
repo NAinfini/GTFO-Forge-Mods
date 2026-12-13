@@ -23,12 +23,12 @@ internal sealed class RundownMenu
     internal static IReadOnlyList<RundownPack> CapturedPacks { get; private set; } = Array.Empty<RundownPack>();
     /// <summary>The menu the callbacks answer through: the committed generation's, or null before the first generation.</summary>
     internal static RundownMenu? Current { get; private set; }
-    private static readonly Dictionary<string, Type> Tables = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Type> _tables = new(StringComparer.Ordinal);
     private static readonly Dictionary<string, object?> PlayerBaseline = new(StringComparer.Ordinal);
     private static readonly Dictionary<string, object> PlayerWritten = new(StringComparer.Ordinal);
     // Key by native identity: IL2CPP may supply a different managed wrapper to PlaceRundown.
     // Retain the pending page's GC handle until its receipt is consumed, not an old progression snapshot.
-    private static readonly Dictionary<IntPtr, (object Page, uint RundownId, string Reason, string MissingExpedition)> DeferredProgression = new();
+    private static readonly Dictionary<IntPtr, (CellMenu.CM_PageRundown_New Page, uint RundownId, string Reason, string MissingExpedition)> DeferredProgression = new();
     private static int _capacity = -1;
     private static Action<string> _report = null!;
     private static Action<RundownDiagnostic>? _refusePlans;
@@ -83,13 +83,13 @@ internal sealed class RundownMenu
             try
             {
                 foreach (string type in pack.Blocks.Select(block => block.Type).Distinct())
-                    Tables[type] = NativeType("GameData." + type + "DataBlock");
+                    _tables[type] = NativeType("GameData." + type + "DataBlock");
                 usable.Add(pack);
             }
             catch (Exception error) { Report(new(RundownPacks.RejectedCode, pack.Package, pack.Rundown, "", error.GetBaseException().Message)); }
         }
         Installed = usable;
-        if (usable.Count != 0) foreach (string type in new[] { "GameSetup", "Player" }) Tables[type] = NativeType("GameData." + type + "DataBlock");
+        if (usable.Count != 0) _tables["GameSetup"] = NativeType("GameData.GameSetupDataBlock");
     }
 
     private static Type NativeType(string name) => typeof(GameData.RundownDataBlock).Assembly.GetType(name, false)
@@ -163,14 +163,15 @@ internal sealed class RundownMenu
     // Read before a generation's Rundowns are published, after native content consumers finish. A lifecycle observer cannot
     // authorize these writes; GameDataInit only establishes the host's readiness gate. Rows <paramref name="owner"/> published (the
     // current generation's own Rundown rows, which the new generation replaces or removes) are not occupied.
-    internal static IReadOnlyList<ContentVanillaId> ObserveTables(string? owner = null)
+    internal IReadOnlyList<ContentVanillaId> ObserveTables(string? owner = null)
     {
+        if (Installed.Count == 0) return Array.Empty<ContentVanillaId>();
         var occupied = new List<ContentVanillaId>();
         var own = owner == null ? new HashSet<(string, uint)>()
             : NativeDataBlockTables.OwnedRows().Where(row => row.Owner == owner).Select(row => (row.Type, row.Id)).ToHashSet();
         // Fixed-only Item references do not require a package-owned Item block, so always observe this table.
-        Tables["Item"] = NativeType("GameData.ItemDataBlock");
-        foreach (var (name, type) in Tables)
+        _tables["Item"] = NativeType("GameData.ItemDataBlock");
+        foreach (var (name, type) in _tables)
         {
             object blocks = Get(Get(type, "Wrapper")!, "Blocks")!;
             int count = (int)Get(blocks, "Count")!;
@@ -215,11 +216,12 @@ internal sealed class RundownMenu
     internal void Install()
     {
         if (_installed) return;
-        uint live = (uint)Get(NativeType("Globals.Global"), "RundownIdToLoad")!;
+        uint live = _loaded.Count == 0 ? 0u : Globals.Global.RundownIdToLoad;
         Current?.Uninstall();
         _installed = true;
         Current = this;
-        if (_loaded.Count > 0) WriteSetup(_loaded, live);
+        if (_loaded.Count == 0) return;
+        WriteSetup(_loaded, live);
         ReadNames();
     }
 
@@ -310,6 +312,7 @@ internal sealed class RundownMenu
 
     private void ShowNames()
     {
+        if (_loaded.Count == 0) return;
         var current = Localization.Text.TextLocalizationService?.CurrentLanguage ?? Localization.Language.English;
         foreach (var name in LevelNames.Values)
         {
@@ -365,7 +368,7 @@ internal sealed class RundownMenu
     private void WriteSetup(IReadOnlyList<RundownPack> packs, uint live)
     {
         const string Owner = "map-menu";
-        var blocks = Get(Get(Tables["GameSetup"], "Wrapper")!, "Blocks")!;
+        var blocks = Get(Get(_tables["GameSetup"], "Wrapper")!, "Blocks")!;
         if ((int)Get(blocks, "Count")! == 0) throw new InvalidOperationException("No loaded GameSetup block for Rundown admission.");
         var global = NativeType("Globals.Global");
         uint selected = (uint)Get(global, "RundownIdToLoad")!;
@@ -373,8 +376,9 @@ internal sealed class RundownMenu
         // A single-Rundown package owns the whole menu (SelectSlots admits no other package beside it): the native
         // load list holds only its ID, which is how the original page is told to offer exactly one Rundown.
         var single = packs.FirstOrDefault(IsSingle);
-        // A Forge Rundown is custom content: its progress is this machine's records (ForgeCore Progression), not the drop server's.
-        foreach (var pack in packs) ForgeCore.Progression.SuppliedByMod(pack.RundownId);
+        foreach (var pack in packs)
+            if (ForgeCore.Progression.SupplyWhileLoaded(pack.RundownId) is { } progress)
+                _patches.Add(new ContentLease(ContentLeaseKind.Menu, Owner, progress.Dispose));
         static uint[] Read(object ids) => Enumerable.Range(0, (int)Get(ids, "Count")!).Select(index => (uint)Call(ids, "get_Item", index)!).ToArray();
         static void Write(object ids, uint[] values)
         {
@@ -603,9 +607,9 @@ internal sealed class RundownMenu
         _unlockWritten = on;
     }
 
-    internal static bool ProgressionReceived(object __instance)
+    internal static bool ProgressionReceived(CellMenu.CM_PageRundown_New __instance)
     {
-        var page = (IntPtr)Get(__instance, "Pointer")!;
+        var page = __instance.Pointer;
         if (ProgressionReady(__instance, out string missingExpedition, out string reason))
         {
             DeferredProgression.Remove(page);
@@ -614,7 +618,7 @@ internal sealed class RundownMenu
         uint rundownId = Globals.Global.RundownIdToLoad;
         bool changed = !DeferredProgression.TryGetValue(page, out var pending) || pending.RundownId != rundownId
             || pending.Reason != reason || pending.MissingExpedition != missingExpedition;
-        DeferredProgression[page] = (__instance, rundownId, reason, missingExpedition);
+        if (changed) DeferredProgression[page] = (__instance, rundownId, reason, missingExpedition);
         Set(__instance, "m_rundownProgressionReceived", true);
         if (changed && MapLog.Logs(RuntimeLogLevel.Info))
         {
@@ -628,11 +632,10 @@ internal sealed class RundownMenu
         }
         return false;
     }
-    internal static void ProgressionPlaced(object __instance, object __0)
+    internal static void ProgressionPlaced(CellMenu.CM_PageRundown_New __instance, object __0)
     {
         // Native PlaceRundown returns before creating controls when NeverShowRundownTree is set.
         if (DeferredProgression.Count == 0 || (bool)Get(__0, "NeverShowRundownTree")!
-            || !DeferredProgression.ContainsKey((IntPtr)Get(__instance, "Pointer")!)
             || (uint)Get(__0, "persistentID")! != Globals.Global.RundownIdToLoad) return;
         ProgressionUpdated(__instance);
     }
@@ -643,12 +646,20 @@ internal sealed class RundownMenu
         if (Loaded.Count == 0 || (bool)Get(__0, "NeverShowRundownTree")!) return;
         RundownTierLayout.Arrange((CellMenu.CM_PageRundown_New)__instance);
     }
-    internal static void ProgressionUpdated(object __instance)
+    internal static void ProgressionUpdated(CellMenu.CM_PageRundown_New __instance)
     {
-        // Use the page's existing native lifecycle, only while it owns a receipt. Read the current wrapper and
-        // current selection each time; no cached progression, request, coroutine or second scheduler.
-        if (DeferredProgression.Count == 0 || !DeferredProgression.ContainsKey((IntPtr)Get(__instance, "Pointer")!)
-            || !ProgressionReceived(__instance)) return;
+        if (DeferredProgression.Count == 0 || !DeferredProgression.TryGetValue(__instance.Pointer, out var pending)) return;
+        uint active = Globals.Global.RundownIdToLoad;
+        if (active != pending.RundownId)
+        {
+            DeferredProgression.Remove(__instance.Pointer);
+            if (MapLog.Logs(RuntimeLogLevel.Info))
+                MapLog.Record(RuntimeLogLevel.Info, "rundown.progression-deferred", "Discarded a pending notification after the active Rundown changed.",
+                    RuntimeLogValue.Of("phase", "expired"), RuntimeLogValue.Of("reason", "rundown-changed"),
+                    RuntimeLogValue.Of("pendingRundownId", pending.RundownId), RuntimeLogValue.Of("activeRundownId", active));
+            return;
+        }
+        if (!ProgressionReceived(__instance)) return;
         if (MapLog.Logs(RuntimeLogLevel.Info))
             MapLog.Record(RuntimeLogLevel.Info, "rundown.progression-deferred", "Replaying retained progression after the page and native vanity data became ready.",
                 RuntimeLogValue.Of("phase", "replay"), RuntimeLogValue.Of("reason", "ready"),
@@ -670,7 +681,7 @@ internal sealed class RundownMenu
     private static void ValidatePlayerValues(RundownPack pack)
     {
         if (pack.PlayerOverrides == null) return;
-        object player = Call(Tables["Player"], "GetBlock", 1u)!;
+        var player = GameData.PlayerDataBlock.GetBlock(1u) ?? throw new InvalidOperationException("Missing Player block 1.");
         foreach (var row in pack.PlayerOverrides)
         {
             object owner = player;
@@ -687,7 +698,8 @@ internal sealed class RundownMenu
     private static void ApplyPlayerValues(uint id, bool nothing = false)
     {
         var pack = nothing ? null : Loaded.FirstOrDefault(pack => pack.RundownId == id);
-        object player = Call(Tables["Player"], "GetBlock", 1u)!;
+        if (pack?.PlayerOverrides == null && PlayerWritten.Count == 0) return;
+        var player = GameData.PlayerDataBlock.GetBlock(1u) ?? throw new InvalidOperationException("Missing Player block 1.");
         object Value(string path)
         {
             object value = player;

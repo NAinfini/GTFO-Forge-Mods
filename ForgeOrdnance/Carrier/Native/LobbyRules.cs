@@ -150,11 +150,6 @@ internal static class LobbyRules
         _current = snapshot;
         _currentSettings = settings;
         _currentCanonical = canonical;
-        if (Changed == null) return;
-        foreach (Action handler in Changed.GetInvocationList())
-        {
-            try { handler(); }
-            catch (Exception error) { Plugin.Logger.ErrorOnce("Applying synchronized host level rules failed: " + error); }
-        }
+        Plugin.Logger.RaiseEach(Changed, "core-handler-failed", "LobbyRules.Changed (synchronized host level rules)");
     }
 }

@@ -31,6 +31,7 @@ internal static class ProgressionBook
         public uint rundownId;
         public string rundownName = "";
         public Dictionary<string, Counts> expeditions = new(StringComparer.Ordinal);
+        internal bool CanSave = true;
     }
 
     private static readonly Dictionary<uint, File> Loaded = new();
@@ -42,23 +43,31 @@ internal static class ProgressionBook
         if (Loaded.TryGetValue(rundownId, out var known)) return known;
         var path = PathOf(rundownId);
         var read = Store.Read<File>(ModId, path, report: false);
-        var file = read.Status == StoreStatus.Read && read.Value!.schemaVersion == Version && read.Value.expeditions != null ? read.Value : null;
-        if (file == null && read.Status != StoreStatus.Missing) MoveAside(path, read.Status == StoreStatus.Read ? "format version " + read.Value!.schemaVersion : read.Detail);
-        file ??= new File { rundownId = rundownId };
-        return Loaded[rundownId] = file;
+        var reason = read.Value switch
+        {
+            null => read.Detail,
+            var file when file.schemaVersion != Version => "format version " + file.schemaVersion,
+            var file when file.expeditions == null || file.expeditions.ContainsValue(null!) => "missing expedition counts",
+            _ => null
+        };
+        if (reason == null) return Loaded[rundownId] = read.Value!;
+        var canSave = read.Status == StoreStatus.Missing || MoveAside(path, reason);
+        return Loaded[rundownId] = new File { rundownId = rundownId, CanSave = canSave };
     }
 
-    private static void MoveAside(string path, string why)
+    private static bool MoveAside(string path, string why)
     {
         var aside = path + ".damaged-" + DateTime.UtcNow.ToString("yyyyMMddHHmmss", System.Globalization.CultureInfo.InvariantCulture);
         try
         {
             System.IO.File.Move(path, aside);
             Log.For(ModId).Error("core-progression-file-unreadable", "Progression file " + path + " cannot be read (" + why + "); it was moved to " + aside + " and this Rundown starts with no progress.");
+            return true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             Log.For(ModId).Error("core-progression-file-unreadable", "Progression file " + path + " cannot be read (" + why + ") and could not be moved aside (" + error.Message + "); this Rundown shows no progress and none is saved this session.");
+            return false;
         }
     }
 
@@ -69,6 +78,7 @@ internal static class ProgressionBook
     internal static void Record(ExpeditionClear clear, string key, string rundownName)
     {
         var file = For(clear.RundownId);
+        if (!file.CanSave) return;
         file.rundownName = rundownName;
         if (!file.expeditions.TryGetValue(key, out var c)) file.expeditions[key] = c = new Counts();
         if (clear.Main) c.main++;
@@ -82,6 +92,7 @@ internal static class ProgressionBook
     internal static void Reset(uint rundownId)
     {
         var file = For(rundownId);
+        if (!file.CanSave) return;
         file.expeditions.Clear();
         Store.Write(ModId, PathOf(rundownId), file);
     }

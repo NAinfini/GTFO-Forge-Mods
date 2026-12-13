@@ -71,18 +71,18 @@ public sealed class Plugin : BasePlugin
     public override void Load()
     {
         if (_loadAttempted) throw new InvalidOperationException("Forge Engine Load is single-attempt; restart the process after failure.");
-        using var timing = new ForgeCore.StartupTiming(PluginGuid, message => { if (ForgeCore.Log.Developer) Log.LogInfo(message); });
+        using var timing = ForgeCore.Log.Developer ? new ForgeCore.StartupTiming(PluginGuid, Log.LogInfo) : null;
         _loadAttempted = true;
         _loadComplete = false;
         ConfiguredMode = RuntimeMode.Off;
         PluginLog = Log;
-        timing.Mark("settings");
+        timing?.Mark("settings");
         RuntimeSettings.Bind(Config);
         ConfiguredMode = RuntimeSettings.Mode;
         var logLevel = RuntimeSettings.LogLevel;
         if (ConfiguredMode == RuntimeMode.Off)
         {
-            timing.Complete("off");
+            timing?.Complete("off");
             return;
         }
         Harmony? harmony = null;
@@ -92,7 +92,7 @@ public sealed class Plugin : BasePlugin
             NativeFault.SetWarningSink((siteId, error) => Log.LogWarning($"{siteId}: {error}"));
             harmony = new Harmony(PluginGuid);
             hostAttempted = true;
-            timing.Mark("kernel-and-game-image");
+            timing?.Mark("kernel-and-game-image");
             // The first fixed tick compares these installed versions with the release this host embeds.
             GameRuntimeBridge.InstalledPluginVersion = guid => IL2CPPChainloader.Instance.Plugins.TryGetValue(guid, out var installed) ? installed.Metadata.Version.ToString() : null;
             GameRuntimeBridge.Initialize(logLevel);
@@ -108,22 +108,21 @@ public sealed class Plugin : BasePlugin
             // window is open, before any domain package loads, and a suspended host registers nothing.
             if (GameRuntimeBridge.Kernel is { } triggerKernel && GameRuntimeBridge.Suspension == null)
             {
-                timing.Mark("trigger");
+                timing?.Mark("trigger");
                 TriggerHost.Start(triggerKernel);
                 // The shared presentation rows are part of this package too and register on the same window.
-                timing.Mark("presentation");
+                timing?.Mark("presentation");
                 PresentationHost.Start(triggerKernel);
             }
-            timing.Mark("patching");
+            timing?.Mark("patching");
             HostMigrationPatches.Install(harmony);
-            StartPlayingCatchUp.Install(harmony);
-            timing.Mark("lifecycle");
+            timing?.Mark("lifecycle");
             LevelLifecycle.Subscribe();
             // Author diagnostics of Forge maps: the generated layout record goes into this host's own runtime log.
             if (ConfiguredMode == RuntimeMode.Authoring) Authoring.GeneratedLayoutRecord.Start();
             // Choosing an expedition is when that level's plans start loading, off the game thread.
             ForgeCore.GameEvents.ExpeditionSelected += ExpeditionSelected;
-            timing.Mark("frame");
+            timing?.Mark("frame");
             HostFrame.Start();
             // A suspended host starts no domain; SuspendStartup already wrote its Error.
             _loadComplete = true;
@@ -132,13 +131,13 @@ public sealed class Plugin : BasePlugin
             // rethrows; a domain that fails stays down with its error on record and the others still start.
             if (GameRuntimeBridge.Kernel is { } domainKernel && GameRuntimeBridge.Suspension == null)
             {
-                timing.Mark("domains");
+                timing?.Mark("domains");
                 StartDomain("player", () => ForgePlayer.Native.PlayerHost.Start(domainKernel, logLevel, Log));
                 StartDomain("map", () => ForgeMap.Native.MapHost.Start(domainKernel, logLevel, Log));
                 StartDomain("enemy", () => ForgeEnemy.Native.EnemyHost.Start(domainKernel, logLevel, Log));
                 StartDomain("weapon", () => ForgeWeapon.Native.WeaponHost.Start(domainKernel, logLevel, Log));
             }
-            timing.Complete(IsSuspended ? "suspended" : "loaded");
+            timing?.Complete(IsSuspended ? "suspended" : "loaded");
         }
         catch (Exception original)
         {
@@ -158,7 +157,6 @@ public sealed class Plugin : BasePlugin
             Rollback("layout_record", Authoring.GeneratedLayoutRecord.Stop, failures);
             Rollback("expedition_selected", () => ForgeCore.GameEvents.ExpeditionSelected -= ExpeditionSelected, failures);
             Rollback("migration_subscription", HostMigrationPatches.Uninstall, failures);
-            Rollback("start_playing_subscription", StartPlayingCatchUp.Uninstall, failures);
             if (harmony != null) Rollback("hooks", harmony.UnpatchSelf, failures);
             Rollback("frame", HostFrame.Stop, failures);
             if (failures.Count != 0)

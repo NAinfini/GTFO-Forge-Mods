@@ -295,7 +295,6 @@ internal static class RecSession
                 ("gameVersion", RecTime.GameVersion),
                 ("unityVersion", RecTime.UnityVersion),
                 ("bepInEx", typeof(BepInEx.Paths).Assembly.GetName().Version?.ToString() ?? "unavailable"),
-                ("host", Environment.MachineName),
                 ("process", Environment.ProcessId.ToString(CultureInfo.InvariantCulture)),
                 ("startedUtc", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture))
             },

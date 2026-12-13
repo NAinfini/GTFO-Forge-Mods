@@ -33,6 +33,7 @@ public static class SoloDrop
     /// cleanup (which unloads the level's assets) take seconds; a minute without arriving means the game is stuck.</summary>
     public const float LeaveLimit = 60f;
     private static float _botsWaitFrom, _requestedAt, _leaveFrom;
+    private static ExitScanSettleGate? _exitScan;
 
     public static SoloDropState State { get; private set; }
 
@@ -91,6 +92,17 @@ public static class SoloDrop
         State = SoloDropState.Leaving;
         // These states send the game back to the lobby by themselves.
         if (state is eGameStateName.ExpeditionSuccess or eGameStateName.ExpeditionFail or eGameStateName.ExpeditionAbort or eGameStateName.AfterLevel) return;
+        if (state == eGameStateName.InLevel)
+        {
+            try { _exitScan = ExitScanSettleGate.Begin(); }
+            catch (Exception error) { Fail(error.Message, error.ToString()); }
+            return;
+        }
+        EndExpedition(state);
+    }
+
+    private static void EndExpedition(eGameStateName state)
+    {
         if (SNet.Sync == null || !SNet.Sync.SessionCommand(eSessionCommandType.TryEndPlaying, 0))
             Fail("The game refused to end the expedition in state " + state + ".");
     }
@@ -98,6 +110,20 @@ public static class SoloDrop
     private static void FollowLeave()
     {
         var state = GameStateManager.CurrentStateName;
+        if (state != eGameStateName.InLevel) _exitScan = null;
+        if (_exitScan != null)
+        {
+            try
+            {
+                if (Players.OtherHumanInLobby()) { Fail("Another human entered the lobby."); return; }
+                if (_exitScan.ReadyToQuit())
+                {
+                    _exitScan = null;
+                    EndExpedition(state);
+                }
+            }
+            catch (Exception error) { Fail(error.Message, error.ToString()); }
+        }
         if (state == eGameStateName.NoLobby || state == eGameStateName.Lobby && Builder.CurrentFloor == null) { State = SoloDropState.Left; return; }
         if (UnityEngine.Time.realtimeSinceStartup - _leaveFrom > LeaveLimit)
             Fail("The game did not reach the lobby within " + LeaveLimit + " s of ending the expedition; it is in " + state + ".");
@@ -358,6 +384,7 @@ public static class SoloDrop
 
     private static void Unhook()
     {
+        _exitScan = null;
         LevelAPI.OnBuildStart -= VerifyBuilder;
         EventAPI.OnGameStateChanged -= GameState;
     }

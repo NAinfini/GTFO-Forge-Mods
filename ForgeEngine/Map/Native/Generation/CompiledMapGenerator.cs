@@ -64,7 +64,7 @@ internal static partial class CompiledMapGenerator
         internal Run(GenerationProgram program, LevelProgram level, long epoch, uint seed)
         {
             Program = program; LevelProgram = level; Level = level.Reference; Epoch = epoch; Seed = seed;
-            LevelReference = MapLevelReference.TryParse(level.Reference) ?? throw new GenerationRefusal("gen-reference-missing", level.Id + "/reference");
+            LevelReference = level.Address;
             RoomLinks = level.Links.Select(index => program.Links[index]).ToArray(); BuiltLinks = new bool[RoomLinks.Length];
             Rooms = new Placed?[program.Rooms.Length]; Locators = new RoomLocator?[program.Rooms.Length]; Zones = new LG_Zone?[program.Zones.Length];
             RegisteredZones = new bool[program.Zones.Length]; EntryRooms = new int[program.Zones.Length];
@@ -84,6 +84,7 @@ internal static partial class CompiledMapGenerator
             => Readbacks.Add(new { phase, id, actual, elapsedMs = (Stopwatch.GetTimestamp() - Started) * 1000d / Stopwatch.Frequency });
     }
     private static IReadOnlyList<GenerationProgram> Programs = Array.Empty<GenerationProgram>();
+    private static Dictionary<MapLevelReference, (GenerationProgram Program, LevelProgram Level)> ByLevel = new();
     private static Run? Current;
     private static RuntimeWorkLease? FailureExit;
     private static MethodInfo Method(Type type, string name) => type.GetMethod(name, BindingFlags.Static | BindingFlags.NonPublic)!;
@@ -112,9 +113,11 @@ internal static partial class CompiledMapGenerator
     {
         if (_hooksDeclared) return;
 
-        // ExpandZone is this type's own [HarmonyPatch] target, declared in MapNativeHooks with the rest: one target, one Map writer.
-        if (!MapFieldHost.Hooks.Offers(MapHookFeatures.CompiledZoneExpansionFeature))
-            throw new NotSupportedException(MapFieldHost.Hooks.Refused[typeof(CompiledMapGenerator)]);
+        var hooks = MapFieldHost.Hooks;
+        if (!hooks.Offers(MapHookFeatures.CompiledZoneExpansionFeature))
+            throw new NotSupportedException(hooks.Records().First(row => row.Feature == MapHookFeatures.CompiledZoneExpansionFeature).Text);
+        if (MapLazyHooks.Ensure(MapLazyHooks.Group.CompiledGeneration) is { } refusal)
+            throw new NotSupportedException(refusal);
         void Declare(Type type, string method, string? prefix = null, string? postfix = null)
             => NativeHookRegistration.Declare(new("ForgeMap.Generation." + type.Name + "." + method,
                 type.GetMethod(method) ?? throw new MissingMethodException(type.FullName, method),
@@ -134,11 +137,15 @@ internal static partial class CompiledMapGenerator
     /// build reads these plans, and the run records which generation it built from.</summary>
     internal static void Activate(IReadOnlyList<GenerationProgram> programs, long generation)
     {
-        var claimed = new HashSet<string>(StringComparer.Ordinal);
+        var claimed = new Dictionary<MapLevelReference, (GenerationProgram, LevelProgram)>();
         foreach (var program in programs)
             foreach (var level in program.Levels)
-                if (!claimed.Add(level.Reference)) throw new GenerationRefusal("gen-plan-conflict", level.Id);
-        Programs = programs; ContentGeneration = generation; Clear(); Ended = null;
+                if (!claimed.TryAdd(level.Address, (program, level))) throw new GenerationRefusal("gen-plan-conflict", level.Id);
+        Clear();
+        Programs = programs;
+        ByLevel = claimed;
+        ContentGeneration = generation;
+        Ended = null;
     }
     /// <summary>The plans every build reads now, and the content generation they belong to.</summary>
     internal static IReadOnlyList<GenerationProgram> ActivePrograms => Programs;
@@ -165,13 +172,20 @@ internal static partial class CompiledMapGenerator
             if (failures.Count != 0) throw new AggregateException("gen-input-restore-failed", failures);
         }
     }
-    internal static void Stop() { Programs = Array.Empty<GenerationProgram>(); ContentGeneration = 0; Clear(); Ended = null; }
+    internal static void Stop()
+    {
+        Programs = Array.Empty<GenerationProgram>();
+        ByLevel.Clear();
+        ContentGeneration = 0;
+        Clear();
+        Ended = null;
+    }
     /// <summary>The level stays and only its world number moves (a host migration, or a client that built before it heard its
     /// host's number): the run and its room receipts move to that number instead of being cleared under a level that stays.
     /// False: there is no such run.</summary>
     internal static bool FollowWorld(long from, long to)
     {
-        if (Current is not { } run || run.Epoch != from || run.Level != LevelIdentity.Read()?.ToString()) return false;
+        if (Current is not { } run || run.Epoch != from || run.LevelReference != LevelIdentity.Read()) return false;
         run.Epoch = to;
         GeneratedRoomRegistry.FollowWorld(from, to);
         // A refusal's way out is frame work of the world it was armed in; it goes on in the new one.
@@ -186,12 +200,12 @@ internal static partial class CompiledMapGenerator
     internal static void WorldBegan(long? keptFrom, long to)
     {
         if (keptFrom is not { } from || Current is not { } run) { Clear(); return; }
-        var level = LevelIdentity.Read()?.ToString();
         if (FollowWorld(from, to))
         {
             run.Record("world-followed", run.Level, new { from, to });
             return;
         }
+        var level = LevelIdentity.Read()?.ToString();
         MapLog.Record(RuntimeLogLevel.Error, MapLogCodes.GenerationWorldUnfollowed,
             "The level stays under a new world, but the generation run belongs to world " + run.Epoch + " of " + run.Level
             + ", not world " + from + " of " + (level ?? "no level") + ".",
@@ -206,11 +220,7 @@ internal static partial class CompiledMapGenerator
         Refuse(run, new GenerationRefusal("gen-stale-generation", run.Level + "/world-follow"));
     }
     /// <summary>Whether an active plan generates <paramref name="level"/>.</summary>
-    internal static bool Generates(string level)
-    {
-        foreach (var program in Programs) if (program.Level(level) != null) return true;
-        return false;
-    }
+    internal static bool Generates(MapLevelReference level) => ByLevel.ContainsKey(level);
     private static bool EnabledDimension(Run run, int dimension)
         => run.Program.Dimensions[dimension].Enabled && run.Program.Dimensions[dimension].Level == run.LevelProgram.Index;
     private static bool EnabledZone(Run run, int zone) => EnabledDimension(run, run.Program.Zones[zone].Dimension);
@@ -298,24 +308,20 @@ internal static partial class CompiledMapGenerator
         });
     private static void Begin()
     {
-        string? level = LevelIdentity.Read()?.ToString();
-        if (level == null) { Clear(); return; }
-        GenerationProgram? selected = null; LevelProgram? selectedLevel = null;
-        foreach (var program in Programs)
-            if (program.Level(level) is { } candidate)
-            { if (selected != null) throw new GenerationRefusal("gen-plan-conflict", candidate.Id); selected = program; selectedLevel = candidate; }
-        if (selected == null || selectedLevel == null) { Clear(); return; } // No options: no native pool, seed, grid or job is changed.
-        var run = new Run(selected, selectedLevel, NativeHookRegistration.WorldEpoch, Builder.BuildSeed);
+        Clear();
+        Ended = null;
+        if (ByLevel.Count == 0 || LevelIdentity.Read() is not { } level || !ByLevel.TryGetValue(level, out var selected)) return;
+        var run = new Run(selected.Program, selected.Level, NativeHookRegistration.WorldEpoch, Builder.BuildSeed);
+        Current = run;
         try
         {
-            Clear(); Ended = null; Current = run;
             // Which content generation's plan this build reads: a reload is visible in the run's own readback.
             run.Record("content-generation", run.Level, new { generation = ContentGeneration, programHash = run.Program.Hash });
             RequireSupported(run.Program);
             ApplyInputs(run); // Before SetupFloor (batch 3) constructs any zone job or HashRandom.
             ApplyStaticInputs(run);
         }
-        catch (Exception error) { Current = run; Refuse(run, error); }
+        catch (Exception error) { Refuse(run, error); }
     }
     private static int? ZoneIndex(Run run, LG_Zone zone)
     {

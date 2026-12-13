@@ -18,7 +18,7 @@ namespace ForgeDevelopment.Native;
 /// </summary>
 internal static class RecRetention
 {
-    private static readonly Regex RecName = new(@"^rec-(\d{8}T\d{6}Z)-.+$", RegexOptions.CultureInvariant);
+    private static readonly Regex RecName = new(@"^rec-(\d{8}T\d{6}Z)-.+-[0-9a-f]{32}\z", RegexOptions.CultureInvariant);
     private static readonly Regex DiagName = new(@"^(\d{8}T\d{6})-[0-9a-f]{8}(-startup|-\d{3})\.forge$", RegexOptions.CultureInvariant);
     private static readonly Regex Previous = new("\"previousSession\":\"([^\"]+)\"", RegexOptions.CultureInvariant);
     private static readonly TimeSpan LiveWindow = TimeSpan.FromHours(1);
@@ -100,6 +100,7 @@ internal static class RecRetention
     private static List<Run> ScanRecordings(string root, string currentName, DateTime now)
     {
         var sessions = new Dictionary<string, (string Path, DateTime Started, string? Previous, long Bytes, DateTime LastWrite)>(StringComparer.Ordinal);
+        var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false };
         foreach (var path in Directory.EnumerateDirectories(root, "rec-*"))
         {
             var name = Path.GetFileName(path);
@@ -107,15 +108,16 @@ internal static class RecRetention
             if (!match.Success || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) continue;
             if (!DateTime.TryParseExact(match.Groups[1].Value, "yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture,
                     DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var started)) continue;
-            long bytes = 0; var last = DateTime.MinValue; string? segment = null;
-            foreach (var file in new DirectoryInfo(path).EnumerateFiles("*", SearchOption.AllDirectories))
+            var segment = Path.Combine(path, name + "-000.jsonl");
+            if (!File.Exists(segment)) segment += ".gz";
+            if (!File.Exists(segment) || (File.GetAttributes(segment) & FileAttributes.ReparsePoint) != 0) continue;
+            long bytes = 0; var last = DateTime.MinValue;
+            foreach (var file in new DirectoryInfo(path).EnumerateFiles("*", options))
             {
                 bytes += file.Length;
                 if (file.LastWriteTimeUtc > last) last = file.LastWriteTimeUtc;
-                if (file.Name.EndsWith("-000.jsonl", StringComparison.Ordinal) || file.Name.EndsWith("-000.jsonl.gz", StringComparison.Ordinal))
-                    segment = file.FullName;
             }
-            sessions[name] = (path, started, segment == null ? null : ReadPrevious(segment), bytes, last);
+            sessions[name] = (path, started, ReadPrevious(segment), bytes, last);
         }
 
         string Head(string name)

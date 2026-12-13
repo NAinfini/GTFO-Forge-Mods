@@ -1,6 +1,10 @@
 # ForgeCore
 
-Shared BepInEx 6 IL2CPP library used by GTFO Forge mods (networking, UI, audio cues, 3D visuals, settings, and input). Does nothing on its own; installed automatically when required by another Forge mod.
+Shared BepInEx 6 IL2CPP library for GTFO Forge mods. Mod managers install it automatically for networking, UI, audio, visuals, settings, and input.
+
+If the host starts a level while your elevator is still landing, ForgeCore keeps the start signal until your game is ready. This also works on MTFO levels without ForgeEngine.
+
+Vanilla and MTFO Rundowns keep their own progression. ForgeCore tracks local clears only for Rundowns that explicitly opt in. Unloading a temporary registration leaves the saved clears on disk.
 
 - Config: `BepInEx/config/NAinfini.ForgeCore.cfg` (mod keybinds appear in GTFO Controls; audio sliders under MOD AUDIO).
 - Dependencies: `BepInExPack_GTFO`, `GTFO_API`.

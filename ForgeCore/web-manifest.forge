@@ -3,7 +3,7 @@
   "schemaVersion": "1.0.0",
   "library": "ForgeCore",
   "packageName": "NAinfini-ForgeCore",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "parts": [
     {
       "id": "core",
@@ -89,6 +89,11 @@
                   "module": "GameEvents.ExpeditionSelected",
                   "type": "RundownManager",
                   "method": "SetActiveExpedition"
+                },
+                {
+                  "module": "GameEvents.Landing",
+                  "type": "GS_StopElevatorRide",
+                  "method": "OnMasterCommand"
                 }
               ]
             },
@@ -882,7 +887,7 @@
             },
             {
               "id": "Progression",
-              "summary": "Local clear progress for every Rundown: each machine records its own clears and the game's own Rundown page and unlock rules read them; per level counts, a clear event and a reset per Rundown.",
+              "summary": "Local clear counts and events for Rundowns that delegate progress to ForgeCore. Vanilla and MTFO keep their own progress.",
               "patches": [
                 {
                   "module": "Progression",

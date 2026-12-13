@@ -20,89 +20,91 @@
     {
       "id": "middle-finger", "loop": false, "body": "full", "hipTravel": 0.8,
       "handShape": {"right": "middle-finger"},
-      "skeleton": "rigify", "file": "F:/Unity/动作/竖中指/Middle_Finger_One_Hand_character.fbx", "action": "Middle Finger", "faceAt": 0,
+      "skeleton": "rigify", "file": "Middle_Finger_One_Hand_character.fbx", "action": "Middle Finger", "faceAt": 0,
       "source": "Middle_Finger_One_Hand_character.fbx", "author": "owner supplied", "licence": "CC0"
     },
     {
       "id": "wave", "loop": false, "body": "upper",
       "handShape": {"right": "open"},
-      "skeleton": "kaykit", "file": "F:/Unity/动作/KayKit/extracted/KayKit_Character_Animations_1.1/Animations/gltf/Rig_Medium/Rig_Medium_Simulation.glb", "action": "Waving",
+      "skeleton": "kaykit", "file": "Rig_Medium_Simulation.glb", "action": "Waving",
       "still": ["leftShoulder", "leftUpperArm", "leftLowerArm", "leftHand"],
       "source": "KayKit Character Animations 1.1, Rig_Medium_Simulation", "author": "Kay Lousberg", "licence": "CC0"
     },
     {
       "id": "come-here", "loop": false, "body": "left-arm",
       "handShape": {"left": "open"},
-      "skeleton": "cmu-amc", "asf": "F:/Unity/动作/CMU/13/13.asf", "file": "F:/Unity/动作/CMU/13/13_27.amc", "range": [9.0, 11.0], "faceAt": 0,
+      "skeleton": "cmu-amc", "asf": "13.asf", "file": "13_27.amc", "range": [9.0, 11.0], "faceAt": 0,
       "source": "CMU Graphics Lab Motion Capture Database, 13_27", "author": "CMU", "licence": "CMU: may be included in commercial products, not resold on its own"
     },
     {
       "id": "stop", "loop": false, "body": "left-arm",
       "handShape": {"left": "flat"},
-      "skeleton": "cmu-amc", "asf": "F:/Unity/动作/CMU/14/14.asf", "file": "F:/Unity/动作/CMU/14/14_24.amc", "range": [7.33, 9.0], "faceAt": 0,
+      "skeleton": "cmu-amc", "asf": "14.asf", "file": "14_24.amc", "range": [7.33, 9.0], "faceAt": 0,
       "source": "CMU Graphics Lab Motion Capture Database, 14_24", "author": "CMU", "licence": "CMU: may be included in commercial products, not resold on its own"
     },
     {
       "id": "go-there", "loop": false, "body": "left-arm",
       "handShape": {"left": "point"},
-      "skeleton": "cmu-amc", "asf": "F:/Unity/动作/CMU/14/14.asf", "file": "F:/Unity/动作/CMU/14/14_26.amc", "range": [13.67, 15.5], "faceAt": 0, "mirror": true,
+      "skeleton": "cmu-amc", "asf": "14.asf", "file": "14_26.amc", "range": [13.67, 15.5], "faceAt": 0, "mirror": true,
       "source": "CMU Graphics Lab Motion Capture Database, 14_26", "author": "CMU", "licence": "CMU: may be included in commercial products, not resold on its own"
     },
     {
       "id": "cheer", "loop": false, "body": "upper",
       "handShape": {"left": "open", "right": "open"},
-      "skeleton": "kaykit", "file": "F:/Unity/动作/KayKit/extracted/KayKit_Character_Animations_1.1/Animations/gltf/Rig_Medium/Rig_Medium_Simulation.glb", "action": "Cheering",
+      "skeleton": "kaykit", "file": "Rig_Medium_Simulation.glb", "action": "Cheering",
       "source": "KayKit Character Animations 1.1, Rig_Medium_Simulation", "author": "Kay Lousberg", "licence": "CC0"
     },
     {
       "id": "dance", "loop": true, "body": "full",
-      "skeleton": "quaternius", "file": "F:/Unity/动作/Quaternius-UAL1/extracted/Universal Animation Library[Standard]/Unreal-Godot/UAL1_Standard.glb", "action": "Dance_Loop",
+      "skeleton": "quaternius", "file": "UAL1_Standard.glb", "action": "Dance_Loop",
       "source": "Quaternius Universal Animation Library, Dance_Loop", "author": "Quaternius", "licence": "CC0"
     },
     {
       "id": "dancing-twerk", "loop": true, "body": "full",
-      "skeleton": "mixamo", "file": "F:/Unity/动作/Mixamo-1107/Dancing Twerk.fbx", "faceAt": 0,
+      "skeleton": "mixamo", "file": "Dancing Twerk.fbx", "faceAt": 0,
       "source": "Dancing Twerk.fbx (Mixamo), supplied by the owner", "author": "Mixamo / Adobe", "licence": "mixamo-converted-owner-ruling"
     },
     {
       "id": "hip-hop-dancing", "loop": true, "body": "full",
-      "skeleton": "mixamo", "file": "F:/Unity/动作/Mixamo-1107/Hip Hop Dancing.fbx", "faceAt": 0,
+      "skeleton": "mixamo", "file": "Hip Hop Dancing.fbx", "faceAt": 0,
       "source": "Hip Hop Dancing.fbx (Mixamo), supplied by the owner", "author": "Mixamo / Adobe", "licence": "mixamo-converted-owner-ruling"
     },
     {
       "id": "zombie-stumbling", "loop": false, "body": "full", "hipTravel": 0,
-      "skeleton": "mixamo", "file": "F:/Unity/动作/Mixamo-1107/Zombie Stumbling.fbx", "faceAt": 0,
+      "skeleton": "mixamo", "file": "Zombie Stumbling.fbx", "faceAt": 0,
       "source": "Zombie Stumbling.fbx (Mixamo), supplied by the owner", "author": "Mixamo / Adobe", "licence": "mixamo-converted-owner-ruling"
     },
     {
       "id": "backflip", "loop": false, "body": "full", "hipTravel": 0,
-      "skeleton": "mixamo", "file": "F:/Unity/动作/Mixamo-1107/Backflip.fbx", "faceAt": 0,
+      "skeleton": "mixamo", "file": "Backflip.fbx", "faceAt": 0,
       "source": "Backflip.fbx (Mixamo), supplied by the owner", "author": "Mixamo / Adobe", "licence": "mixamo-converted-owner-ruling"
     },
     {
       "id": "praying", "loop": false, "body": "full", "hipTravel": 0,
-      "skeleton": "mixamo", "file": "F:/Unity/动作/Mixamo-1107/Praying.fbx", "faceAt": 0,
+      "skeleton": "mixamo", "file": "Praying.fbx", "faceAt": 0,
       "source": "Praying.fbx (Mixamo), supplied by the owner", "author": "Mixamo / Adobe", "licence": "mixamo-converted-owner-ruling"
     },
     {
       "id": "laying-shrugging", "loop": false, "body": "full", "hipTravel": 0,
-      "skeleton": "mixamo", "file": "F:/Unity/动作/Mixamo-1107/Laying Shrugging.fbx", "faceAt": 0,
+      "skeleton": "mixamo", "file": "Laying Shrugging.fbx", "faceAt": 0,
       "source": "Laying Shrugging.fbx (Mixamo), supplied by the owner", "author": "Mixamo / Adobe", "licence": "mixamo-converted-owner-ruling"
     },
     {
       "id": "laying-seizure", "loop": false, "body": "full", "hipTravel": 0,
-      "skeleton": "mixamo", "file": "F:/Unity/动作/Mixamo-1107/Laying Seizure.fbx", "faceAt": 0,
+      "skeleton": "mixamo", "file": "Laying Seizure.fbx", "faceAt": 0,
       "source": "Laying Seizure.fbx (Mixamo), supplied by the owner", "author": "Mixamo / Adobe", "licence": "mixamo-converted-owner-ruling"
     },
     {
       "id": "handshake", "loop": false, "body": "full", "hipTravel": 0,
-      "skeleton": "mixamo", "file": "F:/Unity/动作/Mixamo-1107/Shaking Hands.fbx", "faceAt": 0,
+      "skeleton": "mixamo", "file": "Shaking Hands.fbx", "faceAt": 0,
       "source": "Shaking Hands.fbx (Mixamo), supplied by the owner", "author": "Mixamo / Adobe", "licence": "mixamo-converted-owner-ruling"
     },
     {
       "id": "fist-bump", "loop": false, "body": "full", "hipTravel": 0,
-      "skeleton": "animmade", "file": "F:/Unity/动作/FistBump-1109/fist_bump_v2_60fps.fbx", "faceAt": 0,
-      "source": "fist_bump_v2_60fps.fbx, supplied by the owner", "author": "owner supplied", "licence": "owner-supplied-converted-owner-ruling"
+      "skeleton": "animmade", "file": "fist_bump_v2_60fps.fbx", "faceAt": 0,
+      "range": [0.8, 2.8666666666666667],
+      "contact": {"side": "right", "stance": 62, "settle": 15, "ready": 21, "touch": 29, "recover": 40, "offset": [-0.0482, -0.035, -0.12205]},
+      "source": "fist_bump_v2_60fps.fbx, created by NAinfini (author declaration)", "author": "NAinfini", "licence": "owner-created-free-mod"
     },
     {
       "id": "thumbs-up", "loop": false, "body": "upper", "author": "Forge, keyed", "licence": "CC0", "source": "keyed in this file",

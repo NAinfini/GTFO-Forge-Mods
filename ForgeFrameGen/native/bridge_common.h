@@ -68,17 +68,6 @@ enum DlssMissing : int
     DlssOtherCard = 7,  // the game renders on a card that is not NVIDIA's while this PC has an NVIDIA one (Windows picks the card)
 };
 
-// Failures the offline check (BridgeCheck --fault) makes happen, so that the way back to the game's own rendering runs on a PC where
-// nothing fails (ForgeFrameGen_TestFaults; never set in the game): the bridge's D3D12 device cannot be made; the next present of the
-// bridge fails; the game's adapter reads as Intel's (vendor 0x8086), as on a card DLSS does not run on.
-enum TestFault : unsigned
-{
-    FaultBridgeDevice = 1,
-    FaultPresent = 2,
-    FaultVendor = 4,
-};
-inline std::atomic<unsigned> g_testFaults{0};
-
 // An NVIDIA adapter of this PC other than the one the game renders on, by name (UTF-8), or empty: on such a PC Windows' graphics
 // preference put the game on another card (an integrated GPU, say), where DLSS cannot run. Reads the adapter's own factory; makes none.
 inline std::string OtherNvidiaCard(IDXGIAdapter *adapter)
@@ -105,7 +94,7 @@ inline std::string AdapterText(IDXGIAdapter *adapter, UINT &vendor)
     DXGI_ADAPTER_DESC desc{};
     vendor = 0;
     if (!adapter || FAILED(adapter->GetDesc(&desc))) return "an unknown graphics card";
-    vendor = g_testFaults & FaultVendor ? 0x8086 : desc.VendorId;
+    vendor = desc.VendorId;
     char name[256];
     WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, name, sizeof name, nullptr, nullptr);
     char text[320];

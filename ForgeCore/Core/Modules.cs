@@ -44,7 +44,7 @@ internal static class Modules
         ("Fnv", "FNV-1a 32 and 64 bit over UTF-8 text or bytes, the one hash behind wire formats and saved keys."),
         ("DeterministicRandom", "Random numbers that are a pure function of their keys (SplitMix64): every peer and a replay draw the same value, and the game's own random sequence is untouched."),
         ("Hash", "SHA-256 as lowercase hex over bytes, UTF-8 text or a stream, the one spelling of a content hash."),
-        ("Progression", "Local clear progress for every Rundown: each machine records its own clears and the game's own Rundown page and unlock rules read them; per level counts, a clear event and a reset per Rundown."),
+        ("Progression", "Local clear counts and events for Rundowns that delegate progress to ForgeCore. Vanilla and MTFO keep their own progress."),
     };
 
     internal const string SpecialSlot = "Gear.SpecialSlot";
@@ -68,6 +68,7 @@ internal static class Modules
     internal const string StackedVolumes = "Level.StackedVolumes";
     internal const string InteractionSwitches = "InputLease.Interactions";
     internal const string Progression = "Progression";
+    internal const string Landing = "GameEvents.Landing";
 
     internal static readonly (string Module, Target[] Targets)[] Patched =
     {
@@ -190,6 +191,7 @@ internal static class Modules
         (ReplicationMisses, new[] { new Target("SNetwork.SNet_Replication", "RecieveBytes"), new Target("SNetwork.SNet_Replication", "AssignReplicatorKey") }),
         (StackedVolumes, new[] { new Target("AIGraph.AIG_GeomorphNodeVolume", "TryGetGeomorphVolume") }),
         (Progression, new[] { new Target("RundownManager", "UpdateRundownProgression") }),
+        (Landing, new[] { new Target("GS_StopElevatorRide", "OnMasterCommand") }),
         (InteractionSwitches, new[] { new Target("PlayerInteraction", "set_CameraRayInteractionEnabled"), new Target("PlayerInteraction", "set_SphereCheckInteractionEnabled"), new Target("PlayerInteraction", "set_LadderInteractionEnabled") }),
     };
 }

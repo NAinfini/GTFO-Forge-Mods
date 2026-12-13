@@ -33,9 +33,7 @@ internal sealed partial class SheddingHooks
         [HarmonyPrefix]
         private static void Prefix(ref Camera camera)
         {
-            var started = ForgePerformance.Crowd.Probe.Begin();
             if (IrfCulling.WorldCameraOnly && LoadSheddingController.Current is { Active: true }) IrfCulling.RedirectDraw(ref camera);
-            ForgePerformance.Crowd.Probe.End(ForgePerformance.Crowd.ProbePoint.OwnIrfDraw, started);
         }
     }
 
@@ -45,10 +43,7 @@ internal sealed partial class SheddingHooks
         [HarmonyPrefix]
         private static bool Prefix(InstancedRenderFeature __instance)
         {
-            var started = ForgePerformance.Crowd.Probe.Begin();
-            var run = !(IrfCulling.OffscreenSkip && LoadSheddingController.Current is { Active: true } && IrfCulling.ShouldSkip(__instance.Pointer));
-            ForgePerformance.Crowd.Probe.End(ForgePerformance.Crowd.ProbePoint.OwnIrfLateUpdate, started);
-            return run;
+            return !(IrfCulling.OffscreenSkip && LoadSheddingController.Current is { Active: true } && IrfCulling.ShouldSkip(__instance.Pointer));
         }
     }
 
@@ -57,13 +52,8 @@ internal sealed partial class SheddingHooks
     private static class IrfPhysics
     {
         [HarmonyPrefix]
-        private static bool Prefix(InstancedRenderFeatureRenderer __instance, ref float deltaTime, out long __state)
-        {
-            __state = ForgePerformance.Crowd.Probe.Begin();
-            return !IrfCulling.PhysicsRateOn || LoadSheddingController.Current is not { Active: true } || IrfCulling.PhysicsUpdate(__instance.Pointer, ref deltaTime);
-        }
-        [HarmonyPostfix]
-        private static void Postfix(long __state) => ForgePerformance.Crowd.Probe.End(ForgePerformance.Crowd.ProbePoint.IrfRendererUpdate, __state);
+        private static bool Prefix(InstancedRenderFeatureRenderer __instance, ref float deltaTime)
+            => !IrfCulling.PhysicsRateOn || LoadSheddingController.Current is not { Active: true } || IrfCulling.PhysicsUpdate(__instance.Pointer, ref deltaTime);
     }
 
     // Every Debug.LogError(object) passes here; only the game's tentacle-limit message is held back (TentacleLimitErrorFold).
@@ -101,11 +91,9 @@ internal sealed partial class SheddingHooks
     [HarmonyPatch(typeof(EnemyAgent), nameof(EnemyAgent.OnDestroy))]
     private static class LeakEnemy
     {
-        // The probe counts destroyed enemies per frame here (only when LeakCleanup installs this patch).
         [HarmonyPrefix]
         private static void Prefix(EnemyAgent __instance)
         {
-            ForgePerformance.Crowd.Probe.Count(ForgePerformance.Crowd.ProbePoint.EnemyDestroyed);
             LoadSheddingController.Current?.Extras?.LeakEnemy(__instance);
         }
     }
@@ -140,31 +128,17 @@ internal sealed partial class SheddingHooks
         }
     }
 
-    // Dissonance restarts the microphone through this method (VoiceRestartGuard, and VoiceFrameSkipFilter for its frame skip reason); with the probe on every call that runs is timed.
     [HarmonyPatch(typeof(Dissonance.Audio.Capture.CapturePipelineManager), "RestartTransmissionPipeline")]
     private static class VoiceRestart
     {
         [HarmonyPrefix]
-        private static bool Prefix(string reason, out long __state)
+        private static bool Prefix(string reason)
         {
             if (VoiceRestartGuard.FrameSkipFilter
                 && VoiceRestartGuard.IgnoreFrameSkip(reason, UnityEngine.Time.deltaTime, line => LoadSheddingController.Current?.LogGuard(line)))
-            {
-                ForgePerformance.Crowd.Probe.Count(ForgePerformance.Crowd.ProbePoint.VoiceFrameSkipIgnored);
-                __state = 0;
                 return false;
-            }
-            if (VoiceRestartGuard.Enabled && !VoiceRestartGuard.Allow(reason, line => LoadSheddingController.Current?.LogGuard(line)))
-            {
-                ForgePerformance.Crowd.Probe.Count(ForgePerformance.Crowd.ProbePoint.VoiceRestartHeldBack);
-                __state = 0;
-                return false;
-            }
-            __state = ForgePerformance.Crowd.Probe.Begin();
-            return true;
+            return !VoiceRestartGuard.Enabled || VoiceRestartGuard.Allow(reason, line => LoadSheddingController.Current?.LogGuard(line));
         }
-        [HarmonyPostfix]
-        private static void Postfix(long __state) => ForgePerformance.Crowd.Probe.End(ForgePerformance.Crowd.ProbePoint.VoiceRestart, __state);
     }
 
     // Once per shadow redraw (a few dozen a frame). The overload with a material is the one the cluster shadow generator calls after
@@ -174,10 +148,9 @@ internal sealed partial class SheddingHooks
                 typeof(Il2CppSystem.Collections.Generic.List<CullingSystem.C_Cullable>), typeof(bool) })]
     private static class ShadowProxy
     {
-        [HarmonyPrefix] private static void Prefix(out long __state) => __state = ForgePerformance.Crowd.Probe.Begin();
         [HarmonyPostfix]
         private static void Postfix(Il2CppSystem.Collections.Generic.List<CullingSystem.C_Cullable> cullables,
-            Il2CppSystem.Collections.Generic.List<CullingSystem.C_Cullable> additionalCullables, long __state)
+            Il2CppSystem.Collections.Generic.List<CullingSystem.C_Cullable> additionalCullables)
         {
             if (ShadowProxyHold.Enabled && LoadSheddingController.Current is { Active: true })
             {
@@ -186,7 +159,6 @@ internal sealed partial class SheddingHooks
                 ShadowProxyHold.Renew(cullables, now);
                 ShadowProxyHold.Renew(additionalCullables, now);
             }
-            ForgePerformance.Crowd.Probe.End(ForgePerformance.Crowd.ProbePoint.ShadowInject, __state);
         }
     }
 

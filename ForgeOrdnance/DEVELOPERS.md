@@ -16,8 +16,6 @@ All rendering, HUD, and audio route through `ForgeCore` (`ForgeVisual`, `ForgeUI
 
 ```powershell
 dotnet build ForgeOrdnance/ForgeOrdnance.csproj -c Release --artifacts-path artifacts/dotnet -p:GTFOBepInExPath="<profile>/BepInEx"
-dotnet run --project ForgeOrdnance/tests/Core/OrdnanceCore.csproj -c Release
-python ForgeOrdnance/tools/package_release.py --artifacts-path artifacts/dotnet --output <out-dir>
 ```
 
 ## Adding Content Packs (JSON Only)

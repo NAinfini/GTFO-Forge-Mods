@@ -40,7 +40,6 @@ internal sealed class RenderCuts
             value => IL2CPP.ResolveICall<SetBoolCall>("UnityEngine.QualitySettings::set_streamingMipmapsActive")(value != 0),
             // The manager only earns its per-frame renderer walk when a level has textures it can stream.
             () => IL2CPP.ResolveICall<GetCountCall>("UnityEngine.Texture::get_streamingTextureCount")() == 0);
-        // The job queue's active worker count (0 = leave the game's). Target is the configured limit; PerformanceControl.Workers changes it live.
         Add("job-workers", settings.JobWorkerLimit > 0, settings.JobWorkerLimit, JobWorkers.Get, JobWorkers.Set);
         _cuts[^1].AlwaysRestore = true;
         Current = this;

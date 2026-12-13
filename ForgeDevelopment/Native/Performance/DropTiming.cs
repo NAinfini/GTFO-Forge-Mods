@@ -150,7 +150,7 @@ internal static class DropTiming
         Metrics.Reset();
         _requestedAt = _previousAt = startedAt; _dropRequestedAt = 0;
         _previousPhase = "attempt-start";
-        _lastQuietAt = 0; _quietFrame = UnityEngine.Time.frameCount;
+        _lastQuietAt = _lastTickAt = 0; _quietFrame = UnityEngine.Time.frameCount;
     }
 
     private static void State(eGameStateName previous, eGameStateName next)
@@ -196,11 +196,11 @@ internal static class DropTiming
 
     internal static void Tick()
     {
+        if (_write == null || !_active || !_requested || _entered) return;
         var now = Stopwatch.GetTimestamp();
         if (Metrics.Active) Metrics.Frame(now);
         var frameGap = _lastTickAt == 0 ? 0 : (now - _lastTickAt) * 1000.0 / Stopwatch.Frequency;
         _lastTickAt = now;
-        if (_write == null || !_active || !_requested || _entered) return;  // an idle lobby between a selection and the drop button is not a wait
         try
         {
             if (frameGap >= StallSeconds * 1000)

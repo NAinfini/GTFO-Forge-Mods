@@ -195,8 +195,7 @@ internal sealed class ExtractionMoveLedger : IDisposable
             node.RegisterBioscan(scan);
             // The scanner's HUD reads the position when the scan starts.
             var scanner = scan.PlayerScanner?.TryCast<CP_PlayerScanner>();
-            scanner?.StopScan();
-            scanner?.StartScan();
+            if (scanner != null) GameFloor.ResetScanner(scanner, restart: true);
         }
         Marker(endpoint)?.SetTrackingObject(scan.gameObject);
         ZoneText(node);

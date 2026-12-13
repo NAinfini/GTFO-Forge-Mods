@@ -53,6 +53,7 @@ internal static class ContentPackages
         internal Install(IReadOnlyList<string> packages, IReadOnlyDictionary<string, IReadOnlyList<string>> dependencies)
         { Packages = packages; Dependencies = dependencies; }
         internal IReadOnlyList<string> Packages { get; }
+        internal string? NativeSetup { get; set; }
         internal IReadOnlyDictionary<string, IReadOnlyList<string>> Dependencies { get; }
         internal Dictionary<string, List<PublishedResource>>? Resources;
         internal List<(string? Kind, string Relative, string Reason)>? ResourceConflicts;
@@ -64,14 +65,39 @@ internal static class ContentPackages
     /// <summary>The one discovery of an install: every package directory under <c>plugins/</c> (<c>plugins/&lt;Team-Name&gt;</c>,
     /// ordinal) with its manifest dependency order. The first call for a root does the work and writes
     /// <c>content.discovered</c>; every later call and every reader below gets the same answer.</summary>
-    public static IReadOnlyList<string> Discover(string bepInExRoot) => Of(bepInExRoot).Packages;
+    public static IReadOnlyList<string> Discover(string bepInExRoot, string? nativeSetup = null) => Of(bepInExRoot, nativeSetup).Packages;
 
-    /// <summary>The author's explicit reload (Authoring only): forget this install and discover it again, so a package
-    /// added since startup is seen. Play never calls it.</summary>
-    internal static IReadOnlyList<string> Rediscover(string bepInExRoot)
+    /// <summary>During a reload all participants read the candidate install. Only a committed generation keeps it.</summary>
+    internal sealed class Rediscovery : IDisposable
     {
-        lock (Gate) Installs.Remove(Path.TrimEndingDirectorySeparator(Path.GetFullPath(bepInExRoot)));
-        return Discover(bepInExRoot);
+        private readonly string _root;
+        private readonly Install? _previous;
+        private bool _finished;
+
+        internal Rediscovery(string bepInExRoot)
+        {
+            _root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(bepInExRoot));
+            lock (Gate)
+            {
+                Installs.Remove(_root, out _previous);
+                // A Forge reload does not replace the GameSetup loaded by MTFO at startup.
+                try { Discover(_root, _previous?.NativeSetup); }
+                catch { Dispose(); throw; }
+            }
+        }
+
+        internal void Commit() => _finished = true;
+
+        public void Dispose()
+        {
+            if (_finished) return;
+            _finished = true;
+            lock (Gate)
+            {
+                if (_previous == null) Installs.Remove(_root);
+                else Installs[_root] = _previous;
+            }
+        }
     }
 
     /// <summary>The packages whose files <paramref name="package"/> (<c>plugins/&lt;Team-Name&gt;</c>) may use: itself, then its
@@ -183,6 +209,15 @@ internal static class ContentPackages
                 install.Rundowns = RundownPacks.Discover(Path.TrimEndingDirectorySeparator(Path.GetFullPath(bepInExRoot)), found.Add);
                 install.RundownDiagnostics = found;
             }
+            if (install.NativeSetup is { } setup && install.Rundowns.Count != 0)
+            {
+                var refused = new List<RundownDiagnostic>(install.RundownDiagnostics!);
+                foreach (var menu in install.Rundowns)
+                    refused.Add(new(RundownPacks.RejectedCode, menu.Package, menu.Path, setup,
+                        $"MTFO owns the Rundown menu through {setup}. {menu.Package} also replaces the menu.", menu.MenuSlot));
+                install.Rundowns = Array.Empty<RundownPack>();
+                install.RundownDiagnostics = refused;
+            }
             packs = install.Rundowns;
             diagnostics = install.RundownDiagnostics!;
         }
@@ -213,12 +248,17 @@ internal static class ContentPackages
         install.ResourceConflicts = conflicts;
     }
 
-    private static Install Of(string bepInExRoot)
+    private static Install Of(string bepInExRoot, string? nativeSetup = null)
     {
         bepInExRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(bepInExRoot));
         lock (Gate)
         {
-            if (Installs.TryGetValue(bepInExRoot, out var known)) return known;
+            if (Installs.TryGetValue(bepInExRoot, out var known))
+            {
+                // A package reader can populate the cache before the host reports MTFO's startup menu.
+                known.NativeSetup ??= nativeSetup;
+                return known;
+            }
             var started = Stopwatch.GetTimestamp();
             var packages = PublishedResources.PackageDirectories(bepInExRoot, failure => Rejected(failure.Code, failure.Relative, failure.Reason));
             var dependencies = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
@@ -234,7 +274,7 @@ internal static class ContentPackages
                                 rows.Add("plugins/" + match.Groups[1].Value);
                 dependencies[PublishedResources.PackageRoot(manifest.Relative)] = rows;
             }
-            var install = Installs[bepInExRoot] = new Install(packages, dependencies);
+            var install = Installs[bepInExRoot] = new Install(packages, dependencies) { NativeSetup = nativeSetup };
             Record?.Invoke(DiscoveredCode, new[]
             {
                 RuntimeLogValue.Of("packages", (long)packages.Count),

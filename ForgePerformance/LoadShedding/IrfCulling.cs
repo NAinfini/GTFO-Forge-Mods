@@ -13,8 +13,7 @@ namespace ForgePerformance.LoadShedding;
 //  - PhysicsRate: a feature whose plants spring and sway runs its compute update a fixed number of times a second (real
 //    time, whatever the frame rate), staggered across features, with the time of the skipped frames added to the next
 //    update so the sway keeps its speed.
-// The flags are read by the hooks on every call; the local test probe flips them by reflection to compare in
-// one level. Reads of the game's fields are raw reads at the offsets checked in SheddingHooks.VerifyLayout.
+// Reads of the game's fields use the offsets checked in SheddingHooks.VerifyLayout.
 // The main camera and its planes are resolved once per frame, at the first hook call after the controller's Update
 // tick marked a new frame (NewFrame), so a hook call costs no Time.frameCount, Camera.main or Unity null check.
 internal static unsafe class IrfCulling

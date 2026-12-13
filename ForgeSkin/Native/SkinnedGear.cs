@@ -293,6 +293,7 @@ sealed partial class SkinnedGear
         LastHeld.Clear();
         Wear.Save(Time.unscaledTime, true);
         _wielded = _lastWielded = _hitBy = IntPtr.Zero;
+        WearKeys.Clear();
         _inventory = null;
         _local = IntPtr.Zero;
         _playerDamage = null;
@@ -1628,11 +1629,12 @@ sealed partial class SkinnedGear
     // instead of the plain ones.
     public static void Event(IntPtr item, Trigger trigger, float damage = 0, uint? enemy = null)
     {
+        if (item == IntPtr.Zero) return;
         try
         {
             float time = Time.time;
             for (int i = 0; i < Live.Count; i++)
-                if (Live[i]._itemPointer == item) Live[i].Hear(trigger, time, damage, enemy);
+                if (Live[i]._itemPointer == item && !Live[i]._icon) Live[i].Hear(trigger, time, damage, enemy);
         }
         catch (Exception e) { ForgeSkinPlugin.Fail("skin-event-failed", $"event {trigger}: {e.Message}", e); }
     }
@@ -1703,15 +1705,13 @@ sealed partial class SkinnedGear
             (enemy is { } id && _killSoundOf != null && _killSoundOf.TryGetValue(id, out var of) ? of : _killSound)?.Start(time);
     }
 
-    // A kill with a gear whose livery wears with kills: counted once per skin on it, and every live copy of that skin and
-    // gear (first and third person) shows the stage now reached.
-    static void Worn(SkinnedGear killer)
+    static void RefreshWear()
     {
-        foreach (var key in killer._worn.Select(w => w.Key).Distinct()) Wear.Add(key);
         foreach (var gear in Live)
             for (int i = 0; i < gear._worn.Count; i++)
             {
                 var (skin, o, look, key, shown) = gear._worn[i];
+                if (!WearKeys.Contains(key)) continue;
                 var stage = Wear.Stage(o.Wear!, Wear.Count(key));
                 if (stage == shown) continue;
                 gear._worldLooks.TryGetValue(look.Pointer, out var world);
@@ -1730,8 +1730,12 @@ sealed partial class SkinnedGear
     // Whether a hit's source is the local player, as the wielded-item poll last found them.
     public static bool IsLocal(Agents.Agent? source) => source != null && _local != IntPtr.Zero && source.Pointer == _local;
 
-    // The item that sent the local player's latest hit request on an enemy (HitSent), zero before the first this level.
+    // Several materials and views can share one wear counter. Capture keys before a skin change rebuilds them.
+    static readonly HashSet<string> WearKeys = new(StringComparer.Ordinal);
     static IntPtr _hitBy;
+    static ForgeCore.NetWorld _hitWorld;
+
+    bool IsLocalItem(IntPtr item) => item != IntPtr.Zero && _itemPointer == item && !_icon && !Remote && _item is not null;
 
     // The game's frame number, read in one place: shots, hits and events of one frame are compared by it.
     static int CurrentFrame => Time.frameCount;
@@ -1741,25 +1745,35 @@ sealed partial class SkinnedGear
     // (ResolveShot), so Accuracy and Miss read the same on every machine.
     public static void HitSent()
     {
-        var wielded = Wielded();
-        if (wielded == IntPtr.Zero) return;
-        _hitBy = wielded;
+        _hitWorld = ForgeCore.Net.World;
+        _hitBy = Wielded();
+        WearKeys.Clear();
+        if (_hitBy == IntPtr.Zero) return;
         int frame = CurrentFrame;
-        for (int i = 0; i < Live.Count; i++)
-            if (Live[i]._itemPointer == wielded) Live[i]._hitFrame = frame;
+        foreach (var gear in Live)
+        {
+            if (!gear.IsLocalItem(_hitBy)) continue;
+            gear._hitFrame = frame;
+            foreach (var row in gear._worn) WearKeys.Add(row.Key);
+        }
     }
 
-    // The item a late word of the host is credited to: the one that sent the latest hit (the word comes a round trip after the
-    // hit on a client, after a switch to another item, too), else the one in hand.
-    static IntPtr Credited => _hitBy != IntPtr.Zero ? _hitBy : Wielded();
+    static IntPtr Credited
+    {
+        get
+        {
+            if (_hitBy != IntPtr.Zero && _hitWorld == ForgeCore.Net.World) return _hitBy;
+            ForgeSkinPlugin.Logger.ErrorOnce("skin-event-failed: No local item for this settlement in the current world. Skipped item counters and wear.");
+            return IntPtr.Zero;
+        }
+    }
 
     // What the local player's hit request on an enemy is expected to do (ForgeCore's prediction, made in the hit's own frame on
     // host and client): a kill when it should take the enemy's last health, else a hit, credited to the item in hand. The Kill or
     // Hit event, the kill sound and the counters on screen follow it at once.
     public static void Predicted(bool kill, float damage, uint? enemy)
     {
-        var wielded = Wielded();
-        Shown(wielded != IntPtr.Zero ? wielded : _hitBy, kill, damage, enemy);
+        Shown(Wielded(), kill, damage, enemy);
     }
 
     static void Shown(IntPtr item, bool kill, float damage, uint? enemy)
@@ -1779,7 +1793,7 @@ sealed partial class SkinnedGear
         for (int i = 0; i < Live.Count; i++)
         {
             var gear = Live[i];
-            if (gear._itemPointer != item) continue;
+            if (!gear.IsLocalItem(item)) continue;
             gear.Damage = Math.Max(0f, gear.Damage + damage);
             gear.Kills = Math.Max(0, gear.Kills + kills);
         }
@@ -1789,7 +1803,7 @@ sealed partial class SkinnedGear
     public static IEnumerable<Skin> ShownOn(IntPtr item)
     {
         foreach (var gear in Live)
-            if (gear._itemPointer == item && !gear.Remote && !gear._icon) return gear._shown;
+            if (gear.IsLocalItem(item)) return gear._shown;
         return Array.Empty<Skin>();
     }
 
@@ -1799,9 +1813,9 @@ sealed partial class SkinnedGear
         if (!killed) return;
         try
         {
-            var item = Credited;
-            for (int i = 0; i < Live.Count; i++)
-                if (Live[i]._itemPointer == item && !Live[i].Remote && Live[i]._worn.Count > 0) Worn(Live[i]);
+            if (Credited == IntPtr.Zero || WearKeys.Count == 0) return;
+            foreach (var key in WearKeys) Wear.Add(key);
+            RefreshWear();
         }
         catch (Exception e) { ForgeSkinPlugin.Fail("skin-event-failed", $"settled kill: {e.Message}", e); }
     }

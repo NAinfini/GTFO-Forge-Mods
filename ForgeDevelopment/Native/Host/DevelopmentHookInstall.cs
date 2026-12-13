@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
 
@@ -24,6 +25,17 @@ internal static class DevelopmentHookInstall
                 Method(postfix, postfixPriority, postfixBefore, postfixAfter), Method(finalizer, finalizerPriority, finalizerBefore, finalizerAfter)));
     }
 
+    internal static void Release(List<IDisposable> leases)
+    {
+        List<Exception>? failures = null;
+        for (int i = leases.Count - 1; i >= 0; i--)
+        {
+            try { leases[i].Dispose(); leases.RemoveAt(i); }
+            catch (Exception error) { (failures ??= new()).Add(error); }
+        }
+        if (failures != null) throw new AggregateException("Development hook cleanup incomplete.", failures);
+    }
+
     /// <summary>A managed method: an interop wrapper (<paramref name="ilWrapper"/>) gets an IL hook, any other managed method is this
     /// writer's owned set.</summary>
     internal static IDisposable Managed(string writer, MethodInfo target, MethodInfo? prefix = null, MethodInfo? postfix = null,
@@ -46,9 +58,9 @@ internal static class DevelopmentHookInstall
         internal Owned(string writer, MethodInfo target) { _writer = writer; _target = target; }
         public void Dispose()
         {
-            var writer = _writer;
+            if (_writer == null) return;
+            ForgeCore.Hooks.Disown(_writer, _target);
             _writer = null;
-            if (writer != null) ForgeCore.Hooks.Disown(writer, _target);
         }
     }
 }

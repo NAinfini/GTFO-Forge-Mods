@@ -73,11 +73,17 @@ internal static partial class GameRuntimeBridge
 
     /// <summary>The author's reload: a new discovery committed as the next generation. Authoring only, in a clean lobby; Play never
     /// changes its generation. A refusal leaves the current generation as it was.</summary>
-    internal static CommandResult ReloadContent(RuntimeMode mode)
+    internal static CommandResult ReloadContent(RuntimeMode mode, List<ContentReloadHandoff.PackageAnswer>? packages = null)
     {
+        var kernel = Kernel;
+        if (kernel != null && ContentReloadHandoff.CheckInstall(packages) is { } refusal)
+        {
+            LogGeneration(kernel, RuntimeLogLevel.Error, RuntimeHostLogCodes.ContentGenerationRefused, Generations.Current.Number + 1,
+                refusal.Code, refusal.Participant, refusal.Detail);
+            return CommandResult.Rejected(refusal.Code, refusal.Message);
+        }
         if (mode != RuntimeMode.Authoring)
             return CommandResult.Rejected(ContentGenerationRefusal.AuthoringRequired, "Content reload requires Authoring mode.");
-        var kernel = Kernel;
         if (kernel == null || Suspension != null || kernel.StartupState != RuntimeStartupState.Ready || Generations.Current.Number == 0)
             return CommandResult.Rejected("runtime-not-ready", "Content reload requires a started host.");
         if (NativeContentRefusal.Stopped != null)
@@ -88,7 +94,7 @@ internal static partial class GameRuntimeBridge
                 ContentGenerationRefusal.NotClean, "host", unclean);
             return CommandResult.Rejected(ContentGenerationRefusal.NotClean, unclean);
         }
-        return CommitNext(kernel, redo: false);
+        return CommitNext(kernel, redo: false, packages);
     }
 
     /// <summary>The game's data tables were initialized again (GTFO-API's data-initialized event after Forge's first generation):
@@ -111,21 +117,30 @@ internal static partial class GameRuntimeBridge
     /// refusals from it (<see cref="ContentReloadHandoff"/>).</summary>
     internal static ContentDiskSnapshot? LastReloadSnapshot { get; private set; }
 
-    private static CommandResult CommitNext(RuntimeKernel kernel, bool redo)
+    private static CommandResult CommitNext(RuntimeKernel kernel, bool redo, List<ContentReloadHandoff.PackageAnswer>? packages = null)
     {
         var current = Generations.Current;
         using var boundary = BeginDispatchBoundary();
         int hooksBefore = HarmonyLib.Harmony.GetAllPatchedMethods().Count();
         try
         {
-            var snapshot = redo ? current.Snapshot!.Again() : Discover();
+            using var discovery = redo ? null : new ContentPackages.Rediscovery(Paths.BepInExRootPath);
+            var snapshot = redo ? current.Snapshot!.Again() : Generations.Discover(Paths.BepInExRootPath, startup: false);
             LastReloadSnapshot = snapshot;
+            // The workshop can replace a package while the participants are reading it.
+            if (!redo && ContentReloadHandoff.CheckInstall(packages) is { } changed)
+                throw changed;
             ContentChanged? change = null;
             void Note(ContentChanged value) => change = value;
             ContentGeneration generation;
             Generations.Changed += Note;
             try { generation = Generations.Commit(snapshot, redo); }
-            finally { Generations.Changed -= Note; }
+            finally
+            {
+                Generations.Changed -= Note;
+                // Release can fail after the new generation already owns the tables.
+                if (!ReferenceEquals(current, Generations.Current)) discovery?.Commit();
+            }
             int hooksAfter = HarmonyLib.Harmony.GetAllPatchedMethods().Count();
             // A reload names only the participants whose content changed; carried ones keep their leases.
             LogGeneration(kernel, RuntimeLogLevel.Info, RuntimeHostLogCodes.ContentGenerationCommitted, generation.Number, redo ? "redo" : "reload",
@@ -152,12 +167,6 @@ internal static partial class GameRuntimeBridge
             NativeContentRefusal.Stop(error);
             boundary.Complete();
             return CommandResult.FailedUnknown("content-native-state-unknown", "Content reload failed and could not be rolled back; Forge content is stopped until the game restarts.");
-        }
-
-        static ContentDiskSnapshot Discover()
-        {
-            ContentPackages.Rediscover(Paths.BepInExRootPath);
-            return Generations.Discover(Paths.BepInExRootPath, startup: false);
         }
     }
 

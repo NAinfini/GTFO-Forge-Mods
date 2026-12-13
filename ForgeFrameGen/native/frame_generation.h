@@ -135,10 +135,4 @@ void RequestRelease();
 int State(char *reason, int capacity, long long *frames, long long *generated, int *lastPresented);
 // One line of counters since start: presents seen, presents left out per reason, switches between on and off, markers refused.
 int Counters(char *text, int capacity);
-
-// Offline check only (AMD FSR Frame Generation): while watching, every frame the SDK's swap chain shows, rendered or generated, goes
-// through the bridge's present callback, which keeps its middle row (up to 128 frames). ShownFrames waits for the presents, copies the
-// rows (width * 4 bytes each, in the order shown) and whether each was generated; returns how many.
-void WatchShown(bool on);
-int ShownFrames(unsigned char *rows, int capacity, int *generated, unsigned *width);
 } // namespace fg

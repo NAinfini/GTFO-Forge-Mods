@@ -4,9 +4,10 @@
 
 ## Building
 
+Set `FORGE_MODS_ROOT` to the directory containing `ForgeWeapon_EnergyLab/Assets/`. The local effects bundle is required for compilation.
+
 ```powershell
-dotnet build ForgeWeapon_EnergyLab/ForgeWeapon_EnergyLab.csproj -c Release --artifacts-path artifacts/dotnet -p:GTFOBepInExPath="<profile>/BepInEx"
-python ForgeWeapon_EnergyLab/tools/package_release.py --artifacts-path artifacts/dotnet --output <out-dir>
+dotnet build ForgeWeapon_EnergyLab/ForgeWeaponEnergyLab.csproj -c Release --artifacts-path artifacts/dotnet -p:GTFOBepInExPath="<profile>/BepInEx"
 ```
 
 ## Architecture & Gameplay Rules

@@ -31,10 +31,9 @@ internal sealed partial class LoadSheddingController
     internal readonly ExtraCuts Extras;
     internal readonly ClosedDoorDepth Doors;
     private readonly SheddingHooks _hooks = new();
-    // The enemy-crowd options and the probe's per-level part; null when none of them is configured.
     internal readonly ForgePerformance.Crowd.CrowdLoad? CrowdWork;
     private int _deferredFrame = -2;
-    private bool _installed, _restoring, _evicting;
+    private bool _restoring, _evicting;
     private readonly Dictionary<IntPtr, ShadowState> _shadows = new();
     private readonly Dictionary<IntPtr, ES_Dead> _ragdolls = new();
     private readonly HashSet<IntPtr> _requestedRagdolls = new();
@@ -80,7 +79,7 @@ internal sealed partial class LoadSheddingController
 
     internal void Install()
     {
-        if (_installed) throw new InvalidOperationException("Load shedding is already installed.");
+        if (Current != null) throw new InvalidOperationException("Load shedding is already installed.");
         if (NativeModuleFingerprint.Verified("GameAssembly.dll", NativeModuleFingerprint.GameSha256, out var reason) == IntPtr.Zero)
             throw new InvalidOperationException("Load shedding refuses an unverified game assembly: " + reason);
         SheddingHooks.VerifyLayout(Settings);
@@ -91,13 +90,12 @@ internal sealed partial class LoadSheddingController
             Extras.Install();
             // GTFO-API's event: the game's own GameStateManager.OnGameStateChanged delegate added from a mod never fires.
             EventAPI.OnGameStateChanged += OnStateChanged;
-            _installed = true;
             if (LevelBuilt(GameStateManager.CurrentStateName)) BeginLevel();
         }
-        catch
+        catch (Exception install)
         {
-            EventAPI.OnGameStateChanged -= OnStateChanged;
-            Extras.Dispose(); _hooks.Dispose(); Current = null;
+            try { Dispose(); }
+            catch (Exception cleanup) { throw new AggregateException(install, cleanup); }
             throw;
         }
     }
@@ -536,12 +534,14 @@ internal sealed partial class LoadSheddingController
     }
     internal void Dispose()
     {
-        try { EndLevel(); }
-        finally
-        {
-            EventAPI.OnGameStateChanged -= OnStateChanged;
-            Extras.Dispose(); _hooks.Dispose(); _installed = false; Current = null;
-        }
+        if (Current != this) return;
+        var cleanup = new Cleanup();
+        cleanup.Try(() => EventAPI.OnGameStateChanged -= OnStateChanged);
+        cleanup.Try(EndLevel);
+        cleanup.Try(Extras.Dispose);
+        cleanup.Try(_hooks.Dispose);
+        Current = null;
+        if (cleanup.Failure is { } failure) throw failure;
     }
 
     private sealed record ShadowState(Renderer Renderer, ShadowCastingMode Original, bool Enabled, bool Garden, bool Corpse, bool Disabled);

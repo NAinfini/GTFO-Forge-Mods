@@ -193,6 +193,7 @@ internal sealed class ExperimentRunner : MonoBehaviour
     [HideFromIl2Cpp]
     private string? Begin(ExperimentCommand command, Func<ExperimentAction, string?>? guard = null, Action<ExperimentOutcome>? observer = null)
     {
+        if (RecRuntime.CommandsBlocked) return "author commands require a verified solo session";
         if (Running) return "an experiment is already running: " + _command?.Id;
         if (_drain != null) return "the previous command's records are still being written: " + _command?.Id;
         // A previous failed removal must be retried before any new command can own damage hooks.

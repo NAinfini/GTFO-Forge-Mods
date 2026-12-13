@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0
+
+- Added support for frame generation when Unity runs inside a host window.
+- Moved diagnostic frame capture out of the player build. Frame generation statistics remain available.
+
 ## 1.1.0
 
 Needs Forge Core 1.0.6.

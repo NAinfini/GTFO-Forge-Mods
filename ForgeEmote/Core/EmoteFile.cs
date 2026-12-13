@@ -8,7 +8,7 @@ namespace ForgeEmote;
 /// <summary>Reads a definition file: an array, strictly (an unknown field or an out-of-range value names its path).</summary>
 internal static class EmoteFile
 {
-    private static readonly string[] Fields = { "Id", "Name", "Icon", "Page", "Slot", "Clip", "FirstPersonClip", "Body", "Loop", "FadeIn", "FadeOut", "View", "Move", "HideHeld", "CancelOnHit", "Crude", "Comms", "Ping", "Sound", "Pair", "PairHold" };
+    private static readonly string[] Fields = { "Id", "Name", "Icon", "Page", "Slot", "Clip", "FirstPersonClip", "Body", "Loop", "FadeIn", "FadeOut", "View", "Move", "HideHeld", "CancelOnHit", "Crude", "Comms", "Ping", "Sound", "Pair", "PairHold", "PairClasp" };
 
     private static string Text(JsonElement value, string at, string field, string? fallback)
     {
@@ -62,6 +62,7 @@ internal static class EmoteFile
                 Sound = item.TryGetProperty("Sound", out _) ? Text(item, at, "Sound", null) : null,
                 Pair = StrictJson.Bool(item, at, "Pair", false),
                 PairHold = (float)StrictJson.Number(item, at, "PairHold", 0, 0, 60),
+                PairClasp = StrictJson.Bool(item, at, "PairClasp", true),
                 Folder = folder,
             };
             if (EmoteRules.Validate(definition) is { } bad) throw new StrictJsonException(at + bad.Field, at + bad.Message);

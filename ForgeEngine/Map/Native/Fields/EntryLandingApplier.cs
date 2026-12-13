@@ -189,7 +189,7 @@ internal static class EntryLandingApplier
         try
         {
             if (!_active || GameStateManager.CurrentStateName != eGameStateName.InLevel) return;
-            if (LevelIdentity.Read() is not { } level || !CompiledMapGenerator.Generates(level.ToString())) return;
+            if (LevelIdentity.Read() is not { } level || !CompiledMapGenerator.Generates(level)) return;
             var player = state.m_owner;
             if (player == null || player.WasCollected || !player.IsLocallyOwned) return;
             var align = state.m_seat?.m_cameraAlign;
@@ -335,7 +335,7 @@ internal static class EntryLandingApplier
             // and is placed by Release).
             if (!_active || player == null || player.WasCollected || !ForgeCore.Players.SimulatedHere(player.Owner) || player.FPSCamera != null) return;
             if (GameStateManager.CurrentStateName != eGameStateName.InLevel) return;
-            if (LevelIdentity.Read() is not { } level || !CompiledMapGenerator.Generates(level.ToString())) return;
+            if (LevelIdentity.Read() is not { } level || !CompiledMapGenerator.Generates(level)) return;
             foreach (var queued in _bots) if (queued.Agent.Pointer == player.Pointer) return;
             if (PlayerPoint(level, player.PlayerSlotIndex) is { } own)
                 _bots.Add(new BotLanding(player, level, player.PlayerSlotIndex, own.Point, own.Look));

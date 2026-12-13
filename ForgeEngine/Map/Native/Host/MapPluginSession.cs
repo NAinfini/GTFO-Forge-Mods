@@ -879,7 +879,7 @@ internal sealed partial class MapPluginSession : IDisposable
         ArgumentNullException.ThrowIfNull(packages); ArgumentNullException.ThrowIfNull(content);
         var previous = _content;
         var menu = new RundownMenu(packages.CapturedPacks);
-        var occupied = RundownMenu.ObserveTables(MapRundownRows.Owner);
+        var occupied = menu.ObserveTables(MapRundownRows.Owner);
         MapContentGeneration generation;
         if (redo && previous != null)
         {
@@ -932,10 +932,11 @@ internal sealed partial class MapPluginSession : IDisposable
         var failures = new List<Exception>();
         if (!attempted.KeptSidecars)
             try { ActivateSidecars(previous); } catch (Exception error) { failures.Add(error); }
-        try { attempted.Menu.Uninstall(); previous?.Menu.Install(); } catch (Exception error) { failures.Add(error); }
+        try { attempted.Menu.Uninstall(); } catch (Exception error) { failures.Add(error); }
         if (!ReferenceEquals(attempted.Prepared, previous?.Prepared))
             try { attempted.RollbackModels(); } catch (Exception error) { failures.Add(error); }
-        try { attempted.Rows.Revert(); } catch (Exception error) { failures.Add(error); }
+        // Installing the menu resolves level pointers and localized names from the live tables.
+        try { attempted.Rows.Revert(); previous?.Menu.Install(); } catch (Exception error) { failures.Add(error); }
         _content = previous;
         _mapContent?.Committed(previous?.Prepared);
         if (failures.Count != 0) throw new AggregateException("Map content could not be reverted to the previous generation.", failures);

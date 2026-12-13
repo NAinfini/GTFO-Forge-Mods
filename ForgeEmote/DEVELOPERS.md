@@ -6,10 +6,11 @@
 
 ```powershell
 dotnet build ForgeEmote/ForgeEmote.csproj -c Release --artifacts-path artifacts/dotnet -p:GTFOBepInExPath="<profile>/BepInEx"
-python ForgeEmote/tools/package_release.py --artifacts-path artifacts/dotnet --output <out-dir>
 ```
 
 Local media (`Assets/Clips/*.glb`, `Assets/Audio/*.ogg`, icons) are packaged alongside the plugin DLL under `ForgeEmote/`.
+
+For local builds, set `FORGE_MODS_ROOT` to the directory containing `ForgeEmote/Assets/`. Keep the original clip licences with the media.
 
 ## Adding Custom Actions
 
@@ -29,6 +30,7 @@ Any `*.emote.forge` file placed inside a `ForgeEmote` folder under `BepInEx/plug
 | `Body` | `left-arm`, `right-arm`, `arms`, `upper`, or `full`. | by `Page` |
 | `Pair` | Two-player offer/accept handshake (within `1.5 m`, waits up to `15 s`, clasps for `1.5 s`). | `false` |
 | `PairHold` | Seconds into `Clip` where hands wait for a partner (`< clip length`). | `0` |
+| `PairClasp` | Set to `false` to play up to the waiting pose and continue once when paired. A handshake uses the default held motion. | `true` |
 | `Loop` | Repeats until cancelled. | `true` for `dance` |
 | `FadeIn`, `FadeOut` | Blend times in seconds. | `0.15`, `0.2` |
 | `View` | `first-person` or `third-person`. | `third-person` for `dance` |
@@ -55,4 +57,5 @@ Players can customize wheel slot ordering by listing action IDs per page (up to 
 ## Scripting API & Configuration
 
 - `ForgeEmote.EmoteControl` exposes static main-thread helpers (`List`, `Play`, `Stop`, `State`, `Favourite`, `Favourites`, `Highlight`).
-- Player configuration lives in `BepInEx/config/NAinfini.ForgeEmote.cfg` (`View.ThirdPerson`, `View.ThirdPersonGestures`, `View.Distance`, `View.Shoulder`, `View.Height`, `View.BlendSeconds`, `View.Orbit`, `Display.CrudeGestures`, `Debug.Readback`). Favourites persist in `BepInEx/ForgeCore/Store/NAinfini.ForgeEmote.forge`.
+  During a two-player action, `State()` includes `phase=Offering`, `phase=Accepting` or `phase=Paired`.
+- Player configuration lives in `BepInEx/config/NAinfini.ForgeEmote.cfg` (`View.ThirdPerson`, `View.ThirdPersonGestures`, `View.Distance`, `View.Shoulder`, `View.Height`, `View.BlendSeconds`, `View.Orbit`, `Display.CrudeGestures`). Favourites persist in `BepInEx/ForgeCore/Store/NAinfini.ForgeEmote.forge`.

@@ -1,5 +1,6 @@
 {
   "//": "What the inspect motions (Core/inspect/<id>.json) share: which kind each gun of the game is (offline gear ids; anything else in the hands is of kind item), and the sounds: a cue of a motion plays roles, a role is one of the gun's own sound events (InspectSounds).",
+  "forearmTwistDegreesPerSecond": 600,
   "kinds": {
     "highcal": [3, 63],
     "compact": [4, 34, 49, 51, 60, 66],

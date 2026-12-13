@@ -1,0 +1,17 @@
+{
+  "schemaVersion": "1.0.0",
+  "files": [
+    {
+      "path": "forge-release.json",
+      "sha256": "018464c90856feefd6a81f03d424f359575d5d500948e058ebeca8c0a2955f2a"
+    },
+    {
+      "path": "runtime-api-pin.json",
+      "sha256": "47682fe20018002578123ba82db9e2d8919f03301b69fe487c813c4779b3bf5c"
+    },
+    {
+      "path": "runtime-manifest.json",
+      "sha256": "3a12c9bd70645c3a8f5ace251875d45e4d56c523fb473eae3cfeaa87a003b300"
+    }
+  ]
+}

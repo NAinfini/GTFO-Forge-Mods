@@ -1251,11 +1251,20 @@ public sealed class InspectSet
             .OrderBy(e => e.Id, StringComparer.Ordinal).Select(Read).OfType<InspectClip>()];
     }
 
-    // Reads gear kinds, named looks (including the default), per-kind pace and the shared sound roles.
+    internal float ForearmRadiansPerSecond { get; private set; }
+
+    internal void ReadBuiltInTable()
+    {
+        using var table = new StreamReader(typeof(InspectSet).Assembly.GetManifestResourceStream("ForgeSkin.inspect-table.json")!);
+        ReadTable(table.ReadToEnd());
+    }
+
     public void ReadTable(string json)
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
+        ForearmRadiansPerSecond = root.TryGetProperty("forearmTwistDegreesPerSecond", out var rate)
+            ? rate.GetSingle() * (MathF.PI / 180f) : float.PositiveInfinity;
         foreach (var p in root.GetProperty("kinds").EnumerateObject())
             foreach (var g in p.Value.EnumerateArray())
                 if (!_kinds.TryAdd(g.GetUInt32(), p.Name)) throw new FormatException($"inspect table: gear {g.GetUInt32()} is of two kinds");

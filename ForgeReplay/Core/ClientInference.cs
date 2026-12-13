@@ -97,9 +97,6 @@ internal sealed class ClientInference
     private uint _maxMs, _slackMs;
     private void At(uint timeMs) { if (timeMs < _maxMs) _slackMs = Math.Max(_slackMs, _maxMs - timeMs); else _maxMs = timeMs; }
 
-    /// <summary>The entries a settled health drop or wake-up looked at; the core test sets it against a scan of every entry.</summary>
-    internal long Checked { get; private set; }
-
     /// <summary>True when the recording holds a health sample of the player, so the damage it took can be read from its health.</summary>
     internal bool HealthSeen(int slot) => _healthSeen[slot & 3];
 
@@ -277,7 +274,6 @@ internal sealed class ClientInference
             {
                 var cause = _causes[i];
                 if (Past(cause.TimeMs, drop.TimeMs, HurtAfterMs)) break;
-                Checked++;
                 if (cause.TimeMs + HurtBeforeMs < drop.TimeMs || cause.TimeMs > drop.TimeMs + HurtAfterMs) continue;
                 var reach = cause.Source switch { HurtSource.Explosion => ExplosionReach, HurtSource.Projectile => ProjectileReach, _ => AttackReach };
                 var squared = Squared(cause.X, cause.Y, cause.Z, drop.X, drop.Y, drop.Z);
@@ -313,7 +309,6 @@ internal sealed class ClientInference
         {
             var noise = _noises[i];
             if (Past(noise.TimeMs, wake.TimeMs, WakeAfterMs)) break;
-            Checked++;
             if (noise.TimeMs + WakeBeforeMs < wake.TimeMs || noise.TimeMs > wake.TimeMs + WakeAfterMs) continue;
             if (Squared(noise.X, noise.Y, noise.Z, wake.X, wake.Y, wake.Z) <= noise.Radius * noise.Radius) _candidates.Add((noise.TimeMs, noise.Slot));
         }
@@ -324,7 +319,6 @@ internal sealed class ClientInference
             {
                 var action = actions[i];
                 if (Past(action.TimeMs, wake.TimeMs, WakeAfterMs)) break;
-                Checked++;
                 if (action.TimeMs + WakeBeforeMs < wake.TimeMs || action.TimeMs > wake.TimeMs + WakeAfterMs) continue;
                 var reach = NoiseRebuild.Reach(action.Action, hearing);
                 if (!(reach > 0f) || Squared(action.X, action.Y, action.Z, wake.X, wake.Y, wake.Z) > reach * reach) continue;

@@ -1,19 +1,32 @@
 <Project>
-  <!-- Build residue of a deleted project (an obj or bin folder with no project beside it) sits inside source folders that other
-       projects include by wildcard (../Network/**, Native/**, ../../ForgeMap/**), and its generated AssemblyInfo then duplicates
-       the including project's own. These are static items evaluated after the project body, so they never remove what a project
-       generates for itself while building. -->
+  <Target Name="ProjectRuntimeIdentity" BeforeTargets="AssignTargetPaths" Condition="'@(ForgeReleaseIdentity)' != ''"
+          Inputs="@(ForgeReleaseIdentity);$(MSBuildThisFileDirectory)Build/project-release.ps1"
+          Outputs="$(IntermediateOutputPath)runtime-identity.json">
+    <Exec Command="pwsh -NoProfile -NonInteractive -File &quot;$(MSBuildThisFileDirectory)Build/project-release.ps1&quot; -Source &quot;@(ForgeReleaseIdentity)&quot; -Output &quot;$(IntermediateOutputPath)runtime-identity.json&quot;" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)runtime-identity.json" LogicalName="ForgeEngine.ReleaseIdentity.json" />
+    </ItemGroup>
+  </Target>
+  <!-- Wildcards can pick up AssemblyInfo from another project's stale build output. -->
   <ItemGroup>
     <Compile Remove="$(MSBuildThisFileDirectory)**/obj/**/*.cs;$(MSBuildThisFileDirectory)**/bin/**/*.cs" />
   </ItemGroup>
-  <!-- Reproducible assemblies (Mods/Release/README.md, content pins): one commit and one toolchain build the same bytes in any
-       checkout, output directory or time. The compiler is deterministic by default; what still differed was the location: the
-       PDB path, the sources generated into obj and every [CallerFilePath] carry the checkout and the output directory. Both
-       are mapped to fixed prefixes here, after the project body, so a project cannot replace the map. The obj folder comes
-       first because the first matching prefix wins and it may sit inside the checkout. Test projects (under a tests folder)
-       ship nothing and find the checkout through [CallerFilePath], so they keep real paths. -->
+  <!-- Map obj first because it may be under the checkout. Tests locate fixtures via CallerFilePath. -->
   <PropertyGroup Condition="!$(MSBuildProjectDirectory.Replace('\', '/').Contains('/tests/'))">
     <PathMap>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)'))=/_obj/,$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)..'))=/_/</PathMap>
   </PropertyGroup>
   <Import Project="Build/DiagnosticConstants.targets" />
+  <PropertyGroup Condition="'$(Configuration)' == 'Release' and $([System.Text.RegularExpressions.Regex]::IsMatch('$(_ForgeTableProject)', '(?i)^Forge[^/]+/(?!.*\b(?:tests|testing|tools)/)'))">
+    <_ForgePublicBuild>true</_ForgePublicBuild>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+  </PropertyGroup>
+  <Target Name="CheckForgeReleaseInputs" BeforeTargets="PrepareForBuild" Condition="'$(_ForgePublicBuild)' == 'true'">
+    <ItemGroup>
+      <_ForgeReleaseInput Include="@(Compile);@(EmbeddedResource);@(Content);@(AdditionalFiles);@(ProjectReference)" />
+      <_ForgeReleaseInput Include="@(None)" Condition="'%(None.CopyToOutputDirectory)' != '' or '%(None.CopyToPublishDirectory)' != ''" />
+    </ItemGroup>
+    <Error Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$([MSBuild]::MakeRelative($(MSBuildThisFileDirectory), %(_ForgeReleaseInput.FullPath)))', '(?i)(^|[\\/])(tests|testing|fixtures|测试)[\\/]|\.(test|测试)\.|\.pdb$'))"
+           Text="forge-release-test-input: %(_ForgeReleaseInput.Identity)" />
+  </Target>
 </Project>

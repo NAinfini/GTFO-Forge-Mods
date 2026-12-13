@@ -1,7 +1,9 @@
 Third-party effect textures in forge-ordnance.bundle. The summoning ball, the drop pod and the turret shell were generated for this project by its owner with a paid Tripo subscription (commercial use included) and repaired for the game. The turret looks live in the Arsenal package.
 
-Landing effect textures (Creative Commons Zero / public domain dedication):
+Landing effect texture in the current bundle:
 - vfx-mist: "Smoke Particles" by Kenney, https://kenney.nl/assets/smoke-particles, CC0. Packed into a 2x2 atlas.
+
+Source credits for earlier Carrier bundles only (these textures are absent from the current bundle):
 - vfx-spark: "Particle Pack" by Kenney, https://kenney.nl/assets/particle-pack, CC0. Converted to white-on-alpha.
 - vfx-flare: "Particle Pack" by Kenney, https://kenney.nl/assets/particle-pack, CC0. Whitened (colour channel set to white, alpha kept).
 - vfx-flame: "Free VFX image sequences and flipbooks" by Unity Technologies (Unity Labs),

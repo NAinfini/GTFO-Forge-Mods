@@ -7,14 +7,13 @@ using ForgeEmote.Api;
 namespace ForgeEmote;
 
 [BepInPlugin(Id, "Forge Emote", Version)]
-[BepInDependency("NAinfini.ForgeCore", ">=1.0.6")] // package-version: NAinfini-ForgeCore
+[BepInDependency("NAinfini.ForgeCore", ">=1.2.0")] // package-version: NAinfini-ForgeCore
 internal sealed class Plugin : BasePlugin
 {
-    internal const string Id = "NAinfini.ForgeEmote", Version = "1.0.4"; // package-version: NAinfini-ForgeEmote
+    internal const string Id = "NAinfini.ForgeEmote", Version = "1.1.0"; // package-version: NAinfini-ForgeEmote
 
     internal static ModLog Logger { get; private set; } = null!;
     internal static BepInEx.Logging.ManualLogSource Info { get; private set; } = null!;
-    internal static ConfigEntry<bool> Readback = null!;
     internal static ConfigEntry<bool> ThirdPerson = null!, ThirdPersonGestures = null!, Orbit = null!, CrudeGestures = null!;
     internal static ConfigEntry<float> Distance = null!, Shoulder = null!, Height = null!, BlendSeconds = null!;
 
@@ -22,7 +21,6 @@ internal sealed class Plugin : BasePlugin
     {
         Logger = ForgeCore.Log.For(Id);
         Info = Log;
-        Readback = Config.Bind("Debug", "Readback", false, "Write one line of body heights to the log at the start and end of your own actions and one second after (for finding why a body floats). Off by default.");
         ThirdPerson = Config.Bind("View", "ThirdPerson", true, "Dances switch to a view of yourself from behind; every other action stays in first person. Off: dances stay in first person too.");
         ThirdPersonGestures = Config.Bind("View", "ThirdPersonGestures", false, "Gestures also switch to the view from behind. Off: gestures stay in first person.");
         Distance = Config.Bind("View", "Distance", 2.4f, "How far behind you the view stands, in metres.");

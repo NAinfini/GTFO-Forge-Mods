@@ -5,6 +5,7 @@ using System.Linq;
 using Enemies;
 using ForgeCore;
 using Player;
+using SNetwork;
 using UnityEngine;
 
 namespace ForgeReplay;
@@ -81,11 +82,12 @@ internal static class Replayer
             _analysing = Analyse(Pending.Path, Pending.Header!, _cancelAnalysis.Token);
             if (!_lateRegistered) { _lateRegistered = true; Frame.OnLateUpdate(Plugin.Id, Late); }
             _active = true;
+            ReplayProbe.BeginPlayback();
             StallWatch.Begin();
             PlaybackHooks.Begin();
             _preparing = true; _leftElevator = false; _prepareFrom = ForgeCore.Frame.UnscaledTime;
         }
-        catch (Exception error) { Fail("the recording could not be opened: " + error.Message); Stop(); ReplayScreen.Exit(); }
+        catch (Exception error) { Fail("the recording could not be opened: " + error.Message); Stop(); Exit(); }
     }
 
     // The whole recording is read once for the bar, the statistics and who joined, on a worker thread over a stream and timeline of its own:
@@ -169,7 +171,7 @@ internal static class Replayer
             _prepareFrom = ForgeCore.Frame.UnscaledTime;
             return true;
         }
-        catch (Exception error) { Fail("the replay could not be opened: " + error); Stop(); ReplayScreen.Exit(); return false; }
+        catch (Exception error) { Fail("the replay could not be opened: " + error); Stop(); Exit(); return false; }
     }
 
     // A package that gives enemies and the like their look may differ from the recording's: the enemy then shows in another look (the
@@ -289,33 +291,76 @@ internal static class Replayer
         catch (Exception error) { Plugin.Logger.ErrorOnce("An enemy's class could not be read: " + error.Message); return default; }
     }
 
+    private static ExitScanSettleGate? _exitScan;
+    private static readonly HashSet<IntPtr> ExitPuzzles = new();
+    internal static bool Leaving { get; private set; }
+
+    internal static bool StoppingExitScan(ChainedPuzzles.ChainedPuzzleInstance puzzle) =>
+        _exitScan != null && ExitPuzzles.Contains(puzzle.Pointer);
+
+    internal static void Exit()
+    {
+        if (Leaving) return;
+        Leaving = true;
+        // Stop the timeline without stopping Unity. The scan must process its disable request.
+        _clock?.Pause();
+        Freeze(false);
+        try
+        {
+            if (GameStateManager.CurrentStateName == eGameStateName.InLevel && SNet.IsMaster && !Players.OtherHumanInLobby())
+                _exitScan = ExitScanSettleGate.Begin(static (_, puzzle) => ExitPuzzles.Add(puzzle.Pointer));
+        }
+        catch (Exception error) { Plugin.Logger.Error("replay-exit-scan-failed: " + error.Message); }
+        FinishExit();
+    }
+
+    private static void FinishExit()
+    {
+        try
+        {
+            if (_exitScan != null && !_exitScan.ReadyToQuit()) return;
+        }
+        catch (Exception error) { Plugin.Logger.Error("replay-exit-scan-failed: " + error.Message); }
+        _exitScan = null;
+        ExitPuzzles.Clear();
+        try { SNet.SessionHub.LeaveHub(); }
+        catch (Exception error) { Leaving = false; Plugin.Logger.Error("replay-exit-failed: " + error.Message); }
+    }
+
     internal static void Stop()
     {
+        Leaving = false;
+        _exitScan = null;
+        ExitPuzzles.Clear();
         _preparing = false;
+        if (!_active && Pending == null) return;
+        if (_active) ReplayProbe.EndPlayback();
         // Each step is tried on its own: one that throws is logged and the ones after it still run, and the replay's flag always resets.
         foreach (var step in new Action[]
         {
             () => Freeze(false), StallWatch.End, FirstPerson.Forget, RestoreFirstPerson, Puppeteer.ReportUnshown, Skipped.End,
             Carried.Clear, Recorded.Clear, Puppeteer.Clear, Observer.Exit, ReplayAssist.Reset, GameVoices.End,
             () => ForgeAudio.AudioKit.SilenceGame(false), EventPresenter.Reset, Setter.Reset, Listening.Reset,
+            () => _cancelAnalysis?.Cancel(), () => _cancelAnalysis?.Dispose(), () => _stream?.Dispose(),
         })
             try { step(); }
             catch (Exception error) { Plugin.Logger.ErrorOnce("A step of ending the replay failed: " + error.Message); }
-        try { _cancelAnalysis?.Cancel(); _stream?.Dispose(); }
-        finally
-        {
-            _cancelAnalysis = null; _stream = null;
-            _timeline = null; _clock = null; _analysis = null; _analysing = null; Pending = null; _active = false;
-        }
+        _cancelAnalysis = null; _stream = null;
+        _timeline = null; _clock = null; _analysis = null; _analysing = null; Pending = null; _active = false;
     }
 
     internal static void Tick()
     {
+        if (Leaving)
+        {
+            if (_exitScan != null && GameStateManager.CurrentStateName == eGameStateName.InLevel) FinishExit();
+            return;
+        }
         // The drop ended in failure (the level is not installed, the game refused it): nothing is on the way any more, the list says why,
         // and the next choice starts afresh.
         if (Pending != null && !_active && SoloDrop.State == SoloDropState.Failed) { Pending = null; Fail(SoloDrop.Failure); }
         if (!_active || _timeline == null || _clock == null) return;
-        StallWatch.Step("tick", ForgeCore.Frame.Count, _frozen);
+        StallWatch.Step("tick", _frozen);
         if (!Analysed()) return;
         if (_preparing) Prepare();
         _clock.Advance(ForgeCore.Frame.UnscaledDeltaTime);
@@ -359,7 +404,7 @@ internal static class Replayer
         _frozen = frozen;
         try
         {
-            StallWatch.Step(frozen ? "pause: time scale 0" : "resume: time scale", ForgeCore.Frame.Count, frozen);
+            StallWatch.Step(frozen ? "pause: time scale 0" : "resume: time scale", frozen);
             var scale = Time.timeScale;
             if (frozen) _scaleBefore = scale > 0f ? scale : 1f;
             Time.timeScale = frozen ? 0f : _scaleBefore;
@@ -404,16 +449,16 @@ internal static class Replayer
     // After the game's animation: puppets are placed and animated here so the animator's own movement does not stay.
     private static void Late()
     {
-        if (!_active || _timeline == null || _clock == null || _analysing != null) return;
+        if (Leaving || !_active || _timeline == null || _clock == null || _analysing != null) return;
         try
         {
             var seconds = ForgeCore.Frame.UnscaledDeltaTime;
             // Not while the game's own menu is open: its hold-to-exit button (Exit Expedition) fills on game time and never filled in a paused replay (11-05).
             Freeze(!_clock.Playing && !_preparing && !GameMenuOpen() && !FirstPerson.Settling);
-            StallWatch.Step("late: game sound", ForgeCore.Frame.Count, _frozen);
+            StallWatch.Step("late: game sound", _frozen);
             // Paused, and above 4x (PLAN 5.3), nothing sounds: what the replay posts itself checks the tier; this holds the sounds the game's own handlers post too.
             ForgeAudio.AudioKit.SilenceGame(_frozen || _clock.Playing && PlaybackClock.Tier(_clock.Speed) == SoundTier.Mute);
-            StallWatch.Step("late: effects and observer", ForgeCore.Frame.Count, _frozen);
+            StallWatch.Step("late: effects and observer", _frozen);
             ClearEffects();
             var eyes = FirstPerson.Active;
             if (!eyes) FirstPerson.Reset();
@@ -425,14 +470,14 @@ internal static class Replayer
             Vector3? view = ReplayCamera.Mode == ViewMode.Free ? ReplayCamera.Shown : null;
             // The camera inside a head would see its inside: the viewed player's stand-in is not shown while the eyes are the view.
             var inEyes = ReplayCamera.Mode == ViewMode.Eye || FirstPerson.Active;
-            StallWatch.Step("late: puppets", ForgeCore.Frame.Count, _frozen);
+            StallWatch.Step("late: puppets", _frozen);
             Puppeteer.Sync(_timeline.State, _clock.PositionMs, _follow, inEyes, view, _clock.Playing ? _clock.Speed : 0f, seconds, Pending!.Header!.Players);
             Carried.Frame(_timeline.State);
             if (ForgeCore.Frame.UnscaledTime >= _nextSweep) { _nextSweep = ForgeCore.Frame.UnscaledTime + 1f; Observer.Sweep(); }
             ReplayAssist.Frame(_follow, ReplayCamera.Mode == ViewMode.Eye || FirstPerson.Active);
-            StallWatch.Step("late: room tone", ForgeCore.Frame.Count, _frozen);
+            StallWatch.Step("late: room tone", _frozen);
             Listening.Frame();
-            StallWatch.Step("late done: the game's own code runs until the next tick", ForgeCore.Frame.Count, _frozen);
+            StallWatch.Step("late done: the game's own code runs until the next tick", _frozen);
         }
         catch (Exception error) { Plugin.Logger.ErrorOnce("Placing the replay puppets failed: " + error); }
     }

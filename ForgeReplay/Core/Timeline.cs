@@ -151,7 +151,7 @@ internal sealed class WorldState
 /// <summary>Plays a recording's data blocks: <see cref="Seek"/> restores the world at a moment from the nearest keyframe before it and the
 /// blocks after, <see cref="Advance"/> moves forward and reports the one-shot events it passes. A jump never reports events. Main thread
 /// only; a block is decoded when first needed.</summary>
-internal sealed class Timeline
+internal sealed partial class Timeline
 {
     private readonly ChunkReader _reader;
     private readonly Func<ChunkInfo, byte[]> _read;
@@ -249,9 +249,6 @@ internal sealed class Timeline
         if (read._scanned <= _scanned) return;
         _lasting.Clear(); _lasting.AddRange(read._lasting); _scanned = read._scanned;
     }
-
-    /// <summary>How many decoded blocks are held (at most <see cref="CachedBlocks"/>), for the tests.</summary>
-    internal int CachedCount => _blocks.Count;
 
     // The decoded records of a block, from the cache when it is there. The decoder only goes forward from a keyframe, so a block that is
     // not a keyframe is decoded right after the block before it: when the decoder stands elsewhere (blocks came from the cache) the

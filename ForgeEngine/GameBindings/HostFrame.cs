@@ -32,7 +32,6 @@ internal static class HostFrame
         GameRuntimeBridge.Guard(SuspendNotice.Pump);
         // The workshop's reload requests (contract I-RELOAD): checked once a second, answered in the lobby.
         GameRuntimeBridge.Guard(ContentReloadHandoff.Poll);
-        StartPlayingCatchUp.Update();
     }
 
     // Drawing models is not the rules' work: a failed draw skips that frame's models and never pauses the triggers.

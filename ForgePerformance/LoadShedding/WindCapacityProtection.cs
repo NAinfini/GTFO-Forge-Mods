@@ -67,10 +67,7 @@ internal sealed class WindCapacityProtection : IDisposable
     internal bool Before(WindVolumeCamera camera, out WindState state)
     {
         state = default;
-        var started = ForgePerformance.Crowd.Probe.Begin();
-        var run = (_trim == null || _trim.Prefix(camera, out state.Trim)) && (_guard?.Prefix(camera, out state.Capacity) ?? true);
-        ForgePerformance.Crowd.Probe.End(ForgePerformance.Crowd.ProbePoint.OwnWind, started);
-        return run;
+        return (_trim == null || _trim.Prefix(camera, out state.Trim)) && (_guard?.Prefix(camera, out state.Capacity) ?? true);
     }
     internal Exception? After(WindState state, Exception? error)
     {

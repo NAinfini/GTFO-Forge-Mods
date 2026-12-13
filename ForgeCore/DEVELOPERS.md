@@ -1,6 +1,6 @@
 # ForgeCore Developer Guide
 
-`ForgeCore` (`ForgeCore.dll`, plugin GUID `NAinfini.ForgeCore`, package `NAinfini-ForgeCore-1.1.2`) is the shared foundation library for GTFO Forge mods. It provides vanilla-game bindings, networking, settings, persistence, UI, audio, and world visuals in four namespaces:
+`ForgeCore` (`ForgeCore.dll`, plugin GUID `NAinfini.ForgeCore`, package `NAinfini-ForgeCore-1.2.0`) is the shared foundation library for GTFO Forge mods. It provides vanilla-game bindings, networking, settings, persistence, UI, audio, and world visuals in four namespaces:
 
 - `ForgeCore` — asset bundles, logging, config, object pools, per-frame cached reads, networking, input leases, local storage, enemy/collider queries, combat calls, and data block helpers.
 - `ForgeUI` — shared HUD regions, lobby buttons, loadout pickers, top menu bar pages, action wheel, key bindings, settings rows, and multi-language string tables.
@@ -16,19 +16,17 @@ All public entry points are main-thread unless documented otherwise. Within 1.x,
 
 `ForgeCore` has zero gameplay rules of its own and never depends on higher-level mods (`ForgeEngine` or standalone mods).
 
-## Building & Offline Tests
+## Building
 
 Run from the repository root against an installed GTFO BepInEx profile:
 
 ```powershell
 dotnet build ForgeCore/ForgeCore.csproj -c Release --artifacts-path artifacts/dotnet --disable-build-servers -m:1 -p:GTFOBepInExPath="<profile>/BepInEx"
-dotnet run --project ForgeCore/tests/Core/ForgeCoreTests.csproj -c Release
-dotnet run --project ForgeCore/Audio/tests/Core/ForgeAudioCore.csproj -c Release
 ```
 
 ## Quick Start
 
-Declare `NAinfini-ForgeCore-1.1.2` in your `manifest.json` and `[BepInDependency("NAinfini.ForgeCore")]` on your `BasePlugin`. Reference `ForgeCore.dll` with `Private="false"` (never bundle a copy inside your mod zip):
+Declare `NAinfini-ForgeCore-1.2.0` in your `manifest.json` and `[BepInDependency("NAinfini.ForgeCore")]` on your `BasePlugin`. Reference `ForgeCore.dll` with `Private="false"` (never bundle a copy inside your mod zip):
 
 ```xml
 <ItemGroup>
@@ -75,6 +73,8 @@ internal struct Ping { public int Value; }
 
 ## Folder Layout
 
+Core handles an early `StartPlaying` on clients still landing, including in MTFO rooms without ForgeEngine. Subscribe to `GameEvents.StateChanged` for the resulting state. Developer logs pair `start-playing-deferred` with `start-playing-replayed` or `start-playing-discarded`.
+
 - `Core/` & `Once/` — Unity-free core logic (logging, pools, JSON store, chunk log, FNV/SHA-256, data block ledger, deterministic random).
 - `Native/` & `Net/` — GTFO interop layer, centralized `Frame` driver, `GameHooks` / `GameEvents`, and `Net` handshake/channel transport.
 - `UI/`, `Audio/`, `Visual/` — Subsystems, each split into `Core/` (Unity-free) and `Native/` (game-side).
@@ -82,6 +82,8 @@ internal struct Ping { public int Value; }
 
 ## Core Subsystems (`ForgeCore`)
 
+- **Local progression**. For your own non-MTFO Rundown, keep the handle returned by `Progression.SupplyWhileLoaded(id)` and dispose it on unload or rollback. A null result leaves the game in control. Releasing the last handle cancels any pending reply and preserves the save. `SuppliedByMod(id)` registers for the whole process. Never register vanilla or MTFO Rundowns.
+- **Leaving a floor**. On the host, call `ExitScanSettleGate.Begin()` once and poll `ReadyToQuit()` on the main thread before requesting a return. The gate belongs to that floor. `ExitScanSettleException` carries the `exit-scan.*` code. `GameFloor.ResetScanner` stops the native scan routines and can restart them after moving a live scan.
 - **Networking (`Net`, `NetChannel`)**: One `Forge/hello` handshake per peer verifies channel schemas (`NetChannel.Format`) and content fingerprints (`Content` / `ContentDetail`). Incompatible peers are refused cleanly per mod (`PeerState.Refused`) without breaking other mods or vanilla play. Supports reliable/unreliable events, receipted requests (`NetRequest`, `NetAsk`, `NetAnswer`), host-owned tables (`NetTable`), per-player state slots (`NetLobbyValue`, `PlayerStateSlot`), checkpoint snapshots (`NetCheckpointCopy`), and chunked byte transfers (`NetBytes`). All packets stamp `Net.World` (`NetWorld`) and drop stale-epoch traffic automatically.
 - **Frame & Native Safety (`Frame`, `NativeObjects`, `EngineCalls`, `Vec`)**: Centralized `OnUpdate`, `OnLateUpdate`, `OnFixedUpdate`, and `OnQuit` callbacks with cached per-frame values (`GameTime`, `DeltaTime`, `UnscaledTime`, `Focus`, `ScreenWidth`/`Height`). `NativeObjects.Gone`, `Is<T>`, `Same`, `Identity`, `FieldOffset<T>`, and `Zeroed<T>` prevent Il2CppInterop wrapper identity bugs and zero-cost frame leaks.
 - **Storage, Config & Logging (`Settings`, `Store`, `ChunkLog`, `Log`)**: `Settings.Adopt` / `Bind` maps mod settings into `BepInEx/config/<modId>.cfg`. `Store` writes atomic JSON progress files without clobbering damaged files. `ChunkLog` (`Compact`, `ChunkWriter`, `ChunkReader`) provides Brotli-compressed CRC-32 crash-safe recordings.
@@ -93,6 +95,7 @@ internal struct Ping { public int Value; }
 - **Lobby & Menus**: `LobbyButton` / `LobbyStrip` add buttons under `APPAREL` or beside player panels without overlapping other Forge mods. `PickerPanel` / `PickerSource` provide searchable loadout-style selection windows. `MenuBarButton` / `MenuScreen` add top-bar tabs.
 - **HUD & Cockpit**: `HudCanvas` / `HudElement` / `HudRegion` coordinate shared screen regions, banners (`HudBanner`), corner notices (`HudNotices`), hit feedback (`HitFeedback`), enemy health bars (`EnemyHealthBar`), action wheels (`HudWheel`), and modular cockpit/HUD templates (`HudLoadout`, `HudTeammates`, `HudObjectives`, `HudVitals`, `Visor`).
 - **Keys, Settings & Localization**: `UIKitKeys` registers rebindable keys directly in GTFO's Controls screen (`KeyAction`). `SettingsPages` binds switches, choices, and sliders (`SettingsToggle`, `SettingsChoice`, `SettingsSlider`) in-game. `UIKit` loads `lang/<lang>.forge` string tables and switches languages live.
+  Use `KeyAction.Find("modId/name")` to resolve a registered action. IDs are case-sensitive. Unknown IDs return `null`.
 
 ## Audio (`ForgeAudio`)
 

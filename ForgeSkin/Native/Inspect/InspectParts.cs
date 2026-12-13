@@ -14,7 +14,7 @@ namespace ForgeSkin.Plugin;
 // replaced the gun, does not play that motion); the nodes, their poses at rest and each part's pivot are measured then (Bind), in
 // the gun's own space. Each frame Pose writes every node's local pose from the motion's move of its part (InspectFrame) and those
 // rest measures, reading nothing of the game; Restore puts every node back and removes the copy.
-sealed class InspectParts
+sealed partial class InspectParts
 {
     // One node a part moves: its pose at rest in the gun's space and its parent's (the frame its local pose is written in).
     sealed class Node
@@ -269,48 +269,6 @@ sealed class InspectParts
         }
     }
 
-    public object?[] Readback(Camera camera, InspectBind bind)
-    {
-        var parts = new object?[bind.Pivot.Length];
-        var inverseGun = NQuaternion.Inverse(Q(_gun.rotation));
-        var inverseView = NQuaternion.Inverse(Q(camera.transform.rotation));
-        foreach (var node in _nodes)
-        {
-            if (node.T == null || node.T.WasCollected || parts[node.Part] != null) continue;
-            var turn = NQuaternion.Normalize(inverseGun * Q(node.T.rotation) * NQuaternion.Inverse(node.GunTurn));
-            var pivot = N(_gun.InverseTransformPoint(node.T.position)) + NVector3.Transform(bind.Pivot[node.Part] - node.GunAt, turn);
-            parts[node.Part] = new
-            {
-                at = N(camera.transform.InverseTransformPoint(_gun.TransformPoint(U(pivot)))),
-                rot = NQuaternion.Normalize(inverseView * Q(_gun.rotation) * turn),
-                shown = !node.Round || node.Shown,
-            };
-        }
-        return parts;
-    }
-
-    public object Restoration()
-    {
-        object Part(Transform t, Vector3 at, Quaternion turn) => new
-        {
-            name = t.name,
-            at = N(t.localPosition),
-            rot = Q(t.localRotation),
-            restAt = N(at),
-            restRot = Q(turn),
-            errorMm = 1000f * Vector3.Distance(t.localPosition, at),
-            errorDegrees = Quaternion.Angle(t.localRotation, turn),
-        };
-        return new
-        {
-            roundVisible = _nodes.Any(n => n.Round && n.Object != null && !n.Object.WasCollected && n.Object.activeInHierarchy),
-            nodes = _nodes.Where(n => !n.Round && n.T != null && !n.T.WasCollected).SelectMany(n =>
-                new[] { Part(n.T, n.RestAt, n.RestTurn) }.Concat((n.Kept ?? []).Where(k => k.T != null && !k.T.WasCollected)
-                    .Select(k => Part(k.T, k.RestAt, k.RestTurn)))).ToArray(),
-        };
-    }
-
-    // Every node back to its pose at rest; the chamber's round is removed.
     public void Restore()
     {
         foreach (var node in _nodes)

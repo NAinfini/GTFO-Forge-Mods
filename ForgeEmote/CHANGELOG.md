@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0
+
+- Fist bumps now keep both feet planted, touch once and return to rest. Paired actions can opt out of the handshake motion with `PairClasp`.
+- The prompt to join a teammate's emote clears when you reload a checkpoint or leave the level.
+- The package now checks that the wheel's clips, icons and sounds match the included actions.
+- Rebuilding clips now lists missing source files together and refreshes sampled motion when the input or skeleton changes.
+
 ## 1.0.4
 
 Needs ForgeCore 1.0.4.

@@ -57,12 +57,13 @@ internal sealed class NativeWorkScheduler
     {
         if (string.IsNullOrWhiteSpace(consumer) || consumer.Length > 128) throw new ArgumentException("runtime-work-consumer-invalid");
         if (epoch.HasValue && (epoch.Value < 0 || epoch.Value != _world())) throw new InvalidOperationException("runtime-work-world-epoch-stale");
-        _native = _native.Where(work => work.Lease.Active(_world())).ToArray();
-        _diagnostic = _diagnostic.Where(work => work.Lease.Active(_world())).ToArray();
+        // Expired leases remove themselves. Cancellation callbacks may register work in the new world.
+        foreach (var work in _native) work.Lease.Active(_world());
+        foreach (var work in _diagnostic) work.Lease.Active(_world());
         var leases = diagnostic ? _diagnostic.Select(work => work.Lease) : _native.Select(work => work.Lease);
         if (leases.Any(lease => lease.Consumer == consumer)) throw new InvalidOperationException("runtime-work-consumer-duplicate");
         if (leases.Count() >= 256) throw new InvalidOperationException("runtime-work-budget");
-        return new(consumer, epoch);
+        return new(consumer, epoch, _fault);
     }
     internal RuntimeWorkLease Native(string consumer, long? epoch, int order, Action<NativeWorkFrame> callback)
     {

@@ -227,7 +227,8 @@
     "Loop": false,
     "CancelOnHit": true,
     "Pair": true,
-    "PairHold": 1.9,
+    "PairHold": 0.7,
+    "PairClasp": false,
     "Clip": "Clips/fist-bump.glb"
   }
 ]

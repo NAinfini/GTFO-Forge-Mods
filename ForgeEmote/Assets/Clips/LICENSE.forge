@@ -27,7 +27,7 @@ come-here (13_27), stop (14_24), go-there (14_26)
   arm; fingers posed.
 
 dancing-twerk, hip-hop-dancing, zombie-stumbling, backflip, praying, laying-shrugging, laying-seizure
-  Source: Mixamo (Adobe), https://www.mixamo.com/, FBX files supplied by the mod's owner on 2026-11-07 (kept at F:\Unity\动作\Mixamo-1107\).
+  Source: Mixamo (Adobe), https://www.mixamo.com/, FBX files supplied by the mod's owner on 2026-11-07.
   Terms: Adobe's Mixamo FAQ allows the animations in personal, commercial and non-profit projects but not redistributing the animation files on their own.
   The owner ruled on 2026-11-08 that the converted clips ship inside the free mod; the original FBX files are not distributed. Registered as owner-ruling in catalog/resources/asset-licences.json.
   Changes: resampled to the game's skeleton; the walking distance of the in-place ones set to 0.
@@ -37,13 +37,12 @@ thumbs-up, quiet, wait, follow-me, cover-me, countdown, and every first-person c
   Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
 
 handshake ("Shaking Hands")
-  Source: Mixamo (Adobe), https://www.mixamo.com/, FBX file supplied by the mod's owner (kept at F:\Unity\动作\Mixamo-1107\).
+  Source: Mixamo (Adobe), https://www.mixamo.com/, FBX file supplied by the mod's owner.
   Terms: Adobe's Mixamo FAQ allows the animations in personal, commercial and non-profit projects but not redistributing the animation files on their own.
   The owner ruled on 2026-11-08 that the converted clip ships inside the free mod; the original FBX is not distributed.
   Changes: resampled to the game's skeleton; the walking distance set to 0; faced forward at the start.
 
 fist-bump ("fist_bump_v2_60fps.fbx")
-  Source: FBX file supplied by the mod's owner (kept at F:\Unity\动作\FistBump-1109\); the owner gave no source or licence beyond that, and none is claimed here.
-  Clue only, not a confirmed origin: the file was exported from Blender and records the project file Animmade_packed.blend, and its name follows the AnimMade store's file names.
-  The owner directed on 2026-11-09 that the converted clip ships inside the free mod; the original FBX is not distributed. Registered as owner-ruling in catalog/resources/asset-licences.json.
-  Changes: resampled to the game's skeleton; the walking distance set to 0; faced forward at the start.
+  NAinfini identified this animation as their own work on 2026-12-13 and approved the converted clip for the free ForgeEmote package.
+  This permission does not cover separate distribution of the clip or the original FBX.
+  Changes include retargeting to the game skeleton, trimming the lead-in, planting the feet and adjusting the reach and recovery for a single contact.

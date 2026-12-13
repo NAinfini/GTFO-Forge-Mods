@@ -154,14 +154,8 @@ internal static class DevelopmentHookSafety
         internal readonly List<IDisposable> Leases = new();
         public void Dispose()
         {
-            var failures = new List<Exception>();
-            for (var index = Leases.Count - 1; index >= 0; index--)
-            {
-                try { Leases[index].Dispose(); Leases.RemoveAt(index); }
-                catch (Exception error) { failures.Add(error); }
-            }
-            if (Leases.Count == 0) Batches.Remove(this);
-            if (failures.Count != 0) throw new AggregateException("Development hook batch cleanup incomplete.", failures);
+            DevelopmentHookInstall.Release(Leases);
+            Batches.Remove(this);
         }
     }
 

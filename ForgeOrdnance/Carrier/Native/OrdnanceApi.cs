@@ -170,14 +170,7 @@ public static class OrdnanceApi
     public static event Action? PickedParametersChanged;
 
     internal static void RaisePickedParametersChanged()
-    {
-        if (PickedParametersChanged == null) return;
-        foreach (Action handler in PickedParametersChanged.GetInvocationList())
-        {
-            try { handler(); }
-            catch (Exception error) { Plugin.Logger.ErrorOnce("A PickedParametersChanged handler failed: " + error); }
-        }
-    }
+        => Plugin.Logger.RaiseEach(PickedParametersChanged, "core-handler-failed", nameof(PickedParametersChanged));
 
     /// <summary>True when that player's copy of Forge Ordnance matches this one and is in the current level. The host may query
     /// any player; a client knows only itself and its current host.</summary>
@@ -212,14 +205,7 @@ public static class OrdnanceApi
     public static event Action? DefinitionsReady;
 
     internal static void RaiseDefinitionsReady()
-    {
-        if (DefinitionsReady == null) return;
-        foreach (Action handler in DefinitionsReady.GetInvocationList())
-        {
-            try { handler(); }
-            catch (Exception error) { Plugin.Logger.ErrorOnce("A DefinitionsReady handler failed: " + error); }
-        }
-    }
+        => Plugin.Logger.RaiseEach(DefinitionsReady, "core-handler-failed", nameof(DefinitionsReady));
 
     /// <summary>Adds a payload type. Call it from your plugin's <c>Load</c> (which runs before game data, and therefore before
     /// definition files, are read). Returns false, with one error in the log, when the name is not namespaced (<c>author.Type</c>),

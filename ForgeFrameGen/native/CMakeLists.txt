@@ -27,11 +27,3 @@ target_compile_definitions(ForgeFrameGen.Native PRIVATE UNICODE _UNICODE)
 target_compile_options(ForgeFrameGen.Native PRIVATE /W4 /permissive- /utf-8 /Brepro)
 target_link_options(ForgeFrameGen.Native PRIVATE /Brepro)
 target_link_libraries(ForgeFrameGen.Native PRIVATE "${DLSS_SDK}/lib/Windows_x86_64/x64/nvsdk_ngx_s.lib" d3d11 d3d12 dxgi dxguid psapi d3dcompiler wintrust crypt32)
-
-# Offline check of the present bridge (not packaged): ForgeFrameGen.BridgeCheck.exe <folder with ForgeFrameGen.Native.dll> [--fsr]
-# [--trace <file>]. Streamline's headers only give it the signatures of the calls it traces.
-add_executable(ForgeFrameGen.BridgeCheck bridge_check.cpp)
-target_include_directories(ForgeFrameGen.BridgeCheck PRIVATE "${STREAMLINE_SDK}/include")
-target_compile_definitions(ForgeFrameGen.BridgeCheck PRIVATE UNICODE _UNICODE)
-target_compile_options(ForgeFrameGen.BridgeCheck PRIVATE /W4 /permissive- /utf-8)
-target_link_libraries(ForgeFrameGen.BridgeCheck PRIVATE d3d11 dxgi)

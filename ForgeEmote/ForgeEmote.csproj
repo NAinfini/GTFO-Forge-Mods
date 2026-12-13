@@ -8,8 +8,6 @@
     <IsPackable>false</IsPackable>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
-    <!-- Line numbers in error logs without the builder's local paths. -->
-    <DebugType>embedded</DebugType>
     <GTFOBepInExPath Condition="'$(GTFOBepInExPath)' == ''">$(GTFO_BEPINEX_PATH)</GTFOBepInExPath>
   </PropertyGroup>
   <Target Name="RequireLocalMedia" BeforeTargets="ResolveReferences">
@@ -22,7 +20,6 @@
   <ItemGroup>
     <Compile Include="Core/*.cs;Native/**/*.cs" />
     <None Update="lang/*.forge" CopyToOutputDirectory="PreserveNewest" />
-    <!-- The eight shipped actions are a ForgeEmote definition file with its own lang/ folder, like any third party's. -->
     <None Update="ForgeEmote/**/*.forge" CopyToOutputDirectory="PreserveNewest" />
     <!-- Clips and icons are local media (Assets); they sit beside the definitions in the package. -->
     <None Include="$(ForgeModsRoot)ForgeEmote/Assets/Clips/*.glb" Link="ForgeEmote/Clips/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

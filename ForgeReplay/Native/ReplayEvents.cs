@@ -19,19 +19,11 @@ public static class ReplayEvents
     /// <summary>The playing replay passed a note a mod wrote while recording (<c>Recording.Note</c>); not raised for a jump, which passes nothing.</summary>
     public static event Action<ReplayNote>? OnNote;
 
-    internal static void Finished(RecordingInfo info) => Raise(RecordingFinished, info);
+    internal static void Finished(RecordingInfo info)
+        => Plugin.Logger.RaiseEach(RecordingFinished, info, "core-handler-failed", nameof(RecordingFinished));
 
     internal static RecordingInfo Info(ReplayEntry e) => new(e.Path, RundownNames.Name(e) ?? "", RundownNames.Code(e) ?? "", e.Outcome, e.DurationMs, e.Complete, e.Starred);
 
-    internal static void Noted(ReplayNote note) => Raise(OnNote, note);
-
-    private static void Raise<T>(Action<T>? handlers, T value)
-    {
-        if (handlers == null) return;
-        foreach (var handler in handlers.GetInvocationList())
-        {
-            try { ((Action<T>)handler)(value); }
-            catch (Exception error) { Plugin.Logger.ErrorOnce("ForgeReplay event handler failed: " + error); }
-        }
-    }
+    internal static void Noted(ReplayNote note)
+        => Plugin.Logger.RaiseEach(OnNote, note, "core-handler-failed", nameof(OnNote));
 }

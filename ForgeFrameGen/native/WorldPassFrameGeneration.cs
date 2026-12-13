@@ -16,14 +16,11 @@ internal static unsafe partial class WorldPass
 {
     private static Matrix4x4 _previousViewToClip, _previousWorldToView;
     private static bool _hasPrevious;
-    // Development driver: rows flipped into swap-chain order (1) or left as Unity stores them (0), for the first in-game check.
-    private static int _flipRows = 1;
 
     private static DlssBridge.FrameGenerationParams* GenerationFrame(
         Matrix4x4 projection,
         Matrix4x4 worldToView,
-        float jitterX,
-        float jitterY,
+        DlssBridge.FrameParams* frame,
         bool reset,
         bool suppress,
         bool srgbColour,
@@ -32,8 +29,8 @@ internal static unsafe partial class WorldPass
         var p = DlssBridge.NextGenerationFrame();
         p->Frame = frameNumber;
         p->Enabled = !Plugin.FrameGenerationOn ? 0 : suppress || Frame.Focus is eFocusState.Map or eFocusState.MainMenu or eFocusState.ComputerTerminal ? 2 : 1;
-        p->Depth = _depthSlot.Resolve(_lastDepth!, _renderWidth, _renderHeight, out var depthPtr) ? depthPtr : IntPtr.Zero;
-        p->Motion = _motionSlot.Resolve(_lastMotion!, _renderWidth, _renderHeight, out var motionPtr) ? motionPtr : IntPtr.Zero;
+        p->Depth = frame->Depth;
+        p->Motion = frame->Motion;
         p->Hudless = _outputPointer;
         p->HudOnBlack = _measureHud ? _hudOnBlackPointer : IntPtr.Zero;
         p->HudOnWhite = _measureHud ? _hudOnWhitePointer : IntPtr.Zero;
@@ -43,7 +40,7 @@ internal static unsafe partial class WorldPass
         p->OutputHeight = (uint)_outputHeight;
 
         // One read of the GPU projection; the rest is worked out here without calling into the game.
-        var viewToClip = GL.GetGPUProjectionMatrix(projection, _flipRows == 0);
+        var viewToClip = GL.GetGPUProjectionMatrix(projection, false);
         // The view matrix is the camera's rotation transposed (Unity leaves the scale out) with Z negated, applied after moving the
         // camera to the origin: its rows are the camera's right, up and minus forward, its last column those axes dotted with minus
         // the position (plus, for forward).
@@ -69,12 +66,12 @@ internal static unsafe partial class WorldPass
         p->PrevClipToClip = Product(current, Inverse(previous));
         (_previousViewToClip, _previousWorldToView, _hasPrevious) = (viewToClip, worldToView, true);
 
-        float flip = _flipRows != 0 ? -1f : 1f;
-        p->JitterX = jitterX;
-        p->JitterY = jitterY * flip;
+        p->JitterX = frame->JitterX;
+        p->JitterY = -frame->JitterY;
         // Unity's motion is current minus previous in UV units; Streamline wants previous minus current, scaled to the screen.
-        p->MotionScaleX = -1f * _signMotionX;
-        p->MotionScaleY = -flip * _signMotionY;
+        p->MotionScaleX = -1f;
+        p->MotionScaleY = 1f;
+        AdjustMotion(ref p->MotionScaleX, ref p->MotionScaleY);
         (p->CameraPosition.x, p->CameraPosition.y, p->CameraPosition.z) = (positionX, positionY, positionZ);
         (p->CameraUp.x, p->CameraUp.y, p->CameraUp.z) = (upX, upY, upZ);
         (p->CameraRight.x, p->CameraRight.y, p->CameraRight.z) = (rightX, rightY, rightZ);
@@ -83,7 +80,7 @@ internal static unsafe partial class WorldPass
         p->CameraAspect = projection.m11 / projection.m00;
         p->Reset = reset ? 1 : 0;
         p->DepthInverted = _reversedDepth ? 1 : 0;
-        p->FlipRows = _flipRows;
+        p->FlipRows = 1;
         p->EncodeSrgb = !srgbColour && _linearColour ? 1 : 0;
         return p;
     }
@@ -106,13 +103,5 @@ internal static unsafe partial class WorldPass
     {
         if (!RowMatrix.Invert(*(RowMatrix*)&matrix, out var inverse)) return default; // Unity's inverse of a singular matrix is zero too
         return *(Matrix4x4*)&inverse;
-    }
-
-    /// <summary>Development driver: frame generation inputs with their rows flipped into swap-chain order (1) or as Unity stores them (0).</summary>
-    internal static string FlipRows(int flip)
-    {
-        _flipRows = flip;
-        _reset = true;
-        return "flipRows=" + flip + " " + DlssBridge.FrameGeneration();
     }
 }

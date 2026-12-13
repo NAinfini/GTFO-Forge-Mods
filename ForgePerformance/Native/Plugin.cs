@@ -6,10 +6,8 @@ using UnityEngine;
 
 namespace ForgePerformance;
 
-/// <summary>Speed-ups only. The plugin installs a piece when its setting is on and nothing otherwise: with every setting off it
-/// registers no hook, no component and no quit callback, so it costs nothing. The developer probe (Probe option, off by default)
-/// measures frame time and the game's enemy work for this mod's own tuning.</summary>
-[BepInPlugin("NAinfini.ForgePerformance", "Forge Performance", "1.0.3")] // package-version: NAinfini-ForgePerformance
+/// <summary>With every setting off the plugin registers no hook, component or quit callback.</summary>
+[BepInPlugin("NAinfini.ForgePerformance", "Forge Performance", "1.1.0")] // package-version: NAinfini-ForgePerformance
 [BepInDependency("dev.gtfomodding.gtfo-api", ">=0.6.1")]
 public sealed class Plugin : BasePlugin
 {
@@ -29,20 +27,29 @@ public sealed class Plugin : BasePlugin
             try { _wind.Install(); }
             catch (Exception error) { Log.LogError("performance-install-failed: wind protection is off: " + error); _wind = null; }
         }
-        Crowd.CrowdSwitches.Configure(settings, settings.CrowdHooks);
-        if (settings.Probe) Crowd.Probe.Start(Paths.BepInExRootPath, settings.ProbeSeconds, Crowd.CrowdSwitches.Describe, line => Log.LogError(line));
-        if (settings.Probe || settings.ClientHiddenSyncThrottle)
-            Crowd.CrowdPatches.Install(settings, line => { Log.LogError(line); Crowd.Probe.Line(line); });
+        Crowd.CrowdSwitches.Configure(settings);
+        if (settings.ClientHiddenSyncThrottle)
+            Crowd.CrowdPatches.Install(line => Log.LogError(line));
         var plan = LoadShedding.SheddingHookPlan.Create(settings);
         if (plan.HasShedding)
         {
-            _shedding = new LoadShedding.LoadSheddingController(Log, plan);
+            var shedding = new LoadShedding.LoadSheddingController(Log, plan);
             try
             {
-                _shedding.Install();
-                _sheddingWatch = AddComponent<LoadShedding.LoadSheddingWatch>(); // drains the level-start queue (LevelWork)
+                shedding.Install();
+                _shedding = shedding;
+                _sheddingWatch = AddComponent<LoadShedding.LoadSheddingWatch>();
+                _sheddingWatch.Owner = shedding;
             }
-            catch (Exception error) { Log.LogError("performance-install-failed: load shedding is off: " + error); _shedding = null; }
+            catch (Exception error)
+            {
+                Log.LogError("performance-install-failed: load shedding: " + error);
+                if (_shedding != null)
+                {
+                    try { _shedding.Dispose(); _shedding = null; }
+                    catch (Exception cleanup) { Log.LogError("Load shedding rollback failed: " + cleanup); }
+                }
+            }
         }
         if (_wind == null && _shedding == null) return;
         // dump.cs: UnityEngine.Application.add_quitting (RVA 0x1DD0930),
@@ -65,23 +72,32 @@ public sealed class Plugin : BasePlugin
     public override bool Unload()
     {
         if (Quitting) return true;
-        Exception? failure = null;
-        bool Cleanup(Action action)
+        var cleanup = new Cleanup();
+        if (_wind is { } wind && cleanup.Try(wind.Dispose)) _wind = null;
+        if (_shedding is { } shedding && cleanup.Try(shedding.Dispose)) _shedding = null;
+        if (_sheddingWatch is { } watch && cleanup.Try(() =>
         {
-            try { action(); return true; }
-            catch (Exception error)
-            {
-                failure = failure == null ? error : new AggregateException(failure, error);
-                return false;
-            }
-        }
-
-        if (_wind is { } wind && Cleanup(wind.Dispose)) _wind = null;
-        if (_shedding is { } shedding && Cleanup(shedding.Dispose)) _shedding = null;
-        if (_sheddingWatch is { } sheddingWatch && Cleanup(() => sheddingWatch.enabled = false)) _sheddingWatch = null;
-        Cleanup(ForgePerformance.Crowd.CrowdPatches.Uninstall);
-        if (_quitting is { } quitting && Cleanup(() => Application.remove_quitting(quitting))) _quitting = null;
-        if (failure != null) throw failure;
+            watch.Owner = null;
+            if (!watch.WasCollected && watch != null) UnityEngine.Object.Destroy(watch);
+        })) _sheddingWatch = null;
+        cleanup.Try(Crowd.CrowdPatches.Uninstall);
+        if (_quitting is { } quitting && cleanup.Try(() => Application.remove_quitting(quitting))) _quitting = null;
+        if (cleanup.Failure is { } failure) throw failure;
         return true;
+    }
+}
+
+internal sealed class Cleanup
+{
+    internal Exception? Failure { get; private set; }
+
+    internal bool Try(Action action)
+    {
+        try { action(); return true; }
+        catch (Exception error)
+        {
+            Failure = Failure == null ? error : new AggregateException(Failure, error);
+            return false;
+        }
     }
 }

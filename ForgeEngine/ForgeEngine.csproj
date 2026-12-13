@@ -8,40 +8,27 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GTFOBepInExPath Condition="'$(GTFOBepInExPath)' == ''">$(GTFO_BEPINEX_PATH)</GTFOBepInExPath>
     <!-- Local-only build input (Tools/resource-roots.json): FORGE_CATALOG_ROOT, else this checkout's file, else the main checkout's. -->
-    <NativeResourceNamesSource Condition="'$(NativeResourceNamesSource)' == '' And '$(FORGE_CATALOG_ROOT)' != ''">$(FORGE_CATALOG_ROOT)/resources/native-resource-names.json</NativeResourceNamesSource>
-    <NativeResourceNamesSource Condition="'$(NativeResourceNamesSource)' == '' And !Exists('$(MSBuildThisFileDirectory)../../catalog/resources/native-resource-names.json') And '$(ForgeMainCheckout)' != ''">$(ForgeMainCheckout)/catalog/resources/native-resource-names.json</NativeResourceNamesSource>
-    <NativeResourceNamesSource Condition="'$(NativeResourceNamesSource)' == ''">$(MSBuildThisFileDirectory)../../catalog/resources/native-resource-names.json</NativeResourceNamesSource>
   </PropertyGroup>
-
   <Target Name="ValidateGTFOBepInExPath" BeforeTargets="ResolveReferences">
-    <Error
-      Condition="'$(GTFOBepInExPath)' == '' or !Exists('$(GTFOBepInExPath)\core\BepInEx.Core.dll')"
-      Text="Set GTFO_BEPINEX_PATH or pass /p:GTFOBepInExPath=... with the path to the profile's BepInEx directory." />
+    <Error Condition="'$(GTFOBepInExPath)' == '' or !Exists('$(GTFOBepInExPath)\core\BepInEx.Core.dll')" Text="Set GTFO_BEPINEX_PATH or pass /p:GTFOBepInExPath=... with the path to the profile's BepInEx directory." />
   </Target>
-
   <Target Name="GenerateNativeResourceRuntimeProjection" BeforeTargets="AssignTargetPaths">
-    <PropertyGroup>
-      <NativeResourceRuntimeProjection>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'native-resource-runtime-projection.json'))</NativeResourceRuntimeProjection>
-    </PropertyGroup>
-    <Exec WorkingDirectory="$(MSBuildThisFileDirectory)../.."
-          IgnoreStandardErrorWarningFormat="true" Command="node --import ./Tools/register-typescript.ts Tools/Forge/build-native-resource-runtime-projection.ts --write --source &quot;$(NativeResourceNamesSource)&quot; --output &quot;$(NativeResourceRuntimeProjection)&quot;" />
+    <Error Condition="!Exists('$(ForgeNativeSchemaSource)') or !Exists('$(NativeResourceRuntimeProjection)')" Text="The host needs local ForgeNativeSchemaSource and NativeResourceRuntimeProjection files. The offline SDK does not." />
     <ItemGroup>
       <EmbeddedResource Include="$(NativeResourceRuntimeProjection)" LogicalName="ForgeEngine.NativeModelResources.json" />
     </ItemGroup>
   </Target>
-
   <Import Project="Framework/PrimitiveContracts.props" />
   <Import Project="Framework/Domains.props" />
   <ItemGroup>
     <EmbeddedResource Include="$(ForgeNativeSchemaSource)" LogicalName="ForgeEngine.NativeSchema" />
-    <EmbeddedResource Include="../Release/release.json" LogicalName="ForgeEngine.ReleaseIdentity.json" />
+    <ForgeReleaseIdentity Include="../Release/release.json" />
     <!-- The start elevator's seat and body geometry, the same file the map editor's landing preview reads. -->
-    <EmbeddedResource Include="../../catalog/forge-release/elevator-cage.json" LogicalName="ForgeMap.ElevatorCage.json" Link="Catalog/forge-release/elevator-cage.json" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)Contracts/elevator-cage.json" LogicalName="ForgeMap.ElevatorCage.json" Link="Catalog/forge-release/elevator-cage.json" />
     <!-- One assembly: the kernel (Framework/), the host and the four domains (Player/, Map/, Enemy/, Weapon/) compile here.
          tests/ and tools/ folders, at the root and inside each domain, hold standalone projects. The offline registration
          (refusing stand-ins for every game-bound body) belongs to the release export and the package admission only. -->
     <Compile Remove="**\tests\**\*.cs;**\tools\**\*.cs;GameBindings\OfflineRuntime.cs" />
-    <ForgeDiagnosticConstants Include="RuntimeHostLogCodes;PresentationLogCodes;ObjectivePresentationLog" />
     <!-- A Map action frames its result rows through the one row-set helper; every Map native source names it by this alias. -->
     <Using Include="ForgeEngine.Framework.ResultRows" Alias="ResultRows" />
     <!-- ForgeCore, the one public library (core, UI, audio, visual), ships as its own package in the release set (release.json libraries). -->
@@ -50,6 +37,7 @@
     <Reference Include="0Harmony" HintPath="$(GTFOBepInExPath)\core\0Harmony.dll" Private="false" />
     <!-- The host subscribes to GTFO-API's level lifecycle instead of patching GameStateManager itself. -->
     <Reference Include="GTFO-API" HintPath="$(GTFOApiPath)" Private="false" />
+    <Reference Include="MTFO" HintPath="$(GTFOBepInExPath)/plugins/dakkhuza-MTFO/MTFO.dll" Private="false" />
     <Reference Include="BepInEx.Core" HintPath="$(GTFOBepInExPath)\core\BepInEx.Core.dll" Private="false" />
     <Reference Include="BepInEx.Unity.Common" HintPath="$(GTFOBepInExPath)\core\BepInEx.Unity.Common.dll" Private="false" />
     <Reference Include="BepInEx.Unity.IL2CPP" HintPath="$(GTFOBepInExPath)\core\BepInEx.Unity.IL2CPP.dll" Private="false" />

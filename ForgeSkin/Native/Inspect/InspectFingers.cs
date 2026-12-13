@@ -10,10 +10,10 @@ namespace ForgeSkin.Plugin;
 // The track follows inspect time and weight, so where a key leaves the fingers to the
 // game, and as the motion is put back, the game's own grip shows. Apply in the holder's late step after the
 // skin's base grip, before render preparation. Teammates and replays see the wrist.
-static class InspectFingers
+static partial class InspectFingers
 {
     static JointPlayer? _arms;
-    internal static JointPlayer? Arms => _arms;   // (Inspect.DevMask reads its finger bases)
+
     internal static Animator? Body { get; private set; }
     static IntPtr _animator;
     static JointTrack _off, _grip;

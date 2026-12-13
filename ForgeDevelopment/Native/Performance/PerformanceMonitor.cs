@@ -12,7 +12,7 @@ internal static partial class Settings
     internal static void Bind(ConfigFile config)
     {
         PerformanceLogging = config.Bind("Performance Diagnostics", "EnablePerformanceLogging", false,
-            "Collect original game performance. Restart required.");
+            "Measure game performance and expedition loading times. Restart required.");
         PerformanceSummarySeconds = config.Bind("Performance Diagnostics", "SummaryIntervalSeconds", 1f,
             new ConfigDescription("Seconds between background log summaries.", new AcceptableValueRange<float>(0.25f, 10f)));
         PerformanceSnapshotKey = config.Bind("Performance Diagnostics", "ManualSnapshotKey", KeyCode.F9,

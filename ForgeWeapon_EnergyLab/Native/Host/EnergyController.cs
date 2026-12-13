@@ -118,11 +118,24 @@ internal sealed class EnergyController
     internal static void NoteWield(BulletWeapon weapon, bool wielded)
     {
         var controller = _instance;
-        if (controller == null || weapon.Owner?.Owner is not { IsLocal: true, IsBot: false }) return;
-        if (wielded) { controller._localWielded = weapon; controller._player = weapon.Owner; controller._wieldedChecked = false; return; }
-        if (controller._localWielded != null && controller._localWielded.Pointer == weapon.Pointer)
-        { controller._localWielded = null; controller._wieldedGear = null; controller._wieldedChecked = false; }
+        if (controller == null) return;
+        if (wielded)
+        {
+            var owner = weapon.Owner;
+            if (owner?.Owner is not { IsLocal: true, IsBot: false }) return;
+            controller._localWielded = weapon;
+            controller._player = owner;
+        }
+        else
+        {
+            if (!ForgeCore.NativeObjects.Same(controller._localWielded, weapon)) return;
+            controller._localWielded = null;
+        }
+        controller._wieldedGear = null;
+        controller._wieldedChecked = false;
     }
+
+    internal static BulletWeapon? HeldEnergy => _instance is { } controller && controller.WieldedGear() != null ? controller._localWielded : null;
 
     private EnergyGear? WieldedGear()
     {
@@ -816,8 +829,8 @@ internal sealed class EnergyController
         ForgeCore.GameEvents.CheckpointReloaded -= ForgetPlayer;
         ForgeCore.GameEvents.StateChanged -= ReadState;
         ForgeCore.Net.WorldChanged -= WorldChanged;
-        _preCull?.Dispose();
-        _preCull = null;
+        _chargeOn = _streamOn = false;
+        SyncPreCull();
         WeaponBindings.Clear();
         _warmEffects?.Dispose(); _warmVisuals?.Dispose(); _warmPlasma?.Dispose(); _warmSpecial?.Dispose();
         _warmEffects = null; _warmVisuals = null; _warmPlasma = null; _warmSpecial = null;

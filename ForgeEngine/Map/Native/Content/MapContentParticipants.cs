@@ -123,7 +123,8 @@ internal static class MapContentParticipants
                 _owner._entries = _entries;
                 if (!_startup) RundownPlanAdmission.EndGeneration(GameRuntimeBridge.Kernel!, stood: true);
                 _session.ReleaseContent(_committed, _previous);
-                if (_previous != null) RundownMenu.PlaceAgain();
+                if (_previous != null && (_previous.Published.Packs.Count != 0 || _committed.Published.Packs.Count != 0))
+                    RundownMenu.PlaceAgain();
             }
 
             internal override void Revert()

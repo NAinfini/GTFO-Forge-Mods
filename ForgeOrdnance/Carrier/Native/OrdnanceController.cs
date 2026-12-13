@@ -69,11 +69,7 @@ internal sealed class OrdnanceController
         _session.BeaconArrived += BeaconArrived;
         _session.BeaconFailed += RemoveBeacon;
         _session.PresentationReset += ClearPresentation;
-        // Native checkpoint packets can contain the temporary ball. Keep the checkpoint-time original independently,
-        // and apply it only after native recall has finished; post-checkpoint inventory must never replace it.
         ForgeCore.GameEvents.CheckpointReached += CheckpointReached;
-        ForgeCore.GameEvents.CheckpointReloaded += CheckpointReloaded;
-        ForgeCore.GameEvents.LevelEnded += DiscardInput;
         BeaconItem.Spawned += BallSpawned;
         BeaconItem.ThrowCallback = CaptureThrow;
     }
@@ -88,14 +84,6 @@ internal sealed class OrdnanceController
     internal OrdnanceDefinition? Held => _held;
     /// <summary>A refusal or failure to tell the player; the call-in list shows it for its own time (see <see cref="OrdnanceHud"/>).</summary>
     internal event Action<string>? NoticePosted;
-
-    /// <summary>Leaving a level: stop any input hold and drop everything on screen. The backpack is rebuilt by the game, so
-    /// nothing is restored.</summary>
-    internal void LevelLeft()
-    {
-        DiscardInput();
-        ClearPresentation();
-    }
 
     /// <summary><paramref name="now"/> is the frame's <c>Time.time</c>, read once by the plugin's tick.</summary>
     internal void Update(float now)
@@ -299,6 +287,7 @@ internal sealed class OrdnanceController
         if (_carrying) EndInput(true);
     }
 
+    // Native checkpoint packets can contain the temporary ball. Restore only the checkpoint-time original after recall.
     private void CheckpointReloaded()
     {
         EndInput(false);
@@ -577,19 +566,28 @@ internal sealed class OrdnanceController
         }
     }
 
-    private void ClearPresentation(bool hostChange = false)
+    private void ClearPresentation(OrdnanceReset reason)
     {
-        // A host change keeps restoration pending if downed. Checkpoint recovery keeps only its checkpoint-time snapshot;
-        // the restoration barrier prevents writing over native recall while it runs.
-        EndInput(_session.InLevel);
+        if (reason == OrdnanceReset.HostChange) Plugin.Guard("Host change (input)", () => EndInput(true));
+        else if (reason == OrdnanceReset.CheckpointReload) Plugin.Guard("Checkpoint reload (input)", CheckpointReloaded);
+        else Plugin.Guard("Level reset (input)", DiscardInput);
         // The thrown balls are the game's own items and are left to it; only the landing reports and beacons are dropped.
         _thrown.Clear();
-        foreach (var beacon in _beacons) beacon.Destroy();
+        foreach (var beacon in _beacons) Plugin.Guard("Removing beacon", beacon.Destroy);
         _beacons.Clear();
         // The world did not roll back at a host change: a pod still holding something to claim stays, and its new host opens it again.
-        if (hostChange) { Deliveries.HostChanged(); OrdnanceClaims.HostChanged(); }
+        if (reason == OrdnanceReset.HostChange)
+        {
+            Plugin.Guard("Host change (deliveries)", Deliveries.HostChanged);
+            Plugin.Guard("Host change (claims)", OrdnanceClaims.HostChanged);
+        }
         // A checkpoint reload replays the level's own drops under the same call numbers, so a sentry's identity and timer of the old world must not meet the replayed one.
-        else { Deliveries.Clear(); OrdnanceClaims.Clear(); GearPayload.Clear(); }
+        else
+        {
+            Plugin.Guard("Clearing deliveries", Deliveries.Clear);
+            Plugin.Guard("Clearing claims", OrdnanceClaims.Clear);
+            Plugin.Guard("Clearing sentries", GearPayload.Clear);
+        }
     }
 
     // ---- notices -------------------------------------------------------------------------------------------

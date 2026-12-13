@@ -60,7 +60,9 @@ internal static class GenerationPackage
     {
         var plan = program.Plan;
         var owners = new List<GenerationLayoutOwner>();
-        var rundown = pack.Blocks.Single(block => block.Type == "Rundown" && block.Id == pack.Rundown).Data;
+        var entries = pack.AuthoredLevels().ToDictionary(row => new MapLevelReference(pack.RundownId, row.Tier, row.Index), row => row.Data);
+        foreach (var level in program.Levels)
+            if (!entries.ContainsKey(level.Address)) throw new GenerationRefusal("gen-layout-owner", level.Id);
         uint Resolve(JsonNode? value)
         {
             if (value is JsonValue literal && literal.TryGetValue<uint>(out var number)) return number;
@@ -75,13 +77,10 @@ internal static class GenerationPackage
         foreach (var zone in plan.Zones.EnumerateArray())
         {
             var dimension = plan.Dimensions[GenerationProgram.Index(zone, "dimension")];
-            var level = plan.Levels[GenerationProgram.Index(dimension, "level")];
-            var reference = MapLevelReference.TryParse(GenerationProgram.Text(level, "reference"))
-                ?? throw new GenerationRefusal("gen-layout-owner", GenerationProgram.Id(level));
-            if (reference.RundownId != pack.RundownId) throw new GenerationRefusal("gen-layout-owner", GenerationProgram.Id(level));
+            var level = program.Levels[GenerationProgram.Index(dimension, "level")];
             var layout = zone.GetProperty("layout");
             // Layout membership is checked against the owning native Rundown/Dimension below, not copied from the plan.
-            var entry = rundown["Tier" + reference.Tier]![reference.Index]!;
+            var entry = entries[level.Address];
             uint actualLayout;
             if (GenerationProgram.Index(dimension, "nativeAddress") == 0)
             {
@@ -104,7 +103,7 @@ internal static class GenerationPackage
             }
             if (actualLayout != program.BlockId(layout)) throw new GenerationRefusal("gen-layout-owner", GenerationProgram.Id(zone));
             var owner = new GenerationLayoutOwner(GenerationProgram.Index(layout, "input"), GenerationProgram.Index(layout, "block"),
-                reference.ToString(), GenerationProgram.Index(dimension, "nativeAddress"), pack.Package);
+                level.Reference, GenerationProgram.Index(dimension, "nativeAddress"), pack.Package);
             if (!owners.Contains(owner)) owners.Add(owner);
         }
         return owners;

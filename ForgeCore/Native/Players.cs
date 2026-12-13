@@ -58,11 +58,20 @@ public static partial class Players
     /// <summary>Whether the lobby holds a person other than this machine's player (bots do not count); false outside a lobby.</summary>
     public static bool OtherHumanInLobby()
     {
-        if (!SNetwork.SNet.IsInLobby) return false;
+        if (SNetwork.SNet.Core == null || !SNetwork.SNet.IsInLobby) return false;
+        // A slot and the lobby list need not change in the same frame.
+        var slots = SNetwork.SNet.Slots;
+        if (slots != null)
+        {
+            var count = slots.PlayerSlots.Length;
+            for (var i = 0; i < count; i++)
+                if (slots.GetPlayerInSlot(i) is { IsLocal: false, IsBot: false }) return true;
+        }
         var players = SNetwork.SNet.LobbyPlayers;
         if (players == null) return false;
-        for (var i = 0; i < players.Count; i++)
-            if (players[i] != null && !players[i].IsLocal && !players[i].IsBot) return true;
+        var members = players.Count;
+        for (var i = 0; i < members; i++)
+            if (players[i] is { IsLocal: false, IsBot: false }) return true;
         return false;
     }
 

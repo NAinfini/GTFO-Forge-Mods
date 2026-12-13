@@ -17,6 +17,8 @@ public sealed class Plugin : BasePlugin
     private bool _loadAttempted;
     private bool _sharedCleanupArmed;
     private bool _hookRequestsEnabled;
+    private bool _performanceAttempted;
+    private PerformanceMonitor? _performanceMonitor;
     private AuthoringMonitor? _monitor;
     private ExperimentRunner? _experimentRunner;
     private ExperimentPanel? _experimentPanel;
@@ -42,14 +44,11 @@ public sealed class Plugin : BasePlugin
             return;
         }
         _loadAttempted = true;
-        PerformanceMonitor? performanceMonitor = null;
         bool recorderAttempted = false;
         string stage = "host";
         try
         {
             PluginLog = Log;
-            // The package's own switch is the single opt-in: only developers install it, so it is on by default. Off binds no other
-            // diagnostic setting and starts no hooks or collectors.
             ForgeCore.Settings.Adopt(PluginGuid, Config);
             Configuration = ForgeCore.Settings.For(PluginGuid);
             if (!ForgeCore.Settings.Bind(PluginGuid, "General", "Enabled", true,
@@ -67,32 +66,20 @@ public sealed class Plugin : BasePlugin
             // BepInEx's registration window is synchronous. Account even an indivisible injection overrun.
             using var cpu = ForgeCore.DiagnosticCpuBudget.Shared.MeasureRequired();
             StartupSettings.Bind();
-            NetSim.StartConfigured();
-            stage = "drop-timing"; timing.Mark(stage);
-            DropTimingHost.Start();
             _sharedCleanupArmed = true;
-            stage = "hook-providers"; timing.Mark(stage);
             _hookRequestsEnabled = true;
-
-            NativeFunctionTimings.Configure();
-            NativeGameTimings.ConfigureMarkers((target, callback) =>
-            {
-                RequireHookRequests();
-                return DevelopmentHookInstall.Observe("ForgeDevelopment.Performance.Marker", target, null, callback, null);
-            });
             RecRuntime.ConfigureCollection(PrepareCollection, StartCapture, StopCollection);
             stage = "recorder"; timing.Mark(stage);
             recorderAttempted = true;
             RecRuntime.Start(BepInEx.Paths.BepInExRootPath, requested: LevelGuideCaptureMaterials.Requested);
-            stage = "performance-component"; timing.Mark(stage);
-            PerformanceLogWriter.Traffic = static () =>
+            if (Settings.PerformanceLogging.Value)
             {
-                var sent = ForgeCore.Net.Traffic;
-                return (sent.Messages, sent.Bytes, sent.LossyMessages, sent.LossyBytes);
-            };
-            if (Settings.PerformanceLogging.Value) performanceMonitor = AddComponent<PerformanceMonitor>();
-            stage = "loaded-log"; timing.Mark(stage);
-            Log.LogInfo($"{PluginName} {PluginVersion} loaded. Diagnostics only observe; native hooks are not game-verified.");
+                stage = "performance"; timing.Mark(stage);
+                StartPerformance();
+            }
+            stage = "network-simulation";
+            NetSim.StartConfigured();
+            Log.LogInfo($"{PluginName} {PluginVersion} loaded.");
             timing.Complete();
         }
         catch (Exception original)
@@ -100,14 +87,10 @@ public sealed class Plugin : BasePlugin
             _hookRequestsEnabled = false;
             StartupFailure = original;
             var failures = new List<Exception>();
-            // Teardown is the reverse of startup: the components that write into the session, then the recorder,
-            // whose trace patches sit on game methods and whose session owns a writer thread, and only then the hooks
-            // that report the failure.
+            StopObservers(failures);
             if (recorderAttempted) Rollback("recorder", RecRuntime.Stop, failures);
             Rollback("collection", StopCollection, failures);
             if (_sharedCleanupArmed) Rollback("hooks", () => DevelopmentHookSafety.StopAll(), failures);
-            if (performanceMonitor != null) Rollback("performance_component", () => UnityEngine.Object.Destroy(performanceMonitor), failures);
-            Rollback("drop_timing", DropTimingHost.Stop, failures);
             if (failures.Count != 0)
             {
                 try { original.Data["ForgeDevelopment.StartupCleanupFailures"] = new AggregateException("Forge Development startup cleanup failures", failures); }
@@ -115,6 +98,24 @@ public sealed class Plugin : BasePlugin
             }
             ReportFailure(stage, original);
         }
+    }
+
+    private void StartPerformance()
+    {
+        _performanceAttempted = true;
+        DropTimingHost.Start();
+        NativeFunctionTimings.Configure();
+        NativeGameTimings.ConfigureMarkers((target, callback) =>
+        {
+            RequireHookRequests();
+            return DevelopmentHookInstall.Observe("ForgeDevelopment.Performance.Marker", target, null, callback, null);
+        });
+        PerformanceLogWriter.Traffic = static () =>
+        {
+            var sent = ForgeCore.Net.Traffic;
+            return (sent.Messages, sent.Bytes, sent.LossyMessages, sent.LossyBytes);
+        };
+        _performanceMonitor = AddComponent<PerformanceMonitor>();
     }
 
     private void PrepareCollection()
@@ -128,6 +129,7 @@ public sealed class Plugin : BasePlugin
             DevelopmentTypedHooks.Register(DevelopmentNativeHooks.Shared);
             var hooks = DevelopmentHookSafety.Validate(typeof(Plugin).Assembly);
             RuntimeDiagnostics.Initialize();
+            ForgeCore.Players.Joined += RecRuntime.PlayerJoined;
             CaptureTriggers.Subscribe();
             ExitScanSettle.LifetimeSink = fields => RuntimeDiagnostics.Report?.Event("exit-scan", "lifetime", fields["instance"], new Dictionary<string, string>(fields));
             _collectionHooks = DevelopmentHookSafety.Install(hooks);
@@ -165,6 +167,7 @@ public sealed class Plugin : BasePlugin
         if (!_collectionAttempted) return;
         using var cpu = ForgeCore.DiagnosticCpuBudget.Shared.MeasureRequired();
         var failures = new List<Exception>();
+        ForgeCore.Players.Joined -= RecRuntime.PlayerJoined;
         Rollback("capture", CaptureRegistry.Stop, failures);
         Rollback("capture_triggers", CaptureTriggers.Unsubscribe, failures);
         if (_experimentPanel != null) Rollback("experiment_panel", () => { _experimentPanel.enabled = false; UnityEngine.Object.Destroy(_experimentPanel); _experimentPanel = null; }, failures);
@@ -205,6 +208,24 @@ public sealed class Plugin : BasePlugin
         }
     }
 
+    private void StopObservers(List<Exception> failures)
+    {
+        Rollback("network_simulation", NetSim.Stop, failures);
+        if (_performanceMonitor != null) Rollback("performance_component", () =>
+        {
+            _performanceMonitor.enabled = false;
+            UnityEngine.Object.Destroy(_performanceMonitor);
+            _performanceMonitor = null;
+        }, failures);
+        if (_performanceAttempted)
+        {
+            Rollback("performance", PerformanceDiagnostics.Stop, failures);
+            Rollback("drop_timing", DropTimingHost.Stop, failures);
+        }
+        Rollback("build_start", () => GTFO.API.LevelAPI.OnBuildStart -= RecTime.AdvanceWorld, failures);
+        Rollback("level_cleanup", () => GTFO.API.LevelAPI.OnLevelCleanup -= RecTime.AdvanceWorld, failures);
+    }
+
     // Native log callbacks and IL2CPP components are process-lifetime; no hot unload contract exists.
     public override bool Unload()
     {
@@ -214,7 +235,8 @@ public sealed class Plugin : BasePlugin
         var failures = new List<Exception>();
         Rollback("capture", CaptureRegistry.Stop, failures);
         Rollback("recorder", RecRuntime.Stop, failures);
-        CombatSampling.Stop();
+        Rollback("combat_sampling", CombatSampling.Stop, failures);
+        StopObservers(failures);
         Rollback("hooks", () => DevelopmentHookSafety.StopAll(), failures);
         Rollback("diagnostics", RuntimeDiagnostics.Stop, failures);
         if (failures.Count != 0) ReportFailure("unload-cleanup", new AggregateException("Development cleanup incomplete.", failures));

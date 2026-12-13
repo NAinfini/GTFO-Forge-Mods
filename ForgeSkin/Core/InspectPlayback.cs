@@ -28,12 +28,68 @@ public readonly record struct InspectBoneReadback(Vector3 At, Quaternion Rot);
 
 public sealed record InspectReplaySwitch(Vector3 Offset, Quaternion Turn);
 
+// A TargetTransform aims its local Z along the forearm. Keep that direction even
+// when its up vector crosses the aim axis and the resulting twist flips.
+public struct InspectForearmTwist
+{
+    readonly Quaternion _toForearm, _handAxes;
+    readonly float _handShare;
+    Quaternion _shown;
+    float _time;
+
+    public InspectForearmTwist(Vector3 wristOffset, int handUp, int forearmUp, float upBlend)
+    {
+        _toForearm = Quaternion.Conjugate(InspectHand.Look(wristOffset, InspectPlayback.Axis(Quaternion.Identity, forearmUp)));
+        _handAxes = InspectHand.Look(-Vector3.UnitX, InspectPlayback.Axis(Quaternion.Identity, handUp));
+        _handShare = 1f - upBlend;
+    }
+
+    static float Twist(Quaternion q) => 2f * MathF.Atan2(q.W < 0 ? -q.Z : q.Z, MathF.Abs(q.W));
+
+    // Opposed skinning rotations can collapse the sleeve even in a still pose.
+    // Near a half-turn of the hand itself its winding is ambiguous.
+    Quaternion Balance(Quaternion native, Quaternion hand, float weight)
+    {
+        var wrist = Twist(_toForearm * hand * _handAxes);
+        var error = MathF.IEEERemainder(wrist * _handShare - Twist(_toForearm * native), MathF.Tau);
+        var opposed = -MathF.Cos(error);
+        if (!(opposed > 0)) return native;
+        var confidence = 1f + MathF.Min(0, MathF.Cos(wrist));
+        var share = opposed * (2f - opposed) * confidence * confidence;
+        return Quaternion.Normalize(native * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, error * share * weight));
+    }
+
+    public Quaternion Sample(Quaternion native, Quaternion hand, float time, float radiansPerSecond, (float Pose, float Motion) blend)
+    {
+        if (blend.Pose > 0) native = Balance(native, hand, blend.Pose);
+        var elapsed = time - _time;
+        _time = time;
+        if (_shown == default || elapsed <= 0 || blend.Motion <= 0) return _shown = native;
+        var delta = Quaternion.Conjugate(_shown) * native;
+        var limit = radiansPerSecond * elapsed;
+        var twist = Twist(delta);
+        if (MathF.Abs(twist) <= limit) return _shown = native;
+        var correction = (Math.Clamp(twist, -limit, limit) - twist) * blend.Motion;
+        return _shown = Quaternion.Normalize(native * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, correction));
+    }
+}
+
 // Shared playback math. Unity supplies the live holder, joint chain and camera;
 // the tracer supplies those same inputs from a recorded frame.
 public static class InspectPlayback
 {
     public const float MaxPush = 0.20f;
     const float ViewEdge = 0.15f;
+
+    static float Edge(float t) { var u = Math.Clamp(t / ViewEdge, 0f, 1f); return u * u * (3f - 2f * u); }
+
+    internal static (float Pose, float Motion) ForearmBlend(InspectClip clip, float time, float weight, float radiansPerSecond)
+    {
+        // The longest return to native roll is half a turn. Leave time for it before fading the rate limit.
+        var remaining = clip.Repeat.HasValue ? float.PositiveInfinity : clip.Seconds - time;
+        var returnTime = MathF.PI / radiansPerSecond;
+        return (weight * Edge(time) * Edge(remaining - ViewEdge - returnTime), Math.Min(weight, Edge(remaining)));
+    }
 
     public static (Vector3 At, Quaternion Turn) Gun(InspectClip clip, float time, InspectBind bind,
         (Vector3 At, Quaternion Turn) steady, (Vector3 At, Quaternion Turn) live, float movement, float weight)
@@ -53,7 +109,6 @@ public static class InspectPlayback
 
     public static (float TanHalf, Vector3 Placement) View(InspectClip clip, float time, float weight, float nativeTanHalf)
     {
-        static float Edge(float t) { var u = Math.Clamp(t / ViewEdge, 0f, 1f); return u * u * (3f - 2f * u); }
         var requested = clip.HasItemFov ? clip.ItemFovScaleAt(time) : clip.TanHalf / nativeTanHalf;
         var share = clip.HasItemFov ? weight : weight * Edge(time) * Edge(clip.Seconds - time);
         return (nativeTanHalf * (1f + (requested - 1f) * share), clip.PlacementAt(time) * share);

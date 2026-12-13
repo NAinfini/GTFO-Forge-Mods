@@ -182,11 +182,7 @@ internal static class SheddingConfiguration
             PathfindingIterations = Bool("PathfindingIterations", true,
                 "Use PathfindingIterationsPerFrame for Unity's path search budget instead of the game's. Changes play: a lower value spreads path searches over more frames, so enemies can start moving later. Host only. Off leaves the game's value untouched."),
             PathfindingIterationsPerFrame = Int("PathfindingIterationsPerFrame", 50, 1, 10000,
-                "Path search iterations Unity runs per frame when PathfindingIterations is on."),
-            Probe = Bool("Probe", false,
-                "Developer measurement: write one line per ProbeSeconds with frame time, main and render thread time, and the time and count of enemy spawns, wake-ups, navigation switches, shadow redraws, per-enemy updates and shooter projectiles, to BepInEx/PerformanceLogs/ForgePerformance_*.log. Also installs the hooks of every option above so they can be switched during one session. Off costs nothing."),
-            ProbeSeconds = Float("ProbeSeconds", 1f, 0.25f, 10f,
-                "Seconds per probe line.")
+                "Path search iterations Unity runs per frame when PathfindingIterations is on.")
         };
         string Budget(string key, string value, string description)
         {

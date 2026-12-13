@@ -12,8 +12,8 @@ namespace ForgeSkin.Plugin;
 // The toon setting's three choices, in the picker's order.
 enum ToonMode { Forward, Deferred, Off }
 
-[BepInPlugin(Guid, "ForgeSkin", "1.0.9")] // package-version: NAinfini-ForgeSkin
-[BepInDependency("NAinfini.ForgeCore", ">=1.0.9")] // package-version: NAinfini-ForgeCore
+[BepInPlugin(Guid, "ForgeSkin", "1.1.0")] // package-version: NAinfini-ForgeSkin
+[BepInDependency("NAinfini.ForgeCore", ">=1.2.0")] // package-version: NAinfini-ForgeCore
 [BepInProcess("GTFO.exe")]
 public sealed class ForgeSkinPlugin : BasePlugin
 {
@@ -119,7 +119,11 @@ public sealed class ForgeSkinPlugin : BasePlugin
         Settings.Adopt(Guid, Config);
         Development = Settings.Bind(Guid, "General", "Development", false,
             "Author mode, for skin mod authors: also reload the skins whenever a skin mod in the plugins folder changes, and write every detail to forgeskin.log. The skins folder the editor installs into is followed, and what loaded or failed logged, either way.",
-            on => { _verbose = on; Skins.HotReload(on); });
+            on =>
+            {
+                _verbose = on;
+                Skins.HotReload(on);
+            });
         // BepInEx/ForgeSkin/ wherever the DLL is (SkinFolders): the editor installs packs into its skins/ and reads forgeskin.log from it.
         var bepInEx = Paths.BepInExRootPath;
         Directory.CreateDirectory(SkinFolders.Root(bepInEx));

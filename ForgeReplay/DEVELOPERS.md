@@ -5,12 +5,10 @@
 - `Core/` contains all Unity/GTFO-free logic (codec, chunk reader/writer, timeline analysis, statistics, radar scoring).
 - `Native/` integrates with GTFO playback, puppets, cameras, and `ForgeUI` screens via `ForgeCore`.
 
-## Building & Testing
+## Building
 
 ```powershell
 dotnet build ForgeReplay/ForgeReplay.csproj -c Release --disable-build-servers -m:1 -p:GTFOBepInExPath="<profile>/BepInEx"
-dotnet run --project ForgeReplay/tests/Core/ReplayCore.csproj -c Release
-python ForgeReplay/tools/package_release.py --artifacts-path artifacts/dotnet --output <out-dir>
 ```
 
 ## Recording Format (`.frpl`)
@@ -35,7 +33,9 @@ Any mod can emit timeline markers into active recordings without taking a compil
 
 ### Events & Scripting (`ForgeReplay`)
 - `ForgeReplay.ReplayEvents`: Subscribe to `RecordingFinished(RecordingInfo)` when a recording closes cleanly and `OnNote(ReplayNote)` when playback passes a custom note.
-- `ForgeReplay.ReplayControl`: Static main-thread automation interface (`List()`, `OpenList()`, `ListView(...)`, `Play(file)`, `State()`, `Jump(ms)`, `Pause()`, `Resume()`, `View(mode)`, `Auto(...)`, `HighlightList(n)`, `Assist(...)`, `DamageNumbers(...)`, `Film(...)`, `ExportStats(file)`, `Disk(limitMb)`, `Prune()`, `Recordings()`, `Exit()`).
+- `ForgeReplay.ReplayControl`: Static main-thread automation interface (`List()`, `OpenList()`, `ListView(...)`, `Play(file)`, `State()`, `Jump(ms)`, `Pause()`, `Resume()`, `Watch(slot)`, `View(mode)`, `Auto(...)`, `HighlightList(n)`, `Assist(...)`, `DamageNumbers(...)`, `Film(...)`, `ExportStats(file)`, `Disk(limitMb)`, `Prune()`, `Recordings()`, `Exit()`).
+- `ReplayProbe.Held()` compares visible equipment with the recording. `TraceStart()` requires active playback. `TraceStop()` returns sound events until collection stops or playback ends. Collect the result before starting another replay. Use `ReplayControl.Watch(slot)` to change the followed player.
+- Enable ForgeCore developer logging before playback to run the main-thread stall monitor.
 
 ## Player Guide Summary
 

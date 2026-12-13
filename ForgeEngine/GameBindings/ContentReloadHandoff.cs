@@ -19,27 +19,24 @@ namespace ForgeEngine.GameBindings;
 /// writes <c>BepInEx/forge-reload/request.json</c> naming each package with the SHA-256 of that record; the game reads only this request.
 /// A request is answered once with <c>BepInEx/forge-reload/result.json</c>: the generation committed or the refusal code, and per package
 /// the record digest the game read and every admission refusal of that package (layer, document, path, code, detail: the rows of the
-/// offline package admission). The reload itself is <see cref="Plugin.ReloadContent"/>: Authoring only, in a clean lobby or in the menu
+/// offline package admission). The reload itself is <see cref="GameRuntimeBridge.ReloadContent"/>: Authoring only, in a clean lobby or in the menu
 /// with no lobby, never queued. A request that comes while this machine hosts an expedition alone first takes the game back to its lobby
 /// (<see cref="SoloDrop.Leave"/>; the result says status leaving), then reloads and rejoins the level it left. A rejoin after a committed
 /// generation drops into the level the request left, through ForgeCore's <see cref="SoloDrop.Rejoin"/>, to its spawn; the result is
 /// written again when the drop is in the level or failed. A request that comes in the lobby or in the menu with no lobby (the Rundown
 /// selection screen) only swaps the generation and enters nothing (rejoin state skipped-not-in-level). Main thread.
 /// </summary>
-internal static class ContentReloadHandoff
+internal static partial class ContentReloadHandoff
 {
     internal const string DirectoryName = "forge-reload", RequestName = "request.json", ResultName = "result.json", RunningName = "game.lock";
     internal const string RequestFormat = "forge.reload-request", ResultFormat = "forge.reload-result";
     /// <summary>The request is not a readable request document.</summary>
     internal const string RequestUnreadable = "reload-request-unreadable";
-    /// <summary>A package the request names is not installed as the request says (its record is missing or has other bytes).</summary>
-    internal const string PackageMismatch = "reload-package-mismatch";
     /// <summary>The request came in an expedition and the way back to the lobby failed: the game refused to end it, did not arrive in
     /// <see cref="SoloDrop.LeaveLimit"/> seconds, or the lobby was not clean <see cref="CleanLimit"/> seconds after arriving.</summary>
     internal const string LeaveFailed = "reload-leave-failed";
     /// <summary>How long after the game is back in the lobby the runtime may take to see it clean (its own level-left bookkeeping).</summary>
     private const float CleanLimit = 10f;
-    private const string RecordName = ".forge-installed.json";
     private const float PollSeconds = 1f;
     private const int MaximumRejections = 256;
     private static readonly Regex PackageName = new("^[A-Za-z0-9_]+-[A-Za-z0-9_]+$", RegexOptions.CultureInvariant);
@@ -54,7 +51,6 @@ internal static class ContentReloadHandoff
     private sealed class Leaving
     {
         internal Answer Answer = null!;
-        internal IReadOnlyList<string> Packages = Array.Empty<string>();
         internal LevelId Level;
         internal float LeftAt = -1f;
     }
@@ -64,6 +60,25 @@ internal static class ContentReloadHandoff
     private static bool _runningFailed;
 
     private static string Folder => Path.Combine(Paths.BepInExRootPath, DirectoryName);
+
+    internal static ContentGenerationRefusal? CheckInstall(List<PackageAnswer>? packages)
+        => CheckInstall(Folder, Paths.PluginPath, packages);
+
+    internal static void Start(RuntimeKernel kernel)
+    {
+        try
+        {
+            using var process = Process.GetCurrentProcess();
+            _processStart = process.StartTime.ToUniversalTime();
+            ClearPreviousRestart(Folder, _processStart.Value);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception
+            or InvalidOperationException or NotSupportedException or System.Security.SecurityException)
+        {
+            Log(kernel, "restart-marker-retained", "", (_processStart == null ? "Process start time unavailable: " : "Cannot clear marker: ")
+                + error.Message, RuntimeLogLevel.Error);
+        }
+    }
 
     /// <summary>One answer, as the result file and the author command report it.</summary>
     internal sealed class Answer
@@ -80,9 +95,6 @@ internal static class ContentReloadHandoff
         internal string RejoinLevel = "";
         internal string RejoinDetail = "";
     }
-
-    internal sealed record PackageAnswer(string Package, string Record, IReadOnlyList<Rejection> Rejections);
-    internal sealed record Rejection(string Layer, string Document, string Path, string Code, string Detail, string AuthorId = "");
 
     /// <summary>Every frame from the host's Update: once a second, a request not answered yet is answered; a running rejoin is followed.</summary>
     internal static void Poll()
@@ -106,7 +118,6 @@ internal static class ContentReloadHandoff
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return; }
         if (written == _handledWrite) return;
         _handledWrite = written;
-        _processStart ??= Process.GetCurrentProcess().StartTime.ToUniversalTime();
         if (written < _processStart)
         {
             // Installed while the game was closed: this start's first generation already holds it.
@@ -146,12 +157,12 @@ internal static class ContentReloadHandoff
 
     /// <summary>The hand-off's one path: reload, and when the request came in a level (<paramref name="left"/> given, the level it left)
     /// drop into that level again once the new generation is committed. Without it nothing is entered.</summary>
-    internal static Answer Reload(string request = "", IReadOnlyList<string>? packages = null, LevelId? left = null)
+    internal static Answer Reload(Answer? answer = null, LevelId? left = null)
     {
-        var answer = new Answer { Request = request, Previous = GameRuntimeBridge.Generations.Current.Number };
+        answer ??= new Answer { Previous = GameRuntimeBridge.Generations.Current.Number };
         var level = left ?? default;
         var before = GameRuntimeBridge.LastReloadSnapshot;
-        var result = Plugin.ReloadContent();
+        var result = GameRuntimeBridge.ReloadContent(Plugin.ConfiguredMode, answer.Packages);
         answer.Code = result.Code ?? "";
         answer.Detail = result.Detail ?? "";
         if (result.Status == CommandStatuses.Succeeded && result.CommitState == CommitStates.Confirmed)
@@ -173,14 +184,18 @@ internal static class ContentReloadHandoff
             }
         }
         var snapshot = ReferenceEquals(before, GameRuntimeBridge.LastReloadSnapshot) ? null : GameRuntimeBridge.LastReloadSnapshot;
-        foreach (var package in packages ?? Array.Empty<string>())
-            answer.Packages.Add(new PackageAnswer(package, RecordDigest(package) ?? "", snapshot == null ? Array.Empty<Rejection>() : Rejections(snapshot, package)));
+        if (snapshot != null)
+            for (int i = 0; i < answer.Packages.Count; i++)
+            {
+                var row = answer.Packages[i];
+                answer.Packages[i] = row with { Rejections = Rejections(snapshot, row.Package) };
+            }
         if (answer.Status != "committed") { answer.Rejoin = "not-started"; answer.RejoinDetail = "The generation was not committed."; return answer; }
         if (left == null)
         {
             answer.Rejoin = "skipped-not-in-level";
             answer.RejoinDetail = "The request did not come in a level; the game does not enter a level by itself from the lobby or the Rundown selection screen.";
-            if (GameRuntimeBridge.Kernel is { } kernel) Log(kernel, "rejoin-skipped-not-in-level", request, answer.RejoinDetail);
+            if (GameRuntimeBridge.Kernel is { } kernel) Log(kernel, "rejoin-skipped-not-in-level", answer.Request, answer.RejoinDetail);
             return answer;
         }
         if (!level.IsValid) { answer.Rejoin = "no-level"; answer.RejoinDetail = "The level the request left is not known."; return answer; }
@@ -204,8 +219,7 @@ internal static class ContentReloadHandoff
     private static Answer Handle(string text)
     {
         string id = "";
-        var packages = new List<string>();
-        var records = new List<string>();
+        var answer = new Answer();
         try
         {
             using var document = JsonDocument.Parse(text);
@@ -222,23 +236,12 @@ internal static class ContentReloadHandoff
                 if (row.ValueKind != JsonValueKind.Object || !row.TryGetProperty("package", out var name) || name.ValueKind != JsonValueKind.String
                     || !PackageName.IsMatch(name.GetString()!) || !row.TryGetProperty("record", out var record) || record.ValueKind != JsonValueKind.String)
                     return Refused(id, RequestUnreadable, "A package row needs a package name (Team-Name) and its record digest.");
-                packages.Add(name.GetString()!);
-                records.Add(record.GetString()!.ToLowerInvariant());
+                answer.Packages.Add(new PackageAnswer(name.GetString()!, record.GetString()!.ToLowerInvariant(), Array.Empty<Rejection>()));
             }
         }
         catch (JsonException error) { return Refused(id, RequestUnreadable, error.Message); }
-        // The request answers for these installs: a package the workshop did not finish installing, or one that changed since, is not it.
-        for (int i = 0; i < packages.Count; i++)
-        {
-            var read = RecordDigest(packages[i]);
-            if (read == records[i]) continue;
-            var refused = Refused(id, PackageMismatch, read == null
-                ? packages[i] + " has no " + RecordName + "; it is not installed by the workshop."
-                : packages[i] + "'s " + RecordName + " is not the one the request names; it was installed again or changed.");
-            for (int j = 0; j < packages.Count; j++) refused.Packages.Add(new PackageAnswer(packages[j], RecordDigest(packages[j]) ?? "", Array.Empty<Rejection>()));
-            return refused;
-        }
-        return Begin(id, packages);
+        answer.Request = id;
+        return Begin(answer);
     }
 
     private static LevelId? ActiveLevel()
@@ -248,25 +251,27 @@ internal static class ContentReloadHandoff
     /// that the game is not in the lobby): the game goes back to its lobby through its own way out (<see cref="SoloDrop.Leave"/>), the
     /// answer says so (status leaving), and once the lobby is clean the reload runs with a rejoin of the level that was left. Any other
     /// request is reloaded at once.</summary>
-    private static Answer Begin(string request, IReadOnlyList<string> packages)
+    private static Answer Begin(Answer answer)
     {
+        answer.Previous = GameRuntimeBridge.Generations.Current.Number;
         if (Plugin.ConfiguredMode != RuntimeMode.Authoring || NativeContentRefusal.Stopped != null
             || GameRuntimeBridge.CleanLobbyRefusal() != "not-in-lobby")
-            return Reload(request, packages);
-        var level = ActiveLevel() ?? default;
-        var answer = new Answer
+            return Reload(answer);
+        if (CheckInstall(answer.Packages) is { } refusal)
         {
-            Request = request,
-            Status = "leaving",
-            Previous = GameRuntimeBridge.Generations.Current.Number,
-            Rejoin = "not-started",
-            RejoinLevel = level.IsValid ? level.Coordinate : ""
-        };
-        foreach (var package in packages) answer.Packages.Add(new PackageAnswer(package, RecordDigest(package) ?? "", Array.Empty<Rejection>()));
+            answer.Code = refusal.Code;
+            answer.Participant = refusal.Participant;
+            answer.Detail = refusal.Detail;
+            return answer;
+        }
+        var level = ActiveLevel() ?? default;
+        answer.Status = "leaving";
+        answer.Rejoin = "not-started";
+        answer.RejoinLevel = level.IsValid ? level.Coordinate : "";
         try { SoloDrop.Leave(); }
         catch (InvalidOperationException error) { return LeaveFailure(answer, error.Message); }
         if (SoloDrop.State == SoloDropState.Failed) return LeaveFailure(answer, SoloDrop.Failure);
-        _leaving = new Leaving { Answer = answer, Packages = packages, Level = level };
+        _leaving = new Leaving { Answer = answer, Level = level };
         return answer;
     }
 
@@ -296,7 +301,7 @@ internal static class ContentReloadHandoff
                 if (unclean == null)
                 {
                     if (GameRuntimeBridge.Kernel is { } kernel) Log(kernel, "left", leaving.Answer.Request, GameStateManager.CurrentStateName.ToString());
-                    answer = Reload(leaving.Answer.Request, leaving.Packages, leaving.Level);
+                    answer = Reload(leaving.Answer, leaving.Level);
                 }
                 else if (UnityEngine.Time.realtimeSinceStartup - leaving.LeftAt > CleanLimit)
                     answer = LeaveFailure(leaving.Answer, "Back in the lobby, but it was not clean within " + CleanLimit + " s: " + unclean + ".");
@@ -315,16 +320,6 @@ internal static class ContentReloadHandoff
     }
 
     private static Answer Refused(string id, string code, string detail) => new() { Request = id, Code = code, Detail = detail };
-
-    private static string? RecordDigest(string package)
-    {
-        try
-        {
-            var path = Path.Combine(Paths.PluginPath, package, RecordName);
-            return File.Exists(path) ? Hash.Sha256Hex(File.ReadAllBytes(path)) : null;
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
-    }
 
     /// <summary>The admission refusals of one package in a discovery: the content entries', the plan index's and Map's (with the Rundown
     /// refusals of Map's commit of this discovery), as rows of the offline package admission (layer content / plan / map).</summary>
@@ -443,10 +438,10 @@ internal static class ContentReloadHandoff
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Log(kernel, "request-undeleted", "", error.Message); }
     }
 
-    private static void Log(RuntimeKernel kernel, string outcome, string request, string detail)
+    private static void Log(RuntimeKernel kernel, string outcome, string request, string detail, RuntimeLogLevel level = RuntimeLogLevel.Info)
     {
-        if (!kernel.RuntimeLogs(RuntimeLogLevel.Info)) return;
-        kernel.LogRuntime(RuntimeLogLevel.Info, RuntimeHostLogCodes.ContentReloadHandoff, new RuntimeLogFacts
+        if (!kernel.RuntimeLogs(level)) return;
+        kernel.LogRuntime(level, RuntimeHostLogCodes.ContentReloadHandoff, new RuntimeLogFacts
         {
             Detail = detail,
             Values = new[] { RuntimeLogValue.Of("outcome", outcome), RuntimeLogValue.Quote("request", request) }

@@ -22,10 +22,10 @@ public static class RuntimeUpstreamEvents
         if (!Enum.IsDefined(typeof(RuntimeUpstreamKind), kind)) throw new ArgumentOutOfRangeException(nameof(kind));
         if (string.IsNullOrWhiteSpace(consumer) || consumer.Length > 128) throw new ArgumentException("upstream-consumer-invalid");
         if (worldEpoch < 0 || GameRuntimeBridge.Kernel?.WorldEpoch != worldEpoch) throw new InvalidOperationException("upstream-world-epoch-stale");
-        _observers = _observers.Where(observer => observer.Lease.Active(worldEpoch)).ToArray();
+        foreach (var existing in _observers) existing.Lease.Active(worldEpoch);
         if (_observers.Any(observer => observer.Kind == kind && observer.Lease.Consumer == consumer)) throw new InvalidOperationException("upstream-consumer-duplicate");
         if (_observers.Length >= 256) throw new InvalidOperationException("upstream-subscriber-budget");
-        var lease = new RuntimeWorkLease(consumer, worldEpoch);
+        var lease = new RuntimeWorkLease(consumer, worldEpoch, GameRuntimeBridge.ReportNativeObserverFailure);
         lease.Release = () => _observers = _observers.Where(item => !ReferenceEquals(item.Lease, lease)).ToArray();
         var observer = new Observer(kind, lease, callback);
         _observers = _observers.Append(observer).ToArray();
@@ -45,7 +45,7 @@ public static class RuntimeUpstreamEvents
         kernel.RunNativeObservation(() =>
         {
             foreach (var observer in _observers)
-                if (observer.Kind == kind && observer.Lease.Active(value.WorldEpoch)) Invoke(observer, value);
+                if (observer.Lease.Active(value.WorldEpoch) && observer.Kind == kind) Invoke(observer, value);
         });
     }
     private static void Invoke(Observer observer, RuntimeUpstreamEvent value)

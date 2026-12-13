@@ -9,11 +9,11 @@ using GTFO.API;
 namespace ForgeReplay;
 
 [BepInPlugin(Id, "Forge Replay", Version)]
-[BepInDependency("NAinfini.ForgeCore", ">=1.1.0")] // package-version: NAinfini-ForgeCore
+[BepInDependency("NAinfini.ForgeCore", ">=1.2.0")] // package-version: NAinfini-ForgeCore
 [BepInDependency("dev.gtfomodding.gtfo-api", ">=0.6.1")]
 internal sealed class Plugin : BasePlugin
 {
-    internal const string Id = "NAinfini.ForgeReplay", Version = "1.0.6"; // package-version: NAinfini-ForgeReplay
+    internal const string Id = "NAinfini.ForgeReplay", Version = "1.1.0"; // package-version: NAinfini-ForgeReplay
 
     internal static ModLog Logger { get; private set; } = null!;
     /// <summary>A developer line (ForgeCore <c>Log.Developer</c>: [Logging] DeveloperLogs in NAinfini.ForgeCore.cfg, or ForgeDevelopment installed); nothing otherwise.</summary>
@@ -49,6 +49,7 @@ internal sealed class Plugin : BasePlugin
         DiskLimitMb = Config.Bind("Recording", "DiskLimitMB", 200, "The most the replay folder may take, in MB (0: no limit). Past it the oldest recordings that are not starred are deleted, as are those beyond the newest 20; starred ones are never deleted.");
         LevelAPI.OnBuildDone += Session.BuildDone;
         LevelAPI.OnLevelCleanup += Session.LevelCleanup;
+        Frame.OnQuit(Id, Session.LevelCleanup);
         LevelAPI.OnLevelCleanup += Replayer.Stop;
         LevelAPI.OnEnterLevel += Replayer.Entered;
         EventAPI.OnGameStateChanged += Session.StateChanged;

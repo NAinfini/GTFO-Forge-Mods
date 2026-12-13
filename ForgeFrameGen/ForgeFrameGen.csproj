@@ -9,17 +9,17 @@
     <IsPackable>false</IsPackable>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
-    <DebugType>embedded</DebugType>
     <GTFOBepInExPath Condition="'$(GTFOBepInExPath)' == ''">$(GTFO_BEPINEX_PATH)</GTFOBepInExPath>
     <!-- tools/build_native.ps1 builds the bridge into this folder of the checkout and puts the pinned NVIDIA and AMD files beside it. -->
-    <ForgeFrameGenNativeOut>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../../artifacts/native/ForgeFrameGen/Release'))</ForgeFrameGenNativeOut>
+    <ForgeFrameGenNativeOut>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../../artifacts/native/ForgeFrameGen/production/Release'))</ForgeFrameGenNativeOut>
   </PropertyGroup>
+  <Import Project="GameReferences.props" />
   <Target Name="RequireGameReferences" BeforeTargets="ResolveReferences">
     <Error Condition="!Exists('$(GTFOBepInExPath)/core/BepInEx.Unity.IL2CPP.dll') or !Exists('$(GTFOBepInExPath)/interop/Modules-ASM.dll')"
            Text="Set GTFOBepInExPath to a GTFO BepInEx IL2CPP profile with generated interop assemblies." />
   </Target>
   <!-- The native bridge is rebuilt (and the pinned NVIDIA and AMD files fetched) whenever its sources or pins are newer than the built DLL. -->
-  <Target Name="BuildNative" BeforeTargets="ResolveReferences" Inputs="native/forge_framegen.cpp;native/present_bridge.cpp;native/frame_generation.cpp;native/frame_generation.h;native/frame_generation_backend.h;native/dlss_frame_generation.cpp;native/fsr_frame_generation.cpp;native/ffx_runtime.cpp;native/ffx_runtime.h;native/screen_pass.cpp;native/screen_pass.h;native/bridge_check.cpp;native/bridge_common.h;native/upscale_params.h;native/fsr_upscale.cpp;native/fsr_upscale.h;native/CMakeLists.txt;dlss-sdk.json;streamline-sdk.json;fidelityfx-sdk.json;tools/build_native.ps1" Outputs="$(ForgeFrameGenNativeOut)/ForgeFrameGen.Native.dll">
+  <Target Name="BuildNative" BeforeTargets="ResolveReferences" Inputs="native/forge_framegen.cpp;native/present_bridge.cpp;native/frame_generation.cpp;native/frame_generation.h;native/frame_generation_backend.h;native/dlss_frame_generation.cpp;native/fsr_frame_generation.cpp;native/ffx_runtime.cpp;native/ffx_runtime.h;native/screen_pass.cpp;native/screen_pass.h;native/bridge_common.h;native/upscale_params.h;native/fsr_upscale.cpp;native/fsr_upscale.h;native/CMakeLists.txt;dlss-sdk.json;streamline-sdk.json;fidelityfx-sdk.json;tools/build_native.ps1" Outputs="$(ForgeFrameGenNativeOut)/ForgeFrameGen.Native.dll">
     <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)/tools/build_native.ps1&quot;" />
   </Target>
   <Target Name="RequireNative" AfterTargets="BuildNative" BeforeTargets="ResolveReferences">
@@ -34,15 +34,5 @@
     <ProjectReference Include="../ForgeCore/ForgeCore.csproj" Private="false" />
     <!-- Built alongside; packaged into patchers/ by tools/package_release.py. -->
     <ProjectReference Include="preloader/ForgeFrameGen.Preloader.csproj" ReferenceOutputAssembly="false" Private="false" />
-    <Reference Include="0Harmony" HintPath="$(GTFOBepInExPath)/core/0Harmony.dll" Private="false" />
-    <Reference Include="BepInEx.Core" HintPath="$(GTFOBepInExPath)/core/BepInEx.Core.dll" Private="false" />
-    <Reference Include="BepInEx.Unity.IL2CPP" HintPath="$(GTFOBepInExPath)/core/BepInEx.Unity.IL2CPP.dll" Private="false" />
-    <Reference Include="GlobalFramework-ASM" HintPath="$(GTFOBepInExPath)/interop/GlobalFramework-ASM.dll" Private="false" />
-    <Reference Include="Il2CppInterop.Runtime" HintPath="$(GTFOBepInExPath)/core/Il2CppInterop.Runtime.dll" Private="false" />
-    <Reference Include="Il2Cppmscorlib" HintPath="$(GTFOBepInExPath)/interop/Il2Cppmscorlib.dll" Private="false" />
-    <Reference Include="Modules-ASM" HintPath="$(GTFOBepInExPath)/interop/Modules-ASM.dll" Private="false" />
-    <Reference Include="Unity.Postprocessing.Runtime" HintPath="$(GTFOBepInExPath)/interop/Unity.Postprocessing.Runtime.dll" Private="false" />
-    <Reference Include="Utils-ASM" HintPath="$(GTFOBepInExPath)/interop/Utils-ASM.dll" Private="false" />
-    <Reference Include="UnityEngine.CoreModule" HintPath="$(GTFOBepInExPath)/interop/UnityEngine.CoreModule.dll" Private="false" />
   </ItemGroup>
 </Project>

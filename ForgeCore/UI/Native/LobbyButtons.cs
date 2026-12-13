@@ -24,8 +24,6 @@ internal static class LobbyButtons
     /// <summary>A bar that keeps moving this long (s) is measured where it stands, so its buttons are never left unmeasured.</summary>
     private const float MeasureMovingAfter = 3f;
     private static readonly Registry<LobbyButton> Registered = new();
-    /// <summary>Per bar, per button ID: the copy.</summary>
-    private static readonly Dictionary<IntPtr, Dictionary<string, Copy>> Copies = new();
     /// <summary>Per bar: the room around its panel.</summary>
     private static readonly Dictionary<IntPtr, Room> Rooms = new();
     private static readonly List<IntPtr> Gone = new();
@@ -67,6 +65,9 @@ internal static class LobbyButtons
     /// <summary>Relative to the APPAREL button's pivot, in its parent's units (see <see cref="LobbyLayout"/>).</summary>
     private sealed class Room
     {
+        internal readonly CM_PlayerLobbyBar Bar;
+        internal readonly Dictionary<string, Copy> Buttons = new();
+        internal Room(CM_PlayerLobbyBar bar) => Bar = bar;
         internal HudBox Panel;
         internal float Floor = float.NegativeInfinity, Ceiling = float.PositiveInfinity;
         /// <summary>For the right column: the next player's panel; for the top row also the next player's name and status.</summary>
@@ -76,9 +77,6 @@ internal static class LobbyButtons
         internal float Moving = float.NaN;
         /// <summary>APPAREL's place on the page last frame (in the page's moving content holder), to tell a bar still sliding in.</summary>
         internal Vector3 Seen = new(float.NaN, float.NaN, float.NaN);
-        /// <summary>The rows under APPAREL and how many of them its lobby buttons fill.</summary>
-        internal LobbySpots BelowSpots;
-        internal int Below;
     }
 
     internal static LobbyButton? Add(LobbyButton button)
@@ -95,8 +93,8 @@ internal static class LobbyButtons
     internal static void Remove(LobbyButton button)
     {
         if (!Registered.Remove(button.Id, button)) return;
-        foreach (var perBar in Copies.Values)
-            if (perBar.Remove(button.Id, out var copy)) Destroy(copy);
+        foreach (var room in Rooms.Values)
+            if (room.Buttons.Remove(button.Id, out var copy)) Destroy(copy);
     }
 
     private static void Destroy(Copy copy)
@@ -109,14 +107,10 @@ internal static class LobbyButtons
         }
     }
 
-    /// <summary>The rows under APPAREL on the bar and the first one after its lobby buttons there, where the lobby strips go.</summary>
-    internal static (LobbySpots Spots, int First) StripRows(IntPtr bar)
-        => Rooms.TryGetValue(bar, out var room) && room.BelowSpots.Scale > 0f ? (room.BelowSpots, room.Below) : (Unmeasured, 0);
-
     /// <summary>The APPAREL button's clickable box relative to its pivot, in its parent's units. Every bar is the same prefab, so the
     /// box measured on a bar whose button is shown (the local player's) is used on bars whose button is hidden (other players').
     /// False until one has been measured.</summary>
-    internal static bool ButtonBox(CM_LobbyScrollItem clothes, Vector3 origin, out HudBox box)
+    private static bool ButtonBox(CM_LobbyScrollItem clothes, Vector3 origin, out HudBox box)
     {
         var collider = clothes.m_collider;
         if (collider != null && collider.enabled && clothes.gameObject.activeInHierarchy)
@@ -137,24 +131,20 @@ internal static class LobbyButtons
     }
     internal static void Update()
     {
-        // No button registered and no copy left to take down: nothing to look up.
-        if (Copies.Count == 0 && Registered.Ordered.Count == 0) return;
+        var any = Registered.Ordered.Count != 0 || LobbyStrips.Any;
+        if (!any && Rooms.Count == 0) return;
         Gone.Clear();
-        foreach (var (pointer, perBar) in Copies)
-        {
-            var alive = false;
-            foreach (var copy in perBar.Values)
-                if (copy.Root != null && !copy.Root.WasCollected) { alive = true; break; }
-            if (!alive) Gone.Add(pointer);
-        }
+        foreach (var (pointer, room) in Rooms)
+            if (!any || ForgeCore.NativeObjects.Gone(room.Bar)) Gone.Add(pointer);
         foreach (var pointer in Gone)
         {
-            foreach (var copy in Copies[pointer].Values) Destroy(copy);
-            Copies.Remove(pointer);
+            foreach (var copy in Rooms[pointer].Buttons.Values) Destroy(copy);
+            LobbyStrips.Forget(pointer);
             Rooms.Remove(pointer);
         }
+        if (!any) return;
         var page = CM_PageLoadout.Current;
-        if (page == null || page.WasCollected || Registered.Ordered.Count == 0) return;
+        if (ForgeCore.NativeObjects.Gone(page) || !page.m_isActive) return;
         var bars = page.m_playerLobbyBars;
         if (bars == null) return;
         // Indexed: enumerating the native array would allocate an enumerator every frame.
@@ -175,11 +165,12 @@ internal static class LobbyButtons
             Plugin.Error("ui-lobby-buttons-cannot-be-shown-lobby", "Lobby buttons cannot be shown: a lobby bar has no APPAREL button to copy.");
             return;
         }
-        if (!Copies.TryGetValue(bar.Pointer, out var perBar)) Copies[bar.Pointer] = perBar = new Dictionary<string, Copy>();
-        if (!Rooms.TryGetValue(bar.Pointer, out var room)) Rooms[bar.Pointer] = room = new Room();
+        if (!Rooms.TryGetValue(bar.Pointer, out var room)) Rooms[bar.Pointer] = room = new Room(bar);
+        var perBar = room.Buttons;
         var pose = clothes.transform;
         var origin = pose.localPosition;
         var shown = clothes.gameObject.activeInHierarchy;
+        var visibleBar = bar.gameObject.activeInHierarchy;
         // The bars slide in from below the screen when the lobby opens (CM_PlayerLobbyBar's intro): a room measured then puts the screen's
         // bottom above APPAREL and every button reads as not fitting. A bar is measured only standing still, and once more when it stops;
         // one that never stands still is measured where it is every few seconds.
@@ -193,7 +184,7 @@ internal static class LobbyButtons
         {
             room.At = float.NegativeInfinity;
             if (float.IsNaN(room.Moving)) room.Moving = now;
-            else if (shown && now - room.Moving >= MeasureMovingAfter)
+            else if (visibleBar && now - room.Moving >= MeasureMovingAfter)
             {
                 room.Moving = now;
                 Measure(page, holder, bar, clothes, origin, room);
@@ -202,7 +193,7 @@ internal static class LobbyButtons
         else
         {
             room.Moving = float.NaN;
-            if (shown && now - room.At >= MeasureEvery)
+            if (visibleBar && now - room.At >= MeasureEvery)
             {
                 room.At = now;
                 Measure(page, holder, bar, clothes, origin, room);
@@ -246,7 +237,9 @@ internal static class LobbyButtons
 
         var measured = ButtonBox(clothes, origin, out var box);
         for (var i = 0; i < count; i++) _widths[i] = measured ? LobbyLayout.Width(_shown[i].Width, box.Width) : 1f;
-        _strips = LobbyStrips.ShownOn(bar.Pointer);
+        _strips = 0;
+        try { _strips = LobbyStrips.Collect(bar, clothes, measured && visibleBar, box); }
+        catch (Exception error) { Plugin.Error("ui-lobby-strips-failed-update", "Lobby strip collection failed: " + error); }
         if (measured)
         {
             Spots[1] = LobbyLayout.Spots(LobbyArea.Right, box, room.Panel, room.Floor, room.Ceiling, room.RightEdge);
@@ -266,8 +259,11 @@ internal static class LobbyButtons
             _room = float.PositiveInfinity;
         }
         LobbyLayout.Assign(_wanted, _widths, count, Spots, _area, _row, _offsets, RowsUsed);
-        room.Below = RowsUsed[(int)LobbyArea.Below];
-        room.BelowSpots = Spots[(int)LobbyArea.Below];
+        if (_strips != 0)
+        {
+            try { LobbyStrips.Place(bar.Pointer, origin, (box.Bottom + box.Top) / 2f, Spots[0], RowsUsed[0], _room); }
+            catch (Exception error) { Plugin.Error("ui-lobby-strips-failed-update", "Lobby strips failed to update: " + error); }
+        }
         var scale0 = pose.localScale;
         for (var i = 0; i < count; i++)
         {
@@ -323,7 +319,7 @@ internal static class LobbyButtons
         var own = Spots[(int)button.Area];
         var below = Spots[(int)LobbyArea.Below];
         return " (its " + button.Area + " area has " + own.Rows + " row(s), each " + ForgeCore.Log.Num(own.Length) + " long; under APPAREL "
-               + ForgeCore.Log.Num(_room) + " down to the screen's bottom, " + below.Rows + " row(s) for buttons and " + _strips + " for lobby strips, "
+               + ForgeCore.Log.Num(_room) + " down to the screen's bottom, " + below.Rows + " row(s) for buttons and " + below.StripRows + " of " + _strips + " for lobby strips, "
                + ForgeCore.Log.Num(-below.StepY) + " apart, rows " + ForgeCore.Log.Num(below.Squash) + " of their height)";
     }
 
@@ -384,8 +380,8 @@ internal static class LobbyButtons
         float right = float.PositiveInfinity, top = float.PositiveInfinity;
         room.Floor = float.NegativeInfinity;
         var size = page.m_screenResVec2;
-        var unit = holder != null && holder.localScale.x != 0f ? holder.localScale.x : 1f;
-        if (holder != null && size.x > 0f && size.y > 0f)
+        var unit = holder != null ? holder.localScale.x : 0f;
+        if (holder != null && unit > 0f && size.x > 0f && size.y > 0f && float.IsFinite(size.x + size.y + unit))
         {
             var half = new Vector3(size.x / 2f / unit - MenuScreen.EdgeGap, size.y / 2f / unit - MenuScreen.EdgeGap, 0f);
             // The holder and the panel pan together, so these are the edges where they stand at rest.
@@ -395,6 +391,7 @@ internal static class LobbyButtons
             top = Math.Max(low.y, high.y);
             right = Math.Max(low.x, high.x);
         }
+        else Plugin.Error("ui-lobby-buttons-failed-update", $"Cannot measure lobby bounds: page {size.x} x {size.y}, content scale {unit}.");
 
         room.Ceiling = top;
         if (panel.Any)

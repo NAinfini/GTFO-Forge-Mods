@@ -27,7 +27,7 @@ internal static unsafe partial class WorldPass
     private static Material? _copyMaterial;
 
     private static RenderTexture? _output, _presented, _hudOnBlack, _hudOnWhite;
-    private static RenderTexture? _lastColor, _lastDepth, _lastMotion;
+    static partial void ObserveInputs(RenderTexture? color, RenderTexture? depth, RenderTexture? motion);
     private static IntPtr _outputPointer, _hudOnBlackPointer, _hudOnWhitePointer;
     private static TextureSlot _colorSlot, _depthSlot, _motionSlot;
 
@@ -37,8 +37,9 @@ internal static unsafe partial class WorldPass
     private static int _renderWidth, _renderHeight, _outputWidth, _outputHeight, _phases = 8;
     private static int _preparedFrame = -1, _lastFrame = -1, _jitterIndex;
     private static FrameSetup _setup;
-    private static bool _active, _reset, _presenting, _measureHud;
-    private static float _signJitterX = 1f, _signJitterY = 1f, _signMotionX = 1f, _signMotionY = 1f;
+    private static bool _active, _reset, _presenting, _measureHud, _standInWasEnabled;
+    static partial void AdjustJitter(ref float x, ref float y);
+    static partial void AdjustMotion(ref float x, ref float y);
 
     internal static bool Active => _active;
     internal static string? ExternalOwner => _externalOwner;
@@ -77,15 +78,10 @@ internal static unsafe partial class WorldPass
 
     private sealed class Registration : IDisposable
     {
-        private readonly string _modId;
         private readonly IWorldSource _registered;
         private bool _disposed;
 
-        internal Registration(string modId, IWorldSource registered)
-        {
-            _modId = modId;
-            _registered = registered;
-        }
+        internal Registration(IWorldSource registered) => _registered = registered;
 
         public void Dispose()
         {
@@ -136,7 +132,7 @@ internal static unsafe partial class WorldPass
         _lastFrame = -1;
         _preparedFrame = -1;
         SyncPreCull();
-        return new Registration(modId, source);
+        return new Registration(source);
     }
 
     internal static void InvalidateSourceTextures()
@@ -175,7 +171,7 @@ internal static unsafe partial class WorldPass
     /// interop wrap its camera, for every camera of every frame, so with the upscaler Off and the pass stopped nothing is subscribed.</summary>
     private static void SyncPreCull()
     {
-        bool wanted = Plugin.UpscalerOn || _active;
+        bool wanted = DlssBridge.Loaded && (Plugin.UpscalerOn || _active);
         if (wanted && _preCull == null) _preCull = Frame.OnPreCull(Plugin.Id, PreCull);
         else if (!wanted && _preCull != null)
         {
@@ -208,43 +204,6 @@ internal static unsafe partial class WorldPass
         _presenter.enabled = _presenting = showPresenter;
     }
 
-    /// <summary>One line of state for the development driver (<c>call static:ForgeFrameGen.WorldPass Readback</c>).</summary>
-    internal static string Readback()
-    {
-        var local = LocalWorldSource.Instance;
-        var camera = local.ActiveCamera != null && !local.ActiveCamera.WasCollected ? local.ActiveCamera : null;
-        var clustered = ClusteredRendering.Current;
-        return "status=" + DlssBridge.Status + " upscaler=" + DlssBridge.Upscaler().Why + " evaluations=" + DlssBridge.Evaluations + " active=" + _active
-               + " source=" + (_externalOwner ?? "local") + " mode=" + Plugin.Mode.Value
-               + " render=" + _renderWidth + "x" + _renderHeight + " output=" + _outputWidth + "x" + _outputHeight + " phases=" + _phases
-               + " target=" + (camera?.targetTexture == null ? "screen" : camera.targetTexture.width + "x" + camera.targetTexture.height)
-               + " pixels=" + (camera == null ? "none" : camera.pixelWidth + "x" + camera.pixelHeight)
-               + " clusters=" + (clustered == null ? "none" : clustered.m_width + "x" + clustered.m_height)
-               + " hudApply=" + (local.Hud == null || local.Hud.WasCollected ? "none" : local.Hud.enabled ? "on" : "off")
-               + " hudMaterial=" + local.HasHudMaterial
-               + " presenting=" + (_presentHud != null && !_presentHud.WasCollected && _presentHud.enabled && _presenter != null && _presenter.enabled)
-               + " mipTextures=" + MipBias.Count + " fovLate=" + local.FovLate + "/" + local.FovFrames
-               + " hdr=" + (camera != null && camera.allowHDR)
-               + " stackAA=" + (local.Layer == null || local.Layer.WasCollected ? "none" : local.Layer.antialiasingMode.ToString())
-               + " playerAA=" + local.LayerMode + " model=" + Plugin.Preset.Value + " exposure=" + Plugin.Exposure.Value
-               + " hudMeasured=" + _measureHud + " focus=" + Frame.Focus;
-    }
-
-    /// <summary>Development driver: switch the mode at run time (written to the config like any setting).</summary>
-    internal static string SetMode(string mode)
-    {
-        Plugin.Mode.Value = (DlssMode)Enum.Parse(typeof(DlssMode), mode);
-        return Readback();
-    }
-
-    /// <summary>Development driver: sign multipliers (1 or −1) for the jitter and the motion vectors, to compare conventions in one session.</summary>
-    internal static string Signs(float jitterX, float jitterY, float motionX, float motionY)
-    {
-        (_signJitterX, _signJitterY, _signMotionX, _signMotionY) = (jitterX, jitterY, motionX, motionY);
-        _reset = true;
-        return "signs=" + jitterX + "," + jitterY + "," + motionX + "," + motionY;
-    }
-
     private static void PreCull(Camera camera)
     {
         var pointer = camera.Pointer;
@@ -273,7 +232,7 @@ internal static unsafe partial class WorldPass
         var status = DlssBridge.Status;
         if (status is not (DlssBridge.State.Idle or DlssBridge.State.Ready or DlssBridge.State.Running))
         {
-            Stop();
+            if (_active || _preparedFrame >= 0) Stop();
             return;
         }
         if (status == DlssBridge.State.Idle)
@@ -309,8 +268,9 @@ internal static unsafe partial class WorldPass
             }
 
             _jitterIndex = _jitterIndex % _phases + 1;
-            float x = (Halton(_jitterIndex, 2) - 0.5f) * _signJitterX;
-            float y = (Halton(_jitterIndex, 3) - 0.5f) * _signJitterY;
+            float x = Halton(_jitterIndex, 2) - 0.5f;
+            float y = Halton(_jitterIndex, 3) - 0.5f;
+            AdjustJitter(ref x, ref y);
             _setup = new FrameSetup(_renderWidth, _renderHeight, _outputWidth, _outputHeight, x, y, Bias(),
                 bridged && Plugin.FrameGenerationOn, _measureHud, now);
             _preparedFrame = now;
@@ -335,10 +295,16 @@ internal static unsafe partial class WorldPass
 
         if ((role & WorldCameraRole.Evaluate) == 0) return;
 
-        if (!_active && !StartPresenter())
+        if (!_active)
         {
-            Stop();
-            return;
+            bool started = false;
+            try { started = StartPresenter(); }
+            catch (Exception error) { ReportSourceFailure(error); }
+            if (!started)
+            {
+                Stop();
+                return;
+            }
         }
 
         _evaluate ??= new CommandBuffer { name = "ForgeFrameGen DLSS" };
@@ -366,7 +332,7 @@ internal static unsafe partial class WorldPass
                 "The world source returned missing or mismatched textures (expected " + _renderWidth + "x" + _renderHeight + "); skipping this frame.");
             return;
         }
-        (_lastColor, _lastDepth, _lastMotion) = (worldFrame.Color, worldFrame.Depth, worldFrame.Motion);
+        ObserveInputs(worldFrame.Color, worldFrame.Depth, worldFrame.Motion);
 
         var projection = worldFrame.Projection.m11 != 0f ? worldFrame.Projection : FallbackProjection();
         if (!_jitterMeasured) MeasureJitter(projection);
@@ -387,8 +353,9 @@ internal static unsafe partial class WorldPass
         frame->JitterX = _setup.JitterX * _jitterScaleX;
         frame->JitterY = _setup.JitterY * _jitterScaleY;
         // Unity's motion texture holds current minus previous in UV units; DLSS wants previous minus current in render pixels.
-        frame->MotionScaleX = -_renderWidth * _signMotionX;
-        frame->MotionScaleY = -_renderHeight * _signMotionY;
+        frame->MotionScaleX = -_renderWidth;
+        frame->MotionScaleY = -_renderHeight;
+        AdjustMotion(ref frame->MotionScaleX, ref frame->MotionScaleY);
         frame->Reset = reset ? 1 : 0;
         frame->Hdr = worldFrame.SrgbColour ? 0 : 1;
         frame->DepthInverted = _reversedDepth ? 1 : 0;
@@ -402,7 +369,7 @@ internal static unsafe partial class WorldPass
         {
             var view = worldFrame.WorldToCamera.m33 != 0f ? worldFrame.WorldToCamera : Matrix4x4.identity;
             command.IssuePluginEventAndData(DlssBridge.RenderEvent, DlssBridge.EventFrameGeneration,
-                (IntPtr)GenerationFrame(projection, view, frame->JitterX, frame->JitterY, reset, worldFrame.SuppressFrameGeneration,
+                (IntPtr)GenerationFrame(projection, view, frame, reset, worldFrame.SuppressFrameGeneration,
                     worldFrame.SrgbColour, now));
         }
 
@@ -496,6 +463,7 @@ internal static unsafe partial class WorldPass
         _standInTarget = _source.StandInHud;
         if (_standInTarget != null && !_standInTarget.WasCollected)
         {
+            _standInWasEnabled = _standInTarget.enabled;
             _standInTarget.enabled = false;
             _presentHud = _presenter.gameObject.AddComponent<UI_Apply>();
             _presentHud.m_UIBlitterMaterial = _standInTarget.m_UIBlitterMaterial;
@@ -532,20 +500,20 @@ internal static unsafe partial class WorldPass
 
     private static void Stop()
     {
-        bool wasActive = _active;
         _active = false;
         _preparedFrame = -1;
         if (_evaluate != null && _attachedCamera != null && !_attachedCamera.WasCollected)
             _attachedCamera.RemoveCommandBuffer(_attachedEvent, _evaluate);
         _attachedCamera = null;
+        _evaluate?.Clear();
         try { _source.OnDetached(); }
         catch (Exception error) { ReportSourceFailure(error); }
 
-        if (wasActive)
+        if (_presenting || _presentHud != null || _standIn != null)
         {
             _standIn?.Dispose();
             _standIn = null;
-            if (_standInTarget != null && !_standInTarget.WasCollected) _standInTarget.enabled = true;
+            if (_standInTarget != null && !_standInTarget.WasCollected) _standInTarget.enabled = _standInWasEnabled;
             _standInTarget = null;
             if (_presenter != null && !_presenter.WasCollected) _presenter.enabled = false;
             _presenting = false;
@@ -569,11 +537,10 @@ internal static unsafe partial class WorldPass
 
     private static void ReportSourceFailure(Exception error)
     {
-        if (_externalSource == null) throw error;
         if (_sourceFailedLogged) return;
         _sourceFailedLogged = true;
         Plugin.Logger.ErrorOnce("framegen-source-failed",
-            "External world source '" + _externalOwner + "' threw an exception: " + error);
+            "World source '" + (_externalOwner ?? "local") + "' threw an exception: " + error);
     }
 
     private static float Bias() => _renderWidth >= _outputWidth ? 0f : Mathf.Log((float)_renderWidth / _outputWidth, 2f) - 1f;
@@ -617,7 +584,7 @@ internal static unsafe partial class WorldPass
         ReleaseTarget(ref _hudOnBlack);
         ReleaseTarget(ref _hudOnWhite);
         _outputPointer = _hudOnBlackPointer = _hudOnWhitePointer = IntPtr.Zero;
-        _lastColor = _lastDepth = _lastMotion = null;
+        ObserveInputs(null, null, null);
         InvalidateSourceTextures();
     }
 

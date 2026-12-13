@@ -50,17 +50,24 @@ sealed class Skin
     // until it is known; Skins.Hashed says when one arrived. A read that failed (the file locked) is tried again on the next ask.
     public ulong? ContentHash()
     {
-        if (_hashing is { IsFaulted: true }) _hashing = null;
-        _hashing ??= Task.Run(() =>
+        if (_hashing is { IsFaulted: true } failed)
+        {
+            ForgeSkinPlugin.Fail("skin-look-hash-failed", $"{Path.GetFileName(File)}: {failed.Exception!.GetBaseException().Message}; retrying the pack hash");
+            _hashing = null;
+        }
+        if (_hashing != null) return _hashing.IsCompletedSuccessfully ? _hashing.Result : null;
+        _hashing = Task.Run(() =>
         {
             var hash = ForgeCore.Fnv.Offset64;
             var buffer = new byte[1 << 16];
             using (var stream = System.IO.File.OpenRead(File))
                 for (int n; (n = stream.Read(buffer, 0, buffer.Length)) > 0;)
                     for (int i = 0; i < n; i++) hash = ForgeCore.Fnv.Mix64(hash, buffer[i]);
-            Skins.NoteHashed();
             return hash;
         });
+        // A teammate's only refresh must not run before the result is readable.
+        _ = _hashing.ContinueWith(static _ => Skins.NoteHashed(), CancellationToken.None,
+            TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
         return _hashing.IsCompletedSuccessfully ? _hashing.Result : null;
     }
 
@@ -429,7 +436,7 @@ static class Skins
     public static readonly Dictionary<string, string> Targets = new(); // SkinTarget.Key() -> skin id
     public static readonly Dictionary<string, List<Skin>> Candidates = new(); // SkinTarget.Key() -> every loaded skin for it, by path
 
-    static Dictionary<string, string> _base = new(); // Targets before the player's choices: active.json, then the first by path
+    static readonly Dictionary<string, string> _base = new(); // Targets before the player's choices: active.json, then the first by path
     static readonly Dictionary<string, string> Choices = new(); // the picker's, "" = vanilla; kept for skins not loaded
     // The player's colours: skin id -> player colour id -> sRGB; kept for skins not loaded.
     static readonly Dictionary<string, Dictionary<string, float[]>> Colours = new();
@@ -809,7 +816,7 @@ static class Skins
         var first = !_readOnce;
         _readOnce = true;
         foreach (var (key, id) in targets)
-            if (Enabled && !first && before.GetValueOrDefault(key) != id && ById.ContainsKey(id) && Targets.GetValueOrDefault(key) != id && Choices.TryGetValue(key, out var pick))
+            if (Enabled && !first && before.GetValueOrDefault(key) != id && Matches(key, id) && Targets.GetValueOrDefault(key) != id && Choices.TryGetValue(key, out var pick))
                 ForgeSkinPlugin.Warn($"{key}: active.json now picks {id}, but the in-game picker's choice ({(pick == "" ? "original look" : pick)}) goes first; choose {id} in the picker to wear it");
     }
 
@@ -857,17 +864,14 @@ static class Skins
         ForgeSkinPlugin.Fail("skin-pack-rejected", $"{Path.GetFileName(file)}: {code}: {e.Message}; skin not loaded", e is SkinFormatException ? null : e);
     }
 
-    // The lookups built from ByFile, the rejected packs and active.json.
+    static bool Matches(string key, string id) =>
+        !string.IsNullOrEmpty(id) && ById.TryGetValue(id, out var skin) && skin.Doc.Target.Key() == key;
+
     static void Index()
     {
-        var targets = new Dictionary<string, string>(_activeTargets);
         ById.Clear();
         ByNumber.Clear();
         var own = Path.GetFullPath(_dir) + Path.DirectorySeparatorChar;
-        // Two packs with one id: the newer file wins (a pack's write time is when it was built: the editor's 应用 builds and writes it
-        // then, a mod's packs carry when their author built them or when the mod manager unpacked them), then the skins folder's
-        // over a mod's, then the first
-        // by path, so the same one wins at every reload.
         string Where(string file) => Path.GetFullPath(file).StartsWith(own, StringComparison.OrdinalIgnoreCase)
             ? $"the skins folder's {Path.GetFileName(file)}" : $"plugins/{Path.GetRelativePath(_plugins, file).Replace('\\', '/')}";
         foreach (var (file, skin) in ByFile.OrderByDescending(kv => kv.Value.Stamp).ThenBy(kv => Path.GetFullPath(kv.Key).StartsWith(own, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
@@ -883,16 +887,17 @@ static class Skins
         Failed.Clear();
         foreach (var (file, bad) in Rejected)
             if (File.Exists(file) && File.GetLastWriteTimeUtc(file) == bad.Stamp) Failed.Add((Path.GetFileName(file), bad.Reason));
-        _base = targets;
+        _base.Clear();
+        foreach (var (key, id) in _activeTargets)
+            if (Matches(key, id)) _base[key] = id;
+            else ForgeSkinPlugin.Warn($"active.json: {id} is not installed for {key}; ignoring this entry");
         Candidates.Clear();
-        foreach (var (file, skin) in ByFile.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase))
+        foreach (var skin in ById.Values.OrderBy(s => s.File, StringComparer.OrdinalIgnoreCase))
         {
-            if (skin.Doc.Target.Key() is not { } key) continue; // a pack for no gear: skin-global-unsupported when it was read (Apply)
-            if (ById[skin.Doc.Id] == skin)
-            {
-                if (!Candidates.TryGetValue(key, out var list)) Candidates[key] = list = new();
-                list.Add(skin);
-            }
+            if (skin.Doc.Target.Key() is not { } key) continue;
+            if (!Candidates.TryGetValue(key, out var list)) Candidates[key] = list = new();
+            list.Add(skin);
+            var file = skin.File;
             if (Path.GetFullPath(file).StartsWith(own, StringComparison.OrdinalIgnoreCase)) continue;
             if (_base.TryAdd(key, skin.Doc.Id)) ForgeSkinPlugin.Info($"{key}: {skin.Doc.Id} from {Path.GetFileName(Path.GetDirectoryName(file))} is active");
             else if (_base[key] != skin.Doc.Id) ForgeSkinPlugin.Info($"{key}: {skin.Doc.Id} from {Path.GetFileName(Path.GetDirectoryName(file))} not used, {_base[key]} is active");
@@ -901,18 +906,15 @@ static class Skins
         ForgeSkinPlugin.Info($"active: {Targets.Count} target skins");
     }
 
-    // Targets = _base with the player's choices on top; a choice whose skin is not loaded for that target is ignored, and so
-    // is an active.json entry whose skin is not loaded (its pack was rejected, which is reported once, or removed): the gear
-    // keeps its own look instead of failing every apply. With skins off (Enabled) nothing is worn; picks and colours stay.
     static void Resolve()
     {
         Version++;
         Targets.Clear();
         if (!Enabled) return;
-        foreach (var (key, id) in _base) if (ById.ContainsKey(id)) Targets[key] = id;
+        foreach (var (key, id) in _base) Targets[key] = id;
         foreach (var (key, id) in Choices)
             if (id == "") Targets.Remove(key);
-            else if (ById.TryGetValue(id, out var skin) && skin.Doc.Target.Key() == key) Targets[key] = id;
+            else if (Matches(key, id)) Targets[key] = id;
     }
 
     // Skins on or off (Enabled in ForgeSkin.cfg): off, every gear goes back to its original look on the next tick.

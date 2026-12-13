@@ -93,7 +93,7 @@ internal static class LobbyStrips
     private static readonly Color Line = new(0.92f, 0.94f, 0.96f, 0.85f), Band = new(0.92f, 0.94f, 0.96f, 0.45f), FreeLine = new(0.92f, 0.94f, 0.96f, 0.28f);
     private static readonly Registry<LobbyStrip> Registered = new();
     private static readonly Dictionary<IntPtr, Dictionary<string, Row>> Rows = new();
-    private static readonly List<IntPtr> Gone = new();
+    internal static bool Any => Registered.Ordered.Count != 0;
 
     private sealed class Row
     {
@@ -103,8 +103,8 @@ internal static class LobbyStrips
         internal bool[] Free = null!;
         internal int Count = -1;
         internal float Left, Width, Height;
-        /// <summary>The scale the root was last given (the canvas starts it at 1).</summary>
-        internal float Scale = 1f;
+        internal float Squash = 1f;
+        internal bool Dirty, Reported;
     }
 
     internal static bool Add(LobbyStrip strip)
@@ -125,58 +125,39 @@ internal static class LobbyStrips
             if (perBar.Remove(strip.Id, out var row)) row.Canvas.Destroy();
     }
 
-    internal static void Update()
+    internal static void Forget(IntPtr bar)
     {
-        if (Registered.Ordered.Count == 0) return;
-        Gone.Clear();
-        foreach (var (pointer, perBar) in Rows)
-        {
-            var alive = false;
-            foreach (var row in perBar.Values)
-                if (row.Canvas.Alive) { alive = true; break; }
-            if (!alive) Gone.Add(pointer);
-        }
-        foreach (var pointer in Gone) Rows.Remove(pointer);
-        var page = CM_PageLoadout.Current;
-        // The loadout page is shut in a level (SetPageActive turns its object off with the flag): its bars draw nothing then, and every
-        // row is synced again when it opens.
-        if (ForgeCore.NativeObjects.Gone(page) || !page.m_isActive) return;
-        var bars = page.m_playerLobbyBars;
-        if (bars == null) return;
-        for (var i = 0; i < bars.Length; i++)
-        {
-            var bar = bars[i];
-            if (bar == null || bar.WasCollected) continue;
-            try { Sync(bar); }
-            catch (Exception error) { Plugin.Error("ui-lobby-strips-failed-update", "Lobby strips failed to update: " + error); }
-        }
+        if (Rows.Remove(bar, out var rows))
+            foreach (var row in rows.Values) row.Canvas.Destroy();
     }
 
-    private static void Sync(CM_PlayerLobbyBar bar)
+    // Reserve by current content. Using last frame's visibility makes an overflowing row repeatedly disappear and return.
+    internal static int Collect(CM_PlayerLobbyBar bar, CM_LobbyScrollItem clothes, bool measured, HudBox box)
     {
-        var clothes = bar.m_clothesButton;
-        if (clothes == null || clothes.WasCollected) return;
+        if (!Any) return 0;
         if (!Rows.TryGetValue(bar.Pointer, out var perBar)) Rows[bar.Pointer] = perBar = new Dictionary<string, Row>();
         var player = bar.m_player;
-        var show = player != null && bar.gameObject.activeInHierarchy;
-        var (spots, index) = LobbyButtons.StripRows(bar.Pointer);
-        var origin = clothes.transform.localPosition;
+        int wanted = 0;
         var strips = Registered.Ordered;
         for (var s = 0; s < strips.Count; s++)
         {
             var strip = strips[s];
             IReadOnlyList<LobbyStripItem>? items = null;
-            if (show)
+            if (measured && player != null)
             {
-                try { items = strip.Items(player!); }
+                try { items = strip.Items(player); }
                 catch (Exception error) { Plugin.Error("ui-lobby-strip-items-failed", "Lobby strip '" + strip.Id + "' items failed: " + error); }
             }
             if (!Registered.Contains(strip.Id, strip)) continue;
             var count = items == null ? 0 : Math.Min(items.Count, strip.Max);
             perBar.TryGetValue(strip.Id, out var row);
-            if (count == 0 || !LobbyButtons.ButtonBox(clothes, origin, out var box))
+            if (count == 0)
             {
-                if (row != null && row.Canvas.Alive && row.Canvas.Root.activeSelf) row.Canvas.Root.SetActive(false);
+                if (row != null)
+                {
+                    row.Count = 0;
+                    if (row.Canvas.Alive && row.Canvas.Root.activeSelf) row.Canvas.Root.SetActive(false);
+                }
                 continue;
             }
             if (row == null || !row.Canvas.Alive)
@@ -185,30 +166,46 @@ internal static class LobbyStrips
                 if (made == null) continue;
                 perBar[strip.Id] = row = made;
             }
-            var root = row.Canvas.Root;
-            if (!root.activeSelf) root.SetActive(true);
-            // The row is drawn about its middle: the pivot's spot plus the APPAREL box's middle.
-            var (x, y) = spots.At(index++, 0f);
-            var target = new Vector3(origin.x + x + Plugin.OffsetX, origin.y + y + (box.Bottom + box.Top) / 2f + Plugin.OffsetY, origin.z);
-            var t = root.transform;
-            if (t.localPosition != target) t.localPosition = target;
-            if (row.Scale != spots.Scale)
-            {
-                row.Scale = spots.Scale;
-                t.localScale = new Vector3(row.Scale, row.Scale, 1f);
-            }
-            if (Changed(row, strip, items!, count, box.Left, box.Width, box.Height * spots.Squash)) Draw(row, count);
+            row.Dirty |= Changed(row, strip, items!, count, box.Left, box.Width, box.Height);
+            wanted++;
         }
+        return wanted;
     }
 
-    /// <summary>How many strip rows the bar showed last frame (the lobby buttons keep that many rows under APPAREL free for them).</summary>
-    internal static int ShownOn(IntPtr bar)
+    internal static void Place(IntPtr bar, Vector3 origin, float centre, LobbySpots spots, int index, float room)
     {
-        if (!Rows.TryGetValue(bar, out var perBar)) return 0;
-        var shown = 0;
-        foreach (var row in perBar.Values)
-            if (row.Canvas.Alive && row.Canvas.Root.activeSelf) shown++;
-        return shown;
+        var perBar = Rows[bar];
+        var strips = Registered.Ordered;
+        var remaining = spots.StripRows;
+        for (var s = 0; s < strips.Count; s++)
+        {
+            var strip = strips[s];
+            if (!perBar.TryGetValue(strip.Id, out var row) || row.Count <= 0 || !row.Canvas.Alive) continue;
+            var root = row.Canvas.Root;
+            if (remaining == 0)
+            {
+                if (root.activeSelf) root.SetActive(false);
+                if (!row.Reported)
+                {
+                    row.Reported = true;
+                    Plugin.Error("ui-lobby-strip-cannot-be-drawn-apparel", "Lobby strip '" + strip.Id
+                        + "' has no row below APPAREL. Room to screen bottom: " + ForgeCore.Log.Num(room) + ".");
+                }
+                continue;
+            }
+            remaining--;
+            if (!root.activeSelf) root.SetActive(true);
+            var (x, y) = spots.At(index++, 0f);
+            var target = new Vector3(origin.x + x + Plugin.OffsetX, origin.y + y + centre + Plugin.OffsetY, origin.z);
+            var t = root.transform;
+            if (t.localPosition != target) t.localPosition = target;
+            if (row.Dirty || row.Squash != spots.Squash)
+            {
+                row.Squash = spots.Squash;
+                Draw(row, row.Count);
+                row.Dirty = false;
+            }
+        }
     }
 
     /// <summary>Takes in this frame's cells; true when anything shown differs from what was drawn.</summary>
@@ -236,7 +233,7 @@ internal static class LobbyStrips
     {
         var c = row.Canvas;
         var cellWidth = LobbyStripLayout.CellWidth(row.Width, count);
-        var h = row.Height;
+        var h = row.Height * row.Squash;
         c.Begin();
         for (var i = 0; i < count; i++)
         {

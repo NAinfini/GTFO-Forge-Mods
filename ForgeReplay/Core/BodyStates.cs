@@ -9,7 +9,7 @@ namespace ForgeReplay;
 /// (replay/animator-states.log of 11-09 and 11-10, 12561 state lines) and every one of them was found by name in the controller asset; rows under
 /// <see cref="NotSeen"/> are names in the controller asset that no logged body played. What each layer weighs was never logged: the weights the
 /// local table gives are unverified.</summary>
-internal static class BodyStates
+internal static partial class BodyStates
 {
     /// <summary>The body controller's layers (<c>PlayerAgent.ANIM_LAYER_*</c>); <see cref="Recorded"/> are the ones a recording holds.</summary>
     internal const int FullBody = 1, AimOffset = 4, UpperBody = 5, Additive = 6, LeftHand = 7, RightHand = 8, Layers = 9;
@@ -89,9 +89,6 @@ internal static class BodyStates
         foreach (var rows in new[] { Seen, NotSeen })
             foreach (var (hash, name) in rows) { Names[hash] = name; Hashes[name] = hash; }
     }
-
-    /// <summary>Every row, for the test that checks the numbers against the names.</summary>
-    internal static IEnumerable<(int Hash, string Name)> Rows { get { foreach (var row in Seen) yield return row; foreach (var row in NotSeen) yield return row; } }
 
     /// <summary>The name of a state number, null for one that is not in the table.</summary>
     internal static string? Name(int hash) => Names.TryGetValue(hash, out var name) ? name : null;

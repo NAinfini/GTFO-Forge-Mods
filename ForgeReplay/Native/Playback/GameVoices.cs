@@ -16,7 +16,6 @@ internal static class GameVoices
 
     internal static void Begin()
     {
-        LastFrame.Clear();
         End();
         _watch = AudioKit.ObserveGameEvents(Count);
         if (_watch == null) Plugin.Logger.Error("The game's own sound posts cannot be watched, so a voice may play twice.");

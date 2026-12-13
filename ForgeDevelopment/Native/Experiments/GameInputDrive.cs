@@ -1,20 +1,14 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection;
+using ForgeUI;
 using UnityEngine;
 
 namespace ForgeDevelopment.Native;
 
-// Development-only: answers the game's own input queries for a driver, so a session can use, fire, switch weapons, board and
-// fire rockets without a synthesised key or mouse event. Two sources are covered. The game's InputMapper actions (Use, Fire,
-// SelectSpecial, ...) go through HeldInputLease. ForgeUI key actions (a mod's own keys such as the exosuit's rockets) go through
-// ForgeUI's public KeyAction.HoldDriven / ReleaseDriven, so the mod reads the press exactly as if the key were down. Both end with
-// Let, with LetAll, or when the world changes (a held mod key is released by the lease guard or the next command boundary).
-// Nothing here writes game state; what the press causes is read from the mods' own logs and the generic experiment reads.
+// Both input leases end on release or world change. Neither sends operating system input.
 internal static class GameInputDrive
 {
-    private static readonly Dictionary<string, object> Keys = new();
-    private static MethodInfo? _id, _hold, _release;
+    private static readonly Dictionary<string, KeyAction> Keys = new();
     private static long _world = -1, _keyWorld = -1;
 
     private static InputAction Parse(string action)
@@ -69,7 +63,7 @@ internal static class GameInputDrive
     private static int ReleaseKeys()
     {
         var count = Keys.Count;
-        foreach (var action in Keys.Values) Call(ref _release, action, "ReleaseDriven");
+        foreach (var action in Keys.Values) action.ReleaseDriven();
         Keys.Clear();
         return count;
     }
@@ -83,8 +77,8 @@ internal static class GameInputDrive
     /// <summary>Holds a ForgeUI key action by its full id (<c>modId/name</c>) until <see cref="LetKey"/>.</summary>
     internal static string HoldKey(string id)
     {
-        var action = FindAction(id) ?? throw new ArgumentException("input.unknown-key-action:" + id);
-        Call(ref _hold, action, "HoldDriven");
+        var action = KeyAction.Find(id) ?? throw new ArgumentException("input.unknown-key-action:" + id);
+        action.HoldDriven();
         if (Keys.Count == 0) _keyWorld = RecTime.WorldEpoch;
         Keys[id] = action;
         return "holding key action " + id + " from frame " + (Time.frameCount + 1);
@@ -93,7 +87,7 @@ internal static class GameInputDrive
     internal static string LetKey(string id)
     {
         if (!Keys.Remove(id, out var action)) return "key action " + id + " was not held";
-        Call(ref _release, action, "ReleaseDriven");
+        action.ReleaseDriven();
         return "releasing key action " + id;
     }
 
@@ -106,19 +100,4 @@ internal static class GameInputDrive
         camera.SetLookDirection(direction);
         return "looking " + direction.x.ToString("0.###") + "," + direction.y.ToString("0.###") + "," + direction.z.ToString("0.###");
     }
-
-    private static Type KeyBindsType => Type.GetType("ForgeUI.KeyBinds, ForgeCore") ?? throw new InvalidOperationException("input.forgeui-not-loaded");
-
-    private static object? FindAction(string id)
-    {
-        var actions = (System.Collections.IEnumerable)KeyBindsType.GetField("Actions", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
-        foreach (var action in actions)
-        {
-            _id ??= action.GetType().GetProperty("Id")!.GetMethod!;
-            if ((string)_id.Invoke(action, null)! == id) return action;
-        }
-        return null;
-    }
-
-    private static void Call(ref MethodInfo? method, object action, string name) => (method ??= action.GetType().GetMethod(name, BindingFlags.Public | BindingFlags.Instance)!).Invoke(action, null);
 }

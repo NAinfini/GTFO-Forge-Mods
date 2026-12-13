@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0
+
+- Recordings now include the player's state from the first frame. If recording stops unexpectedly, completed blocks remain available.
+- Sound tracing and hang monitoring stop when you leave a replay.
+- Exiting playback now waits for the level's exit scans to stop before leaving the session.
+
 ## 1.0.6
 
 - Fixed: clicking a recording in the list no longer makes the screen flash; the list keeps its place and only the details change. Sorting, More, the details pages and a finished read no longer flash the screen either.
