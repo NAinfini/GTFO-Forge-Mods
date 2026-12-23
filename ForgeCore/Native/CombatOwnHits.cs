@@ -12,24 +12,50 @@ namespace ForgeCore;
 /// it died of it and, for a kill, its <c>EnemyDataBlock</c> persistentID; then what the settlement changed against the
 /// predictions it closed (<see cref="PredictionClosure"/>, under the enemy's key in the prediction book).</summary>
 internal readonly record struct OwnHit(Dam_EnemyDamageBase? Enemy, float Damage, float Health, float HealthMax, bool Killed, uint EnemyType,
-    long Key = 0, float DamageDelta = 0f, int KillDelta = 0, bool ShowKill = false, int Unmatched = 0);
+    long Key = 0, float DamageDelta = 0f, int KillDelta = 0, bool ShowKill = false, int Unmatched = 0, bool ShowHit = false,
+    IntPtr Item = default, OwnHitAttribution Attribution = OwnHitAttribution.Unattributed);
 
 /// <summary>What a hit request of the local player on an enemy is expected to do, before the host settled it: the health it
 /// should take (never more than the enemy is thought to have left), whether it should kill and, for a kill, the enemy's
 /// <c>EnemyDataBlock</c> persistentID. <see cref="Confirmable"/>: the host will settle it, so <see cref="Combat.OwnHitCorrected"/>
-/// brings the difference; false on a client whose host runs no matching ForgeCore, where nothing follows and no kill is predicted.</summary>
-public readonly record struct OwnHitPrediction(float Damage, bool Kill, uint EnemyType, bool Confirmable);
+/// brings the difference; false on a client whose host runs no matching ForgeCore, where nothing follows and no kill is predicted.
+/// <see cref="Item"/> is the local player's wielded <c>ItemEquippable</c> pointer when the hit request was made (zero when none,
+/// such as an unpredicted fire or explosion hit on the host).</summary>
+public readonly record struct OwnHitPrediction(float Damage, bool Kill, uint EnemyType, bool Confirmable, IntPtr Item = default)
+{
+    public OwnHitPrediction(float damage, bool kill, uint enemyType, bool confirmable)
+        : this(damage, kill, enemyType, confirmable, IntPtr.Zero) { }
+
+    public bool Attributed => Item != IntPtr.Zero;
+}
 
 /// <summary>The difference between what <see cref="Combat.OwnHitPredicted"/> said and what happened: the damage to add (negative:
 /// less landed), a kill to add (+1) or take back (-1), whether an added kill was never shown as predicted (<see cref="ShowKill"/>:
-/// show it now), for an added kill the enemy's <c>EnemyDataBlock</c> persistentID, and whether the damage added is of a hit that
+/// show it now), for an added kill the enemy's <c>EnemyDataBlock</c> persistentID, whether the damage added is of a hit that
 /// no open prediction stood for (<see cref="ShowHit"/>: an explosion, fire, a request that was not predicted or had run out of
-/// time; show the hit now).</summary>
-public readonly record struct OwnHitCorrection(float DamageDelta, int KillDelta, bool ShowKill, uint EnemyType, bool ShowHit = false);
+/// time; show the hit now), and which item it belongs to (<see cref="Item"/> is non-zero only when <see cref="Attribution"/> is
+/// <see cref="OwnHitAttribution.Request"/>; for <see cref="OwnHitAttribution.Unsplit"/> or <see cref="OwnHitAttribution.Unattributed"/>,
+/// <see cref="Item"/> is zero and the delta counts only in the player's total).</summary>
+public readonly record struct OwnHitCorrection(float DamageDelta, int KillDelta, bool ShowKill, uint EnemyType, bool ShowHit = false,
+    IntPtr Item = default, OwnHitAttribution Attribution = OwnHitAttribution.Unattributed)
+{
+    public OwnHitCorrection(float damageDelta, int killDelta, bool showKill, uint enemyType, bool showHit)
+        : this(damageDelta, killDelta, showKill, enemyType, showHit, IntPtr.Zero, OwnHitAttribution.Unattributed) { }
+
+    public bool Attributed => Attribution == OwnHitAttribution.Request && Item != IntPtr.Zero;
+}
+
+/// <summary>A host-settled hit (or merged frame of hits) of the local player on an enemy, with whether it maps back to one
+/// original hit request's item (<see cref="OwnHitAttribution.Request"/>: <see cref="Item"/> is that item) or is an unsplit /
+/// unattributed total (<see cref="Item"/> is zero; counts in the player's total, never on one item or its persistent wear).</summary>
+public readonly record struct OwnHitSettlement(float Damage, bool Killed, uint EnemyType, IntPtr Item, OwnHitAttribution Attribution)
+{
+    public bool Attributed => Attribution == OwnHitAttribution.Request && Item != IntPtr.Zero;
+}
 
 /// <summary><see cref="OwnHitPrediction"/> for ForgeCore's own readers, with the enemy, its key in the prediction book, the hit
 /// point and the health it was thought to have before the hit.</summary>
-internal readonly record struct OwnPrediction(Dam_EnemyDamageBase Enemy, long Key, UnityEngine.Vector3 Position, float Damage, float Before, bool Kill, uint EnemyType, bool Confirmable);
+internal readonly record struct OwnPrediction(Dam_EnemyDamageBase Enemy, long Key, UnityEngine.Vector3 Position, float Damage, float Before, bool Kill, uint EnemyType, bool Confirmable, IntPtr Item = default);
 
 /// <summary>A correction that came without a settlement (a request ran out of time, or the world ended), for ForgeCore's own
 /// readers, with the enemy's key (0: every open prediction at once, the world ended). A settlement's own correction is in its
@@ -39,6 +65,7 @@ internal readonly record struct OwnCorrection(long Key, float DamageDelta, int K
 public static partial class Combat
 {
     private static Action<float, bool, uint>? _ownHit;
+    private static Action<OwnHitSettlement>? _ownHitResult;
     private static Action<OwnHit>? _ownHitOnEnemy;
     private static Action<OwnHitPrediction>? _predicted;
     private static Action<OwnPrediction>? _predictedOnEnemy;
@@ -88,7 +115,7 @@ public static partial class Combat
     }
 
     /// <summary>The local player's hit request on <paramref name="receiver"/> went out to the host (this machine is a client).</summary>
-    internal static void Predict(Dam_EnemyDamageBase receiver, UnityEngine.Vector3 at, float damage)
+    internal static void Predict(Dam_EnemyDamageBase receiver, UnityEngine.Vector3 at, float damage, IntPtr item)
     {
         // The host's receivers drop every hit on an immortal enemy.
         if (receiver.IsImortal || !OwnHits.Handle(receiver, out var handle)) return;
@@ -96,42 +123,63 @@ public static partial class Combat
         var key = OwnHits.Key(handle);
         if (!OwnHits.HostAnswers)
         {
-            RaisePrediction(new OwnPrediction(receiver, key, at, Math.Min(Math.Max(0f, damage), Math.Max(0f, seed)), seed, false, 0u, false));
+            RaisePrediction(new OwnPrediction(receiver, key, at, Math.Min(Math.Max(0f, damage), Math.Max(0f, seed)), seed, false, 0u, false, item));
             return;
         }
-        if (!Book.Predict(key, damage, seed, Frame.UnscaledTime, out var before, out var predicted, out var kill))
+        if (!Book.Predict(key, damage, seed, Frame.UnscaledTime, out var before, out var predicted, out var kill, item.ToInt64()))
         {
             Plugin.Logger.ErrorOnce("core-prediction-capacity", "More than " + PredictionBook.Entries + " hit requests (or " + PredictionBook.Subjects + " enemies) of this player wait for the host's settlement: the hits past that are not predicted and show when the host settles them.");
             return;
         }
-        RaisePrediction(new OwnPrediction(receiver, key, at, predicted, before, kill, kill ? OwnHits.TypeOf(receiver) : 0u, true));
+        RaisePrediction(new OwnPrediction(receiver, key, at, predicted, before, kill, kill ? OwnHits.TypeOf(receiver) : 0u, true, item));
     }
 
     private static void RaisePrediction(in OwnPrediction hit)
     {
         Plugin.Logger.RaiseEach(_predictedOnEnemy, hit, "core-own-hit-handler-failed", "Combat.HearOwnPredictions");
-        Plugin.Logger.RaiseEach(_predicted, new OwnHitPrediction(hit.Damage, hit.Kill, hit.EnemyType, hit.Confirmable), "core-own-hit-handler-failed", "Combat.OwnHitPredicted");
+        Plugin.Logger.RaiseEach(_predicted, new OwnHitPrediction(hit.Damage, hit.Kill, hit.EnemyType, hit.Confirmable, hit.Item), "core-own-hit-handler-failed", "Combat.OwnHitPredicted");
     }
 
     private static void RaiseCorrection(in OwnHitCorrection change)
         => Plugin.Logger.RaiseEach(_corrected, change, "core-own-hit-handler-failed", "Combat.OwnHitCorrected");
 
+    private static void RaiseOriginDeltas(uint enemyType)
+    {
+        var deltas = Book.Deltas;
+        for (var i = 0; i < deltas.Length; i++)
+        {
+            ref readonly var d = ref deltas[i];
+            RaiseCorrection(new OwnHitCorrection(d.AmountDelta, d.KillDelta, d.ShowKill, d.KillDelta > 0 ? enemyType : 0u,
+                d.ShowHit, new IntPtr(d.Origin), d.Attribution));
+        }
+    }
+
     // A correction no settlement brought.
     private static void TakeBack(long key, in PredictionClosure closure)
     {
-        if (!closure.Changed) return;
-        Plugin.Logger.RaiseEach(_correctedOnEnemy, new OwnCorrection(key, closure.AmountDelta, closure.KillDelta), "core-own-hit-handler-failed", "Combat.HearOwnCorrections");
-        RaiseCorrection(new OwnHitCorrection(closure.AmountDelta, closure.KillDelta, false, 0u));
+        if (closure.Changed)
+            Plugin.Logger.RaiseEach(_correctedOnEnemy, new OwnCorrection(key, closure.AmountDelta, closure.KillDelta), "core-own-hit-handler-failed", "Combat.HearOwnCorrections");
+        RaiseOriginDeltas(0u);
     }
 
     /// <summary>The host settled <paramref name="hits"/> requests of the local player on one enemy: the predictions they close are
-    /// corrected first, then the settlement is raised as it is. <paramref name="count"/> is the host's count of this player's
-    /// requests it has settled on the enemy, this settlement included.</summary>
+    /// corrected first (per origin), then the settlement is raised as it is. <paramref name="count"/> is the host's count of this
+    /// player's requests it has settled on the enemy, this settlement included.</summary>
     internal static void Settle(in OwnHit hit, long key, int hits, ushort stamp, byte count)
     {
         var closure = Book.Settle(key, hits, hit.Damage, hit.Killed, hit.Health, stamp, Frame.UnscaledTime, count);
-        if (closure.Changed) RaiseCorrection(new OwnHitCorrection(closure.AmountDelta, closure.KillDelta, closure.ShowKill, hit.EnemyType, closure.Unmatched > 0 && closure.AmountDelta > 0f));
-        RaiseOwnHit(hit with { Key = key, DamageDelta = closure.AmountDelta, KillDelta = closure.KillDelta, ShowKill = closure.ShowKill, Unmatched = closure.Unmatched });
+        RaiseOriginDeltas(hit.EnemyType);
+        RaiseOwnHit(hit with
+        {
+            Key = key,
+            DamageDelta = closure.AmountDelta,
+            KillDelta = closure.KillDelta,
+            ShowKill = closure.ShowKill,
+            ShowHit = closure.ShowHit,
+            Unmatched = closure.Unmatched,
+            Item = new IntPtr(closure.Origin),
+            Attribution = closure.Attribution,
+        });
     }
 
     /// <summary>The host settled its own player's hits on one enemy, in the hit's own frame: there the settlement is the
@@ -139,8 +187,9 @@ public static partial class Combat
     /// corrected.</summary>
     internal static void SettleHere(in OwnHit hit, long key, UnityEngine.Vector3 at)
     {
-        if (hit.Enemy != null) RaisePrediction(new OwnPrediction(hit.Enemy, key, at, hit.Damage, hit.Health + hit.Damage, hit.Killed, hit.EnemyType, true));
-        RaiseOwnHit(hit with { Key = key });
+        var attribution = hit.Item != IntPtr.Zero ? OwnHitAttribution.Request : OwnHitAttribution.Unattributed;
+        if (hit.Enemy != null) RaisePrediction(new OwnPrediction(hit.Enemy, key, at, hit.Damage, hit.Health + hit.Damage, hit.Killed, hit.EnemyType, true, hit.Item));
+        RaiseOwnHit(hit with { Key = key, Attribution = attribution });
     }
 
     /// <summary>Once a frame: the requests no settlement closed in time are taken back.</summary>
@@ -183,6 +232,15 @@ public static partial class Combat
         remove => _ownHit -= value;
     }
 
+    /// <summary>The same host settlements as <see cref="OwnHitSettled"/>, with request attribution (<see cref="OwnHitSettlement.Item"/>
+    /// and <see cref="OwnHitSettlement.Attribution"/>): persistent per-item stats and wear should count only settlements where
+    /// <see cref="OwnHitSettlement.Attributed"/> is true, while player totals count every settlement. Main thread only.</summary>
+    public static event Action<OwnHitSettlement>? OwnHitResult
+    {
+        add { OwnHits.Watch(); _ownHitResult += value; }
+        remove => _ownHitResult -= value;
+    }
+
     /// <summary>The same settlements as <see cref="OwnHitSettled"/>, with the enemy and the health it has left.</summary>
     internal static void HearOwnHits(Action<OwnHit> reader)
     {
@@ -193,10 +251,12 @@ public static partial class Combat
     internal static void RaiseOwnHit(in OwnHit hit)
     {
         Plugin.Logger.RaiseEach(_ownHit, hit.Damage, hit.Killed, hit.EnemyType, "core-own-hit-handler-failed", "Combat.OwnHitSettled");
+        Plugin.Logger.RaiseEach(_ownHitResult, new OwnHitSettlement(hit.Damage, hit.Killed, hit.EnemyType, hit.Item, hit.Attribution), "core-own-hit-handler-failed", "Combat.OwnHitResult");
         Plugin.Logger.RaiseEach(_ownHitOnEnemy, hit, "core-own-hit-handler-failed", "Combat.HearOwnHits");
     }
 
-    internal static bool OwnHitHeard => _ownHit != null || _ownHitOnEnemy != null || _predicted != null || _predictedOnEnemy != null || _corrected != null || _correctedOnEnemy != null;
+    internal static bool OwnHitHeard => _ownHit != null || _ownHitResult != null || _ownHitOnEnemy != null
+        || _predicted != null || _predictedOnEnemy != null || _corrected != null || _correctedOnEnemy != null;
 }
 
 /// <summary>The host's side of <see cref="Combat.OwnHitSettled"/>: reads every settled hit of a human player on a living enemy and
@@ -224,16 +284,26 @@ internal static class OwnHits
         public byte Count;
     }
 
+    private const byte KindNone = 0, KindBullet = 1, KindMelee = 2;
+
+    private struct ReceiveScope { public IntPtr Receiver; public byte Kind; public bool Consumed; }
+    private struct SentScope { public IntPtr Receiver; public IntPtr Item; public bool Consumed; }
+
     private struct Pending
     {
         public ulong To;
         public Dam_EnemyDamageBase Receiver;
         public pAgent Enemy;
         public float Damage, Health, HealthMax;
-        public byte Hits, Count;
+        public byte Hits, Count, Kind;
+        public uint Category;
+        public IntPtr Item;
         /// <summary>Where the latest of the hits landed.</summary>
         public UnityEngine.Vector3 At;
     }
+
+    private static ReceiveScope _receiveScope;
+    private static SentScope _sentScope;
 
     /// <summary>How often at most the host tells the clients the health of the enemies whose health changed.</summary>
     private const float HealthReportsPerSecond = 30f;
@@ -333,11 +403,13 @@ internal static class OwnHits
         if (_watching) return;
         _watching = true;
         GameHooks.EnemyDamageReceived.Around(Before, After);
-        GameHooks.EnemyHitSent.Before(Sent);
+        GameHooks.EnemyHitSent.Around(BeforeSent, AfterSent, FaultedSent);
+        GameHooks.EnemyBulletReceived.Around(BeforeBullet, AfterReceive, FaultedReceive);
+        GameHooks.EnemyMeleeReceived.Around(BeforeMelee, AfterReceive, FaultedReceive);
         GameHooks.EnemyDead.Before(Gone);
         GameHooks.EnemyDespawned.Before(Gone);
         // Pending hits name the old world's receivers; the report clock and the hearers' cache start again with the new world.
-        Net.WorldChanged += static _ => { Changed.Clear(); Counts.Clear(); Waiting.Clear(); Hearers.Clear(); _nextReport = 0f; Combat.ClearPredictions(); };
+        Net.WorldChanged += static _ => { Changed.Clear(); Counts.Clear(); Waiting.Clear(); Hearers.Clear(); _receiveScope = default; _sentScope = default; _nextReport = 0f; Combat.ClearPredictions(); };
         Frame.OnLateUpdate(Plugin.Id, Flush);
     }
 
@@ -442,20 +514,77 @@ internal static class OwnHits
 
     private static void Settle(in Pending hit, bool killed, uint type)
     {
-        if (hit.To == 0) Combat.SettleHere(new OwnHit(hit.Receiver, hit.Damage, hit.Health, hit.HealthMax, killed, type), Key(hit.Enemy), hit.At);
+        if (hit.To == 0) Combat.SettleHere(new OwnHit(hit.Receiver, hit.Damage, hit.Health, hit.HealthMax, killed, type, Item: hit.Item), Key(hit.Enemy), hit.At);
         else _send!.To(hit.To, new Settled { Damage = hit.Damage, Health = hit.Health, HealthMax = hit.HealthMax, EnemyType = type, Enemy = hit.Enemy, Killed = killed ? (byte)1 : (byte)0, Hits = hit.Hits, Stamp = ++_stamp, Count = hit.Count });
     }
 
-    // A client's own hit request on an enemy: the local player's is predicted. The host settles its own in the same frame.
-    private static void Sent((Dam_EnemyDamageBase Receiver, Agent? Source, UnityEngine.Vector3 Position, float Damage) call)
+    private static IntPtr LocalWieldedItem(PlayerAgent? local)
     {
-        if (call.Source == null || Session.IsHost || !Combat.OwnHitHeard) return;
+        var inventory = local != null && !local.WasCollected ? local.Inventory : null;
+        var item = inventory != null && !inventory.WasCollected ? inventory.WieldedItem : null;
+        return item != null && !item.WasCollected ? item.Pointer : IntPtr.Zero;
+    }
+
+    private static (bool Active, ReceiveScope Previous) BeforeBullet((Dam_EnemyDamageBase Receiver, pBulletDamageData Data) call)
+    {
+        if (!Session.IsHost) return default;
+        var previous = _receiveScope;
+        _receiveScope = new ReceiveScope { Receiver = call.Receiver.Pointer, Kind = KindBullet };
+        return (true, previous);
+    }
+
+    private static (bool Active, ReceiveScope Previous) BeforeMelee((Dam_EnemyDamageBase Receiver, pFullDamageData Data) call)
+    {
+        if (!Session.IsHost) return default;
+        var previous = _receiveScope;
+        _receiveScope = new ReceiveScope { Receiver = call.Receiver.Pointer, Kind = KindMelee };
+        return (true, previous);
+    }
+
+    private static void AfterReceive<T>(T call, (bool Active, ReceiveScope Previous) state, bool ran)
+    {
+        if (state.Active) _receiveScope = state.Previous;
+    }
+
+    private static void FaultedReceive<T>(T call, (bool Active, ReceiveScope Previous) state, Exception error)
+    {
+        if (state.Active) _receiveScope = state.Previous;
+    }
+
+    // A hit request on an enemy: on a client the local player's is predicted with its wielded item; on the host the wielded item
+    // is held for the synchronous ProcessReceivedDamage call so weapon switches or unpredicted hits later in the frame cannot mix.
+    private static (bool Active, SentScope Previous) BeforeSent((Dam_EnemyDamageBase Receiver, Agent? Source, UnityEngine.Vector3 Position, float Damage) call)
+    {
+        if (call.Source == null || !Combat.OwnHitHeard) return default;
         try
         {
             var local = Players.Local;
-            if (local != null && local.Pointer == call.Source.Pointer) Combat.Predict(call.Receiver, call.Position, call.Damage);
+            if (local == null || local.Pointer != call.Source.Pointer) return default;
+            var item = LocalWieldedItem(local);
+            if (!Session.IsHost)
+            {
+                Combat.Predict(call.Receiver, call.Position, call.Damage, item);
+                return default;
+            }
+            var previous = _sentScope;
+            _sentScope = new SentScope { Receiver = call.Receiver.Pointer, Item = item };
+            return (true, previous);
         }
-        catch (Exception error) { Plugin.Logger.ErrorOnce("core-own-hit-prediction-failed", "Predicting the local player's hit failed; it shows when the host settles it: " + error); }
+        catch (Exception error)
+        {
+            Plugin.Logger.ErrorOnce("core-own-hit-prediction-failed", "Predicting the local player's hit failed; it shows when the host settles it: " + error);
+            return default;
+        }
+    }
+
+    private static void AfterSent((Dam_EnemyDamageBase Receiver, Agent? Source, UnityEngine.Vector3 Position, float Damage) call, (bool Active, SentScope Previous) state, bool ran)
+    {
+        if (state.Active) _sentScope = state.Previous;
+    }
+
+    private static void FaultedSent((Dam_EnemyDamageBase Receiver, Agent? Source, UnityEngine.Vector3 Position, float Damage) call, (bool Active, SentScope Previous) state, Exception error)
+    {
+        if (state.Active) _sentScope = state.Previous;
     }
 
     private static void Gone(EnemyAgent enemy)
@@ -472,11 +601,24 @@ internal static class OwnHits
 
     // The receiver's health before the hit (0 or less: nothing to report), read when a player's machine hears the hit (Heard; To
     // says whose, 0: this one) or the host reports health changes to its clients.
-    private static (float Health, ulong To, bool Heard, int Slot) Before(EnemyDamageCall call)
+    private static (float Health, ulong To, bool Heard, int Slot, byte Kind, IntPtr Item) Before(EnemyDamageCall call)
     {
         if (!NativeObjects.Is<Dam_EnemyDamageBase>(call.Receiver)) return default;
+        var ptr = call.Receiver.Pointer;
+        byte kind = KindNone;
+        if (_receiveScope.Kind != KindNone && !_receiveScope.Consumed && _receiveScope.Receiver == ptr)
+        {
+            kind = _receiveScope.Kind;
+            _receiveScope.Consumed = true;
+        }
         var heard = Hearer(call.Source, out var to, out var slot);
-        return heard || Reporting ? (Health(call.Receiver), to, heard, slot) : default;
+        var item = IntPtr.Zero;
+        if (heard && to == 0 && !_sentScope.Consumed && _sentScope.Receiver == ptr)
+        {
+            item = _sentScope.Item;
+            _sentScope.Consumed = true;
+        }
+        return heard || Reporting ? (Health(call.Receiver), to, heard, slot, kind, item) : default;
     }
 
     // Whose machine hears a hit of this source: a human player's, and the slot the player holds. A bot's lookup is never a
@@ -505,7 +647,7 @@ internal static class OwnHits
     }
 
     // A living enemy (health above 0) that has none left after the hit died of it.
-    private static void After(EnemyDamageCall call, (float Health, ulong To, bool Heard, int Slot) before, bool ran)
+    private static void After(EnemyDamageCall call, (float Health, ulong To, bool Heard, int Slot, byte Kind, IntPtr Item) before, bool ran)
     {
         if (before.Health <= 0f) return;
         var receiver = call.Receiver;
@@ -514,9 +656,25 @@ internal static class OwnHits
         if (after != before.Health && Reporting) Note(receiver, after);
         if (!before.Heard) return;
         var damage = Math.Max(0f, before.Health - after);
+        var isRequest = before.Kind != KindNone;
         int at = -1;
         for (int i = 0; i < Waiting.Count; i++)
             if (Waiting[i].To == before.To && Waiting[i].Receiver.Pointer == receiver.Pointer) { at = i; break; }
+        // Flush any earlier pending batch on this enemy before starting a different kind, weapon category or local item,
+        // keeping client settlements in strict FIFO order without mixing distinct sources into one batch.
+        if (at >= 0)
+        {
+            var same = before.To == 0
+                ? Waiting[at].Item == before.Item && Waiting[at].Kind == before.Kind
+                : Waiting[at].Kind == before.Kind && Waiting[at].Category == call.GearCategoryId;
+            if (!same)
+            {
+                var previous = Waiting[at];
+                Waiting.RemoveAt(at);
+                Settle(previous, false, 0);
+                at = -1;
+            }
+        }
         Pending hit;
         if (at >= 0)
         {
@@ -526,15 +684,28 @@ internal static class OwnHits
         }
         else
         {
-            hit = new Pending { To = before.To, Receiver = receiver, Damage = damage, Health = after, HealthMax = receiver.HealthMax };
+            hit = new Pending
+            {
+                To = before.To,
+                Receiver = receiver,
+                Damage = damage,
+                Health = after,
+                HealthMax = receiver.HealthMax,
+                Kind = before.Kind,
+                Category = call.GearCategoryId,
+                Item = before.Item,
+            };
             Handle(receiver, out hit.Enemy);
         }
-        hit.Hits++;
-        // A client's request is counted as it settles; the host's own player keeps no book.
-        if (before.To != 0) hit.Count = Counted(receiver.Pointer, before.Slot, true);
+        // Only bullet/melee requests (ReceiveBulletDamage / ReceiveMeleeDamage) match client predictions; fire/explosion leaves Hits 0.
+        if (before.To != 0)
+        {
+            if (isRequest) hit.Hits++;
+            hit.Count = Counted(receiver.Pointer, before.Slot, isRequest);
+        }
         hit.At = call.Position;
         // One message counts at most 255 requests: a full one goes now and the next request starts another.
-        if (after > 0f && hit.Hits < byte.MaxValue)
+        if (after > 0f && (!isRequest || hit.Hits < byte.MaxValue))
         {
             if (at >= 0) Waiting[at] = hit;
             else Waiting.Add(hit);

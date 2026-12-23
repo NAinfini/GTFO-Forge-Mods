@@ -69,3 +69,104 @@ internal static class HeldOff
         Held.Clear();
     }
 }
+
+/// <summary>Lights held off by one or more owners (such as a hidden person's vanilla helmet interior visor lights).
+/// Re-applied just before rendering each frame so per-frame game lighting updates (e.g. lobby loadout lighting) cannot switch them back on.</summary>
+internal static class HeldLights
+{
+    private sealed class Entry
+    {
+        public readonly IntPtr Key;
+        public readonly Light Light;
+        public int Owners;
+        public readonly bool Was;
+
+        public Entry(IntPtr key, Light light, bool was)
+        {
+            Key = key;
+            Light = light;
+            Owners = 1;
+            Was = was;
+        }
+    }
+
+    private static readonly Dictionary<IntPtr, Entry> Held = new();
+    private static readonly List<Entry> List = new();
+    private static IDisposable? _preCull;
+    private static bool _due;
+
+    internal static IntPtr Hold(Light light)
+    {
+        var key = light.Pointer;
+        if (Held.TryGetValue(key, out var entry))
+        {
+            entry.Owners++;
+        }
+        else
+        {
+            var was = light.enabled;
+            entry = new Entry(key, light, was);
+            Held[key] = entry;
+            List.Add(entry);
+            if (_preCull == null) _preCull = ForgeCore.Frame.OnPreCull(Plugin.Id, PreCull);
+            if (was) light.enabled = false;
+            return key;
+        }
+        if (light.enabled) light.enabled = false;
+        return key;
+    }
+
+    internal static void Release(IntPtr key, Light? light)
+    {
+        if (!Held.TryGetValue(key, out var entry)) return;
+        if (entry.Owners > 1) { entry.Owners--; return; }
+        Held.Remove(key);
+        var index = List.IndexOf(entry);
+        if (index >= 0)
+        {
+            List[index] = List[^1];
+            List.RemoveAt(List.Count - 1);
+        }
+        if (light != null && !light.WasCollected) light.enabled = entry.Was;
+        if (List.Count == 0 && _preCull != null)
+        {
+            _preCull.Dispose();
+            _preCull = null;
+            _due = false;
+        }
+    }
+
+    internal static void ReleaseAll(List<(IntPtr Key, Light Light)> held)
+    {
+        foreach (var (key, light) in held) Release(key, light);
+        held.Clear();
+    }
+
+    internal static void NewFrame()
+    {
+        if (List.Count > 0) _due = true;
+    }
+
+    private static void PreCull(Camera _)
+    {
+        if (!_due) return;
+        _due = false;
+        for (var i = List.Count - 1; i >= 0; i--)
+        {
+            var light = List[i].Light;
+            if (light == null || light.WasCollected) continue;
+            if (light.enabled) light.enabled = false;
+        }
+    }
+
+    internal static void Forget()
+    {
+        foreach (var entry in List)
+            if (entry.Light != null && !entry.Light.WasCollected) entry.Light.enabled = entry.Was;
+        Held.Clear();
+        List.Clear();
+        _preCull?.Dispose();
+        _preCull = null;
+        _due = false;
+    }
+}

@@ -70,6 +70,6 @@ public static class FileHashes
         foreach (var (file, value) in _known!) text.Append(file).Append('\t').Append(value.Key).Append('\t').Append(value.Hash).Append('\n');
         // Any failure only costs the next launch a read; it never reaches the caller.
         try { Store.WriteText(CacheFile, text.ToString()); }
-        catch (Exception) { }
+        catch (Exception error) { Log.For("ForgeCore").ErrorOnce("core-file-hash-cache-unwritable", "The file hash cache was not written, so the next launch hashes again: " + error.Message); }
     }
 }

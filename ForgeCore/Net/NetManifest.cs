@@ -146,9 +146,5 @@ public sealed class NetManifest
         return entries;
     }
 
-    private void Raise(ulong player)
-    {
-        try { Changed?.Invoke(player); }
-        catch (Exception error) { _log.ErrorOnce("core-content-list-handler-failed", "A " + _modId + " content list handler failed: " + error); }
-    }
+    private void Raise(ulong player) => _log.RaiseEach(Changed, player, "core-content-list-handler-failed", _modId + " content list");
 }

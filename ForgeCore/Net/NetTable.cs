@@ -102,11 +102,7 @@ public sealed class NetByteTable<TKey> : NetChannel.IPart where TKey : unmanaged
         if (!_channel.IsHost) throw new InvalidOperationException("Only the host writes " + _channel.ModId + "'s table " + _route.Name + ".");
     }
 
-    private void Raise(TKey key, byte[]? row)
-    {
-        try { Changed?.Invoke(key, row); }
-        catch (Exception error) { _channel.Logger.ErrorOnce("core-message-handler-failed", "A " + _channel.ModId + " table handler failed: " + error); }
-    }
+    private void Raise(TKey key, byte[]? row) => _channel.Logger.RaiseEach(Changed, key, row, "core-message-handler-failed", _channel.ModId + " table");
 
     /// <summary>The kind, the revision, the row count, then per row: (changes only: 1 set / 0 removed), the key and, unless removed,
     /// the row (behind its length when rows have no one size). The keys are copied into a list first (a collection's own copy, no boxed

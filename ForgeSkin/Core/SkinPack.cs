@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace ForgeSkin.Format;
@@ -16,8 +17,27 @@ public static class SkinJson
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
 
-    public static SkinDocument Read(string json) =>
-        JsonSerializer.Deserialize<SkinDocument>(json, Options) ?? throw new SkinFormatException("empty", "Document is empty");
+    public static SkinDocument Read(string json)
+    {
+        if (JsonNode.Parse(json) is not JsonObject root) throw new SkinFormatException("empty", "Document is empty");
+        Upgrade(root);
+        return root.Deserialize<SkinDocument>(Options) ?? throw new SkinFormatException("empty", "Document is empty");
+    }
+
+    // Upgrades persisted motion entries step by step (missing version -> 0 -> CurrentVersion) while keeping unknown fields.
+    static void Upgrade(JsonObject root)
+    {
+        static void UpgradeList(JsonNode? node)
+        {
+            if (node is not JsonArray arr) return;
+            foreach (var item in arr)
+                if (item is JsonObject obj) Motions.Upgrade(obj);
+        }
+        UpgradeList(root["motions"]);
+        if (root["attachments"] is JsonArray attachments)
+            foreach (var a in attachments)
+                if (a is JsonObject obj) UpgradeList(obj["motions"]);
+    }
 
     public static string Write(SkinDocument doc) => JsonSerializer.Serialize(doc, Options);
 
@@ -168,7 +188,7 @@ public sealed class SkinPack : IDisposable
                 if (!File.Exists(storePath)) throw new SkinFormatException("missing-file", $"{path}: its shared store {shared.Store} missing");
                 store = ZipFile.OpenRead(storePath);
             }
-            Validate(doc, name => Head(Entry(zip, store, shared, name)));
+            Validate(doc, name => Head(Entry(zip, store, shared, name)), name => ReadEntry(Entry(zip, store, shared, name)));
             return new SkinPack(path, zip, store, shared, storePath, doc, Entry(zip, store, shared, InspectName) != null, SkinJson.Unknown(json));
         }
         catch
@@ -177,6 +197,15 @@ public sealed class SkinPack : IDisposable
             store?.Dispose();
             throw;
         }
+    }
+
+    static byte[]? ReadEntry(ZipArchiveEntry? entry)
+    {
+        if (entry == null) return null;
+        using var stream = entry.Open();
+        using var buffer = new MemoryStream((int)entry.Length);
+        stream.CopyTo(buffer);
+        return buffer.ToArray();
     }
 
     static byte[]? Head(ZipArchiveEntry? entry)
@@ -221,8 +250,9 @@ public sealed class SkinPack : IDisposable
             throw new SkinFormatException("bad-path", $"{path}: illegal path in {where}"); // the editor shows the part before ": illegal path"
     }
 
-    // Rejects a document the plugin cannot apply. `head` returns the first 8 bytes of a referenced file, or null when it is missing.
-    public static void Validate(SkinDocument doc, Func<string, byte[]?> head)
+    // Rejects a document the plugin cannot apply. `head` returns the first 8 bytes of a referenced file, or null when it is missing;
+    // `read` optionally returns full file bytes for structured checks (model clips).
+    public static void Validate(SkinDocument doc, Func<string, byte[]?> head, Func<string, byte[]?>? read = null)
     {
         if (doc.Schema != SkinDocument.CurrentSchema)
             throw new SkinFormatException("schema", $"Unsupported schema {doc.Schema}");
@@ -320,6 +350,22 @@ public sealed class SkinPack : IDisposable
             Vec(a.Rotation ?? Array.Empty<float>(), 3, a.Id);
             Vec(a.Scale ?? Array.Empty<float>(), 3, a.Id);
             File(a.Mesh, a.Id, mesh: true);
+            if (a.ModelClips != null) File(a.ModelClips, a.Id);
+            if (a.ModelNodes != null)
+            {
+                for (int ni = 0; ni < a.ModelNodes.Count; ni++)
+                {
+                    var node = a.ModelNodes[ni];
+                    if (node == null || string.IsNullOrWhiteSpace(node.Name) || node.Parent < -1 || node.Parent >= ni)
+                        throw new SkinFormatException("bad-motion", $"{a.Id}: model node {ni} needs a name and parent < {ni}");
+                    Vec(node.Position, 3, $"{a.Id}/{node.Name}");
+                    Vec(node.Rotation, 4, $"{a.Id}/{node.Name}");
+                    Vec(node.Scale, 3, $"{a.Id}/{node.Name}");
+                    if (node.Rotation[0] * node.Rotation[0] + node.Rotation[1] * node.Rotation[1] + node.Rotation[2] * node.Rotation[2] + node.Rotation[3] * node.Rotation[3] < 1e-8f)
+                        throw new SkinFormatException("bad-vector", $"{a.Id}/{node.Name}: zero rotation quaternion");
+                    File(node.Mesh, $"{a.Id}/{node.Name}", mesh: true);
+                }
+            }
             foreach (var e in a.Effects)
             {
                 if (e.Trigger == Trigger.Always || !(e.Seconds > 0))
@@ -456,7 +502,7 @@ public sealed class SkinPack : IDisposable
         }
 
         CodeEffects.Validate(doc);
-        ForgeSkin.Format.Motions.Validate(doc);
+        ForgeSkin.Format.Motions.Validate(doc, read);
 
         // Player colours: unique ids, each slot a colour this document has, no slot driven by two of them.
         var colorIds = new HashSet<string>();

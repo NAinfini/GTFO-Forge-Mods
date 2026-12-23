@@ -49,6 +49,8 @@ public sealed class PersonHide : IDisposable
     private readonly PlayerSyncModelData? _model;
     private readonly Renderer[] _ghosts = Array.Empty<Renderer>();
     private readonly List<(GameObject Node, SkinnedMeshRenderer Renderer)> _lookGhosts = new();
+    private readonly List<(IntPtr Key, Light Light)> _heldLights = new();
+    private readonly HashSet<IntPtr> _seenLights = new();
     private Material? _ghostMaterial;
     private bool _ghostOn, _ghostMissing;
 
@@ -68,7 +70,11 @@ public sealed class PersonHide : IDisposable
         Switched = options.ThirdPerson && agent != null && !local;
         Active = true;
         if (!options.ThirdPerson) return;
-        _model = agent != null ? agent.PlayerSyncModel : body != null ? body.GetComponentInParent<PlayerSyncModelData>() : null;
+        _model = agent != null
+            ? agent.PlayerSyncModel
+            : body != null
+                ? body.GetComponentInParent<PlayerSyncModelData>() ?? body.GetComponentInChildren<PlayerSyncModelData>(true)
+                : null;
         var ghosts = _model != null ? _model.m_ghostRenderers : null;
         if (ghosts == null || ghosts.Length == 0) return;
         _ghosts = new Renderer[ghosts.Length];
@@ -167,11 +173,77 @@ public sealed class PersonHide : IDisposable
         if (_first != null && !_first.WasCollected) Take(_first, false);
         foreach (var ghost in _ghosts)
             if (ghost != null && !ghost.WasCollected && _seen.Add(ghost.Pointer)) { HeldOff.Hold(ghost); _held.Add(ghost); }
+        TakeHelmetLights();
         if (_held.Count > count && !_options.Look && ForgeCore.Recording.Watched)
             ForgeCore.Recording.Model(new ForgeCore.ShownModel(ForgeCore.ShownModelKind.Hidden, 0, null, _reported, _held));
     }
 
     internal bool Due(float now) => now >= _next;
+
+    internal bool HasDeadLight()
+    {
+        for (var i = 0; i < _heldLights.Count; i++)
+        {
+            var light = _heldLights[i].Light;
+            if (light == null || light.WasCollected) return true;
+        }
+        return false;
+    }
+
+    private void TakeHelmetLights()
+    {
+        for (var i = _heldLights.Count - 1; i >= 0; i--)
+        {
+            var (key, light) = _heldLights[i];
+            if (light != null && !light.WasCollected) continue;
+            HeldLights.Release(key, light);
+            _seenLights.Remove(key);
+            _heldLights[i] = _heldLights[^1];
+            _heldLights.RemoveAt(_heldLights.Count - 1);
+        }
+        if (!_options.ThirdPerson || _model == null || _model.WasCollected) return;
+        var part = _model.m_helmetLightItemPart;
+        var partTransform = part != null && !part.WasCollected ? part.transform : null;
+        var partLightPtr = part != null && !part.WasCollected && part.m_referenceLight is { } partRef ? partRef.Pointer : IntPtr.Zero;
+        var align = _model.m_alignHelmetLight;
+        if (align != null && align.WasCollected) align = null;
+        IntPtr invFlashPtr = IntPtr.Zero, invRefPtr = IntPtr.Zero;
+        if (_agent != null && !_agent.WasCollected && _agent.Inventory is { } inv && !inv.WasCollected)
+        {
+            if (inv.m_flashlight is { } flash) invFlashPtr = flash.Pointer;
+            if (inv.m_helmetRefLight is { } helmetRef) invRefPtr = helmetRef.Pointer;
+        }
+        void Collect(Transform? root)
+        {
+            if (root == null || root.WasCollected) return;
+            foreach (var light in root.GetComponentsInChildren<Light>(true))
+            {
+                if (light == null || light.WasCollected) continue;
+                var key = light.Pointer;
+                if (!_seenLights.Add(key)) continue;
+                if (key == partLightPtr || key == invFlashPtr || key == invRefPtr)
+                {
+                    _seenLights.Remove(key);
+                    continue;
+                }
+                var place = light.transform;
+                if ((partTransform != null && place.IsChildOf(partTransform))
+                    || (align != null && place.IsChildOf(align))
+                    || Holds(place)
+                    || (_options.Look && PlayerLooks.Worn(place)))
+                {
+                    _seenLights.Remove(key);
+                    continue;
+                }
+                HeldLights.Hold(light);
+                _heldLights.Add((key, light));
+            }
+        }
+        Collect(_model.m_neckBone);
+        if (_model.m_gfxHead is { } heads)
+            foreach (var head in heads)
+                if (head != null && !head.WasCollected) Collect(head.transform);
+    }
 
     // The person's renderers, without what it holds (Held off): every item under the person, the one in its hands and those put away (an
     // inactive weapon is still an item: found by its component, not by an active-only parent search).
@@ -205,6 +277,8 @@ public sealed class PersonHide : IDisposable
         if (_held.Count > 0 && !_options.Look && ForgeCore.Recording.Watched) ForgeCore.Recording.Model(new ForgeCore.ShownModel(ForgeCore.ShownModelKind.Shown, 0, null, null, _held));
         HeldOff.ReleaseAll(_held);
         _seen.Clear();
+        HeldLights.ReleaseAll(_heldLights);
+        _seenLights.Clear();
         DropLookGhosts();
     }
 
@@ -218,6 +292,8 @@ public sealed class PersonHide : IDisposable
         Active = false;
         _held.Clear();
         _seen.Clear();
+        _heldLights.Clear();
+        _seenLights.Clear();
         DropLookGhosts();
     }
 }
@@ -235,7 +311,7 @@ public static class Persons
     /// <summary>Stops drawing <paramref name="agent"/>'s person until the returned hold is released. A remote player: the game's own switch
     /// (<c>PlayerSyncModelData.SetAllVisible</c>), then <c>forceRenderingOff</c> on every renderer of its agent, which the game never writes, so a
     /// refresh by the game cannot bring the person back; renderers the game makes later (a newly drawn weapon) are hidden within half a second. The local player: only its
-    /// third-person model unless <see cref="PersonHideOptions.FirstPerson"/> is set. <paramref name="label"/> names the holder in the log.</summary>
+    /// third-person model unless <see cref="PersonHideOptions.FirstPerson"/> is set. Third-person holds also keep vanilla helmet interior visor lights off while leaving flashlights untouched. <paramref name="label"/> names the holder in the log.</summary>
     public static PersonHide Hide(PlayerAgent agent, string label, PersonHideOptions? options = null)
     {
         if (agent == null || agent.WasCollected) throw new ArgumentNullException(nameof(agent));
@@ -244,7 +320,7 @@ public static class Persons
 
     /// <summary>Stops drawing the person of a player body that has no agent (the lobby's figure, a replay's stand-in): every renderer under
     /// <paramref name="body"/> (its animator) the same way as an agent's, what it holds left drawn unless <see cref="PersonHideOptions.Held"/>,
-    /// renderers it gets later taken within half a second. <see cref="PersonHideOptions.FirstPerson"/> does not apply.</summary>
+    /// renderers it gets later taken within half a second, and any third-person vanilla helmet interior visor lights held off. <see cref="PersonHideOptions.FirstPerson"/> does not apply.</summary>
     public static PersonHide Hide(Animator body, string label, PersonHideOptions? options = null)
     {
         if (body == null || body.WasCollected) throw new ArgumentNullException(nameof(body));
@@ -288,7 +364,7 @@ public static class Persons
         catch (Exception error) { Plugin.Logger.ErrorOnce("person-show-failed", "Showing a person for " + hold.Label + " failed: " + error); }
     }
 
-    /// <summary>Every frame, from <see cref="Scene.Tick"/>: each hold takes the renderers that are new on its person every half second.</summary>
+    /// <summary>Every frame, from <see cref="Scene.Tick"/>: each hold takes the renderers that are new on its person every half second (or right away when a held helmet light is replaced).</summary>
     internal static void Tick(float now)
     {
         for (var i = Holds.Count - 1; i >= 0; i--)
@@ -296,7 +372,7 @@ public static class Persons
             var hold = Holds[i];
             try { hold.Ghost(); }
             catch (Exception error) { Plugin.Logger.ErrorOnce("person-ghost-failed", "Showing a look's ghost for " + hold.Label + " failed: " + error); }
-            if (!hold.Due(now)) continue;
+            if (!hold.HasDeadLight() && !hold.Due(now)) continue;
             try { hold.Refresh(now); }
             catch (Exception error) { Plugin.Logger.ErrorOnce("person-hide-failed", "Hiding a person for " + hold.Label + " failed: " + error); }
         }

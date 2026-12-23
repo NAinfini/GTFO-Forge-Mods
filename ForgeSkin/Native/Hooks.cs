@@ -53,20 +53,16 @@ static class SharedHooks
     {
         // dump.cs 614836: runs once every part of a gear is spawned and its GearMaterialFeeder is set up.
         On(GameHooks.GearPartsSpawned, () => GameHooks.GearPartsSpawned.After(static (holder, _) => { if (NativeObjects.Is<GearPartHolder>(holder)) SkinnedGear.Spawned(holder); }));
-        // The local player's hits on living enemies. The game settles a client's hits on the host only, so what shows (the Kill
-        // and Hit events, kill sounds, the counters on screen) follows ForgeCore's prediction of the hit in its own frame
-        // (Combat.OwnHitPredicted) and its corrections (Combat.OwnHitCorrected), and what is saved (wear with kills) follows the
-        // host's settlement (Combat.OwnHitSettled). A kill names which enemy it was (its EnemyDataBlock persistentID) for that
-        // enemy's kill sounds. A prediction no host will settle shows its hit and counts nothing.
+        // The local player's hits on living enemies: presentation and live counters follow ForgeCore's predictions and corrections,
+        // and persistent wear follows OwnHitResult. Per-item effects, counters and wear accept Request-attributed results only.
         try
         {
-            Combat.OwnHitPredicted += static hit => SkinnedGear.Predicted(hit.Kill, hit.Confirmable ? hit.Damage : 0f, hit.EnemyType != 0 ? hit.EnemyType : null);
-            Combat.OwnHitCorrected += static change => SkinnedGear.Corrected(change.DamageDelta, change.KillDelta, change.ShowKill, change.ShowHit, change.EnemyType != 0 ? change.EnemyType : null);
-            Combat.OwnHitSettled += static (_, killed, _) => SkinnedGear.Settled(killed);
+            Combat.OwnHitPredicted += SkinnedGear.Predicted;
+            Combat.OwnHitCorrected += SkinnedGear.Corrected;
+            Combat.OwnHitResult += SkinnedGear.Settled;
         }
         catch (Exception e) { ForgeSkinPlugin.Fail("skin-hook-unavailable", "hook GameHooks.EnemyDamageReceived not installed", e); }
-        // The request of a hit on an enemy, made on the machine of whoever shot or swung in the hit's own frame: the local player's
-        // decides a shot's hit or miss and which item a later settlement is credited to, the same on host and client.
+        // The local player's hit request in the shot's own frame decides a gun shot's hit or miss (Accuracy, Miss).
         On(GameHooks.EnemyHitSent, () => GameHooks.EnemyHitSent.Before(static call => { if (SkinnedGear.IsLocal(call.Source)) SkinnedGear.HitSent(); }));
         // dump.cs 565304: a reload starts when the call sets the item's reloading flag (the bracket carries no answer; the flag
         // is what the game's own `true` stands for, and a call while already reloading starts nothing).

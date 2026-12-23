@@ -5,13 +5,22 @@ using Object = UnityEngine.Object;
 
 namespace ForgeSkin.Plugin;
 
+interface IFxLayer
+{
+    ProceduralLook Look { get; }
+    string Label { get; }
+    bool On(float time);
+    float Clock(float time);
+}
+
 // One code effect of the worn skin on one gear (Format CodeEffect): its look (ForgeCore ProceduralLook), when it is on and the clock it
 // draws by. Always: on, by the game clock. An event: on for Seconds after it, by the time since it (a repeat restarts it). The player's
 // changes (Skins.Tweak) are read again only when they moved; nothing else is written while nothing changes.
-sealed class CodeFx : ITriggered
+sealed class CodeFx : ITriggered, IFxLayer
 {
     public readonly CodeEffect Effect;
-    public readonly ProceduralLook Look;
+    public ProceduralLook Look { get; }
+    public string Label => Effect.Id;
     readonly string _skin;
     // A teammate's changes, fixed for this effect's life (a new look puts the gear on again); null: the local player's, read again
     // whenever they move.
@@ -76,7 +85,7 @@ sealed class FxCanvas
     readonly int _property;
     readonly bool _albedo;
     readonly LayerTarget? _layers;
-    readonly List<(CodeFx Fx, FxBlend Blend)> _effects = new();
+    readonly List<(IFxLayer Fx, FxBlend Blend)> _effects = new();
     readonly List<(Mesh Mesh, int Submesh)> _meshes;
     readonly Renderer[] _renderers;
     readonly List<ProceduralPainter> _painters = new(); // per effect, one per mesh
@@ -97,7 +106,7 @@ sealed class FxCanvas
     public int Property => _property;
     public bool Live => _out != null;
 
-    public void Add(CodeFx fx, FxBlend blend) => _effects.Add((fx, blend));
+    public void Add(IFxLayer fx, FxBlend blend) => _effects.Add((fx, blend));
 
     // The material's texture for this channel changed under the canvas (wear reached another stage).
     public void Rebase()
@@ -121,7 +130,7 @@ sealed class FxCanvas
         foreach (var (fx, blend) in _effects)
             foreach (var (mesh, submesh) in _meshes)
             {
-                var painter = Procedural.Painter(mesh, submesh, rt, fx.Look, $"{label} {fx.Effect.Id}", blend);
+                var painter = Procedural.Painter(mesh, submesh, rt, fx.Look, $"{label} {fx.Label}", blend);
                 if (painter == null) { Free(rt); return false; }
                 _painters.Add(painter);
             }
@@ -291,30 +300,33 @@ sealed partial class SkinnedGear
         return _fx.Count;
     }
 
+    FxCanvas EnsureCanvas(Skin skin, Material look, TextureChannel channel, string name)
+    {
+        int property = Property(channel);
+        var canvas = _canvases.Find(c => c.Material == look && c.Property == property);
+        if (canvas != null) return canvas;
+        var meshes = new List<(Mesh, int)>();
+        var renderers = new List<Renderer>();
+        var seen = new HashSet<(IntPtr, int)>();
+        foreach (var (renderer, _, mine) in _swaps)
+            for (int i = 0; i < mine.Length; i++)
+            {
+                if (mine[i] != look || MeshOf(renderer) is not { } mesh || i >= mesh.subMeshCount) continue;
+                if (seen.Add((mesh.Pointer, i))) meshes.Add((mesh, i));
+                if (!renderers.Contains(renderer)) renderers.Add(renderer);
+            }
+        if (meshes.Count == 0) throw new InvalidOperationException($"material {name} is on no mesh of this gear");
+        if (channel == TextureChannel.Emissive) SetEmissive(look, true);
+        canvas = new FxCanvas(skin, look, channel, _targets.Find(t => t.Material == look && t.Property == property), meshes, renderers.ToArray());
+        _canvases.Add(canvas);
+        return canvas;
+    }
+
     void PaintOver(Skin skin, CodeFx fx, CodeEffect e)
     {
         var o = _looks.FirstOrDefault(l => l.Key.Material == e.Material);
         var look = o.Value ?? throw new InvalidOperationException($"material {e.Material} is on no renderer of this gear");
-        int property = Property(e.Channel);
-        var canvas = _canvases.Find(c => c.Material == look && c.Property == property);
-        if (canvas == null)
-        {
-            var meshes = new List<(Mesh, int)>();
-            var renderers = new List<Renderer>();
-            var seen = new HashSet<(IntPtr, int)>();
-            foreach (var (renderer, _, mine) in _swaps)
-                for (int i = 0; i < mine.Length; i++)
-                {
-                    if (mine[i] != look || MeshOf(renderer) is not { } mesh || i >= mesh.subMeshCount) continue;
-                    if (seen.Add((mesh.Pointer, i))) meshes.Add((mesh, i));
-                    if (!renderers.Contains(renderer)) renderers.Add(renderer);
-                }
-            if (meshes.Count == 0) throw new InvalidOperationException($"material {e.Material} is on no mesh of this gear");
-            if (e.Channel == TextureChannel.Emissive) SetEmissive(look, true);
-            canvas = new FxCanvas(skin, look, e.Channel, _targets.Find(t => t.Material == look && t.Property == property), meshes, renderers.ToArray());
-            _canvases.Add(canvas);
-        }
-        canvas.Add(fx, e.Blend == CodeEffectBlend.Additive ? FxBlend.Additive : FxBlend.Alpha);
+        EnsureCanvas(skin, look, e.Channel, e.Material!).Add(fx, e.Blend == CodeEffectBlend.Additive ? FxBlend.Additive : FxBlend.Alpha);
     }
 
     void DrawOn(CodeFx fx, CodeEffect e)
@@ -355,10 +367,10 @@ sealed partial class SkinnedGear
         return _itemPointer == _wielded || _wieldedKey != null && _wieldedKey == _key;
     }
 
-    // Per frame, after the effects and layers ran and before the layer targets make their mips.
+    // Per frame, after the effects, motions and layers ran and before the layer targets make their mips.
     void UpdateCodeEffects(float time)
     {
-        if (_fx.Count == 0) return;
+        if (_fx.Count == 0 && _canvases.Count == 0) return;
         bool held = FxHeld();
         if (held != _fxHeld)
         {

@@ -45,7 +45,11 @@ internal static class StartPlayingCatchUp
     // Defer until the state event has reached every listener. A nested state change reverses their order.
     internal static void Update()
     {
-        if (!_due) return;
+        if (_due) Replay();
+    }
+
+    private static void Replay()
+    {
         try
         {
             if (SNet.IsMaster || GameStateManager.CurrentStateName != eGameStateName.ReadyToStartLevel)

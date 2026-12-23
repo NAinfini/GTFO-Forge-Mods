@@ -131,11 +131,7 @@ public sealed class NetLobbyValue : NetChannel.IPart
         _players.Clear();
     }
 
-    private void Raise(ulong player)
-    {
-        try { Changed?.Invoke(player); }
-        catch (Exception error) { _channel.Logger.ErrorOnce("core-lobby-value-handler-failed", "A " + _channel.ModId + " value '" + Name + "' handler failed: " + error); }
-    }
+    private void Raise(ulong player) => _channel.Logger.RaiseEach(Changed, player, "core-lobby-value-handler-failed", _channel.ModId + " value '" + Name + "'");
 
     void NetChannel.IPart.EndSession()
     {

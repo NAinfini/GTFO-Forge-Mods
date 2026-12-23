@@ -64,6 +64,7 @@ internal static class VisualFrame
         try { FirstPersonWear.TickAll(); } catch (Exception error) { Scene.StepFailed("first-person wear", error); }
         // The facing pass itself runs as the first camera culls, after every LateUpdate; this only marks the frame.
         CameraFacing.NewFrame();
+        HeldLights.NewFrame();
         try { OutlineDraw.Tick(); }
         catch (Exception error) { Plugin.Logger.ErrorOnce("visual-outline-update-failed", "ForgeVisual outline update failed: " + error); }
     }
@@ -171,6 +172,7 @@ internal static class Scene
         JointPlayer.StopAll();
         PoseCopy.StopAll();
         HeldOff.Forget();
+        HeldLights.Forget();
         Persons.Clear();
         SpritePool.Clear();
         PointLights.Clear();

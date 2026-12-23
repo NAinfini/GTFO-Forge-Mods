@@ -574,8 +574,7 @@ public sealed class GameObjectives
         TimerTitle = title;
         TimerText = text;
         Version++;
-        try { Changed?.Invoke(); }
-        catch (Exception error) { Plugin.Error("ui-objectives-listener-failed", "An objectives listener failed: " + error); }
+        Plugin.Logger.RaiseEach(Changed, "ui-objectives-listener-failed", "objectives");
     }
 
     /// <summary>The visible layers, Main first.</summary>
@@ -646,8 +645,7 @@ public sealed class GameObjectives
         catch (Exception error) { Plugin.Error("ui-reading-objectives-failed", "Reading the objectives failed: " + error); }
         if (!changed) return;
         Version++;
-        try { Changed?.Invoke(); }
-        catch (Exception error) { Plugin.Error("ui-objectives-listener-failed", "An objectives listener failed: " + error); }
+        Plugin.Logger.RaiseEach(Changed, "ui-objectives-listener-failed", "objectives");
     }
 
     private string _mapPrompt = "";
@@ -853,8 +851,7 @@ public sealed class GameInteraction
     private void Bump()
     {
         Version++;
-        try { Changed?.Invoke(); }
-        catch (Exception error) { Plugin.Error("ui-interaction-listener-failed", "An interaction listener failed: " + error); }
+        Plugin.Logger.RaiseEach(Changed, "ui-interaction-listener-failed", "interaction");
     }
 
     /// <summary>After the game's frame, from the driver: what the two pieces show now.</summary>
@@ -1090,8 +1087,7 @@ public sealed class GameSubtitles
         Text = text;
         Speaker = speaker;
         Version++;
-        try { Changed?.Invoke(); }
-        catch (Exception error) { Plugin.Error("ui-subtitles-listener-failed", "A subtitles listener failed: " + error); }
+        Plugin.Logger.RaiseEach(Changed, "ui-subtitles-listener-failed", "subtitles");
     }
 
     private static int LineCount(string? text)
@@ -1149,8 +1145,7 @@ public sealed class GameWardenIntel
         Duration = duration;
         IsSubObjective = sub;
         Version++;
-        try { Changed?.Invoke(); }
-        catch (Exception error) { Plugin.Error("ui-warden-intel-listener-failed", "A warden intel listener failed: " + error); }
+        Plugin.Logger.RaiseEach(Changed, "ui-warden-intel-listener-failed", "warden intel");
     }
 
     [PatchGroup(PatchGroup.Intel)]
@@ -1225,8 +1220,7 @@ public sealed class GameBoosters
         Count = count;
         if (!changed) return;
         Version++;
-        try { Changed?.Invoke(); }
-        catch (Exception error) { Plugin.Error("ui-boosters-listener-failed", "A boosters listener failed: " + error); }
+        Plugin.Logger.RaiseEach(Changed, "ui-boosters-listener-failed", "boosters");
     }
 
     private static string NameOf(uint id, string known)
@@ -1302,8 +1296,7 @@ public sealed class GamePickups
             for (var i = count; i < Count; i++) { _items[i] = IntPtr.Zero; _texts[i] = ""; }
             Count = count;
             Version++;
-            try { Changed?.Invoke(); }
-            catch (Exception error) { Plugin.Error("ui-pick-up-listener-failed", "A pick-up listener failed: " + error); }
+            Plugin.Logger.RaiseEach(Changed, "ui-pick-up-listener-failed", "pick-up");
         }
         catch (Exception error) { Plugin.Error("ui-reading-pick-up-messages-failed", "Reading the pick-up messages failed: " + error); }
     }

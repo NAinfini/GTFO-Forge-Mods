@@ -171,8 +171,7 @@ public sealed class GameInventory
     internal void Bump()
     {
         Version++;
-        try { Changed?.Invoke(); }
-        catch (Exception error) { Plugin.Error("ui-inventory-listener-failed", "An inventory listener failed: " + error); }
+        Plugin.Logger.RaiseEach(Changed, "ui-inventory-listener-failed", "inventory");
     }
 
     /// <summary>The item in hand is reloading (the game's own <c>ItemEquippable.IsReloading</c>, read every frame).</summary>

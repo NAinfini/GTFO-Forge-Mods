@@ -327,8 +327,7 @@ internal sealed class NetNode
             for (var i = 0; i < _memberCount; i++)
                 if (_peers.TryGetValue(_members[i], out var peer) && peer.Answered) SendWorld(_members[i], next.Reason);
         foreach (var channel in _channels) Guard(channel, c => c.OnWorld(old, next));
-        try { WorldChanged?.Invoke(next); }
-        catch (Exception error) { _log.ErrorOnce("core-world-handler-failed", "A world-change handler failed: " + error); }
+        _log.RaiseEach(WorldChanged, next, "core-world-handler-failed", "world-change");
     }
 
     private void SendWorld(ulong to, NetWorldReason reason)

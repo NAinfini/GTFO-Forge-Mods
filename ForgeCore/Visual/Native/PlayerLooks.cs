@@ -127,9 +127,5 @@ public static class PlayerLooks
 
     internal static void Withdraw(PlayerLookProvision provision) => Router.Withdraw(provision);
 
-    internal static void Raise(SNet_Player player)
-    {
-        try { Changed?.Invoke(player); }
-        catch (Exception e) { Plugin.Logger.ErrorOnce("visual-player-look-changed", "ForgeVisual player looks: a Changed handler threw: " + e.Message); }
-    }
+    internal static void Raise(SNet_Player player) => Plugin.Logger.RaiseEach(Changed, player, "visual-player-look-changed", "player look");
 }

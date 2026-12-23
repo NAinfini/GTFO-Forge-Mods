@@ -921,7 +921,12 @@ internal static class MinePickedUpHook
 internal static class ItemSpawnedHook
 {
     [HarmonyPrefix, HarmonyPriority(Priority.First)]
-    private static void Before(uint persistentID, ItemMode mode, out ItemSpawn __state) { __state = new ItemSpawn(persistentID, mode); GameHooks.ItemSpawned.RunBefore(__state); }
+    private static void Before(ref uint persistentID, ItemMode mode, out ItemSpawn __state)
+    {
+        __state = new ItemSpawn(persistentID, mode);
+        GameHooks.ItemSpawned.RunBefore(__state);
+        persistentID = __state.Id;
+    }
     [HarmonyPostfix, HarmonyPriority(Priority.Last)]
     private static void After(ItemSpawn __state, Item __result, bool __runOriginal) { __state.Item = __result; GameHooks.ItemSpawned.RunAfter(__state, __runOriginal); }
     [HarmonyFinalizer, HarmonyPriority(Priority.Last)]

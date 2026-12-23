@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1
+
+- Switching weapons no longer pauses the game to read inspect motions. They are read in the background and kept.
+- Fixed: the plugin accepted ForgeCore 1.2.0, which lacks an interface it uses. It now requires 1.2.1.
+
 ## 1.1.0
 
 - The player plugin no longer includes internal motion controls or frame capture. Skin pack hot reload and editor feedback remain available.

@@ -71,6 +71,12 @@ public static partial class Gear
         Patches.Ensure(Modules.GearOffers, typeof(GearOfferHooks));
         var entry = new OfferOwner(Guard(owner, offers), admit == null ? null : Guard(owner, admit));
         OfferOwners.Add(entry);
+        if (!_recheckOnSelection)
+        {
+            _recheckOnSelection = true;
+            GameEvents.ExpeditionSelected += (_, _, _) => RecheckLocalChoices();
+        }
+        RecheckLocalChoices();
         return new OfferRegistration(entry);
     }
 
@@ -130,6 +136,34 @@ public static partial class Gear
         var items = new GearIDRange[current.Count];
         for (var index = 0; index < items.Length; index++) items[index] = current[index];
         return items;
+    }
+
+    private static bool _recheckOnSelection;
+    private static readonly InventorySlot[] ChosenSlots = { InventorySlot.GearStandard, InventorySlot.GearSpecial, InventorySlot.GearMelee, InventorySlot.GearClass };
+
+    /// <summary>Puts the local backpack's current choices through every admission again. A rule's answer can change after the gear was
+    /// equipped (a per-level rule learns the level only when the expedition is chosen, after the saved loadout went on), so this runs when a
+    /// rule is added and after each expedition choice; a refused gear is replaced as the rule says.</summary>
+    private static void RecheckLocalChoices()
+    {
+        try { RecheckLocalChoicesNow(); }
+        catch (Exception error) { Plugin.Logger.ErrorOnce("core-gear-recheck-failed", "Rechecking the local gear choices against the gear rules failed; the choices stand: " + error); }
+    }
+
+    private static void RecheckLocalChoicesNow()
+    {
+        // Before the local player exists (a rule registered at plugin start) the game's LocalBackpack getter throws; the expedition
+        // choice rechecks then.
+        if (OfferOwners.Count == 0 || PlayerBackpackManager.Current == null || SNetwork.SNet.LocalPlayer == null
+            || PlayerBackpackManager.LocalBackpack is not { } backpack) return;
+        foreach (var slot in ChosenSlots)
+        {
+            if (!backpack.TryGetBackpackItem(slot, out var item) || item?.GearIDRange is not { } held) continue;
+            var admitted = Admit(held);
+            if (admitted == null || ReferenceEquals(admitted, held)) continue;
+            // The game's own picker entry, as a lobby choice would make it.
+            PlayerBackpackManager.EquipLocalGear(admitted);
+        }
     }
 
     /// <summary>Runs every admission over a gear about to be equipped; null refuses the equip.</summary>

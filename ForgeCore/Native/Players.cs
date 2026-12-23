@@ -189,8 +189,6 @@ public static partial class Players
         var was = seen.Motion;
         if (was == now) return;
         seen.Motion = now;
-        // A handler that throws must not cost the other players' changes this frame (Seen is already updated).
-        try { _motionChanged?.Invoke(agent, was, now); }
-        catch (Exception error) { Log.For("ForgeCore").ErrorOnce("core-player-motion-handler-failed", "A player motion handler failed: " + error); }
+        Log.For("ForgeCore").RaiseEach(_motionChanged, agent, was, now, "core-player-motion-handler-failed", "player motion");
     }
 }

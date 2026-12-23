@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.2
+
+- An error in one mod's world-change, table, lobby value, content list, player motion, player look or HUD reading handler no longer stops the other mods' handlers.
+- A file hash cache that cannot be written is logged once.
+
+## 1.2.1
+
+- Fixed: hiding a player's original body (such as when wearing a character skin or boarding an exosuit) now also turns off vanilla helmet interior visor lights in the lobby, elevator, and level, while leaving player and weapon flashlights untouched.
+
 ## 1.2.0
 
 - Reloadable Rundowns can release local progression tracking and cancel a queued reply without deleting any saves.

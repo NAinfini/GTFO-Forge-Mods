@@ -25,6 +25,7 @@ sealed class Skin
     readonly Dictionary<string, Texture2D> _textures = new();
     readonly Dictionary<string, string> _held = new(); // _textures key -> its SharedTextures key, for the ones a mod's store shares
     readonly Dictionary<string, Mesh> _meshes = new();
+    readonly Dictionary<string, ModelClipSet> _clips = new();
     readonly Dictionary<string, string> _cues = new(StringComparer.OrdinalIgnoreCase); // sound file -> cue of _sounds
     AudioLibrary? _sounds;
     Task<Contents>? _reading;
@@ -73,6 +74,7 @@ sealed class Skin
 
     public Texture2D Texture(string path, bool linear) => _textures[(linear ? "L:" : "S:") + path];
     public Mesh Mesh(string path) => _meshes[path];
+    public ModelClipSet? Clips(string? path) => path != null && _clips.TryGetValue(path, out var c) ? c : null;
     public AudioCue Sound(string path) => _sounds!.Cue(_cues[path]);
 
 
@@ -93,6 +95,7 @@ sealed class Skin
         // shared store (SkinPack.SharedKey), loaded once for every skin that names it; null for the pack's own file.
         public readonly List<(string Path, TextureChannel Channel, bool Compress, byte[]? Bytes, ForgeVisual.Dds? Packed, string? Shared)> Textures = new();
         public readonly Dictionary<string, ForgeSkinMesh> Meshes = new();
+        public readonly Dictionary<string, ModelClipSet> Clips = new();
         public readonly Dictionary<string, byte[]> Sounds = new(StringComparer.OrdinalIgnoreCase);
         // A character skin's model, its files checked against its descriptor and its skeleton against the bone map.
         public ImportedModelDescriptor? Model;
@@ -156,6 +159,13 @@ sealed class Skin
         foreach (var a in doc.Attachments)
         {
             Mesh(a.Mesh);
+            if (a.ModelNodes != null) foreach (var n in a.ModelNodes) Mesh(n.Mesh);
+            if (a.ModelClips != null && !c.Clips.ContainsKey(a.ModelClips))
+            {
+                var set = ModelClipSet.Parse(pack.ReadBytes(a.ModelClips));
+                set.Validate(a.ModelNodes?.Count ?? 0);
+                c.Clips[a.ModelClips] = set;
+            }
             if (a.Material != null) foreach (var (channel, path) in a.Material.Textures) Texture(path, channel, true);
             foreach (var g in (a.Screen?.GlyphMeshes ?? Array.Empty<string?>()).Append(a.Screen?.TextMesh).Append(a.Screen?.BorderMesh)) Mesh(g);
         }
@@ -190,6 +200,7 @@ sealed class Skin
             // The sounds' containers are checked here (a fraction of a millisecond for a pack's worth); ForgeCore decodes them on workers.
             try { if (Doc.Sounds.Count > 0) _sounds = SkinSounds.Load(Doc.Sounds, file => c.Sounds[file], _cues); }
             catch (Exception e) { return Abort(e, out finished); }
+            foreach (var (path, clipSet) in c.Clips) _clips[path] = clipSet;
             if (c.Model != null) _model = c;
             _decoding = c.Textures.Count + c.Meshes.Count;
             int load = ++_loads;
@@ -353,6 +364,7 @@ sealed class Skin
         Links = null;
         _textures.Clear();
         _meshes.Clear();
+        _clips.Clear();
         _cues.Clear();
         _sounds = null;
         State = SkinState.Unloaded;

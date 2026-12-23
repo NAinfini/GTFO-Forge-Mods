@@ -1123,8 +1123,9 @@ public sealed class InspectSet
     // What anything in the hands that is neither a gun nor a melee weapon is (a tool, a pack).
     public const string Item = "item";
 
-    // A motion: its place in the pools (kinds and gear, which lead its file) and the clip once read. An embedded motion is read when
-    // a gun that plays it is in the hands (Equip, For, Find) and let go when another gun is; a pack's (Add) is read at once and stays.
+    // A motion: its place in the pools (kinds and gear, which lead its file) and the clip once read. An embedded motion is read off
+    // the main thread when a gun that plays it is taken in the hands (Equip), or at once when asked for sooner (For, Find), and stays
+    // read: a gun's clips are small (about 1 MB) next to what reading them again costs. A pack's (Add) is read at once.
     sealed class Entry(string id, string[] kinds, uint[] gears, Func<string>? source)
     {
         public readonly string Id = id;
@@ -1133,6 +1134,7 @@ public sealed class InspectSet
         public readonly uint[] Gears = gears;
         public readonly Func<string>? Source = source;
         public InspectClip? Clip;
+        public Task<InspectClip>? Parsing;
         public bool Failed;
     }
 
@@ -1144,8 +1146,6 @@ public sealed class InspectSet
 
     // Told once per motion file that does not read (the plugin logs it as skin-inspect-failed).
     public Action<string>? Failed { get; set; }
-    // How many embedded motion files were read so far (the plugin's log says what a gun's equip cost).
-    public int Reads { get; private set; }
 
     // The motions read now.
     public IEnumerable<InspectClip> Clips => _clips.Values.Where(e => e.Clip != null).Select(e => e.Clip!);
@@ -1156,11 +1156,13 @@ public sealed class InspectSet
     // The table's named look by kind. Gear-specific takes use the same stem with their gear id.
     readonly Dictionary<string, string> _looks = new(StringComparer.Ordinal);
 
-    public InspectClip? Look(uint gear, string? kind)
+    public InspectClip? Look(uint gear, string? kind) => LookEntry(gear, kind) is { } e ? Read(e) : null;
+
+    Entry? LookEntry(uint gear, string? kind)
     {
         if (!_looks.TryGetValue(kind ?? "default", out var stem)) return null;
         var id = gear != 0 && _clips.ContainsKey(stem + "-" + gear) ? stem + "-" + gear : stem;
-        return _disabled.Contains(id) ? null : Find(id);
+        return _disabled.Contains(id) ? null : _clips.GetValueOrDefault(id);
     }
     readonly Dictionary<string, float> _pace = new(StringComparer.Ordinal);
     readonly HashSet<string> _disabled = new(StringComparer.Ordinal);
@@ -1213,28 +1215,24 @@ public sealed class InspectSet
     InspectClip? Read(Entry e)
     {
         if (e.Clip != null || e.Source == null || e.Failed) return e.Clip;
-        try { e.Clip = Check(e.Id, InspectClip.Parse(e.Id, e.Source())); Reads++; }
+        try { e.Clip = Check(e.Id, e.Parsing != null ? e.Parsing.GetAwaiter().GetResult() : InspectClip.Parse(e.Id, e.Source())); }
         catch (FormatException x) { e.Failed = true; Failed?.Invoke(x.Message + "; that motion is not played"); }
+        e.Parsing = null;
         return e.Clip;
     }
 
-    // The local player has this gun in the hands: its motions (and the default look's) are read, and every other embedded motion
-    // is let go. `kind` null: the table does not name the gun.
+    // The local player has this gun in the hands: its motions (and the default look's) start being parsed on a worker thread, so
+    // the first press finds them ready. `kind` null: the table does not name the gun.
     public void Equip(uint gear, string? kind)
     {
-        var keep = Load(gear, kind);
-        foreach (var e in _clips.Values)
-            if (e.Source != null && !keep.Contains(e.Id)) e.Clip = null;
+        if (kind != null) foreach (var e in Pool(gear, kind)) Prepare(e);
+        if (LookEntry(0, null) is { } fallback) Prepare(fallback);
     }
 
-    // Reads the motions of that gun and the default look's (those already read are kept) and returns their ids. A teammate's motion
-    // arriving for a gun not read yet is read through this, once.
-    public HashSet<string> Load(uint gear, string? kind)
+    // Only the parse leaves the main thread; Check and Failed (Read) stay on it.
+    static void Prepare(Entry e)
     {
-        var ids = new HashSet<string>(StringComparer.Ordinal);
-        if (kind != null) foreach (var c in For(gear, kind)) ids.Add(c.Id);
-        if (Look(0, null) is { } fallback) ids.Add(fallback.Id);
-        return ids;
+        if (e.Clip == null && e.Source != null && !e.Failed) e.Parsing ??= Task.Run(() => InspectClip.Parse(e.Id, e.Source()));
     }
 
     // The kind of the gun or melee weapon `gear` (offline gear id) in the table; null: the table does not name it, and it plays
@@ -1242,13 +1240,15 @@ public sealed class InspectSet
     public string? Kind(uint gear) => _kinds.GetValueOrDefault(gear);
 
     // The motions of that gun: those that name it, and those that name its kind.
-    public List<InspectClip> For(uint gear, string kind)
+    public List<InspectClip> For(uint gear, string kind) =>
+        [.. Pool(gear, kind).OrderBy(e => e.Id, StringComparer.Ordinal).Select(Read).OfType<InspectClip>()];
+
+    IEnumerable<Entry> Pool(uint gear, string kind)
     {
-        var look = Look(gear, kind);
+        var look = LookEntry(gear, kind);
         var generic = _looks.GetValueOrDefault(kind);
-        return [.. _clips.Values.Where(e => !_disabled.Contains(e.Id) &&
-            (e.Id == look?.Id || (e.Id != generic && (Array.IndexOf(e.Gears, gear) >= 0 || Array.IndexOf(e.Kinds, kind) >= 0))))
-            .OrderBy(e => e.Id, StringComparer.Ordinal).Select(Read).OfType<InspectClip>()];
+        return _clips.Values.Where(e => !_disabled.Contains(e.Id) &&
+            (e == look || (e.Id != generic && (Array.IndexOf(e.Gears, gear) >= 0 || Array.IndexOf(e.Kinds, kind) >= 0))));
     }
 
     internal float ForearmRadiansPerSecond { get; private set; }

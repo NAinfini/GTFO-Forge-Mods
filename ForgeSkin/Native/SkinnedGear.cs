@@ -292,8 +292,7 @@ sealed partial class SkinnedGear
         if (state != eGameStateName.Generating) return;
         LastHeld.Clear();
         Wear.Save(Time.unscaledTime, true);
-        _wielded = _lastWielded = _hitBy = IntPtr.Zero;
-        WearKeys.Clear();
+        _wielded = _lastWielded = IntPtr.Zero;
         _inventory = null;
         _local = IntPtr.Zero;
         _playerDamage = null;
@@ -627,7 +626,7 @@ sealed partial class SkinnedGear
             // An attachment's model takes its own override where the attachment is built (Attach), the sight lens where its look is made (SightLook).
             foreach (var m in doc.Materials) if (m.Attached() == null && m.Material != Sight.LensMaterial) overrides[m.Material] = (weapon, m);
         }
-        if (overrides.Count == 0 && (doc == null || doc.Attachments.Count == 0 && doc.Parts.Count == 0 && doc.Sounds.Count == 0 && doc.Hands == null && doc.Sight == null))
+        if (overrides.Count == 0 && (doc == null || doc.Attachments.Count == 0 && doc.Parts.Count == 0 && doc.Sounds.Count == 0 && doc.Hands == null && doc.Sight == null && doc.Motions is not { Count: > 0 }))
         {
             ForgeSkinPlugin.Info($"{_label}: skipped, no active skin for {key}");
             return;
@@ -706,7 +705,7 @@ sealed partial class SkinnedGear
             if (_item != null) FingerPose.Set(_item, hands, _label);
         }
         int codeEffects = weapon != null ? AddCodeEffects(weapon, doc!) : 0;
-        int colourMotions = weapon != null ? AddColourMotions(doc!) : 0;
+        int colourMotions = weapon != null ? AddColourMotions(weapon, doc!) : 0;
         ForgeSkinPlugin.Note($"{_label}: {key}, skin {weapon?.Doc.Id ?? "-"}, {_swaps.Count} renderers, " +
                              $"{attachments} attachments, {_screens.Count} screens, {sounds} sounds, {_layerCount} layers, {_poses.Count} part poses ({hidden} hidden), {codeEffects} code effects, {_motions.Count - colourMotions} attachment motions, {colourMotions} colour motions");
         foreach (var screen in _screens) ForgeSkinPlugin.Info($"{_label}: screen after creation: {screen.Describe()}");
@@ -1023,7 +1022,7 @@ sealed partial class SkinnedGear
         return name;
     }
 
-    const string BlendHS = "GTFO/BlendHS";
+    internal const string BlendHS = "GTFO/BlendHS";
 
     Material Look(Skin skin, MaterialOverride o, Material source)
     {
@@ -1331,7 +1330,33 @@ sealed partial class SkinnedGear
         }
         var glowing = new List<Material>();
         Mesh? model = null;
-        if (a.Mesh != null)
+        Transform[]? modelNodes = null;
+        if (a.ModelNodes is { Count: > 0 } nodes)
+        {
+            var surface = lens ?? Surface(skin, a.Material ?? new AttachmentMaterial(), template, a.Hologram);
+            modelNodes = new Transform[nodes.Count];
+            for (int ni = 0; ni < nodes.Count; ni++)
+            {
+                var n = nodes[ni];
+                var parent = n.Parent >= 0 && n.Parent < ni ? modelNodes[n.Parent] : body.transform;
+                var go = new GameObject(n.Name) { layer = root.layer };
+                var nt = go.transform;
+                nt.SetParent(parent, false);
+                nt.localPosition = new Vector3(n.Position[0], n.Position[1], n.Position[2]);
+                nt.localRotation = new Quaternion(n.Rotation[0], n.Rotation[1], n.Rotation[2], n.Rotation[3]);
+                nt.localScale = new Vector3(n.Scale[0], n.Scale[1], n.Scale[2]);
+                if (n.Mesh != null)
+                {
+                    go.AddComponent<MeshFilter>().sharedMesh = skin.Mesh(n.Mesh);
+                    go.AddComponent<MeshRenderer>().sharedMaterial = surface;
+                }
+                modelNodes[ni] = nt;
+            }
+            if (a.Mesh != null) model = skin.Mesh(a.Mesh);
+            glowing.Add(surface);
+            if (paint != null && lens == null) AddLayers(skin, surface, paint.Layers, a.Id);
+        }
+        else if (a.Mesh != null)
         {
             var surface = lens ?? Surface(skin, a.Material ?? new AttachmentMaterial(), template, a.Hologram);
             Child(body, "mesh", model = skin.Mesh(a.Mesh), surface, 0f);
@@ -1348,7 +1373,7 @@ sealed partial class SkinnedGear
         if (a.Hologram is { Flicker: > 0 } holo) _animated.Add(new Flicker(root.GetComponentsInChildren<Renderer>(true).ToArray(), holo.Flicker));
         // The game's hologram shader has no emission colour for Flash to drive.
         glowing.RemoveAll(m => !m.HasProperty(EmissiveColor));
-        AddMotions(a, t, glowing);
+        AddMotions(a, t, glowing, skin.Clips(a.ModelClips), modelNodes);
         foreach (var e in a.Effects)
         {
             ITriggered effect;
@@ -1625,16 +1650,14 @@ sealed partial class SkinnedGear
 
     // ---- events (main thread, from the hooks) ----
 
-    // `enemy` is the killed enemy's EnemyDataBlock persistentID for a Kill (null when unread): that enemy's kill sounds play
-    // instead of the plain ones.
-    public static void Event(IntPtr item, Trigger trigger, float damage = 0, uint? enemy = null)
+    public static void Event(IntPtr item, Trigger trigger)
     {
         if (item == IntPtr.Zero) return;
         try
         {
             float time = Time.time;
             for (int i = 0; i < Live.Count; i++)
-                if (Live[i]._itemPointer == item && !Live[i]._icon) Live[i].Hear(trigger, time, damage, enemy);
+                if (Live[i]._itemPointer == item && !Live[i]._icon) Live[i].Hear(trigger, time);
         }
         catch (Exception e) { ForgeSkinPlugin.Fail("skin-event-failed", $"event {trigger}: {e.Message}", e); }
     }
@@ -1664,12 +1687,12 @@ sealed partial class SkinnedGear
         try
         {
             for (int i = 0; i < Live.Count; i++)
-                if (Live[i].Remote && Live[i]._itemPointer == item) Live[i].Hear(trigger, ForgeCore.Frame.GameTime, 0, null);
+                if (Live[i].Remote && Live[i]._itemPointer == item) Live[i].Hear(trigger, ForgeCore.Frame.GameTime);
         }
         catch (Exception e) { ForgeSkinPlugin.Fail("skin-event-failed", $"teammate's {trigger}: {e.Message}", e); }
     }
 
-    void Hear(Trigger trigger, float time, float damage, uint? enemy)
+    void Hear(Trigger trigger, float time)
     {
         // An item without holder gets Equip and Unequip from the wielded-item poll only.
         if (_holder == null && trigger is Trigger.Equip or Trigger.Unequip) return;
@@ -1684,10 +1707,6 @@ sealed partial class SkinnedGear
             }
             if (trigger == Trigger.Equip) LastHeld[_ownerAgentPointer] = _itemPointer;
         }
-        // What shows (the counters on screen, the effects, the kill sound) follows the prediction; wear with kills is saved and
-        // follows the host's settlement only (Settled).
-        if (trigger == Trigger.Kill) Kills++;
-        if (trigger is Trigger.Kill or Trigger.Hit) Damage += damage;
         if (trigger == Trigger.Fire && _gun && !Remote)
         {
             if (_shotFrame >= 0) ResolveShot(time);
@@ -1701,17 +1720,22 @@ sealed partial class SkinnedGear
             TakeOffZoom();
         }
         Raise(trigger, _on[(int)trigger], time);
+    }
+
+    void ShowHit(Trigger trigger, float time, uint? enemy)
+    {
+        Raise(trigger, _on[(int)trigger], time);
         if (trigger == Trigger.Kill)
             (enemy is { } id && _killSoundOf != null && _killSoundOf.TryGetValue(id, out var of) ? of : _killSound)?.Start(time);
     }
 
-    static void RefreshWear()
+    static void RefreshWear(HashSet<string> keys)
     {
         foreach (var gear in Live)
             for (int i = 0; i < gear._worn.Count; i++)
             {
                 var (skin, o, look, key, shown) = gear._worn[i];
-                if (!WearKeys.Contains(key)) continue;
+                if (!keys.Contains(key)) continue;
                 var stage = Wear.Stage(o.Wear!, Wear.Count(key));
                 if (stage == shown) continue;
                 gear._worldLooks.TryGetValue(look.Pointer, out var world);
@@ -1730,73 +1754,44 @@ sealed partial class SkinnedGear
     // Whether a hit's source is the local player, as the wielded-item poll last found them.
     public static bool IsLocal(Agents.Agent? source) => source != null && _local != IntPtr.Zero && source.Pointer == _local;
 
-    // Several materials and views can share one wear counter. Capture keys before a skin change rebuilds them.
-    static readonly HashSet<string> WearKeys = new(StringComparer.Ordinal);
-    static IntPtr _hitBy;
-    static ForgeCore.NetWorld _hitWorld;
+    static readonly HashSet<string> SettledWearKeys = new(StringComparer.Ordinal);
 
     bool IsLocalItem(IntPtr item) => item != IntPtr.Zero && _itemPointer == item && !_icon && !Remote && _item is not null;
 
     // The game's frame number, read in one place: shots, hits and events of one frame are compared by it.
     static int CurrentFrame => Time.frameCount;
 
-    // This machine sent a hit of the local player on an enemy (the game's own request, made where the shot or swing happens, on
-    // the host and on a client alike): the item in hand sent it. A gun's shot counts as a hit when one is sent in its frame
-    // (ResolveShot), so Accuracy and Miss read the same on every machine.
+    // A gun's shot counts as a hit when the local player's hit request goes out in its frame (ResolveShot).
     public static void HitSent()
     {
-        _hitWorld = ForgeCore.Net.World;
-        _hitBy = Wielded();
-        WearKeys.Clear();
-        if (_hitBy == IntPtr.Zero) return;
+        var item = Wielded();
+        if (item == IntPtr.Zero) return;
         int frame = CurrentFrame;
-        foreach (var gear in Live)
-        {
-            if (!gear.IsLocalItem(_hitBy)) continue;
-            gear._hitFrame = frame;
-            foreach (var row in gear._worn) WearKeys.Add(row.Key);
-        }
-    }
-
-    static IntPtr Credited
-    {
-        get
-        {
-            if (_hitBy != IntPtr.Zero && _hitWorld == ForgeCore.Net.World) return _hitBy;
-            ForgeSkinPlugin.Logger.ErrorOnce("skin-event-failed: No local item for this settlement in the current world. Skipped item counters and wear.");
-            return IntPtr.Zero;
-        }
-    }
-
-    // What the local player's hit request on an enemy is expected to do (ForgeCore's prediction, made in the hit's own frame on
-    // host and client): a kill when it should take the enemy's last health, else a hit, credited to the item in hand. The Kill or
-    // Hit event, the kill sound and the counters on screen follow it at once.
-    public static void Predicted(bool kill, float damage, uint? enemy)
-    {
-        Shown(Wielded(), kill, damage, enemy);
-    }
-
-    static void Shown(IntPtr item, bool kill, float damage, uint? enemy)
-    {
-        DamageAll += damage;
-        if (item != IntPtr.Zero) Event(item, kill ? Trigger.Kill : Trigger.Hit, damage, enemy);
-    }
-
-    // The prediction turned out different (the host settled another amount, a hit never landed, a kill was not predicted or
-    // did not happen): the counters on screen take the difference. Only a kill or a hit that never showed raises its event now.
-    public static void Corrected(float damage, int kills, bool showKill, bool showHit, uint? enemy)
-    {
-        var item = Credited;
-        if (showKill || showHit && kills == 0) { Shown(item, showKill, damage, enemy); return; }
-        // Never under zero: the counters start again with each level, and what is taken back may be of the level before.
-        DamageAll = Math.Max(0f, DamageAll + damage);
         for (int i = 0; i < Live.Count; i++)
+            if (Live[i].IsLocalItem(item)) Live[i]._hitFrame = frame;
+    }
+
+    public static void Predicted(ForgeCore.OwnHitPrediction hit) =>
+        ApplyHit(HitAttribution.Predicted(hit.Damage, hit.Kill, hit.EnemyType, hit.Confirmable, hit.Item, ref DamageAll));
+
+    public static void Corrected(ForgeCore.OwnHitCorrection change) =>
+        ApplyHit(HitAttribution.Corrected(change.DamageDelta, change.KillDelta, change.ShowKill, change.ShowHit, change.EnemyType, change.Item, change.Attribution, ref DamageAll));
+
+    static void ApplyHit(in HitAction action)
+    {
+        if (!action.ForItem) return;
+        try
         {
-            var gear = Live[i];
-            if (!gear.IsLocalItem(item)) continue;
-            gear.Damage = Math.Max(0f, gear.Damage + damage);
-            gear.Kills = Math.Max(0, gear.Kills + kills);
+            float time = Time.time;
+            for (int i = 0; i < Live.Count; i++)
+            {
+                var gear = Live[i];
+                if (!gear.IsLocalItem(action.Item)) continue;
+                HitAttribution.ApplyItem(ref gear.Damage, ref gear.Kills, action);
+                if (action.Show is { } trigger) gear.ShowHit(trigger, time, action.EnemyType);
+            }
         }
+        catch (Exception e) { ForgeSkinPlugin.Fail("skin-event-failed", $"hit attribution: {e.Message}", e); }
     }
 
     // The skins the local player's `item` shows now (its own; none while it is in its original look).
@@ -1807,17 +1802,25 @@ sealed partial class SkinnedGear
         return Array.Empty<Skin>();
     }
 
-    // A kill of the local player as the host settled it: what is saved (wear with kills) counts only these, never a prediction.
-    public static void Settled(bool killed)
+    public static void Settled(ForgeCore.OwnHitSettlement settled)
     {
-        if (!killed) return;
+        var action = HitAttribution.Settled(settled.Killed, settled.Item, settled.Attribution);
+        if (!action.AddWear) return;
         try
         {
-            if (Credited == IntPtr.Zero || WearKeys.Count == 0) return;
-            foreach (var key in WearKeys) Wear.Add(key);
-            RefreshWear();
+            SettledWearKeys.Clear();
+            for (int i = 0; i < Live.Count; i++)
+            {
+                var gear = Live[i];
+                if (!gear.IsLocalItem(action.Item)) continue;
+                for (int w = 0; w < gear._worn.Count; w++) SettledWearKeys.Add(gear._worn[w].Key);
+            }
+            if (SettledWearKeys.Count == 0) return;
+            foreach (var key in SettledWearKeys) Wear.Add(key);
+            RefreshWear(SettledWearKeys);
         }
         catch (Exception e) { ForgeSkinPlugin.Fail("skin-event-failed", $"settled kill: {e.Message}", e); }
+        finally { SettledWearKeys.Clear(); }
     }
 
     // The local player went down or was revived: a state of theirs, raised for the item they hold, so only the skin of that

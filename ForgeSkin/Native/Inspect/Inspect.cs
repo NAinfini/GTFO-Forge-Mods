@@ -228,8 +228,8 @@ static partial class Inspect
             || InputLease.Down(InputAction.Melee) || InputLease.Down(InputAction.Use)) Stop();
     }
 
-    // The item in the local hands changed (ForgeCore's GunMount.HeldItem: a gun, a melee weapon or a tool): its motions are read now,
-    // not at the first press, and those of the item before are let go.
+    // The item in the local hands changed (ForgeCore's GunMount.HeldItem: a gun, a melee weapon or a tool): its motions start being
+    // read now, not at the first press.
     static IntPtr _equipped;
 
     static void Equip()
@@ -818,7 +818,6 @@ static partial class Inspect
     static void Play(PlayerAgent agent, uint number, float start, bool self)
     {
         var held = self || agent.Inventory == null ? null : agent.Inventory.WieldedItem;
-        if (held != null) { var (heldGear, heldKind) = Identify(held); Set.Load(heldGear, heldKind); }   // that gun's motions, read once if not yet
         if (Set.Find(number) is not { } motion) { if (Told.Add(number)) ForgeSkinPlugin.Note($"inspect: motion {number:x8} of player {agent.Owner.Lookup} is not among this plugin's motions; that body shows none"); return; }
         var player = agent.Owner.Lookup;
         if (!Bodies.TryGetValue(player, out var body)) Bodies.Add(player, body = new Body());

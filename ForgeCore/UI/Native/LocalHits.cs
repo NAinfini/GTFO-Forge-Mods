@@ -58,9 +58,9 @@ internal static class LocalHits
         var target = hit.Enemy;
         // A hit that was not predicted (an explosion, fire, one past the book) shows now, whole. A client hears it a round trip
         // late: an enemy another player killed meanwhile gets no bar again.
-        if (hit.Unmatched > 0 && target != null && (hit.Killed || target.Owner is { Alive: true }))
+        if (hit.ShowHit && target != null && (hit.Killed || target.Owner is { Alive: true }))
             EnemyHealthBars.LocalHit(target, hit.Health + hit.Damage, hit.Health, hit.HealthMax);
-        if (!HitFeedbacks.Adjust(hit.Key, hit.DamageDelta) && hit.Unmatched > 0 && known) HitFeedbacks.LocalHit(hit.Key, hit.DamageDelta, recent.At, false);
+        if (!HitFeedbacks.Adjust(hit.Key, hit.DamageDelta) && hit.ShowHit && known && hit.DamageDelta > 0f) HitFeedbacks.LocalHit(hit.Key, hit.DamageDelta, recent.At, false);
         if (hit.ShowKill) HitFeedbacks.LocalKill(known, recent.At);
         if (hit.KillDelta < 0 && known) Lives(hit.Key, recent.Enemy);
     }

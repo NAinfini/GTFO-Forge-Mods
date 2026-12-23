@@ -10,8 +10,9 @@ public sealed class ItemSpawn
         Mode = mode;
     }
 
-    /// <summary>The requested <c>ItemDataBlock</c> persistent id (known before the body runs, also when <c>doSetup</c> is false).</summary>
-    public uint Id { get; }
+    /// <summary>The requested <c>ItemDataBlock</c> persistent id (known before the body runs, also when <c>doSetup</c> is false).
+    /// A <c>Before</c> subscriber may rewrite it to spawn a replacement block.</summary>
+    public uint Id { get; set; }
 
     public ItemMode Mode { get; }
 

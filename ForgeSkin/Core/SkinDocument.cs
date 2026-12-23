@@ -650,9 +650,15 @@ public sealed class Attachment
     // Set: a charm. The attachment's origin is where a rope or chain hangs from (its -Y the rest direction); the model and
     // screen hang on the rope's end as the pendant (their origin on the rope, their -Y down). CharmRope moves it.
     public Charm? Charm { get; set; }
-    // Built-in motions on game events (Motion.cs, PLAN §4.16), relative to the pose above; null: none.
+    // Built-in motions, keyframe clips and model clips on game events (Motion.cs, PLAN §4.16), relative to the pose above; null: none.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<Motion>? Motions { get; set; }
+    // Model built-in animation clips extracted from the imported GLB (.forgeskinclips JSON); null when the model has none.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ModelClips { get; set; }
+    // Rigid child node hierarchy for animated multi-part GLB models (parents first); null for a single static/root mesh.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<ModelNode>? ModelNodes { get; set; }
 }
 
 public enum CharmStyle { Cord, Chain, Beads }
