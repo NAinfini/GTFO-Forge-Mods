@@ -779,6 +779,14 @@ public sealed partial class RuntimeKernel
         BindDeferredResults();
     }
 
+    /// <summary>A client saw the level go back to its checkpoint. The values are the host's and arrive over the network,
+    /// so nothing is restored here; what this machine shows and binds is told, the same way the host's own is.</summary>
+    internal void ObserveCheckpointRestored()
+    {
+        Mutable();
+        NotifyLifecycle(RuntimeLifecycleKind.CheckpointRestored);
+    }
+
     /// <summary>
     /// Re-arms behaviour from the host's supplied immutable reading, then restores values and latches. The kernel
     /// performs no discovery: ordinary checkpoint callbacks supply the admitted snapshot; only an explicit

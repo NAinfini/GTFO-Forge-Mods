@@ -1,6 +1,6 @@
 {
   "name": "ForgeEngine",
-  "version_number": "1.0.4",
+  "version_number": "1.0.6",
   "website_url": "https://github.com/NAinfini/GTFO-Forge-Mods",
   "description": "Runtime mod for GTFO Forge (https://gtfo-forge.ca). Runs custom Rundowns built with the web editor: custom Geomorphs, scripted Warden objectives and doors, custom enemies, scout wave overrides, custom weapons/sights, and multiplayer sync.",
   "dependencies": [

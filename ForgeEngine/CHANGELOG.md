@@ -1,7 +1,14 @@
 # Changelog
 
-## Unreleased
+## 1.0.6
 
+- Fixed: looping behaviors made from the level timer, team damage timer, rising fog, oxygen and multi-scan templates stopped for good after a checkpoint reload. The templates now restart their loop when a checkpoint is restored; export the map again to pick this up.
+- Fixed: clients kept Forge interface elements from before a checkpoint reload.
+- Fixed: after a host change, fog repellers, generators and fixed function points stayed tied to the old session.
+
+## 1.0.5
+
+- Removed game assembly and plugin DLL hash pinning from `loadout.forge` (`gtfo-forge-loadout`), keeping only package source digests so replace-equipment Rundowns survive `ForgeEngine` and game updates.
 - Workshop exports that change GameData wait for a restart. Reloads check the installed pack again on return to the lobby and before switching content. A refused reload keeps the previous dependencies.
 - The MTFO startup menu keeps priority even if Forge read another menu first. Reloading content preserves that choice. Forge releases temporary progress registrations on unload.
 - Play mode waits for a compiled map before installing generator-specific hooks. Disabled slots keep their position and cannot claim a map.

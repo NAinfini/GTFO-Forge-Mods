@@ -6,7 +6,7 @@
   "releaseIdentity": "Mods/Release/release.json",
   "runtime": {
     "id": "forge.runtime",
-    "version": "1.0.4",
+    "version": "1.0.6",
     "apiVersion": "1.0.0",
     "gameBuild": "20403457"
   },
@@ -35,7 +35,7 @@
   "packages": [
     {
       "packageName": "NAinfini-ForgeEngine",
-      "version": "1.0.4",
+      "version": "1.0.6",
       "pluginGuid": "NAinfini.ForgeEngine",
       "audience": "player",
       "files": [
@@ -501,7 +501,7 @@
   "libraries": [
     {
       "packageName": "NAinfini-ForgeCore",
-      "version": "1.2.0",
+      "version": "1.2.2",
       "pluginGuid": "NAinfini.ForgeCore",
       "audience": "player",
       "files": [

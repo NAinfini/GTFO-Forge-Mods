@@ -12,6 +12,9 @@ internal static class FogRepellerObservation
     private static long _world = long.MinValue;
     internal static void Clear() { Placed.Clear(); _world = long.MinValue; }
 
+    /// <summary>A host migration keeps the level and what was built in it: the table moves to the new world number.</summary>
+    internal static void Follow(long from, long to) { if (_world == from) _world = to; }
+
     internal static void Register(long world, string itemKey, HeavyFogRepellerGlobalState state)
     {
         if (world != _world) { _world = world; Placed.Clear(); }

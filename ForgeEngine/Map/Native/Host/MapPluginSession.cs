@@ -751,6 +751,9 @@ internal sealed partial class MapPluginSession : IDisposable
         GeneratorObservation.Follow(from, to);
         ExtractionObservation.Follow(from, to);
         VanillaWorldObjects.Follow(from, to);
+        FogRepellerObservation.Follow(from, to);
+        GeneratorPlacementBuild.Follow(from, to);
+        FixedFunctionPoints.Follow(from, to);
         KeyPlacementAudit.FollowWorld(from, to);
         WorldEventFacts.Current?.Follow(from, to);
         Placements?.FollowWorld(from, to);

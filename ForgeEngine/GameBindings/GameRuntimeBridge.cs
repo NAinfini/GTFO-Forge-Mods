@@ -820,7 +820,7 @@ internal static partial class GameRuntimeBridge
     /// <summary>
     /// GTFO-API <c>EventAPI.OnCheckpointReloaded</c>: <c>CheckpointManager.OnStateChange</c> reported a recall of a
     /// reloading checkpoint, so the level goes back to the checkpoint, the behaviour is re-armed and the saved values
-    /// are put back — the runtime is not suspended and the world epoch does not move, because this is the same
+    /// are put back — on a client only what it shows and binds is reset, the values are the host's — the runtime is not suspended and the world epoch does not move, because this is the same
     /// expedition. A checkpoint this expedition never saved restores nothing.
     /// </summary>
     internal static void RestoreCheckpoint()
@@ -828,6 +828,13 @@ internal static partial class GameRuntimeBridge
         var kernel = Kernel;
         if (kernel == null || Suspension != null || !_inLevel) return;
         using var boundary = BeginDispatchBoundary();
+        if (!_wasHost)
+        {
+            kernel.ObserveCheckpointRestored();
+            LogCheckpoint(kernel, "observed", "checkpoint-reloaded", null, null, 0);
+            boundary.Complete();
+            return;
+        }
         if (_checkpoint == null)
         {
             LogCheckpoint(kernel, "restore-skipped", "no-checkpoint", null, null, 0);

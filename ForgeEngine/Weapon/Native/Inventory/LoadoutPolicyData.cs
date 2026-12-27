@@ -19,17 +19,17 @@ namespace ForgeWeapon.Native;
 /// Every rejection is per file, carries one reason, and leaves the other files alone; the snapshot is immutable
 /// once loaded — no watch, no reload, restart to change it.
 ///
-/// All three pins the strict contract requires (`gameAssemblySha256`, `plugins`, `sources`) are checked here before
-/// a file is accepted. The bytes they name are handed in as <see cref="LoadoutPinSource"/>, so this type is a pure
-/// function of a root directory and that source: no game, loader or host type is touched, and a test can hash
-/// fixture bytes instead of a real install.</summary>
+/// Source pins (`sources`) are checked here before a file is accepted; game assembly and plugin DLL digests
+/// are not bound so package-level loadout policies survive ForgeEngine and game updates. The bytes they name
+/// are handed in as <see cref="LoadoutPinSource"/>, so this type is a pure function of a root directory and
+/// that source: no game, loader or host type is touched, and a test can hash fixture bytes instead of a real install.</summary>
 internal static class LoadoutPolicyData
 {
     /// <summary>One policy file's byte budget, the website's `maxPolicyBytes`.</summary>
     internal const int MaximumFileBytes = PublishedResources.MaximumFileBytes;
-    /// <summary>The contract's pinned plugin band and pinned source cap.</summary>
-    internal const int MinimumPlugins = 2, MaximumPlugins = 64, MaximumSources = 4096;
-    /// <summary>The bytes all pinned sources and plugins of one policy may hash to, together: the same budget a
+    /// <summary>The contract's pinned source cap.</summary>
+    internal const int MaximumSources = 4096;
+    /// <summary>The bytes all pinned sources of one policy may hash to, together: the same budget a
     /// single published file has.</summary>
     internal const long MaximumPinnedBytes = PublishedResources.MaximumFileBytes;
     /// <summary>Entries across all three slots; an explicit empty array leaves that slot empty.</summary>
@@ -40,8 +40,7 @@ internal static class LoadoutPolicyData
     private static readonly PublishedTextCodes Codes = new("loadout-policy-path", "loadout-policy-unreadable",
         "loadout-policy-size", "loadout-policy-json", "loadout-policy-utf8");
     private static readonly UTF8Encoding Utf8 = new(false);
-    private static readonly string[] PolicyKeys = { "format", "projectId", "rundownId", "gameAssemblySha256", "plugins", "sources", "slots" };
-    private static readonly string[] PluginKeys = { "guid", "sha256" };
+    private static readonly string[] PolicyKeys = { "format", "projectId", "rundownId", "sources", "slots" };
     private static readonly string[] SourceKeys = { "path", "sha256" };
     private static readonly string[] SlotKeys = { "GearStandard", "GearSpecial", "GearClass" };
     private static readonly string[] EntryKeys = { "offlineGearId", "packetSha256" };
@@ -151,27 +150,6 @@ internal static class LoadoutPolicyData
                 return Reject(Shape, "`projectId` is not 1 to 128 letters, digits or underscores.", out code, out reason);
             if (!BlockId(root, "rundownId", out var rundownId))
                 return Reject(Shape, "`rundownId` is not a rundown id.", out code, out reason);
-            if (!Text(root, "gameAssemblySha256", out var gameAssembly) || !Sha256Text(gameAssembly))
-                return Reject(Shape, "`gameAssemblySha256` is not a lowercase SHA-256 digest.", out code, out reason);
-            if (!root.TryGetProperty("plugins", out var pluginArray) || pluginArray.ValueKind != JsonValueKind.Array)
-                return Reject(Shape, "`plugins` is not an array.", out code, out reason);
-            int pluginCount = pluginArray.GetArrayLength();
-            if (pluginCount < MinimumPlugins || pluginCount > MaximumPlugins)
-            {
-                return Reject(Shape, "The policy pins " + Number(pluginCount) + " plugins; the band is "
-                    + Number(MinimumPlugins) + " to " + Number(MaximumPlugins) + ".", out code, out reason);
-            }
-            var plugins = new LoadoutPluginPin[pluginCount];
-            var pluginGuids = new HashSet<string>(StringComparer.Ordinal);
-            int pluginIndex = 0;
-            foreach (var entry in pluginArray.EnumerateArray())
-            {
-                if (!PluginEntry(entry, "`plugins[" + Number(pluginIndex) + "]`", out var pin, out reason))
-                    return Reject(Shape, reason!, out code, out reason);
-                if (!pluginGuids.Add(pin.Guid.ToLowerInvariant()))
-                    return Reject(Shape, "Plugin `" + pin.Guid + "` is pinned twice.", out code, out reason);
-                plugins[pluginIndex++] = pin;
-            }
             if (!root.TryGetProperty("sources", out var sourceArray) || sourceArray.ValueKind != JsonValueKind.Array)
                 return Reject(Shape, "`sources` is not an array.", out code, out reason);
             int sourceCount = sourceArray.GetArrayLength();
@@ -225,10 +203,8 @@ internal static class LoadoutPolicyData
                 Array.Sort(ids, packets);
                 slotPolicies[index] = new LoadoutSlotPolicy(ids, packets);
             }
-            Array.Sort(plugins, static (left, right) => string.CompareOrdinal(left.Guid, right.Guid));
             Array.Sort(sources, static (left, right) => string.CompareOrdinal(left.Path, right.Path));
-            var candidate = new ForgeLoadoutPolicy(relative, projectId!, rundownId, gameAssembly!,
-                plugins, sources, slotPolicies);
+            var candidate = new ForgeLoadoutPolicy(relative, projectId!, rundownId, sources, slotPolicies);
             var canonical = Canonical(candidate);
             if (!canonical.AsSpan().SequenceEqual(bytes))
             {
@@ -238,19 +214,6 @@ internal static class LoadoutPolicyData
             policy = candidate;
             return true;
         }
-    }
-
-    /// <summary>One pinned plugin entry: exactly `guid` and `sha256`, both in the contract's spelling.</summary>
-    private static bool PluginEntry(JsonElement entry, string path, out LoadoutPluginPin pin, out string? reason)
-    {
-        pin = default; reason = null;
-        if (!ExactFields(entry, PluginKeys, path, out reason)) return false;
-        if (!Text(entry, "guid", out var guid) || !PluginGuid(guid))
-        { reason = path + " does not carry a plugin `guid`."; return false; }
-        if (!Text(entry, "sha256", out var sha) || !Sha256Text(sha))
-        { reason = path + " does not carry a lowercase `sha256`."; return false; }
-        pin = new LoadoutPluginPin(guid!, sha!);
-        return true;
     }
 
     /// <summary>One pinned source entry: exactly `path` and `sha256`, the path in the website's own install-relative
@@ -282,10 +245,9 @@ internal static class LoadoutPolicyData
         return true;
     }
 
-    /// <summary>Every pin, against the digests <see cref="LoadoutPinSource"/> streams back and the verified game
-    /// assembly digest. A source is resolved inside this install first, so a policy can only ever pin the install it
-    /// sits in; an unreadable, oversized or mismatching pin refuses its own file and nothing else. Sources and plugins
-    /// share one byte budget per policy. The first failing pin is the one reason reported.</summary>
+    /// <summary>Every source pin, against the digests <see cref="LoadoutPinSource"/> streams back. A source is resolved
+    /// inside this install first, so a policy can only ever pin the install it sits in; an unreadable, oversized or
+    /// mismatching pin refuses its own file and nothing else. The first failing pin is the one reason reported.</summary>
     private static bool VerifyPins(string root, ForgeLoadoutPolicy policy, LoadoutPinSource pins,
         out string? code, out string? reason)
     {
@@ -315,35 +277,10 @@ internal static class LoadoutPolicyData
                     + "` does not hash to its pin.", out code, out reason);
             }
         }
-        var gameSha256 = pins.GameAssemblySha256();
-        if (gameSha256 == null)
-            return Reject("loadout-policy-gameassembly-unreadable", "The game assembly digest is not available.", out code, out reason);
-        if (!string.Equals(gameSha256, policy.GameAssemblySha256, StringComparison.Ordinal))
-            return Reject("loadout-policy-gameassembly-mismatch", "The game assembly does not hash to its pin.", out code, out reason);
-        foreach (var plugin in policy.Plugins)
-        {
-            var path = pins.PluginLocation(plugin.Guid);
-            if (path == null)
-                return Reject("loadout-policy-plugin-missing", "Plugin `" + plugin.Guid + "` is not installed.", out code, out reason);
-            var digest = pins.HashFile(path, remaining);
-            if (digest.OverBudget)
-            {
-                return Reject("loadout-policy-plugin-size", "Plugin `" + plugin.Guid + "` exceeds the "
-                    + Number(MaximumPinnedBytes) + "-byte pin budget.", out code, out reason);
-            }
-            if (digest.Sha256 == null)
-            {
-                return Reject("loadout-policy-plugin-unreadable", "Plugin `" + plugin.Guid + "` cannot be read at "
-                    + path + ".", out code, out reason);
-            }
-            remaining -= digest.Length;
-            if (!string.Equals(digest.Sha256, plugin.Sha256, StringComparison.Ordinal))
-                return Reject("loadout-policy-plugin-mismatch", "Plugin `" + plugin.Guid + "` does not hash to its pin.", out code, out reason);
-        }
         return true;
     }
     /// <summary>The one canonical spelling: the website's own field order, compact separators, every list in the
-    /// contract's own order (plugins and sources by ordinal key, slot entries by ascending id) and one trailing
+    /// contract's own order (sources by ordinal key, slot entries by ascending id) and one trailing
     /// newline. Nothing here is a second opinion about the format — it is the format, and a file is accepted only
     /// when it equals this byte for byte. Every accepted string is restricted to characters JSON never escapes, so
     /// this text is also what the website's `JSON.stringify` writes.</summary>
@@ -353,15 +290,7 @@ internal static class LoadoutPolicyData
         text.Append("{\"format\":\"").Append(PolicyFormat)
             .Append("\",\"projectId\":\"").Append(policy.ProjectId)
             .Append("\",\"rundownId\":").Append(Number(policy.RundownId))
-            .Append(",\"gameAssemblySha256\":\"").Append(policy.GameAssemblySha256)
-            .Append("\",\"plugins\":[");
-        for (int index = 0; index < policy.Plugins.Length; index++)
-        {
-            if (index != 0) text.Append(',');
-            text.Append("{\"guid\":\"").Append(policy.Plugins[index].Guid)
-                .Append("\",\"sha256\":\"").Append(policy.Plugins[index].Sha256).Append("\"}");
-        }
-        text.Append("],\"sources\":[");
+            .Append(",\"sources\":[");
         for (int index = 0; index < policy.Sources.Length; index++)
         {
             if (index != 0) text.Append(',');
@@ -431,19 +360,6 @@ internal static class LoadoutPolicyData
         return true;
     }
 
-    /// <summary>The website's plugin `guid`: a leading letter or digit, then letters, digits, dot, underscore or
-    /// dash, up to 128 characters.</summary>
-    private static bool PluginGuid(string? text)
-    {
-        if (text == null || text.Length == 0 || text.Length > 128 || !Alphanumeric(text[0])) return false;
-        for (int index = 1; index < text.Length; index++)
-        {
-            var character = text[index];
-            if (!Alphanumeric(character) && character != '.' && character != '_' && character != '-') return false;
-        }
-        return true;
-    }
-
     /// <summary>Lowercase hexadecimal, the only spelling a `sha256` field may have.</summary>
     private static bool Sha256Text(string? text)
     {
@@ -498,44 +414,33 @@ internal enum LoadoutSlot : byte
 /// than the bytes still allowed.</summary>
 internal readonly record struct PinFileDigest(string? Sha256, long Length, bool OverBudget);
 
-/// <summary>Where the digests a policy pins come from. Production names the verified game assembly digest, the
-/// loader's plugin locations and bounded streaming hashes of files under BepInEx, and a test names fixture files.
-/// `GameAssemblySha256` answers null when no digest is available, `HashFile` answers a null digest when the file
-/// cannot be read, and `PluginLocation` answers null for a GUID this install does not have.</summary>
+/// <summary>Where the digests a policy pins come from. Production uses bounded streaming hashes of files under
+/// BepInEx, and a test names fixture files. `HashFile` answers a null digest when the file cannot be read.</summary>
 internal sealed class LoadoutPinSource
 {
-    internal LoadoutPinSource(Func<string?> gameAssemblySha256, Func<string, string?> pluginLocation, Func<string, long, PinFileDigest> hashFile)
+    internal LoadoutPinSource(Func<string, long, PinFileDigest> hashFile)
     {
-        GameAssemblySha256 = gameAssemblySha256 ?? throw new ArgumentNullException(nameof(gameAssemblySha256));
-        PluginLocation = pluginLocation ?? throw new ArgumentNullException(nameof(pluginLocation));
         HashFile = hashFile ?? throw new ArgumentNullException(nameof(hashFile));
     }
 
-    /// <summary>The lowercase SHA-256 of the game assembly the `gameAssemblySha256` pin names, evaluated only when a
-    /// policy file is actually verified.</summary>
-    internal Func<string?> GameAssemblySha256 { get; }
-    /// <summary>A BepInEx plugin GUID to the DLL the loader installed it from, or null when it is not installed.</summary>
-    internal Func<string, string?> PluginLocation { get; }
     /// <summary>An absolute path and the bytes still allowed to its digest.</summary>
     internal Func<string, long, PinFileDigest> HashFile { get; }
 }
-/// <summary>One accepted policy: the rundown it activates for, the pins it was verified against, and the per-slot
-/// allow-lists it carries. Immutable once loaded.</summary>
+/// <summary>One accepted policy: the rundown it activates for, the source pins it was verified against, and the
+/// per-slot allow-lists it carries. Immutable once loaded.</summary>
 internal sealed class ForgeLoadoutPolicy
 {
     private readonly LoadoutSlotPolicy[] _slots;
-    internal ForgeLoadoutPolicy(string relativePath, string projectId, uint rundownId, string gameAssemblySha256,
-        LoadoutPluginPin[] plugins, LoadoutSourcePin[] sources, LoadoutSlotPolicy[] slots)
+    internal ForgeLoadoutPolicy(string relativePath, string projectId, uint rundownId,
+        LoadoutSourcePin[] sources, LoadoutSlotPolicy[] slots)
     {
         RelativePath = relativePath; ProjectId = projectId; RundownId = rundownId;
-        GameAssemblySha256 = gameAssemblySha256; Plugins = plugins; Sources = sources; _slots = slots;
+        Sources = sources; _slots = slots;
     }
     /// <summary>The discovered file, relative to BepInEx, for diagnostics.</summary>
     internal string RelativePath { get; }
     internal string ProjectId { get; }
     internal uint RundownId { get; }
-    internal string GameAssemblySha256 { get; }
-    internal LoadoutPluginPin[] Plugins { get; }
     internal LoadoutSourcePin[] Sources { get; }
     /// <summary>One loadout slot's allow-list. Only the three defined slots are keyed, which is the only case a
     /// caller reaches after the filter's own gate.</summary>
@@ -550,13 +455,6 @@ internal sealed class LoadoutSlotPolicy
     { OfflineGearIds = offlineGearIds; PacketSha256 = packetSha256; }
     internal uint[] OfflineGearIds { get; }
     internal string[] PacketSha256 { get; }
-}
-
-internal readonly struct LoadoutPluginPin
-{
-    internal LoadoutPluginPin(string guid, string sha256) { Guid = guid; Sha256 = sha256; }
-    internal string Guid { get; }
-    internal string Sha256 { get; }
 }
 
 internal readonly struct LoadoutSourcePin

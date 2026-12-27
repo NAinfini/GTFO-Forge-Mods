@@ -51,6 +51,9 @@ internal static class GeneratorPlacementBuild
         Counts.Clear(); Requests.Clear(); Spawned.Clear(); Bodies.Clear(); Consumed.Clear();
     }
 
+    /// <summary>A host migration keeps the level and what was built in it: the table moves to the new world number.</summary>
+    internal static void Follow(long from, long to) { if (_world == from) _world = to; }
+
     private static void Observe(long epoch)
     {
         if (_world == epoch) return;

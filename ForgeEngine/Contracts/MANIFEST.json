@@ -3,7 +3,7 @@
   "files": [
     {
       "path": "forge-release.json",
-      "sha256": "018464c90856feefd6a81f03d424f359575d5d500948e058ebeca8c0a2955f2a"
+      "sha256": "1c0558d53cc5507b1bb3f9ef4e520042f1aba7f0b13b83f77402415c39b3a916"
     },
     {
       "path": "runtime-api-pin.json",
@@ -11,7 +11,7 @@
     },
     {
       "path": "runtime-manifest.json",
-      "sha256": "3a12c9bd70645c3a8f5ace251875d45e4d56c523fb473eae3cfeaa87a003b300"
+      "sha256": "1618b052e86de4c2b23ba0a55361dbbfc80f9e16742fc9f7e441cb93b0117271"
     }
   ]
 }
