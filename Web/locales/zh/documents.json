@@ -1,0 +1,15 @@
+{
+  "corrupt": "恢复草稿无法读取，原始存储未覆盖。",
+  "deviceFull": "此设备空间不足，文档未能保存。请清理空间或先下载备份，然后重试。",
+  "failed": "保存失败，草稿也未保存：{error}。",
+  "invalid": "这次改动存不进作品：{error}",
+  "manageStorage": "管理此设备上的存储",
+  "missing": "此文档没有在此设备上打开，请从列表中重新打开。",
+  "navigationBlocked": "修改尚未成功保存。请处理错误并重试保存后再离开。",
+  "recordInvalid": "一份本机作品无法读取，其他作品不受影响。请保留原始文件，并尝试从备份恢复。",
+  "retry": "重试保存",
+  "failedDraftKept": "没能写进这台电脑，改动已作为草稿留着：{error}",
+  "setAsideTrashName": "「{name}」没保存的草稿",
+  "storeClosed": "本机库已在另一个标签页里更新，请刷新本页后再保存。",
+  "changedElsewhere": "这件作品已在另一个标签页里改过，请刷新本页后重试。"
+}

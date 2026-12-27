@@ -1,0 +1,401 @@
+.map-room-tool {
+    container: room-tool / inline-size;
+    display: flex;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+}
+.map-room-tool-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 16px;
+    background: var(--ui-bg-chrome);
+    border-bottom: 1px solid var(--ui-line);
+}
+.map-room-tool-note {
+    min-width: 0;
+    flex: 1;
+    font-size: var(--ui-text-ui-sm);
+}
+.map-room-tool .map-room-browser {
+    grid-template-columns: minmax(0, 1fr) clamp(21rem, 40%, 39rem);
+    grid-template-rows: minmax(0, 1fr) clamp(12rem, 35%, 23rem);
+}
+.map-room-tool-canvas {
+    display: flex;
+    grid-area: 1 / 1;
+    min-width: 0;
+    min-height: 0;
+}
+.map-room-tool .map-room-browser-details {
+    grid-area: 1 / 2 / 3 / 3;
+    border-left: 1px solid var(--ui-line);
+}
+.map-room-tool .map-room-browser-list {
+    grid-area: 2 / 1;
+    border: 0;
+    border-top: 1px solid var(--ui-line-strong);
+}
+.map-room-tool .map-room-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 17.75rem), 1fr));
+    gap: 4px;
+}
+.map-room-tool .map-room-details-head {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 12px;
+}
+.map-room-tool .map-room-details-head h3 {
+    font-size: var(--ui-text-ui);
+}
+.map-room-tool .map-room-details-media {
+    flex-basis: 13rem;
+    background: #000;
+}
+.map-room-tool .map-room-settings {
+    gap: 12px;
+}
+.map-room-tool .map-room-context {
+    gap: 14px;
+    padding: 14px;
+}
+.map-room-tool .map-room-setting {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    flex: 1 1 100%;
+}
+.map-room-tool [data-door-kinds] [data-slot="toggle-group"] {
+    display: grid;
+    grid-auto-flow: row;
+    grid-template-columns: repeat(auto-fit, minmax(5rem, 1fr));
+    width: 100%;
+}
+.map-room-tool [data-door-kinds] [data-slot="toggle-group-item"] {
+    width: 100%;
+    padding-inline: 4px;
+}
+.map-room-tool .map-room-filters {
+    padding: 10px;
+}
+.map-room-browser .map-room-option {
+    grid-template-columns: 60px minmax(0, 1fr) 16px;
+    gap: 8px;
+}
+.map-room-browser .map-room-option .map-preview {
+    width: 60px;
+    height: 52px;
+}
+@container room-tool (max-width: 940px) {
+    .map-room-tool .map-room-browser {
+        grid-template-columns: minmax(0, 1fr) minmax(20rem, 40%);
+        grid-template-rows: minmax(0, 1fr) auto;
+    }
+    .map-room-tool .map-room-browser-list {
+        grid-area: 2 / 1 / 3 / 3;
+        max-height: 11.5rem;
+    }
+    .map-room-tool .map-room-options {
+        display: flex;
+        flex-direction: row;
+        overflow-x: auto;
+        scroll-snap-type: x proximity;
+    }
+    .map-room-tool .map-room-option {
+        flex: 0 0 min(85%, 18rem);
+        scroll-snap-align: start;
+    }
+    .map-room-tool .map-room-browser-details {
+        grid-area: 1 / 2;
+    }
+    .map-room-tool .map-room-context {
+        gap: 8px;
+        padding: 10px;
+    }
+}
+@container room-tool (max-width: 790px) {
+    .map-room-tool-bar {
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 6px 10px;
+    }
+    .map-room-tool-bar h2 {
+        flex: 1;
+    }
+    .map-room-tool-note {
+        order: 1;
+        flex-basis: 100%;
+    }
+}
+@container room-tool (max-width: 640px) {
+    .map-room-tool .map-room-browser {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1fr) minmax(0, 1.5fr) auto;
+    }
+    .map-room-tool .map-room-browser-list {
+        grid-area: 3 / 1;
+    }
+    .map-room-tool .map-room-browser-details {
+        grid-area: 2 / 1;
+    }
+}
+.map-room-context {
+    --map-room-control-h: var(--ui-control-h);
+    display: grid;
+    gap: 10px;
+    flex: none;
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--ui-line);
+}
+.map-room-from {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    margin: 0;
+    font-size: var(--ui-text-ui);
+    color: var(--ui-fg-1);
+}
+.map-room-from > svg {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    color: var(--ui-accent-ink);
+}
+.map-room-settings {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 24px;
+    min-width: 0;
+}
+.map-room-settings:empty {
+    display: none;
+}
+.map-room-setting {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+.map-room-setting-label {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+    font-size: var(--ui-text-ui-sm);
+    color: var(--ui-fg-3);
+    white-space: nowrap;
+}
+.map-room-setting :is([data-slot="select-trigger"], input[role="combobox"]) {
+    height: var(--map-room-control-h);
+    min-height: var(--map-room-control-h);
+}
+.map-room-destination [data-slot="select-trigger"],
+.map-room-destination input[role="combobox"] {
+    width: 11rem;
+}
+.map-room-setting-name {
+    flex: 1 1 320px;
+    max-width: 560px;
+}
+.map-room-setting-name > [data-slot="input"] {
+    flex: 1;
+    height: var(--map-room-control-h);
+}
+/* 分段控件的外框高度由内容决定（段高 + 上下各 2px 内边距 + 1px 边框），不能直接定外框高度，否则段比内容区高、溢出到下边，
+   上下留白不等。这里只把段高收成「控件高 − 6px」，外框自然与下拉、高差同高；粗指针下段的最小触控高度照旧生效。 */
+.map-room-setting [data-slot="toggle-group-item"] {
+    height: calc(var(--map-room-control-h) - 6px);
+}
+
+.map-room-chip[data-chip="drop"] {
+    cursor: default;
+}
+.map-room-chip[data-room-drop="native"] {
+    --chip: var(--ui-ok);
+    --chip-line: color-mix(in srgb, var(--ui-ok) 45%, transparent);
+}
+.map-room-chip[data-room-drop]:not([data-room-drop="native"]) {
+    --chip: var(--ui-warn);
+    --chip-line: color-mix(in srgb, var(--ui-warn) 50%, transparent);
+}
+.map-room-browser-details {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    background: var(--ui-bg-panel);
+}
+.map-room-details-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 20px;
+}
+.map-room-details-head h3 {
+    margin: 0 0 6px;
+    font-size: var(--ui-text-section);
+    overflow-wrap: anywhere;
+}
+.map-room-details-head .map-room-chip {
+    border: 0;
+    background: transparent;
+    padding: 0;
+}
+.map-room-details-head .map-room-chips {
+    gap: 4px 14px;
+}
+.map-room-details-media {
+    position: relative;
+    flex: 1 0 min(14rem, 30dvh);
+    min-width: 0;
+    background: var(--ui-bg-stage-3d);
+}
+.map-room-details-media[data-view="3d"] {
+    min-height: 16rem;
+}
+.map-room-details-media > :is(.map-preview, [data-doorway-chooser], .map-room-preview-scene) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border-radius: 0;
+}
+.map-room-details-media [data-doorway-chooser] {
+    display: flex;
+    flex-direction: column;
+}
+.map-room-details-media [data-doorway-chooser] svg {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    background: transparent;
+    border: 0;
+}
+.map-room-details-media [data-doorway-usable]:is(:focus-visible, :hover) {
+    outline: none;
+    filter: drop-shadow(0 0 8px var(--ui-accent));
+}
+.map-room-details-media [data-doorway-usable]:focus-visible circle {
+    stroke: var(--ui-fg-1);
+}
+.map-room-browser-details .map-room-context {
+    border: 0;
+    border-top: 1px solid var(--ui-line);
+    padding-block: 14px;
+}
+.map-room-browser-details > :not(.map-room-details-head, .map-room-details-media, .map-room-context) {
+    margin: 12px 16px;
+}
+@media (max-width: 760px) {
+    .map-room-browser-details .map-room-context,
+    .map-room-details-head {
+        padding: 8px 12px;
+    }
+    .map-room-settings {
+        gap: 6px 12px;
+    }
+    .map-room-destination :is([data-slot="select-trigger"], input[role="combobox"]) {
+        width: 8rem;
+    }
+}
+.map-room-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    min-width: 0;
+}
+.map-room-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 20px;
+    padding: 0 7px;
+    border: 1px solid var(--chip-line, var(--ui-line-strong));
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--chip, var(--ui-fg-3)) 12%, transparent);
+    color: var(--chip, var(--ui-fg-2));
+    font-size: var(--ui-text-ui-sm);
+    font-weight: 550;
+    line-height: 1;
+    white-space: nowrap;
+}
+.map-room-chip > svg {
+    width: 12px;
+    height: 12px;
+    flex: none;
+}
+.map-room-chip-plain {
+    font-size: var(--ui-text-ui-sm);
+    color: var(--ui-fg-3);
+    white-space: nowrap;
+}
+/* 门洞尺寸：4×4 青、8×4 紫、8×8 粉；未测量是灰色。平面图出口旁的尺寸标签用同一组颜色。 */
+.map-room-chip[data-opening="4x4"] {
+    --chip: #57c7d9;
+    --chip-line: color-mix(in srgb, #57c7d9 45%, transparent);
+}
+.map-room-chip[data-opening="8x4"] {
+    --chip: #9b8cff;
+    --chip-line: color-mix(in srgb, #9b8cff 45%, transparent);
+}
+.map-room-chip[data-opening="8x8"] {
+    --chip: #e382b6;
+    --chip-line: color-mix(in srgb, #e382b6 45%, transparent);
+}
+.map-room-chip[data-chip="continue"] {
+    --chip: var(--ui-ok);
+    --chip-line: color-mix(in srgb, var(--ui-ok) 45%, transparent);
+}
+.map-room-chip[data-chip="dead-end"] {
+    --chip: var(--ui-fg-3);
+}
+.map-room-chip[data-chip="extraction"] {
+    --chip: var(--ui-warn);
+    --chip-line: color-mix(in srgb, var(--ui-warn) 50%, transparent);
+}
+.map-room-chip[data-terrain] {
+    --chip: var(--ui-fg-2);
+}
+.map-room-chip[data-chip="objective"] {
+    --chip: var(--ui-accent-ink);
+    --chip-line: color-mix(in srgb, var(--ui-accent-ink) 45%, transparent);
+}
+:where(body[data-page="map"]) .map-room-option-body {
+    gap: 4px;
+}
+:where(body[data-page="map"]) .map-room-option[data-role="extraction"] {
+    box-shadow: inset 3px 0 0 var(--ui-warn);
+}
+
+.map-room-availability {
+    align-self: start;
+    margin: 6px 10px 0;
+    flex-shrink: 0;
+}
+:where(body[data-page="map"]) .map-room-option[data-blocked] {
+    cursor: not-allowed;
+}
+:where(body[data-page="map"]) .map-room-option[data-blocked] .map-preview {
+    opacity: 0.55;
+}
+:where(body[data-page="map"]) .map-room-option-body .map-room-reason {
+    color: var(--ui-warn);
+}
+@media (max-width: 760px) {
+    .map-room-dialog .map-room-browser {
+        grid-template-rows: auto minmax(0, 1fr);
+    }
+    .map-room-dialog .map-room-results {
+        flex: 0 1 auto;
+        max-height: 9rem;
+    }
+    .map-room-dialog .map-room-option {
+        flex-basis: min(88%, 23rem);
+    }
+}

@@ -1,0 +1,23 @@
+{
+  "title": "Forge mods and tools",
+  "help": "Download a mod and use “Import local mod” in r2modman, or put its folder in your BepInEx plugins. Install ForgeCore first, then anything that needs it. The two programs are Windows only and update themselves.",
+  "smartScreen": "The programs are unsigned: when Windows says “Windows protected your PC”, click More info, then Run anyway.",
+  "none": "No version to download yet. Check back later.",
+  "listFailed": "Couldn’t read the list of downloadable versions. Check your connection and refresh the page.",
+  "download": "Download",
+  "thunderstore": "Thunderstore",
+  "purpose.ForgeCore": "Shared core: in-game interface, sound and effects",
+  "purpose.ForgeEngine": "Behaviors and content for players, maps, enemies and gear",
+  "purpose.ForgeDevelopment": "Checks maps and weapons in the game and records what actually happens",
+  "purpose.ForgeWeapon_EnergyLab": "Eight energy guns",
+  "purpose.ForgeOrdnance": "Call-in drops: supplies, turrets, heavy weapons and four exosuits",
+  "purpose.ForgeReplay": "Record and replay your runs",
+  "purpose.ForgeEmote": "Action wheel and dances",
+  "purpose.ForgeSkin": "Skins for your own weapons",
+  "purpose.ForgeFrameGen": "NVIDIA DLSS super resolution and frame generation",
+  "purpose.ForgePerformance": "Optional frame-rate cuts",
+  "app.workshop": "Map Workshop",
+  "app.skinEditor": "Skin Editor",
+  "appPurpose.workshop": "Build maps, rooms, enemies and gear without the website, and load them into the game in one click",
+  "appPurpose.skinEditor": "Make weapon skins and apply them straight to the game"
+}

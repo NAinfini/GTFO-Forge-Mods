@@ -1,0 +1,14 @@
+{
+  "zoneClusters": "Vanilla generator clusters",
+  "clusterCount": "Cluster count",
+  "clusterHelp": "The game uses cluster locations in this zone. Every cluster uses its layer's main objective generator count, scan and fog settings. Allocate cells separately in the objective settings.",
+  "registrationRequired": "Vanilla generator clusters require the layer's main objective to be a central generator cluster. They cannot register to a chained objective or another objective type.",
+  "invalidClusterCount": "Cluster count must be an integer from -2147483648 to 2147483647.",
+  "addFogStep": "Add fog step",
+  "fogSteps": "Fog steps",
+  "powerCells": "Power cells",
+  "removeStep": "Remove step",
+  "requiredGenerators": "Required generators",
+  "resetPowerCellSupply": "Reset power-cell supply",
+  "theseSharedGeneratorClustersBelongToThe": "Add vanilla generator clusters in the zone settings. Clusters register to their layer's main objective. Allocate cells separately here."
+}

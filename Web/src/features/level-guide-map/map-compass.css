@@ -1,0 +1,46 @@
+/* 指北针：放在镜头按钮上方的角落，不挡地图中间。 */
+.gm-compass {
+    display: block;
+    width: 52px;
+    height: 52px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    box-shadow: var(--ui-shadow-e2);
+    line-height: 0;
+}
+button.gm-compass {
+    cursor: pointer;
+}
+button.gm-compass:focus-visible {
+    outline: 2px solid var(--ui-accent);
+    outline-offset: 2px;
+}
+.gm-compass svg {
+    overflow: visible;
+}
+.gm-compass .gm-compass-dial {
+    fill: color-mix(in srgb, var(--ui-bg-panel) 94%, transparent);
+    stroke: var(--ui-fg-3);
+    stroke-width: 1.2;
+}
+.gm-compass .gm-compass-north {
+    fill: var(--ui-danger);
+    stroke: none;
+}
+.gm-compass .gm-compass-south {
+    fill: var(--ui-fg-3);
+    stroke: none;
+}
+.gm-compass .gm-compass-letter {
+    fill: var(--ui-fg-1);
+    stroke: none;
+    font: 700 11px/1 var(--ui-font-sans);
+}
+.gm3-compass {
+    position: absolute;
+    z-index: 10;
+    right: 12px;
+    bottom: 64px;
+}

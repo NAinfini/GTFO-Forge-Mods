@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <EnableSourceLink>false</EnableSourceLink>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RestoreLockedMode Condition="'$(RestoreLockedMode)' == ''">true</RestoreLockedMode>
+    <!-- Single-file publish skips the ILLink analyzer so packages.lock.json stays stable across SDK patches; no Assembly.Location is used at runtime. -->
+    <EnableSingleFileAnalyzer>false</EnableSingleFileAnalyzer>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Unity class database for stripped type trees: UABEA ReleaseFiles/classdata.tpk (MIT, commit 5adb448); AssetsTools.NET reads it. -->
+    <EmbeddedResource Include="classdata.tpk" LogicalName="classdata.tpk" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Shared path and hash rules from ForgeCore.Once (game-free pure source). -->
+    <Compile Include="..\..\..\ForgeCore\Once\PosixPath.cs" Link="ForgeCore\PosixPath.cs" />
+    <Compile Include="..\..\..\ForgeCore\Once\Hash.cs" Link="ForgeCore\Hash.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Reads Unity serialized files and AssetBundles (MIT). -->
+    <PackageReference Include="AssetsTools.NET" Version="3.0.5" />
+  </ItemGroup>
+
+</Project>

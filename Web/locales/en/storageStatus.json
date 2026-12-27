@@ -1,0 +1,10 @@
+{
+  "destination.community": "Community",
+  "destination.device": "This device",
+  "state.error": "Save failed",
+  "state.invalid": "Fix errors to save",
+  "state.pending": "Unsaved changes",
+  "state.saved": "Saved",
+  "state.saving": "Saving…",
+  "state.unapplied": "Not applied"
+}

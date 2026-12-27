@@ -1,0 +1,11 @@
+{
+  "id": "square-8x8",
+  "segment": {
+    "width": 8,
+    "length": 8,
+    "height": 6,
+    "side": "north",
+    "size": "4x4",
+    "lightSpacing": 13
+  }
+}

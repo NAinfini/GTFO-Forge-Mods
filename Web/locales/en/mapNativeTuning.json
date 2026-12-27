@@ -1,0 +1,9 @@
+{
+  "enemyRespawning": "Enemy respawning",
+  "enemyRespawningHelp": "When on, enemies killed in this zone come back at their original spot after a while.",
+  "respawnExcludeAdd": "Search for an enemy to exclude",
+  "respawnExcludeRemove": "Let this enemy respawn again",
+  "respawnExcludeNoMatch": "No enemy matches",
+  "respawnExcludeClear": "Let every enemy respawn",
+  "respawnExcludeShow": "Show enemies"
+}

@@ -1,0 +1,11 @@
+{
+  "id": "square-24x24",
+  "segment": {
+    "width": 24,
+    "length": 24,
+    "height": 12,
+    "side": "north",
+    "size": "8x4",
+    "lightSpacing": 13
+  }
+}

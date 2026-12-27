@@ -1,0 +1,127 @@
+/* 波次清单：没用到的波次在列表里带一个提示色小标；精确名单一行一种敌人；按预算五档一列。 */
+:where(body[data-page="map"]) .map-wave-enemy-rows {
+    display: grid;
+    gap: calc(var(--ui-gap-row) - 2px);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    min-width: 0;
+    container-type: inline-size;
+}
+:where(body[data-page="map"]) .map-wave-tiers {
+    display: grid;
+    gap: calc(var(--ui-gap-row) - 2px);
+    min-width: 0;
+}
+:where(body[data-page="map"]) .map-wave-chance {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 3ch;
+    gap: var(--ui-gap-row);
+    align-items: center;
+    min-width: 0;
+    font-size: var(--text-meta);
+    text-align: right;
+}
+:where(body[data-page="map"]) .map-wave-roles {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+}
+.map-host-waves {
+    display: grid;
+    min-width: 0;
+    gap: 8px;
+}
+.map-host-wave-rows {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.map-host-wave-rows > li {
+    display: grid;
+    grid-template-columns: 1.2rem 1rem minmax(0, 1fr) auto;
+    gap: 6px;
+    align-items: center;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--ui-line);
+}
+.map-host-wave-rows > li > svg {
+    width: 16px;
+    height: 16px;
+}
+.map-host-wave-order {
+    color: var(--ui-fg-3);
+    font: var(--text-meta) / 1.5 var(--ui-font-mono);
+    font-variant-numeric: tabular-nums;
+}
+.map-host-wave-copy {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+.map-host-wave-copy strong {
+    font-size: var(--text-control);
+    font-weight: 500;
+    overflow-wrap: anywhere;
+}
+.map-host-wave-copy small {
+    color: var(--ui-fg-2);
+    font-size: var(--text-meta);
+    overflow-wrap: anywhere;
+}
+.map-host-wave-actions {
+    display: flex;
+    gap: 2px;
+    align-items: center;
+}
+.map-host-wave-picker {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    min-width: 0;
+}
+.map-host-wave-picker > :first-child {
+    flex: 1;
+    min-width: 0;
+}
+.map-host-wave-start {
+    grid-column: 3/-1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(5.5rem, 7rem);
+    gap: 6px;
+    align-items: center;
+    min-width: 0;
+}
+.map-host-wave-start > * {
+    min-width: 0;
+}
+.map-host-wave-start > :only-child {
+    grid-column: 1/-1;
+}
+.map-wave-kinds {
+    display: flex;
+    width: 100%;
+    flex-wrap: wrap;
+}
+.map-wave-kinds > * {
+    flex: 1;
+}
+.map-wave-delete-users {
+    display: grid;
+    gap: 8px;
+    padding-left: 20px;
+    margin: 0;
+}
+@media (max-width: 480px) {
+    .map-host-wave-rows > li {
+        grid-template-columns: 1.2rem 1rem minmax(0, 1fr);
+    }
+    .map-host-wave-actions {
+        grid-column: 3;
+        justify-content: flex-end;
+    }
+    .map-wave-kinds > * {
+        flex-basis: 100%;
+    }
+}

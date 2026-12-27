@@ -1,0 +1,8 @@
+{
+  "forge.action.map.set_model_position.description": "沿模型初始摆放时的自身 X、Y、Z 轴移动放置模型。可只填写需要的轴并选择增量或设为；用时为 0 时立即改变，大于 0 时线性移动，再次触发会从当前位置重新开始。",
+  "forge.action.map.set_model_position.name": "设置模型位置",
+  "forge.action.map.set_model_rotation.description": "让放置模型绕自身 X、Y、Z 轴转动，以初始朝向为基准。可只填写需要的轴并选择增量或设为；用时为 0 时立即改变，大于 0 时线性转动，再次触发会从当前朝向重新开始。",
+  "forge.action.map.set_model_rotation.name": "设置模型转动",
+  "forge.action.map.set_model_scale.description": "沿模型自身 X、Y、Z 轴调整大小，以初始大小为基准。可只填写需要的轴并选择增量或设为；用时为 0 时立即改变，大于 0 时线性缩放，再次触发会从当前大小重新开始。",
+  "forge.action.map.set_model_scale.name": "设置模型缩放"
+}

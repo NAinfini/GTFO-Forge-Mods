@@ -1,0 +1,24 @@
+/* 波次节奏示意块：左右两根条是每波开始和结束的点数。 */
+.map-wave-tile {
+    flex: none;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 6px;
+    width: 44px;
+    height: 32px;
+    padding: 3px 8px;
+    overflow: hidden;
+    border-radius: 4px;
+    border: 1px solid var(--color-line);
+    background: linear-gradient(180deg, #2a2f37, #14171b);
+}
+.map-wave-tile > span {
+    flex: 1 1 0;
+    max-width: 12px;
+    border-radius: 1px;
+    background: #f08f7a;
+}
+.map-wave-tile > span:last-child {
+    background: #f2c46d;
+}

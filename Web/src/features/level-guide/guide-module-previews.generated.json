@@ -1,0 +1,13 @@
+{
+ "format": "forge-guide-module-previews",
+ "formatVersion": "1.0.0",
+ "generatedBy": "Tools/Forge/build-browse-projections.ts",
+ "previews": {
+  "alarms": "/assets/level-guides/g-alarm-door-label.webp",
+  "basics": "/assets/level-guides/g-hud-overview.webp",
+  "combat": "/assets/level-guides/g-cfoam-door.webp",
+  "objectives": "/assets/level-guides/g-gather-pickup.webp",
+  "progression": "/assets/level-guides/g-keycard-door-prompt.webp",
+  "stealth": "/assets/level-guides/g-sleeper-glow.webp"
+ }
+}

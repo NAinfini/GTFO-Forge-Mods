@@ -1,0 +1,33 @@
+/* 灯光示意块：深色场景里每条设置一根灯色条，所以底色固定为深色，与站点主题无关。 */
+.map-light-tile {
+    position: relative;
+    flex: none;
+    display: flex;
+    align-items: flex-end;
+    gap: 1px;
+    width: 44px;
+    height: 32px;
+    padding: 2px;
+    overflow: hidden;
+    border-radius: 4px;
+    border: 1px solid var(--color-line);
+    background: linear-gradient(180deg, #2a2f37, #14171b);
+}
+.map-light-bar {
+    flex: 1 1 0;
+    min-width: 2px;
+    border-radius: 1px;
+    opacity: 0.92;
+}
+.map-light-off {
+    align-self: center;
+    margin: auto;
+    width: 60%;
+    height: 0;
+    border-top: 2px solid rgb(255 255 255/0.25);
+}
+.map-light-broken {
+    position: absolute;
+    inset: 0;
+    background: repeating-linear-gradient(135deg, transparent 0 5px, rgb(0 0 0/0.55) 5px 7px);
+}

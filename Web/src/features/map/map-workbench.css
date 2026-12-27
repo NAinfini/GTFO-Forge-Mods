@@ -1,0 +1,1144 @@
+/* Page stylesheet: every rule is scoped under body[data-page], so it matches nothing once its page has left (FORGE-FRAMEWORK §3.5). */
+/* Layout is the working surface. These rules belong only to the map editor. */
+:where(body[data-page="map"]) #map-app[data-view] {
+    --map-font-ui: "Bahnschrift SemiCondensed", "DIN Alternate", "Arial Narrow", var(--ui-font-sans);
+    --map-font-data: var(--ui-font-mono);
+    color: var(--ui-fg-1);
+    font-family: var(--ui-font-sans);
+}
+:where(body[data-page="map"]) #map-app[data-view] button:focus-visible,
+:where(body[data-page="map"]) #map-app[data-view] input:focus-visible,
+:where(body[data-page="map"]) #map-app[data-view] select:focus-visible {
+    outline: 2px solid var(--ui-accent-ink);
+    outline-offset: 2px;
+}
+:where(body[data-page="map"]) #map-app[data-view] :is(input, select) {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    caret-color: var(--ui-accent-ink);
+}
+:where(body[data-page="map"]) #map-app[data-view] ::selection {
+    background: var(--ui-accent-soft);
+    color: var(--ui-accent-soft-ink, var(--ui-fg-1));
+}
+
+/* Panels and the inspector: the pane heads and bodies keep their structure; the frame gives the edge. */
+:where(body[data-page="map"]) #map-app .map-inspector {
+    padding: 12px 14px;
+}
+:where(body[data-page="map"]) #map-app .map-inspector {
+    border-right: 0;
+}
+
+:where(body[data-page="map"]) #map-app[data-view] #selection-form > h3 {
+    font-size: var(--ui-text-section);
+    line-height: 1.5;
+    margin: calc(var(--ui-gap-row) - 2px) 0 var(--ui-gap-section);
+}
+
+:where(body[data-page="map"]) #map-app [data-inspector-for][hidden],
+:where(body[data-page="map"]) #map-app #zone-fields[hidden] {
+    display: none;
+}
+:where(body[data-page="map"]) #map-app[data-view] .map-balance-body {
+    padding: var(--ui-pad-panel) 0;
+    overflow: auto;
+}
+
+/* Claude-pinned Map Workshop shell: outline / stage / inspector, with diagnostics on demand. */
+:where(body[data-page="map"]) #map-app[data-screen="editor"] {
+    min-height: 0;
+    flex: 1;
+    background: var(--ui-bg-page);
+}
+/* 三栏各自滚动：行必须写成 minmax(0,1fr)。隐式行是 auto，会按最高一栏的内容撑开——检查器展开一个
+   长列表，整行被拉到几千像素，舞台跟着长出去，蓝图就画到了屏幕外面。 */
+:where(body[data-page="map"]) .map-workbench-stage {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--ui-bg-page);
+    container-type: inline-size;
+}
+:where(body[data-page="map"]) .map-workbench-canvases {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+}
+/* 并排放不下一块 640 px 的 3D 加一块 320 px 的结构图时上下分：3D 的摆放提示条与工具条要整行宽才不折行。 */
+@container (max-width: 959px) {
+    :where(body[data-page="map"]) .map-workbench-canvases {
+        flex-direction: column;
+    }
+}
+:where(body[data-page="map"]) .map-workbench-canvases > #map-layout-stage,
+:where(body[data-page="map"]) .map-workbench-canvases > #map-3d-stage {
+    min-width: 0;
+    min-height: 0;
+    flex: 1;
+}
+
+/* 右侧次要活动栏：四个上下文工具常驻，右侧面板收起时也保持可见；不裁切按钮，窄屏仍是同一组按钮。 */
+/* 上下文面板：一次只放一个工具，内部滚动交给各面板自己；文字换行，不做横向滚动。 */
+:where(body[data-page="map"]) .map-zone-panel {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    background: var(--ui-bg-raised);
+}
+:where(body[data-page="map"]) .map-panel-body {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding: 12px;
+    min-height: 0;
+    overflow: auto;
+}
+:where(body[data-page="map"]) .map-panel-section,
+:where(body[data-page="map"]) .map-native-sidebar {
+    display: grid;
+    min-width: 0;
+    gap: 2px;
+}
+:where(body[data-page="map"]) .map-panel-section + .map-panel-section {
+    margin-top: 16px;
+}
+/* 属性面板：头部下的一排区域内容标签、「所在区域」分隔行和末尾的「还可以添加」。 */
+:where(body[data-page="map"]) .map-field-pair {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+}
+:where(body[data-page="map"]) .map-field-trio {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+}
+:where(body[data-page="map"]) .map-row-list {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+:where(body[data-page="map"]) .map-row-list > li {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--ui-pad-control-x) - 2px);
+    min-width: 0;
+    min-height: var(--ui-control-h);
+    padding: calc(var(--ui-gap-row) - 2px) 0;
+    border-bottom: 1px solid var(--ui-line-strong);
+}
+:where(body[data-page="map"]) .map-row-list > li:last-child {
+    border-bottom: 0;
+}
+:where(body[data-page="map"]) .map-row-main {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+}
+:where(body[data-page="map"]) .map-row-main > :is(span, code) {
+    min-width: 0;
+    color: var(--ui-fg-1);
+    overflow-wrap: anywhere;
+}
+:where(body[data-page="map"]) .map-row-main > small {
+    color: var(--ui-fg-2);
+    font-size: var(--ui-text-ui-sm);
+}
+:where(body[data-page="map"]) .map-row-actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: calc(var(--ui-gap-row) - 2px);
+}
+/* 左列表、右详情的弹窗（map-list-detail.tsx）：定高，列表和详情各自滚动，头部和底栏留在原处。
+   列表按组排，组头吸顶，带数量和「+」；详情占其余宽度。 */
+:where(body[data-page="map"]) .map-list-detail {
+    display: grid;
+    flex: 1;
+    grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
+    min-width: 0;
+    min-height: 0;
+}
+:where(body[data-page="map"]) .map-list-detail-list {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    border-right: 1px solid var(--ui-line-strong);
+    background: var(--ui-bg-panel);
+}
+:where(body[data-page="map"]) .map-list-detail-list:only-child {
+    grid-column: 1 / -1;
+    border: 0;
+}
+:where(body[data-page="map"]) .map-list-detail-list:only-child .map-list-detail-groups {
+    padding-bottom: 0;
+}
+:where(body[data-page="map"]) .map-list-detail-search {
+    margin: var(--ui-pad-panel) var(--ui-pad-panel) calc(var(--ui-gap-row) - 2px);
+    width: auto;
+}
+:where(body[data-page="map"]) .map-list-detail-groups {
+    flex: 1;
+    min-height: 0;
+    padding-bottom: var(--ui-pad-panel);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+:where(body[data-page="map"]) .map-list-detail-group-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: calc(var(--ui-pad-control-x) - 2px);
+    min-height: 32px;
+    padding: calc(var(--ui-pad-control-x) - 2px) calc(var(--ui-pad-control-x) - 2px) calc(var(--ui-gap-row) - 2px) var(--ui-gap-section);
+    background: var(--ui-bg-panel);
+    color: var(--ui-fg-2);
+    font-size: var(--ui-text-ui-sm);
+    font-weight: 600;
+    letter-spacing: 0.02em;
+}
+:where(body[data-page="map"]) .map-list-detail-group-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+:where(body[data-page="map"]) .map-list-detail-group-count {
+    font-variant-numeric: tabular-nums;
+    font-weight: 400;
+}
+:where(body[data-page="map"]) .map-list-detail-rows {
+    display: grid;
+    gap: 2px;
+    padding: 0 calc(var(--ui-pad-control-x) - 2px);
+}
+:where(body[data-page="map"]) .map-list-detail-group-empty {
+    margin: 0;
+    padding: calc(var(--ui-gap-row) - 2px) var(--ui-gap-section) calc(var(--ui-pad-control-x) - 2px);
+    color: var(--ui-fg-2);
+    font-size: var(--ui-text-ui-sm);
+    line-height: 1.5;
+}
+:where(body[data-page="map"]) .map-list-detail-group + .map-list-detail-group {
+    margin-top: calc(var(--ui-pad-control-x) - 2px);
+}
+:where(body[data-page="map"]) .map-list-detail-body {
+    display: grid;
+    align-content: start;
+    gap: var(--ui-gap-section);
+    min-width: 0;
+    min-height: 0;
+    padding: calc(var(--ui-pad-page) - 4px) var(--ui-pad-page);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+:where(body[data-page="map"]) .map-list-detail-empty {
+    align-content: center;
+    justify-items: center;
+    text-align: center;
+}
+:where(body[data-page="map"]) .map-list-detail-head {
+    display: flex;
+    align-items: flex-start;
+    gap: calc(var(--ui-pad-control-x) - 2px);
+}
+:where(body[data-page="map"]) .map-list-detail-head > div {
+    display: grid;
+    gap: calc(var(--ui-gap-row) - 2px);
+    flex: 1;
+    min-width: 0;
+}
+:where(body[data-page="map"]) .map-list-detail-head h3 {
+    margin: 0;
+    color: var(--ui-fg-1);
+    font-size: var(--text-section);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+:where(body[data-page="map"]) .map-list-detail-head p {
+    margin: 0;
+    color: var(--ui-fg-2);
+    font-size: var(--ui-text-ui-sm);
+}
+/* 左栏一行的详情画在右栏 Inspector 里：右栏抬头已经写了它叫什么，这里不再重复标题，也不另起滚动和内边距。 */
+:where(body[data-page="map"]) [data-inspector-detail] .map-list-detail-body {
+    padding: 0;
+    overflow: visible;
+}
+:where(body[data-page="map"]) [data-inspector-detail] .map-list-detail-head h3 {
+    display: none;
+}
+@media (max-width: 720px) {
+    :where(body[data-page="map"]) .map-list-detail {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(0, 40%) minmax(0, 1fr);
+    }
+    :where(body[data-page="map"]) .map-list-detail-list {
+        border-right: 0;
+        border-bottom: 1px solid var(--ui-line-strong);
+    }
+}
+/* 目标与任务物弹窗：左边放三层的任务列表，比选择弹窗的列表宽一些；窄屏仍上下排（上面的规则）。 */
+@media (min-width: 721px) {
+    :where(body[data-page="map"]) .map-list-detail.map-objective-split {
+        grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+    }
+}
+/* 遭遇弹窗：详情按“房间 → 敌人 → 摆法 → 刷怪点 → 试摆”分段；整块表单在处理时一起禁用。 */
+/* 目标进程事件：激活、撤离两段，每段先波次后效果；每一波是一张卡，字段两列排开。 */
+:where(body[data-page="map"]) .map-objective-events {
+    display: grid;
+    gap: var(--ui-gap-section);
+}
+:where(body[data-page="map"]) .map-objective-group {
+    display: grid;
+    gap: calc(var(--ui-pad-control-x) - 2px);
+}
+:where(body[data-page="map"]) .map-objective-group > header,
+:where(body[data-page="map"]) .map-objective-wave > header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: calc(var(--ui-pad-control-x) - 2px);
+}
+/* 窄的 Inspector 里标题、条数与按钮放不下一行时换行，不把标题挤成一列字。 */
+:where(body[data-page="map"]) .map-objective-group > header {
+    flex-wrap: wrap;
+}
+:where(body[data-page="map"]) .map-objective-waves {
+    display: grid;
+    gap: calc(var(--ui-pad-control-x) - 2px);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+:where(body[data-page="map"]) .map-objective-wave {
+    display: grid;
+    gap: calc(var(--ui-pad-control-x) - 2px);
+    padding: var(--ui-pad-panel);
+    border: 1px solid var(--ui-line-strong);
+    border-radius: var(--ui-radius-control);
+    background: var(--ui-bg-panel);
+}
+:where(body[data-page="map"]) .map-objective-wave > header > span {
+    flex: 1;
+    min-width: 0;
+    color: var(--ui-fg-2);
+    font-size: var(--ui-text-ui-sm);
+    overflow-wrap: anywhere;
+}
+:where(body[data-page="map"]) .map-objective-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: calc(var(--ui-pad-control-x) - 2px) var(--ui-pad-panel);
+    align-items: end;
+}
+
+:where(body[data-page="map"]) .map-panel-section > button,
+:where(body[data-page="map"]) .map-native-sidebar > button {
+    justify-self: start;
+    max-width: 100%;
+    white-space: normal;
+}
+:where(body[data-page="map"]) .map-native-sidebar fieldset {
+    display: grid;
+    gap: calc(var(--ui-pad-control-x) - 2px);
+    min-width: 0;
+    padding: calc(var(--ui-pad-control-x) - 2px) 0;
+    border: 0;
+    border-top: 1px solid var(--ui-line-strong);
+}
+:where(body[data-page="map"]) .map-native-sidebar legend {
+    font-size: var(--text-section);
+    font-weight: 600;
+    color: var(--ui-fg-1);
+}
+:where(body[data-page="map"]) .map-native-sidebar fieldset > p {
+    font-size: var(--ui-text-ui-sm);
+    color: var(--ui-fg-2);
+}
+/* 颜色字段的色块：输入组里开头那一格，点开系统取色器。 */
+/* The workbench stretches every input to its track (#map-app … :is(input,select)); the swatch keeps its own square. */
+:where(body[data-page="map"]) .map-color-swatch,
+#map-app[data-view] .map-color-swatch {
+    flex: none;
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
+    padding: 0;
+    border: 1px solid var(--color-line-strong);
+    border-radius: var(--ui-radius-control);
+    background: none;
+    cursor: pointer;
+    pointer-events: auto;
+}
+:where(body[data-page="map"]) .map-color-swatch::-webkit-color-swatch-wrapper {
+    padding: 0;
+}
+:where(body[data-page="map"]) .map-color-swatch::-webkit-color-swatch {
+    border: 0;
+    border-radius: calc(var(--ui-radius-control) - 1px);
+}
+:where(body[data-page="map"]) .map-color-swatch::-moz-color-swatch {
+    border: 0;
+    border-radius: calc(var(--ui-radius-control) - 1px);
+}
+
+@media (max-width: 1050px) {
+    :where(body[data-page="map"]) .map-workbench-stage {
+        border-inline: 0;
+    }
+}
+:where(body[data-page="map"]) #map-app:not([data-screen="editor"]) #expedition-list {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: calc(var(--ui-gap-row) - 2px) var(--ui-pad-page) calc(var(--ui-pad-page) + 8px);
+    scrollbar-color: color-mix(in srgb, var(--ui-line-strong) 65%, var(--ui-fg-4)) transparent;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+}
+
+/* Workshop dialogs share one hierarchy without changing editor-only panels. */
+:where(body[data-page="map"]) .map-workshop-dialog {
+    scrollbar-color: color-mix(in srgb, var(--ui-line-strong) 65%, var(--ui-fg-4)) transparent;
+    scrollbar-width: thin;
+}
+:where(body[data-page="map"]) .map-workshop-dialog :is(button, input, textarea, select, summary):focus-visible {
+    outline: 2px solid var(--ui-accent-ink);
+    outline-offset: 2px;
+}
+:where(body[data-page="map"]) .map-workshop-dialog :is(input, textarea, select) {
+    caret-color: var(--ui-accent-ink);
+}
+:where(body[data-page="map"]) .map-workshop-dialog :is(.map-dialog-head, form > :is(header, [data-slot="dialog-header"])) {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: calc(var(--ui-pad-page) - 4px);
+    height: auto;
+    min-height: 0;
+    margin: 0;
+    padding: var(--ui-pad-page) var(--ui-pad-page) calc(var(--ui-pad-page) - 4px);
+    border: 0;
+    border-bottom: 1px solid var(--ui-line-strong);
+    background: var(--ui-bg-raised);
+}
+:where(body[data-page="map"]) .map-workshop-dialog :is(.map-dialog-head, form > :is(header, [data-slot="dialog-header"])) h2 {
+    margin: 0;
+    color: var(--ui-fg-1);
+    font-size: var(--ui-text-title);
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -0.025em;
+}
+:where(body[data-page="map"]) .map-workshop-dialog .map-dialog-sub,
+:where(body[data-page="map"]) .map-workshop-dialog .map-dialog-intro {
+    max-width: 60ch;
+    margin: calc(var(--ui-pad-control-x) - 2px) 0 0;
+    color: var(--ui-fg-2);
+    font-size: var(--ui-text-ui-sm);
+    line-height: 1.6;
+}
+:where(body[data-page="map"]) .map-workshop-dialog .map-icon-close {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    min-height: var(--ui-control-h);
+    flex: 0 0 38px;
+    padding: calc(var(--ui-pad-control-x) - 2px);
+    border-color: transparent;
+    background: transparent;
+}
+:where(body[data-page="map"]) .map-workshop-dialog .map-icon-close:hover {
+    border-color: var(--ui-line-strong);
+    background: var(--ui-bg-popover);
+}
+:where(body[data-page="map"]) .map-workshop-dialog .map-dialog-body {
+    display: grid;
+    gap: calc(var(--ui-pad-control-x) - 2px);
+    padding: var(--ui-pad-page) var(--ui-pad-page);
+}
+:where(body[data-page="map"]) .map-workshop-dialog .map-dialog-body label {
+    display: grid;
+    gap: calc(var(--ui-pad-control-x) - 2px);
+    color: var(--ui-fg-1);
+    font-size: var(--ui-text-ui-sm);
+    font-weight: 600;
+}
+/* 设计系统的组合输入框（搜索框）自己画边框，里面的输入框不再套一层。 */
+:where(body[data-page="map"]) .map-workshop-dialog :is(input:not([type="checkbox"]):not([type="radio"]):not([data-slot="search-input"] > *), textarea, select) {
+    width: 100%;
+    min-width: 0;
+    padding: calc(var(--ui-pad-control-x) - 2px) var(--ui-pad-panel);
+    border: 1px solid var(--ui-line-strong);
+    border-radius: var(--ui-radius-control);
+    background: var(--ui-bg-panel);
+    color: var(--ui-fg-1);
+    font: inherit;
+}
+:where(body[data-page="map"]) .map-workshop-dialog .map-dialog-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ui-pad-panel);
+    margin: 0;
+    padding: var(--ui-gap-section) var(--ui-pad-page);
+    border-top: 1px solid var(--ui-line-strong);
+    background: var(--ui-bg-panel);
+}
+:where(body[data-page="map"]) .map-workshop-dialog .map-dialog-footer button {
+    min-height: var(--ui-control-h);
+}
+:where(body[data-page="map"]) .map-workshop-dialog .map-dialog-error:not(:empty) {
+    margin: 0;
+    padding: var(--ui-pad-panel) var(--ui-pad-page);
+    color: var(--ui-danger);
+    font-size: var(--ui-text-ui-sm);
+    line-height: 1.5;
+}
+:where(body[data-page="map"]) .map-workshop-dialog .map-dialog-error:empty {
+    display: none;
+}
+:where(body[data-page="map"]) .map-workshop-dialog.map-create-rundown {
+    padding: 0;
+    overflow: hidden;
+}
+:where(body[data-page="map"]) .map-workshop-dialog.map-create-rundown form {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    padding: 0;
+}
+:where(body[data-page="map"]) .map-workshop-dialog .map-transfer-choice {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--ui-pad-panel);
+    padding: var(--ui-pad-panel);
+    border: 1px solid var(--ui-line-strong);
+    border-radius: var(--ui-radius-overlay);
+    background: var(--ui-bg-panel);
+}
+:where(body[data-page="map"]) .map-workshop-dialog .map-transfer-choice:has(input:checked) {
+    background: color-mix(in srgb, var(--ui-accent) 10%, transparent);
+    border-color: var(--ui-accent-ink);
+}
+:where(body[data-page="map"]) .map-workshop-dialog.map-publish-dialog {
+    padding: 0;
+    overflow: auto;
+}
+:where(body[data-page="map"]) .map-workshop-dialog.map-publish-dialog form {
+    display: grid;
+    gap: var(--ui-gap-section);
+    padding: 0 var(--ui-pad-page) var(--ui-pad-page);
+}
+:where(body[data-page="map"]) .map-workshop-dialog.map-publish-dialog form > :is(header, [data-slot="dialog-header"]) {
+    margin: 0 -28px;
+}
+:where(body[data-page="map"]) .map-workshop-dialog.map-publish-dialog .map-dialog-intro {
+    margin-top: calc(var(--ui-gap-row) - 2px);
+}
+:where(body[data-page="map"]) .map-workshop-dialog.map-expedition-create-dialog {
+    border-radius: calc(var(--ui-radius-overlay) + 4px);
+    box-shadow: var(--ui-shadow-e3);
+}
+:where(body[data-page="map"]) .map-workshop-dialog.map-expedition-create-dialog > :is(header, [data-slot="dialog-header"]) {
+    height: auto;
+    min-height: 0;
+    padding: var(--ui-gap-section) calc(var(--ui-pad-page) - 4px);
+}
+:where(body[data-page="map"]) .map-workshop-dialog.map-package-review {
+    border-radius: calc(var(--ui-radius-overlay) + 4px);
+}
+
+/* Level settings are an activity panel; its sections use the panel's full width. */
+@media (max-width: 760px) {
+    :where(body[data-page="map"]) #map-app:not([data-screen="editor"]) #expedition-list {
+        padding: calc(var(--ui-gap-row) - 2px) var(--ui-pad-panel) var(--ui-pad-page);
+    }
+
+    :where(body[data-page="map"]) .map-workshop-dialog :is(.map-dialog-head, form > :is(header, [data-slot="dialog-header"])) {
+        padding: var(--ui-gap-section) var(--ui-gap-section) var(--ui-gap-section);
+    }
+    :where(body[data-page="map"]) .map-workshop-dialog .map-icon-close {
+        width: 44px;
+        height: 44px;
+        min-height: var(--ui-touch);
+        flex-basis: 44px;
+    }
+    :where(body[data-page="map"]) .map-workshop-dialog .map-dialog-body {
+        padding: var(--ui-gap-section) var(--ui-gap-section);
+    }
+    :where(body[data-page="map"]) .map-workshop-dialog .map-dialog-footer {
+        padding: var(--ui-pad-panel) var(--ui-gap-section);
+    }
+    :where(body[data-page="map"]) .map-workshop-dialog .map-dialog-footer button {
+        min-height: var(--ui-touch);
+    }
+    :where(body[data-page="map"]) .map-workshop-dialog.map-publish-dialog form {
+        padding: 0 var(--ui-gap-section) var(--ui-gap-section);
+    }
+    :where(body[data-page="map"]) .map-workshop-dialog.map-publish-dialog form > :is(header, [data-slot="dialog-header"]) {
+        margin: 0 -16px;
+    }
+}
+/* The sidebar hierarchy separates navigation, section headings and editable values. */
+:where(body[data-page="map"]) .map-info {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 20px;
+    height: 20px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--fg-3);
+    cursor: help;
+}
+:where(body[data-page="map"]) .map-info:hover,
+:where(body[data-page="map"]) .map-info:focus-visible {
+    color: var(--fg-1);
+    background: var(--ui-bg-popover);
+}
+:where(body[data-page="map"]) .map-info svg {
+    width: 14px;
+    height: 14px;
+}
+:where(body[data-page="map"]) .map-spawn-count {
+    color: var(--fg-3);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+:where(body[data-page="map"]) [data-spawn-list] + [data-spawn-list] {
+    margin-top: 16px;
+}
+:where(body[data-page="map"]) .map-spawn-select {
+    max-height: min(280px, var(--available-height));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+:where(body[data-page="map"]) .map-spawn-select [data-slot="select-item"] {
+    height: 32px;
+    min-height: 32px;
+    font-size: 13px;
+}
+:where(body[data-page="map"]) .map-effect-composer {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    gap: 0;
+}
+:where(body[data-page="map"]) .map-effect-context {
+    flex: none;
+    display: grid;
+    gap: 12px;
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--ui-line-strong);
+}
+:where(body[data-page="map"]) .map-effect-context:empty {
+    display: none;
+}
+:where(body[data-page="map"]) .map-effect-command {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+}
+:where(body[data-page="map"]) .map-effect-workspace {
+    display: grid;
+    grid-template-columns: 280px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    flex: 1;
+    min-height: 200px;
+    overflow: hidden;
+}
+:where(body[data-page="map"]) .map-effect-browser {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+    background: var(--ui-bg-raised);
+    border-right: 1px solid var(--ui-line-strong);
+    padding: 12px;
+    gap: 10px;
+}
+:where(body[data-page="map"]) .map-effect-browser > header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+}
+:where(body[data-page="map"]) .map-effect-browser > button {
+    flex: none;
+}
+:where(body[data-page="map"]) .map-effect-list {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    scrollbar-gutter: stable;
+    overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+:where(body[data-page="map"]) .map-effect-option {
+    display: flex;
+    align-items: flex-start;
+    gap: 2px;
+    flex: none;
+    border-radius: 6px;
+    border: 1px solid transparent;
+}
+:where(body[data-page="map"]) .map-effect-option[data-selected] {
+    background: color-mix(in srgb, var(--ui-accent-ink) 12%, var(--ui-bg-raised));
+    border-color: color-mix(in srgb, var(--ui-accent-ink) 40%, var(--ui-line-strong));
+}
+:where(body[data-page="map"]) .map-effect-option > button:first-child {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    flex: 1;
+    min-width: 0;
+    text-align: left;
+    border: 0;
+    background: none;
+    padding: 10px 6px;
+    color: var(--fg-2);
+}
+:where(body[data-page="map"]) .map-effect-option > button:first-child > span:last-child {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+    gap: 8px;
+}
+:where(body[data-page="map"]) .map-effect-option strong {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--fg-1);
+}
+
+:where(body[data-page="map"]) .map-effect-option > button:last-child {
+    margin-top: 7px;
+    flex: none;
+}
+:where(body[data-page="map"]) .map-effect-detail {
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    scrollbar-gutter: stable;
+    overscroll-behavior: contain;
+    padding: 18px 20px;
+}
+:where(body[data-page="map"]) .map-effect-fields {
+    display: grid;
+    gap: 14px;
+}
+:where(body[data-page="map"]) .map-effect-existing-command {
+    display: grid;
+    gap: 4px;
+    font-size: 12px;
+}
+:where(body[data-page="map"]) .map-effect-existing-command span {
+    color: var(--fg-3);
+}
+:where(body[data-page="map"]) .map-effect-dialog .map-effect-save {
+    flex: none;
+    padding: 12px 20px;
+    margin: 0;
+    background: var(--ui-bg-raised);
+}
+@media (max-width: 620px) {
+    :where(body[data-page="map"]) .map-effect-workspace {
+        grid-template-columns: 150px minmax(0, 1fr);
+    }
+    :where(body[data-page="map"]) .map-effect-detail {
+        padding: 12px;
+    }
+    :where(body[data-page="map"]) .map-effect-command {
+        grid-template-columns: 1fr;
+    }
+    :where(body[data-page="map"]) .map-effect-timing {
+        grid-template-columns: 1fr;
+    }
+}
+:where(body[data-page="map"]) .map-effect-timing {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+}
+:where(body[data-page="map"]) .map-effect-save {
+    display: flex;
+    justify-content: flex-end;
+    border-top: 1px solid var(--ui-line-strong);
+    padding-top: 14px;
+    margin-top: 4px;
+}
+:where(body[data-page="map"]) .map-saved-effect {
+    border-bottom: 1px solid var(--ui-line-strong);
+}
+:where(body[data-page="map"]) .map-saved-effect-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 0;
+}
+:where(body[data-page="map"]) .map-saved-effect-row > button:first-child {
+    flex: 1;
+    min-width: 0;
+    padding: 3px 0;
+    text-align: left;
+    display: grid;
+    gap: 4px;
+    background: transparent;
+    border: 0;
+}
+:where(body[data-page="map"]) .map-saved-effect-row strong {
+    font-size: 12px;
+    font-weight: 550;
+    color: var(--fg-1);
+}
+:where(body[data-page="map"]) .map-saved-effect-row span {
+    font-size: 11px;
+    line-height: 1.6;
+    color: var(--fg-3);
+    overflow-wrap: anywhere;
+}
+:where(body[data-page="map"]) .map-effect-edit {
+    padding: 6px 0 12px;
+}
+:where(body[data-page="map"]) .map-effect-save {
+    gap: 8px;
+}
+:where(body[data-page="map"]) .map-door-effect-group > header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+:where(body[data-page="map"]) .map-door-effect-group h4 {
+    font-size: 12px;
+    font-weight: 550;
+    color: var(--fg-2);
+    margin: 0;
+}
+/* 进入区域时的一条：延迟和删除一行，三组开关和它们展开的字段往下排，条与条之间一道分隔线。 */
+:where(body[data-page="map"]) .map-saved-effect-row .map-saved-effect-timing {
+    font-size: var(--ui-text-ui-sm);
+    line-height: 1.3;
+    color: var(--ui-accent-ink);
+}
+:where(body[data-page="map"]) .map-zone-event-list > .map-saved-effects {
+    display: contents;
+}
+:where(body[data-page="map"]) .map-zone-enter-event {
+    display: grid;
+    gap: calc(var(--ui-pad-control-x) - 2px);
+    padding-block: calc(var(--ui-pad-control-x) - 2px);
+    border-top: 1px solid var(--ui-line-strong);
+}
+:where(body[data-page="map"]) .map-zone-enter-event .map-effect-timing {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+/* 弹窗里选的一项在侧栏的摘要（PickedSummary）：标签、名字、一排操作，从上到下。 */
+:where(body[data-page="map"]) .map-scan-rounds {
+    margin: 0 0 12px;
+    padding-left: 1.25rem;
+    display: grid;
+    gap: 4px;
+    font-size: var(--ui-text-ui-sm);
+    color: var(--fg-2);
+}
+:where(body[data-page="map"]) .map-panel-empty {
+    margin: 4px 12px 14px;
+    font-size: 12px;
+    color: var(--fg-3);
+}
+:where(body[data-page="map"]) .map-object-icon {
+    display: block;
+    width: 28px;
+    height: 28px;
+    object-fit: contain;
+    flex: none;
+    user-select: none;
+}
+:where(body[data-page="map"]) .map-enemy-icon {
+    display: block;
+    flex: none;
+}
+:where(body[data-page="map"]) .map-enemy-icon[data-shadow] {
+    border: 1px dashed var(--fg-3);
+    border-radius: 4px;
+}
+:where(body[data-page="map"]) .map-object-icon {
+    border-radius: 4px;
+}
+:where(body[data-page="map"]) .map-object-icon > img {
+    object-fit: contain;
+}
+/* 「放置」格子：缩略图铺满方格、整件可见（contain），不被通用的 28px 图标尺寸压小。 */
+:where(body[data-page="map"]) .map-place-thumb :is(.map-enemy-icon, .map-object-icon) {
+    width: 100%;
+    height: 100%;
+    border-radius: 0;
+}
+:where(body[data-page="map"]) .map-place-thumb .map-object-icon > img {
+    object-fit: contain;
+}
+:where(body[data-page="map"]) .map-terminal-command-summary {
+    border-bottom: 1px solid var(--ui-line-strong);
+    padding-bottom: 10px;
+}
+:where(body[data-page="map"]) .map-terminal-command-summary ul {
+    margin: 4px 0 0 22px;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 10px;
+}
+:where(body[data-page="map"]) .map-terminal-command-summary li {
+    display: grid;
+    gap: 3px;
+    font-size: 11px;
+}
+:where(body[data-page="map"]) .map-terminal-command-summary li strong {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--fg-2);
+}
+:where(body[data-page="map"]) .map-terminal-command-summary li span {
+    line-height: 1.6;
+    color: var(--fg-3);
+}
+:where(body[data-page="map"]) .map-effect-preview {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    text-align: left;
+    font-size: 11px;
+    line-height: 1.5;
+}
+:where(body[data-page="map"]) .map-effect-delay {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--fg-3);
+}
+:where(body[data-page="map"]) .map-effect-delay svg {
+    width: 12px;
+    height: 12px;
+    flex: none;
+}
+:where(body[data-page="map"]) .map-effect-delay b {
+    margin-left: auto;
+    font-weight: 500;
+    color: var(--fg-2);
+    font-variant-numeric: tabular-nums;
+}
+:where(body[data-page="map"]) .map-effect-message {
+    display: block;
+    padding-left: 8px;
+    border-left: 2px solid var(--ui-line-strong);
+    color: var(--fg-2);
+    font-style: italic;
+    overflow-wrap: anywhere;
+}
+:where(body[data-page="map"]) [data-slot="list-row-icon"]:has(.map-object-icon) {
+    width: 28px;
+    height: 28px;
+}
+
+/* 底部常驻工具条：折叠只剩 40px 标签条，展开默认 240（180–360）；只有问题、关系、序列三页。
+   共用 Dock 的 min-height 只在这里放开，面板高度与折叠由 react-resizable-panels 负责。 */
+/* Panel 的 className 作用于内层；全页工具模式要隐藏仍保持挂载的外层画布面板。 */
+@container property (min-width: 301px) {
+    [data-slot="editor-inspector"] .map-choice-field [data-slot="property-row"][data-width="wide"] > div {
+        grid-template-columns: minmax(0, 1fr) minmax(9rem, 54%);
+    }
+}
+@container property (min-width: 217px) {
+    [data-slot="editor-inspector"]
+        [data-slot="property-row"][data-width="default"]
+        > div:has(> [data-slot="property-row-control"] > [data-slot="property-text"]) {
+        grid-template-columns: fit-content(42%) minmax(0, 1fr);
+        column-gap: 1rem;
+    }
+}
+[data-slot="editor-inspector"] [data-slot="property-text"] {
+    text-wrap: pretty;
+}
+/* 高差：[↓][ 0 m ][↑] 合成一个控件，外框与下拉、分段同高同色。 */
+.map-room-stepper {
+    display: inline-flex;
+    min-width: 0;
+    max-width: 100%;
+    align-items: center;
+    gap: 0;
+    height: var(--map-room-control-h, var(--ui-control-h));
+    padding: 0 2px;
+    border: 1px solid var(--ui-line-strong);
+    border-radius: var(--ui-radius-control);
+    background: var(--ui-bg-raised);
+}
+.map-room-stepper:focus-within {
+    border-color: var(--ui-accent);
+}
+.map-room-stepper input {
+    width: 3.5rem;
+    min-width: 0;
+    height: calc(var(--map-room-control-h, var(--ui-control-h)) - 6px);
+    padding: 0 2px;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    -moz-appearance: textfield;
+}
+.map-room-stepper input::-webkit-inner-spin-button,
+.map-room-stepper input::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+.map-room-stepper input:focus-visible {
+    outline: 0;
+}
+.map-room-stepper input[aria-invalid="true"] {
+    color: var(--ui-danger-ink);
+}
+.map-room-stepper-unit {
+    padding: 0 6px 0 3px;
+    font-size: var(--ui-text-ui-sm);
+    color: var(--ui-fg-3);
+}
+/* 画布工具条：平面图与 3D 同一条，浮在画布右上角。顶上这一行左边留给当前画布自己的按钮（3D 的操作说明），
+   工具条只占剩下的宽度，画布窄到放不下一行时靠右折行，不压住左边的按钮也不溢出画布。空白处不接指针，画布照常拖动。 */
+:where(body[data-page="map"]) .map-canvas-bar {
+    position: absolute;
+    z-index: var(--ui-z-floating);
+    top: 12px;
+    right: 12px;
+    left: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: calc(var(--ui-pad-control-x) - 2px);
+    pointer-events: none;
+}
+:where(body[data-page="map"]) .map-canvas-bar > * {
+    flex-shrink: 0;
+    pointer-events: auto;
+}
+:where(body[data-page="map"]) .map-canvas-bar > .map-canvas-toolbar {
+    flex-shrink: 1;
+    margin-inline-start: auto;
+    flex-wrap: nowrap;
+    overflow: hidden;
+    white-space: nowrap;
+}
+/* 问题表：消息与检查码都在中央栏宽度内换行（长 CJK/英文不再撑出横向滚动条），检查码列有界；
+   这张表不是虚拟表，行高可以随内容增长。 */
+:where(body[data-page="map"]) #map-export-issues [data-slot="table-container"] {
+    max-width: 100%;
+    overflow-x: hidden;
+}
+:where(body[data-page="map"]) #map-export-issues [data-slot="table"] {
+    table-layout: fixed;
+}
+:where(body[data-page="map"]) #map-export-issues :is([data-slot="table-head"], [data-slot="table-cell"]) {
+    overflow-wrap: anywhere;
+}
+:where(body[data-page="map"]) #map-export-issues :is([data-slot="table-head"], [data-slot="table-cell"]):last-child {
+    width: min(220px, 32%);
+}
+
+:where(body[data-page="map"]) .map-level-settings {
+    display: grid;
+    gap: calc(var(--ui-gap-row) - 2px);
+    margin: 0 calc(-1 * calc(var(--ui-gap-row) - 2px));
+}
+:where(body[data-page="map"]) .map-level-settings > [data-slot="list-row"] {
+    min-height: calc(var(--ui-row-h) + var(--ui-pad-panel));
+}
+/* 区域原生设置：敌群规则、重生、场景扫描。卡片只给需要成组看的东西（一条规则、一个扫描），其余沿用面板分节。 */
+:where(body[data-page="map"]) .map-scene-scan {
+    border: 1px solid var(--ui-line-strong);
+    border-radius: var(--ui-radius-control);
+    background: var(--ui-bg-panel);
+}
+:where(body[data-page="map"]) .map-scene-scan > summary {
+    display: flex;
+    align-items: baseline;
+    gap: calc(var(--ui-pad-control-x) - 2px);
+    min-width: 0;
+    padding: calc(var(--ui-pad-control-x) - 2px) var(--ui-pad-panel);
+    cursor: pointer;
+}
+:where(body[data-page="map"]) .map-scene-scan > summary > strong {
+    min-width: 0;
+    font-size: var(--text-ui-sm);
+    font-weight: 600;
+    color: var(--fg-1);
+    overflow-wrap: anywhere;
+}
+:where(body[data-page="map"]) .map-scene-scan > summary > span {
+    min-width: 0;
+    margin-left: auto;
+    font-size: var(--ui-text-ui-sm);
+    color: var(--ui-fg-2);
+    overflow-wrap: anywhere;
+}
+:where(body[data-page="map"]) .map-scene-scan-body {
+    display: grid;
+    gap: var(--ui-pad-panel);
+    padding: 0 var(--ui-pad-panel) var(--ui-pad-panel);
+}
+
+/* 反应堆波次与终端日志 */
+:where(body[data-page="map"]) [data-terminal-log] textarea {
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: var(--text-ui-sm);
+}
+:where(body[data-page="map"]) .map-native-repair {
+    display: grid;
+    gap: var(--ui-pad-panel);
+}
+/* 右侧 Inspector 顶部的一排页签（设置页 / 行为 / 关联）与关卡根的开始制作清单。页签多、栏窄时页签条横向滚动，不换行。 */
+:where(body[data-page="map"]) .map-start-checklist {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+/* 锁死门的提示按游戏里的样子画：深色屏幕上的原版颜色标记，两种主题都一样。 */
+:where(body[data-page="map"]) .map-door-lock-preview {
+    margin: 0;
+    padding: 6px 8px;
+    border: 1px solid var(--ui-line-strong);
+    border-radius: 4px;
+    background: #0b0d0f;
+    color: #d8dde2;
+    font-family: var(--map-font-data);
+    font-size: var(--text-ui-sm);
+    line-height: 1.4;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}

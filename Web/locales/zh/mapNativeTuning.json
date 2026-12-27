@@ -1,0 +1,9 @@
+{
+  "enemyRespawning": "敌人重生",
+  "enemyRespawningHelp": "打开后，这个区域里被消灭的敌人会隔一段时间在原来的位置重新出现。",
+  "respawnExcludeAdd": "搜索要排除的敌人",
+  "respawnExcludeRemove": "让这种敌人重新参与重生",
+  "respawnExcludeNoMatch": "没有匹配的敌人",
+  "respawnExcludeClear": "让所有敌人都重生",
+  "respawnExcludeShow": "展开敌人列表"
+}

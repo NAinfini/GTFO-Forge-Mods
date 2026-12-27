@@ -1,0 +1,193 @@
+.map-room-viewer {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    padding: 16px;
+    gap: 12px;
+}
+.map-room-viewer-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-width: 0;
+}
+.map-room-viewer h3 {
+    margin: 0;
+    font-size: var(--ui-text-section);
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.map-room-viewer-controls {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    flex: 0 0 auto;
+}
+.map-room-viewer-controls select {
+    min-width: 120px;
+    max-width: 260px;
+    min-height: var(--ui-control-h);
+}
+.map-room-viewer-controls button {
+    white-space: nowrap;
+    min-height: var(--ui-control-h);
+}
+/* 预览里视图切换是一排小按钮，不是裸字：描边、悬停提亮。地图编辑器不用预览模式，它自己的按钮样式不受影响。 */
+.map-room-viewer-preview .map-room-viewer-controls button {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 12px;
+    border: 1px solid var(--ui-line-strong);
+    border-radius: var(--ui-radius-control);
+    background: var(--ui-bg-raised);
+    color: var(--ui-fg-1);
+    font: inherit;
+    font-size: var(--ui-text-ui-sm);
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+        background-color var(--ui-dur-fast),
+        border-color var(--ui-dur-fast);
+}
+.map-room-viewer-preview .map-room-viewer-controls button:hover:not(:disabled) {
+    background: var(--ui-bg-hover);
+}
+.map-room-viewer-preview .map-room-viewer-controls button:focus-visible {
+    outline: 2px solid var(--ui-accent);
+    outline-offset: 1px;
+}
+.map-room-viewer-preview .map-room-viewer-controls button:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+/* 预览：框外已经写着名字；视图按钮浮在视口右上角，操作提示是视口左下角的一行小字，不再占视口上下的整行。 */
+.map-room-viewer-preview {
+    padding: 0;
+    gap: 8px;
+}
+.map-room-viewer-preview .map-room-viewer-toolbar {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    left: 10px;
+    z-index: 2;
+    justify-content: flex-end;
+}
+.map-room-viewer-preview .map-room-viewer-controls {
+    flex: 0 1 auto;
+    min-width: 0;
+}
+.map-room-viewer-preview .map-room-viewer-controls select {
+    min-width: 0;
+    flex: 0 1 auto;
+}
+.map-room-viewer-hint {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    bottom: 10px;
+    z-index: 1;
+    margin: 0;
+    pointer-events: none;
+    font-size: var(--ui-text-label);
+    line-height: 1.4;
+    color: var(--ui-stage-ink-2);
+    text-shadow: 0 1px 2px rgb(0 0 0/0.6);
+}
+/* 3D 视口：中性台色两主题同值，保持直角与无内边距，避免模型明暗判读失真。 */
+.map-room-viewer-canvas {
+    position: relative;
+    flex: 1;
+    min-height: 120px;
+    min-width: 0;
+    overflow: hidden;
+    background: var(--ui-bg-stage-3d);
+}
+.map-room-viewer-scene {
+    position: absolute;
+    inset: 0;
+}
+.map-room-viewer-loading {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    padding: 24px;
+    background: var(--ui-bg-stage-3d);
+    text-align: center;
+}
+.map-room-viewer-loading p {
+    margin: 0;
+    color: var(--ui-fg-1);
+    font-size: var(--ui-text-doc);
+}
+.map-room-viewer-loading progress {
+    width: min(320px, 100%);
+    height: 8px;
+    appearance: none;
+    border: 0;
+    border-radius: 999px;
+    overflow: hidden;
+    background: var(--ui-line-strong);
+    accent-color: var(--ui-accent-ink);
+}
+.map-room-viewer-loading progress::-webkit-progress-bar {
+    background: var(--ui-line-strong);
+    border-radius: 999px;
+}
+.map-room-viewer-loading progress::-webkit-progress-value {
+    background: var(--ui-accent-ink);
+    border-radius: 999px;
+}
+.map-room-viewer-loading progress::-moz-progress-bar {
+    background: var(--ui-accent-ink);
+    border-radius: 999px;
+}
+.map-room-viewer-status {
+    font-size: var(--ui-text-ui-sm);
+    margin: 0;
+    color: var(--ui-fg-2);
+    overflow-wrap: anywhere;
+}
+.map-room-viewer-status:empty {
+    display: none;
+}
+.map-room-viewer-help {
+    font-size: var(--ui-text-ui-sm);
+    line-height: 1.5;
+    color: var(--ui-fg-2);
+    margin: 0;
+}
+@media (max-width: 760px) {
+    .map-room-viewer-toolbar {
+        align-items: stretch;
+        flex-direction: column;
+        gap: 8px;
+    }
+    .map-room-viewer-controls {
+        justify-content: flex-start;
+        flex-wrap: wrap;
+    }
+    .map-room-viewer-controls select {
+        flex: 1;
+        max-width: none;
+    }
+    .map-room-viewer-controls :is(select, button) {
+        min-height: var(--ui-touch);
+    }
+    .map-room-viewer-preview .map-room-viewer-toolbar {
+        flex-direction: row;
+    }
+    .map-room-viewer-preview .map-room-viewer-controls {
+        justify-content: flex-end;
+    }
+}

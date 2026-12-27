@@ -1,0 +1,8 @@
+{
+  "forge.action.map.set_model_position.description": "Move placed models along their own X, Y and Z axes from their initial placement. Set any axes and choose Add or Set; zero seconds applies immediately, while a longer change moves linearly and restarts from the current position when triggered again.",
+  "forge.action.map.set_model_position.name": "Set model position",
+  "forge.action.map.set_model_rotation.description": "Turn placed models around their own X, Y and Z axes from their initial rotation. Set any axes and choose Add or Set; zero seconds applies immediately, while a longer change turns linearly and restarts from the current rotation when triggered again.",
+  "forge.action.map.set_model_rotation.name": "Set model rotation",
+  "forge.action.map.set_model_scale.description": "Resize placed models on their own X, Y and Z axes relative to their initial size. Set any axes and choose Add or Set; zero seconds applies immediately, while a longer change scales linearly and restarts from the current size when triggered again.",
+  "forge.action.map.set_model_scale.name": "Set model scale"
+}

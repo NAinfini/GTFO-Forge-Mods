@@ -1,0 +1,11 @@
+{
+  "description": "Description and attribution",
+  "login": "Sign in to publish to the community.",
+  "title": "Title",
+  "loadFailed": "Could not read the publication result. Please try again.",
+  "stopped": "Stopped at “{name}”. Already published and kept: {completed}. {detail}",
+  "nonePublished": "none",
+  "changed": "The work changed while this action was running. Check it and try again.",
+  "nativeExportBlocked": "The original room “{name}” no longer matches the game data. Open your work again before exporting.",
+  "nativeMissing": "The original room “{name}” is missing from the room library. Your saved work has not been changed."
+}

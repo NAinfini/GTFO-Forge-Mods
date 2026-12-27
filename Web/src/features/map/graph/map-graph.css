@@ -1,0 +1,688 @@
+/* 地图工坊 2D 结构图：区卡片、房间小卡、门牌与回环。颜色按门型与内容分家族，深色与浅色主题各一套。 */
+.map-graph {
+    --graph-security: #a9b8c0;
+    --graph-apex: #f0a030;
+    --graph-bulkhead: #5aa2f0;
+    --graph-weak: #8a9aa2;
+    --graph-secondary: #5aa2f0;
+    --graph-overload: #a98bf0;
+    --graph-loop: #e8a23a;
+    --graph-event: #2ec4b2;
+    --graph-enemy: #f0624f;
+    --graph-supply: #4cc583;
+    --graph-keys: #f0a030;
+    --graph-alarm: #f0624f;
+    --graph-mission: #a98bf0;
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--ui-bg-page);
+    background-image: radial-gradient(color-mix(in oklab, var(--ui-line-strong) 28%, transparent) 1px, transparent 1px);
+    background-size: 22px 22px;
+}
+:root[data-theme="light"] .map-graph {
+    --graph-security: #37454c;
+    --graph-apex: #b26a00;
+    --graph-bulkhead: #1e6fd0;
+    --graph-weak: #5c6c74;
+    --graph-secondary: #1e6fd0;
+    --graph-overload: #7a4bd3;
+    --graph-loop: #c27a12;
+    --graph-event: #0e8a7d;
+    --graph-enemy: #d2382b;
+    --graph-supply: #2e8b57;
+    --graph-keys: #b26a00;
+    --graph-alarm: #d2382b;
+    --graph-mission: #7a4bd3;
+}
+.map-graph .react-flow {
+    position: absolute;
+    inset: 0;
+}
+.map-graph-preview .map-graph-room {
+    border: 2px dashed var(--ui-accent);
+    color: var(--ui-accent-ink);
+    background: var(--ui-accent-soft);
+}
+.map-graph[data-placing-room] :is(.react-flow__node, .react-flow__edge, .react-flow__edgelabel-renderer) * {
+    pointer-events: none;
+}
+.map-graph-handle {
+    opacity: 0;
+    pointer-events: none;
+    width: 1px;
+    height: 1px;
+    min-width: 0;
+    min-height: 0;
+    border: 0;
+}
+.map-graph-measure {
+    position: absolute;
+    left: -10000px;
+    top: 0;
+    visibility: hidden;
+    pointer-events: none;
+}
+.map-graph-measure .map-graph-zone {
+    position: static;
+    height: auto;
+}
+
+/* 区卡片 */
+.map-graph-zone {
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    border: 1px solid var(--ui-line-strong);
+    border-radius: 8px;
+    background: var(--ui-bg-raised);
+    box-shadow: var(--ui-shadow-e1);
+    transition:
+        opacity 0.15s,
+        box-shadow 0.15s,
+        border-color 0.15s;
+}
+.map-graph-zone[data-layer="1"] {
+    border-color: var(--graph-secondary);
+    background: color-mix(in oklab, var(--graph-secondary) 6%, var(--ui-bg-raised));
+}
+.map-graph-zone[data-layer="2"] {
+    border-color: var(--graph-overload);
+    background: color-mix(in oklab, var(--graph-overload) 6%, var(--ui-bg-raised));
+}
+.map-graph-zone.is-selected {
+    border: 2px solid var(--ui-accent);
+    box-shadow:
+        0 0 0 4px var(--ui-accent-glow),
+        var(--ui-shadow-e2);
+}
+.map-graph-zone.is-dim,
+.map-graph-room.is-dim {
+    opacity: 0.45;
+}
+.map-graph-zone-head {
+    display: grid;
+    gap: 6px;
+    padding: 10px 12px 8px;
+    cursor: pointer;
+}
+.map-graph-zone-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+.map-graph-zone-number {
+    font: 700 calc(17px * var(--ui-text-scale, 1)) / 1.1 var(--ui-font-sans, inherit);
+    color: var(--ui-fg-1);
+    font-variant-numeric: tabular-nums;
+}
+.map-graph-zone-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--ui-fg-2);
+    font-size: calc(13px * var(--ui-text-scale, 1));
+}
+.map-graph-zone-count {
+    margin-left: auto;
+    color: var(--ui-fg-3);
+    font-size: calc(12px * var(--ui-text-scale, 1));
+    white-space: nowrap;
+}
+.map-graph-zone-fold {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--ui-fg-3);
+    cursor: pointer;
+}
+.map-graph-zone-fold:hover {
+    background: var(--ui-bg-hover);
+    color: var(--ui-fg-1);
+}
+.map-graph-zone-fold svg {
+    width: 16px;
+    height: 16px;
+}
+.map-graph-layer {
+    padding: 1px 6px;
+    border-radius: 4px;
+    color: #fff;
+    font-size: calc(11px * var(--ui-text-scale, 1));
+    font-weight: 600;
+    background: var(--graph-secondary);
+}
+.map-graph-layer[data-layer="2"] {
+    background: var(--graph-overload);
+}
+
+/* 内容条 */
+.map-graph-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+.map-graph-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    max-width: 100%;
+    padding: 2px 6px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: color-mix(in oklab, var(--chip) 10%, var(--ui-bg-raised));
+    color: var(--ui-fg-1);
+    font: 500 calc(12px * var(--ui-text-scale, 1)) / 1.3 var(--ui-font-sans, inherit);
+    cursor: pointer;
+    transition: opacity 0.15s;
+}
+.map-graph-chip svg {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    color: var(--chip);
+}
+.map-graph-chip:hover {
+    border-color: var(--chip);
+}
+.map-graph-chip.is-selected {
+    border-color: var(--chip);
+    box-shadow: 0 0 0 2px color-mix(in oklab, var(--chip) 30%, transparent);
+}
+.map-graph-chip.is-dim,
+.map-graph-door-badges .is-dim {
+    opacity: 0.3;
+}
+.map-graph-chip-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 9em;
+}
+.map-graph-chip[data-lens="enemy"] {
+    --chip: var(--graph-enemy);
+}
+.map-graph-chip[data-lens="enemy"] .map-graph-chip-name {
+    color: var(--graph-enemy);
+    font-weight: 600;
+}
+.map-graph-chip[data-lens="supply"] {
+    --chip: var(--graph-supply);
+}
+.map-graph-chip[data-lens="keys"] {
+    --chip: var(--graph-keys);
+}
+.map-graph-chip[data-lens="mission"] {
+    --chip: var(--graph-mission);
+}
+
+/* 房间小卡 */
+.map-graph-room {
+    position: relative;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    height: 100%;
+    padding: 0 8px;
+    border: 1px solid var(--ui-line-strong);
+    border-radius: 6px;
+    background: var(--ui-bg-panel);
+    color: var(--ui-fg-1);
+    font-size: calc(13px * var(--ui-text-scale, 1));
+    cursor: grab;
+    transition: opacity 0.15s;
+}
+.map-graph-room:hover {
+    border-color: var(--ui-fg-3);
+}
+.map-graph-room.is-location,
+.map-graph-zone.is-location {
+    box-shadow: inset 3px 0 var(--ui-accent);
+    background: color-mix(in srgb, var(--ui-accent) 9%, var(--ui-bg-panel));
+}
+.map-graph-room.is-selected {
+    border: 2px solid var(--ui-accent);
+    box-shadow: 0 0 0 3px var(--ui-accent-glow);
+}
+.map-graph-room.is-moving {
+    border-style: dashed;
+    border-color: var(--ui-accent);
+}
+.map-graph-room-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+}
+.map-graph-altitude {
+    flex: none;
+    padding: 1px 5px;
+    border-radius: 4px;
+    font: 600 calc(11px * var(--ui-text-scale, 1)) / 1.3 var(--ui-font-mono);
+    background: var(--ui-bg-inset);
+    color: var(--ui-fg-2);
+}
+.map-graph-altitude[data-sign="-1"] {
+    background: color-mix(in oklab, var(--graph-bulkhead) 14%, var(--ui-bg-raised));
+    color: var(--graph-bulkhead);
+}
+.map-graph-altitude[data-sign="1"] {
+    background: color-mix(in oklab, var(--graph-apex) 14%, var(--ui-bg-raised));
+    color: var(--graph-apex);
+}
+.map-graph-add {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 1px dashed var(--ui-line-strong);
+    border-radius: 50%;
+    background: var(--ui-bg-raised);
+    color: var(--ui-fg-2);
+    cursor: pointer;
+}
+.map-graph-add:hover {
+    border-style: solid;
+    border-color: var(--ui-ok);
+    color: var(--ui-ok);
+}
+.map-graph-add svg {
+    width: 14px;
+    height: 14px;
+}
+.map-graph-targets {
+    position: absolute;
+    left: 50%;
+    top: calc(100% + 4px);
+    z-index: 5;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: 260px;
+}
+.map-graph-target {
+    padding: 3px 8px;
+    border: 1px solid var(--ui-ok);
+    border-radius: 999px;
+    background: var(--ui-ok-soft);
+    color: var(--ui-ok-ink);
+    font: 600 calc(12px * var(--ui-text-scale, 1)) / 1.2 var(--ui-font-sans, inherit);
+    cursor: pointer;
+    animation: map-graph-pulse 1.4s ease-in-out infinite;
+}
+@keyframes map-graph-pulse {
+    50% {
+        box-shadow: 0 0 0 4px color-mix(in oklab, var(--ui-ok) 25%, transparent);
+    }
+}
+.map-graph-toolbar {
+    display: flex;
+    gap: 4px;
+    padding: 3px;
+    border: 1px solid var(--ui-line);
+    border-radius: 6px;
+    background: var(--ui-bg-popover);
+    box-shadow: var(--ui-shadow-e2);
+}
+
+/* 门 */
+.map-graph .react-flow__edge-path {
+    fill: none;
+}
+.map-graph-inner {
+    stroke: var(--graph-weak);
+    stroke-width: 1.5;
+}
+.map-graph-inner.is-open {
+    stroke-dasharray: 3 3;
+}
+.map-graph-zone-door {
+    stroke: var(--door, var(--graph-security));
+    stroke-width: 3;
+}
+.map-graph-zone-door[data-door-kind="apex"],
+.map-graph-door-label[data-door-kind="apex"] {
+    --door: var(--graph-apex);
+}
+.map-graph-zone-door[data-door-kind="bulkhead"],
+.map-graph-door-label[data-door-kind="bulkhead"] {
+    --door: var(--graph-bulkhead);
+}
+.map-graph-zone-door.is-alarm {
+    stroke: var(--graph-alarm);
+}
+.map-graph-zone-door.is-selected {
+    stroke-width: 5;
+}
+/* 门线两端的圆点：线从卡片的哪一面出入 */
+.map-graph-zone-door-end {
+    fill: var(--graph-security);
+    stroke: var(--ui-bg-raised);
+    stroke-width: 1.5;
+}
+.map-graph-zone-door-end.is-alarm {
+    fill: var(--graph-alarm);
+}
+.map-graph-inner-end {
+    fill: var(--graph-weak);
+}
+.map-graph-door-mark {
+    position: absolute;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 20px;
+    padding: 0 4px;
+    border: 1px solid var(--ui-line-strong);
+    border-radius: 4px;
+    background: var(--ui-bg-raised);
+    color: var(--ui-fg-2);
+    font: 500 calc(12px * var(--ui-text-scale, 1)) / 1 var(--ui-font-sans, inherit);
+    white-space: nowrap;
+    cursor: pointer;
+    pointer-events: all;
+}
+.map-graph-door-mark svg {
+    width: 12px;
+    height: 12px;
+}
+.map-graph-door-mark:hover {
+    border-color: var(--ui-accent);
+    color: var(--ui-fg-1);
+}
+.map-graph-door-mark.is-selected {
+    border: 2px solid var(--ui-accent);
+    color: var(--ui-fg-1);
+    box-shadow: 0 0 0 3px var(--ui-accent-glow);
+}
+.map-graph-door-label {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 6px;
+    border: 1px solid var(--door, var(--graph-security));
+    border-radius: 5px;
+    background: var(--ui-bg-raised);
+    color: var(--ui-fg-1);
+    font: 600 calc(11px * var(--ui-text-scale, 1)) / 1.25 var(--ui-font-sans, inherit);
+    white-space: nowrap;
+    cursor: pointer;
+    pointer-events: all;
+    box-shadow: var(--ui-shadow-e1);
+}
+.map-graph-door-label:hover {
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--door, var(--graph-security)) 22%, transparent);
+}
+.map-graph-door-label.is-selected {
+    border-width: 2px;
+    box-shadow: 0 0 0 4px var(--ui-accent-glow);
+    border-color: var(--ui-accent);
+}
+.map-graph-door-kind {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--door, var(--graph-security));
+}
+.map-graph-door-kind svg,
+.map-graph-door-badges svg {
+    width: 12px;
+    height: 12px;
+}
+.map-graph-door-badges {
+    display: flex;
+    gap: 6px;
+    font-weight: 500;
+    font-size: calc(11px * var(--ui-text-scale, 1));
+}
+.map-graph-door-badges span {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+}
+.map-graph-door-badges [data-badge="key"],
+.map-graph-door-badges [data-badge="cells"] {
+    color: var(--graph-keys);
+}
+.map-graph-door-badges [data-badge="alarm"],
+.map-graph-door-badges [data-badge="blood"] {
+    color: var(--graph-alarm);
+}
+.map-graph-door-badges [data-badge="scan"] {
+    color: var(--graph-event);
+}
+.map-graph-door-badges [data-badge="sealed"] {
+    color: var(--ui-fg-2);
+}
+
+/* 回环与事件线 */
+.map-graph-loop {
+    stroke: var(--graph-loop);
+    stroke-width: 2;
+    stroke-dasharray: 6 5;
+}
+/* 封住的一对：仍画出来让作者能点开改，但比连通的淡。 */
+.map-graph-loop.is-sealed {
+    stroke-opacity: 0.45;
+    stroke-dasharray: 2 5;
+}
+.map-graph-event {
+    stroke: var(--graph-event);
+    stroke-width: 1.5;
+    stroke-dasharray: 2 4;
+}
+.map-graph-loop-label,
+.map-graph-event-label {
+    position: absolute;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border: 1px solid var(--graph-loop);
+    border-radius: 999px;
+    background: color-mix(in oklab, var(--graph-loop) 9%, var(--ui-bg-raised));
+    color: var(--ui-fg-1);
+    white-space: nowrap;
+    font: 500 calc(12px * var(--ui-text-scale, 1)) / 1.3 var(--ui-font-sans, inherit);
+    cursor: pointer;
+    pointer-events: all;
+}
+.map-graph-loop-label svg {
+    width: 12px;
+    height: 12px;
+    color: var(--graph-loop);
+}
+.map-graph-loop-label.is-warn {
+    border-color: var(--ui-warn);
+}
+.map-graph-warn {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    color: var(--ui-warn-ink);
+    font-weight: 600;
+}
+.map-graph-event-label {
+    border-color: var(--graph-event);
+    background: color-mix(in oklab, var(--graph-event) 9%, var(--ui-bg-raised));
+}
+
+.map-graph {
+    container-type: inline-size;
+}
+.map-canvas-bar > div:has(> .map-graph-start) {
+    flex: 1 1 14rem;
+    min-width: 0;
+    pointer-events: none;
+}
+.map-graph-start {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.map-graph-start > * {
+    pointer-events: auto;
+}
+.map-graph-start [data-slot="select-trigger"] {
+    min-width: 0;
+    width: auto;
+    height: 32px;
+    max-width: 10rem;
+    background: var(--ui-bg-raised);
+}
+.map-graph-start [data-slot="select-value"] span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.map-graph-start .map-graph-lens {
+    max-width: min(46%, 10rem);
+}
+.map-graph-start .map-graph-lens svg {
+    width: 14px;
+    height: 14px;
+}
+.map-graph-search:focus-within {
+    outline: 2px solid var(--ui-accent);
+    outline-offset: -1px;
+}
+.map-graph-search {
+    position: relative;
+    flex: 1 1 8rem;
+    min-width: min(100%, 7rem);
+    max-width: 17rem;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 8px;
+    border: 1px solid var(--ui-line-strong);
+    border-radius: var(--ui-radius-control);
+    background: var(--ui-bg-raised);
+}
+.map-graph-search > svg {
+    width: 14px;
+    height: 14px;
+    color: var(--ui-fg-3);
+}
+.map-graph-search input {
+    min-width: 0;
+    width: 100%;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--ui-fg-1);
+    font: inherit;
+    font-size: calc(13px * var(--ui-text-scale, 1));
+}
+.map-graph-search-list {
+    position: absolute;
+    left: -1px;
+    top: calc(100% + 4px);
+    z-index: var(--ui-z-popup);
+    width: min(22rem, 100cqw - 24px);
+    max-height: min(20rem, 40vh);
+    margin: 0;
+    padding: 4px;
+    overflow: auto;
+    list-style: none;
+    border: 1px solid var(--ui-line);
+    border-radius: 6px;
+    background: var(--ui-bg-popover);
+    box-shadow: var(--ui-shadow-e3);
+}
+.map-graph-search-list button {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--ui-fg-1);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.map-graph-search-list button:hover,
+.map-graph-search-list button:focus-visible {
+    background: var(--ui-bg-hover);
+}
+.map-graph-search-empty {
+    padding: 6px 8px;
+    color: var(--ui-fg-3);
+}
+.map-graph-banner {
+    position: absolute;
+    left: 50%;
+    bottom: 16px;
+    z-index: var(--ui-z-floating);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px 6px 12px;
+    transform: translateX(-50%);
+    border: 1px solid var(--ui-accent);
+    border-radius: 8px;
+    background: var(--ui-bg-popover);
+    box-shadow: var(--ui-shadow-e2);
+    color: var(--ui-fg-1);
+}
+.map-graph-banner > svg {
+    width: 16px;
+    height: 16px;
+    color: var(--ui-accent-ink);
+}
+.map-graph-minimap {
+    --xy-minimap-background-color: var(--ui-bg-raised);
+    --xy-minimap-mask-background-color: color-mix(in oklab, var(--ui-bg-page) 72%, transparent);
+    --xy-minimap-mask-stroke-color: var(--ui-accent);
+    --xy-minimap-mask-stroke-width: 2;
+    border: 1px solid var(--ui-line);
+    border-radius: 6px;
+    background: var(--ui-bg-raised);
+    overflow: hidden;
+}
+.map-graph-mini-zone {
+    fill: color-mix(in oklab, var(--ui-fg-3) 30%, transparent);
+}
+.map-graph-mini-room {
+    fill: transparent;
+}
+.map-graph-dimensions {
+    display: flex;
+    max-width: 100%;
+    align-items: center;
+    gap: 4px;
+}
+.map-graph-dimensions svg {
+    width: 14px;
+    height: 14px;
+}
+/* 门牌、回环标签浮在区卡片之上，才点得到。 */
+.map-graph .react-flow__edgelabel-renderer {
+    z-index: 2000;
+}

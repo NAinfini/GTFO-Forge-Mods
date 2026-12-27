@@ -1,0 +1,28 @@
+{
+  "schemaVersion": "1.0.0",
+  "domain": "enemy",
+  "authority": "host",
+  "nodes": [
+    {
+      "id": "DamageObserved",
+      "capabilityId": "forge.trigger.combat.damage_applied",
+      "capabilityVersion": "1.0.0",
+      "bindingId": "forge.module.gtfo.enemy.binding.damage_applied",
+      "parameters": {}
+    },
+    {
+      "id": "HealExplicitRecipient",
+      "capabilityId": "forge.action.combat.heal",
+      "capabilityVersion": "1.0.0",
+      "bindingId": "forge.module.gtfo.enemy.binding.heal",
+      "parameters": {"overheal_policy": "clamp"},
+      "inputs": {"amount": 5}
+    }
+  ],
+  "edges": [
+    {"from": {"node": "DamageObserved", "port": "next"}, "to": {"node": "HealExplicitRecipient", "port": "in"}},
+    {"from": {"node": "DamageObserved", "port": "target"}, "to": {"node": "HealExplicitRecipient", "port": "targets"}},
+    {"from": {"node": "DamageObserved", "port": "target"}, "to": {"node": "HealExplicitRecipient", "port": "source"}}
+  ],
+  "entrypoints": ["DamageObserved"]
+}

@@ -1,0 +1,17 @@
+{
+  "apply": "Use this item",
+  "currentMissing": "Your current choice is no longer listed. Choose it again.",
+  "listLabel": "Available game content",
+  "noEntries": "No {kind} are listed yet. If you know the in-game ID and version, enter them below.",
+  "noMatch": "No content matches. Try a different search.",
+  "reference": "In-game ID",
+  "revision": "Version",
+  "searchLabel": "Search game content",
+  "searchPlaceholder": "Name or in-game ID",
+  "showingSome": "Showing {shown} of {total}; keep typing to narrow it down.",
+  "title": "Choose game content",
+  "unset": "Not chosen",
+  "wavesUnavailable": "Map waves could not be loaded. Reopen this picker to try again.",
+  "wavesEmpty": "This level has no wave that can be started yet. Create one in the Map workshop under Enemy pacing › Wave list, use it at level start, on a door alarm or an objective, save the level, then choose it here.",
+  "zonesFromLevel": "Use {zone} to choose a Zone by its location or from a player. First connect the query’s result to one action, then connect that action’s execution input. Connect the Zone output to this input; {present} is added automatically so the action runs only when the Zone exists. Automatic insertion needs a query used by only one action. For several actions, add {present} yourself and put every action on its present branch."
+}

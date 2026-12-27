@@ -1,0 +1,251 @@
+/* PlanCanvas 的颜色入口：渲染器只读这里的 --plan-* 变量，它们全部指向 ui.css 的令牌。
+   设计令牌重做（fe-shell）尚未落地的几个新令牌（任务层新名、区域八色、队员色）先用 var() 的后备值，
+   令牌落地后删掉后备值即可，渲染器不用改。 */
+.plan-host,
+.plan-legend {
+    --plan-stage: var(--ui-bg-stage);
+    --plan-panel: var(--ui-bg-raised);
+    --plan-popover: var(--ui-bg-popover);
+    --plan-line: var(--ui-line);
+    --plan-line-strong: var(--ui-line-strong);
+    --plan-fg-1: var(--ui-fg-1);
+    --plan-fg-2: var(--ui-fg-2);
+    --plan-fg-3: var(--ui-fg-3);
+    --plan-accent: var(--ui-accent);
+    --plan-danger: var(--ui-danger);
+    --plan-ok: var(--ui-ok);
+    --plan-hue-map: var(--ui-hue-map);
+    --plan-hue-room: var(--ui-hue-room);
+    --plan-hue-enemy: var(--ui-hue-enemy);
+    --plan-hue-weapon: var(--ui-hue-weapon);
+    --plan-hue-behavior: var(--ui-hue-behavior);
+    --plan-hue-model: var(--ui-hue-model);
+    --plan-hue-mechanism: var(--ui-hue-mechanism);
+    --plan-hue-guide: var(--ui-hue-guide);
+    /* 主要层是中性色（00 的新名 --ui-objective-*）。 */
+    --plan-objective-main: var(--ui-objective-main, var(--ui-fg-2));
+    --plan-objective-secondary: var(--ui-objective-secondary, var(--ui-layer-secondary));
+    --plan-objective-overload: var(--ui-objective-overload, var(--ui-layer-overload));
+    --plan-zone-1: var(--ui-zone-1, #5a9be0);
+    --plan-zone-2: var(--ui-zone-2, #46b89a);
+    --plan-zone-3: var(--ui-zone-3, #c9a23e);
+    --plan-zone-4: var(--ui-zone-4, #d9785a);
+    --plan-zone-5: var(--ui-zone-5, #a98be6);
+    --plan-zone-6: var(--ui-zone-6, #4fb8c9);
+    --plan-zone-7: var(--ui-zone-7, #d47fb4);
+    --plan-zone-8: var(--ui-zone-8, #8fb35a);
+    --plan-player-1: var(--ui-player-1, #ef6b5f);
+    --plan-player-2: var(--ui-player-2, #4cc38a);
+    --plan-player-3: var(--ui-player-3, #5aa9ff);
+    --plan-player-4: var(--ui-player-4, #c792ff);
+    --plan-font-sans: var(--ui-font-sans);
+    --plan-font-mono: var(--ui-font-mono);
+}
+.plan-host {
+    position: relative;
+    overflow: hidden;
+    background: var(--plan-stage);
+    outline: none;
+    touch-action: none;
+    user-select: none;
+}
+.plan-host > canvas {
+    display: block;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+
+/* 站内提示：画布上的每个图标、角标、门都有一句说明。 */
+.plan-tip {
+    position: absolute;
+    z-index: 3;
+    pointer-events: none;
+    max-width: 280px;
+    padding: 4px 8px;
+    border-radius: 2px;
+    border: 1px solid var(--ui-line-strong);
+    background: var(--ui-bg-popover);
+    color: var(--ui-fg-1);
+    box-shadow: var(--ui-shadow-e2);
+    font: 500 calc(13px * var(--ui-text-scale, 1)) / 1.35 var(--ui-font-sans);
+    white-space: pre-line;
+    opacity: 0;
+    transform: translateY(2px);
+    transition:
+        opacity var(--ui-dur-popover) var(--ui-ease-standard),
+        transform var(--ui-dur-popover) var(--ui-ease-standard);
+}
+.plan-tip[data-open="true"] {
+    opacity: 1;
+    transform: none;
+}
+
+/* 键盘焦点叠层：每个区域方块一个透明按钮。 */
+.plan-focus {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+}
+.plan-focus button {
+    position: absolute;
+    pointer-events: none;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    opacity: 0;
+}
+.plan-focus button:focus-visible {
+    opacity: 1;
+    outline: 2px solid var(--ui-focus, var(--ui-accent));
+    outline-offset: 2px;
+}
+.plan-live {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
+.plan-error {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    color: var(--ui-fg-2);
+    font: 400 calc(14px * var(--ui-text-scale, 1)) / 1.4 var(--ui-font-sans);
+}
+.plan-error button {
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 2px;
+    border: 1px solid var(--ui-line-strong);
+    background: var(--ui-bg-raised);
+    color: var(--ui-fg-1);
+    font: inherit;
+    cursor: pointer;
+}
+
+/* 图例：一行图标 + 短字，只列这张图上出现的符号。 */
+/* 图标和图上同一个样子：普通符号 18 px；关键物件是图钉（底盘 + 含义色环 + 16 px 图标，配对号在右上角）；
+   门的角标是一块小牌（危险与配对角标反色实心）；入口、撤离是实心标签。 */
+.plan-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 16px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    color: var(--ui-fg-2);
+    font: 500 calc(13px * var(--ui-text-scale, 1)) / 1.3 var(--ui-font-sans);
+}
+.plan-legend li {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+}
+.plan-legend-icon {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 18px;
+    height: 18px;
+    color: var(--plan-legend-hue);
+}
+.plan-legend-icon svg {
+    width: 18px;
+    height: 18px;
+}
+.plan-legend-icon[data-look="pin"] {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    box-sizing: border-box;
+    border: 2px solid var(--plan-legend-hue);
+    background: color-mix(in srgb, var(--plan-panel) 93%, var(--plan-fg-1));
+}
+.plan-legend-icon[data-look="pin"] svg,
+.plan-legend-icon[data-look="badge"] svg {
+    width: 16px;
+    height: 16px;
+}
+.plan-legend-pair {
+    position: absolute;
+    top: -5px;
+    right: -6px;
+    min-width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--plan-legend-hue);
+    color: var(--plan-stage);
+    font: 700 10px / 1 var(--ui-font-sans);
+}
+.plan-legend-icon[data-look="badge"] {
+    width: 24px;
+    height: 22px;
+    border-radius: 2px;
+    border: 1px solid var(--plan-line-strong);
+    background: var(--plan-panel);
+    box-sizing: border-box;
+}
+.plan-legend-icon[data-look="badge"][data-solid="true"] {
+    border-color: transparent;
+    background: var(--plan-legend-hue);
+    color: var(--plan-stage);
+}
+.plan-legend-chip .plan-legend-icon {
+    width: auto;
+    height: 22px;
+    box-sizing: border-box;
+    padding: 0 5px;
+    border-radius: 2px;
+    color: var(--plan-stage);
+    background: var(--plan-fg-1);
+}
+.plan-legend-chip .plan-legend-icon svg {
+    width: 16px;
+    height: 16px;
+}
+.plan-legend-chip[data-tone="exit"] .plan-legend-icon {
+    background: var(--plan-ok);
+}
+
+/* 门：和图上一样的方牌，所有门同一个底，门型看里面的预览图。 */
+.plan-legend-icon[data-door] {
+    width: 24px;
+    height: 24px;
+    box-sizing: border-box;
+    border: 1px solid var(--plan-line-strong);
+    border-radius: 3px;
+    background: var(--plan-panel);
+    color: var(--plan-fg-1);
+}
+.plan-legend-icon[data-door] svg {
+    width: 14px;
+    height: 14px;
+}
+.plan-legend-icon[data-door] img {
+    width: 20px;
+    height: 20px;
+    border-radius: 0;
+}
+.plan-legend-icon img {
+    width: 18px;
+    height: 18px;
+    object-fit: contain;
+    border-radius: 3px;
+}

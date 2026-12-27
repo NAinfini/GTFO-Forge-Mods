@@ -1,0 +1,122 @@
+{
+  "gameBuild": "20403457",
+  "gameRevision": "34873",
+  "files": {
+    "resources.assets": "5833891d4f9d04c8ddb103e2f7feca5c67ed7ec70a7618374fa3cc51640aae5f",
+    "sharedassets43.assets": "d2b5db1128577bdd48f68c61002106fdc60d100ad8b5e542f7748cd7d5db866e"
+  },
+  "birthAbilities": [
+    {
+      "prefab": "Assets/AssetPrefabs/Characters/Enemies/Abilities/EAB_Birthing_Megamother.prefab",
+      "groupId": 32,
+      "childrenPerBirth": 20,
+      "childrenPerBirthMin": 10,
+      "childrenMax": 20,
+      "source": {
+        "file": "sharedassets43.assets",
+        "pathId": 7248,
+        "payloadSha256": "56973d5a318062798a7eac6540c98c8e5028c010e84ebc0e7b501824389c30a6"
+      }
+    },
+    {
+      "prefab": "Assets/AssetPrefabs/Characters/Enemies/Abilities/EAB_Birthing_Boss.prefab",
+      "groupId": 38,
+      "childrenPerBirth": 10,
+      "childrenPerBirthMin": 3,
+      "childrenMax": 30,
+      "source": {
+        "file": "sharedassets43.assets",
+        "pathId": 7249,
+        "payloadSha256": "7bddb0d74d46f7061ed1753ec3b07f406a3fc91d998e3acbde2b8ec4a1fae467"
+      }
+    },
+    {
+      "prefab": "Assets/AssetPrefabs/Characters/Enemies/Abilities/EAB_Birthing_one.prefab",
+      "groupId": 37,
+      "childrenPerBirth": 3,
+      "childrenPerBirthMin": 2,
+      "childrenMax": 8,
+      "source": {
+        "file": "sharedassets43.assets",
+        "pathId": 7250,
+        "payloadSha256": "f48cc93e917def26cfc433f517c065ba8d1139d7d5c88ddd307a1f1c42c6df13"
+      }
+    },
+    {
+      "prefab": "Assets/AssetPrefabs/Characters/Enemies/Abilities/EAB_Birthing.prefab",
+      "groupId": 37,
+      "childrenPerBirth": 10,
+      "childrenPerBirthMin": 3,
+      "childrenMax": 30,
+      "source": {
+        "file": "sharedassets43.assets",
+        "pathId": 7251,
+        "payloadSha256": "6ebb3b70e3fa739e4f8cb20529f1c4258a7e19b032f41b58ff5cfe9c60215895"
+      }
+    }
+  ],
+  "costSuppliers": [
+    {
+      "name": "EnemyCost_Easy",
+      "allowedTotalCost": 15.0,
+      "costs": [
+        {
+          "enemyType": 0,
+          "cost": 0.75
+        },
+        {
+          "enemyType": 1,
+          "cost": 1.0
+        },
+        {
+          "enemyType": 2,
+          "cost": 1.0
+        },
+        {
+          "enemyType": 3,
+          "cost": 2.0
+        },
+        {
+          "enemyType": 4,
+          "cost": 2.0
+        }
+      ],
+      "source": {
+        "file": "resources.assets",
+        "pathId": 88051,
+        "payloadSha256": "f80c20b891c4c0bcf02e8e0a5d31a4652ced08ba969980d36559f34dc3d042c5"
+      }
+    },
+    {
+      "name": "EnemyCost_Normal",
+      "allowedTotalCost": 25.0,
+      "costs": [
+        {
+          "enemyType": 0,
+          "cost": 0.75
+        },
+        {
+          "enemyType": 1,
+          "cost": 1.0
+        },
+        {
+          "enemyType": 2,
+          "cost": 1.0
+        },
+        {
+          "enemyType": 3,
+          "cost": 2.0
+        },
+        {
+          "enemyType": 4,
+          "cost": 2.0
+        }
+      ],
+      "source": {
+        "file": "resources.assets",
+        "pathId": 88551,
+        "payloadSha256": "d056bd5ddeab0c1cc23425e6921f24dbadf797b464dff54bb915b2d3c738f3d5"
+      }
+    }
+  ]
+}

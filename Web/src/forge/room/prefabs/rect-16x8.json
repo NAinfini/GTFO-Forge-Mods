@@ -1,0 +1,11 @@
+{
+  "id": "rect-16x8",
+  "segment": {
+    "width": 8,
+    "length": 16,
+    "height": 6,
+    "side": "north",
+    "size": "4x4",
+    "lightSpacing": 13
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "unavailable": "此浏览器已禁用 WebGL 或硬件加速，3D 预览不可用。请在浏览器设置中启用硬件加速，或重启浏览器后重试。",
+  "treeMaterialUnavailable": "无法确认原版树木材质，请重新加载预览后重试。",
+  "treeMaterialIncomplete": "此模型的原版树木材质缺少必要数据，暂时无法准确预览。",
+  "roomMaterialUnavailable": "无法确认原版房间材质，请重新加载预览后重试。"
+}

@@ -1,0 +1,12 @@
+# Independent package (own lockfile, not part of the site workspace), pinned to the versions the ForgeSkin editor already uses
+# (Mods/ForgeSkin/Editor), whose release-age rule it shares. No transitive dependency may come from git or a tarball URL.
+minimumReleaseAge: 1440
+blockExoticSubdeps: true
+allowBuilds:
+  electron: true
+  electron-winstaller: true
+  esbuild: true
+nodeLinker: hoisted
+overrides:
+  'glob@>=9 <14.0.2': ^14.0.6
+  'minimatch@>=7 <11.0.1': ^11.0.8

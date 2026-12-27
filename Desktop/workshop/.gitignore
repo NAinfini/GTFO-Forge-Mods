@@ -1,0 +1,5 @@
+node_modules/
+.vite/
+out/
+# A development run keeps its data here (Desktop/shell/dataDir.ts localFolder).
+WorkshopData/

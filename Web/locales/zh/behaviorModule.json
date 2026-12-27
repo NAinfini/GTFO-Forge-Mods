@@ -1,0 +1,17 @@
+{
+  "confirm": "保存",
+  "defaultName": "{name} 模块",
+  "failed": "模块操作失败",
+  "kindLabel": "行为模块",
+  "missing": "本地文档库里找不到这个模块的文档",
+  "nameLabel": "模块名",
+  "open": "打开模块",
+  "openHint": "把模块打开成你自己的一份来编辑，已经用了它的行为不受影响。",
+  "portLabel": "说明",
+  "portName": "名字",
+  "portsHint": "端口由选区自动生成；名字和说明只影响显示",
+  "save": "保存为模块",
+  "saveTitle": "保存为模块",
+  "untitledName": "行为",
+  "cardError": "行为「{behavior}」的复合卡「{name}」：{detail}"
+}

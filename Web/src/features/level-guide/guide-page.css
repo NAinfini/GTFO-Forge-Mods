@@ -1,0 +1,179 @@
+[data-level-guide-page] .guide-page-header {
+    position: relative;
+    margin-bottom: 32px;
+    padding: 28px 0 24px;
+    border-block: 1px solid var(--ui-line);
+    min-width: 0;
+}
+[data-level-guide-page] .guide-page-heading {
+    display: flex;
+    gap: 20px;
+    align-items: flex-start;
+    padding-right: 136px;
+}
+[data-level-guide-page] .guide-page-symbol {
+    flex: none;
+    width: 40px;
+    height: 40px;
+    color: var(--guide-category);
+    stroke-width: 1.5;
+}
+[data-level-guide-page] .guide-page-accent {
+    right: 0;
+    top: 24px;
+    width: 120px;
+    opacity: 0.65;
+}
+[data-level-guide-page] .guide-page-reading {
+    display: grid;
+    min-width: 0;
+    gap: 24px;
+}
+[data-level-guide-page] .guide-page-outline {
+    margin: 0;
+}
+[data-level-guide-page] .guide-page-outline > ol {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin: 0;
+    padding: 0 0 16px;
+    overflow: visible;
+    border-bottom: 1px solid var(--ui-line);
+}
+[data-level-guide-page] .guide-page-outline a {
+    white-space: normal;
+    min-height: var(--ui-control-h);
+}
+[data-level-guide-page] .guide-page-entry {
+    margin-top: 40px;
+    padding: 0;
+    border-left: 0;
+}
+[data-level-guide-page] .guide-page-entry:first-child {
+    margin-top: 0;
+}
+[data-level-guide-page] .guide-page-entry > header {
+    border-bottom: 1px solid var(--ui-line);
+    padding-bottom: 12px;
+}
+[data-level-guide-page] .guide-page-shelves {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 28px;
+}
+[data-level-guide-page] .guide-page-shelf {
+    border: 0;
+    border-bottom: 1px solid var(--ui-line);
+    border-radius: 0;
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: 16px;
+}
+[data-level-guide-page] .guide-page-shelf:has(img) {
+    grid-template-columns: 112px minmax(0, 1fr);
+    align-items: center;
+}
+[data-level-guide-page] .guide-page-shelf > span {
+    aspect-ratio: 1;
+    border: 0;
+    border-radius: var(--ui-radius-control);
+}
+[data-level-guide-page] .guide-page-shelf > div {
+    padding: 8px 0 8px 16px;
+}
+[data-level-guide-page] .guide-page-shelf:not(:has(img)) > div {
+    padding-left: 0;
+}
+[data-level-guide-page] .guide-page-home-head {
+    display: grid;
+    gap: 20px;
+    padding-bottom: 24px;
+    margin-bottom: 32px;
+    border-bottom: 1px solid var(--ui-line);
+}
+[data-level-guide-page] .guide-page-home-head > header {
+    display: flex;
+    gap: 16px;
+    align-items: flex-start;
+}
+[data-level-guide-page] .guide-page-home-head h2 {
+    margin: 0 0 8px;
+}
+[data-level-guide-page] .guide-page-home-counts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 28px;
+}
+[data-level-guide-page] .guide-page-home-counts span {
+    display: inline-flex;
+    gap: 8px;
+    align-items: baseline;
+}
+[data-level-guide-page] [data-guide-home-level] {
+    box-shadow: none;
+    background: var(--ui-bg-panel);
+}
+[data-level-guide-page] [data-guide-home-level] > span:nth-child(2) {
+    white-space: normal;
+}
+[data-level-guide-page] :is([data-guide-achievement], .guide-page-log-level) {
+    border-radius: 0;
+    border-inline: 0;
+    background: transparent;
+}
+[data-level-guide-page] :is([data-guide-achievement], .guide-page-log-level) > summary {
+    min-height: 44px;
+}
+/* 首页筛选：展开时整块从工具行下轻轻落下；新选的条件芯片弹出一下。 */
+[data-level-guide-page] .guide-home-filters {
+    animation: guide-home-drop var(--ui-dur-expand) var(--ui-ease-standard);
+}
+[data-level-guide-page] .guide-home-chip {
+    animation: guide-home-pop var(--ui-dur-fast) var(--ui-ease-standard);
+}
+@keyframes guide-home-drop {
+    from {
+        opacity: 0;
+        transform: translateY(-6px);
+    }
+}
+@keyframes guide-home-pop {
+    from {
+        opacity: 0;
+        transform: scale(0.92);
+    }
+}
+[data-level-guide-page] ::selection {
+    color: var(--ui-accent-contrast);
+    background: var(--ui-accent);
+}
+@media (max-width: 1050px) {
+    [data-level-guide-page] .guide-page-shelves {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+@media (max-width: 600px) {
+    [data-level-guide-page] .guide-page-header {
+        padding: 16px 0 20px;
+    }
+    [data-level-guide-page] .guide-page-heading {
+        gap: 12px;
+        padding-right: 0;
+    }
+    [data-level-guide-page] .guide-page-symbol {
+        width: 28px;
+        height: 28px;
+    }
+    [data-level-guide-page] .guide-page-accent {
+        display: none;
+    }
+    [data-level-guide-page] .guide-page-shelf:has(img) {
+        grid-template-columns: 80px minmax(0, 1fr);
+    }
+    [data-level-guide-page] .guide-page-outline a {
+        min-height: 44px;
+    }
+    [data-level-guide-page] .guide-page-shelf a::after {
+        border-radius: 0;
+    }
+}

@@ -1,0 +1,820 @@
+/* Page stylesheet: every rule is scoped under body[data-page], so it matches nothing once its page has left (FORGE-FRAMEWORK §3.5). */
+
+:where(body[data-page="map"]) {
+    height: 100dvh;
+    overflow: hidden;
+}
+:where(body[data-page="map"]) #map-app {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+/* The shared shell owns the check header and problem model; the map supplies its four pages. */
+:where(body[data-page="map"]) [data-slot="editor-check"]:has([data-map-review]) [data-slot="editor-check-tools"] {
+    display: block;
+    min-width: 0;
+    width: 100%;
+}
+:where(body[data-page="map"])
+    [data-slot="editor-check"]:has([data-map-review])
+    > div:has(> [data-slot="editor-check-tools"])
+    > :not([data-slot="editor-check-tools"]) {
+    display: none;
+}
+:where(body[data-page="map"]) button.map-primary {
+    color: var(--ui-accent-contrast);
+    background: var(--ui-accent);
+    border-color: var(--ui-accent);
+    font-weight: 600;
+}
+:where(body[data-page="map"]) button.map-primary:hover {
+    filter: brightness(1.08);
+}
+:where(body[data-page="map"]) .map-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--ui-gap-row) - 2px);
+}
+/* Side panels have one state owner (map-editor-store.ts); visibility uses the native hidden attribute. */
+:where(body[data-page="map"]) .map-inspector[hidden] {
+    display: none;
+}
+
+:where(body[data-page="map"]) .map-help {
+    font-size: var(--ui-text-ui-sm);
+    color: var(--ui-fg-2);
+    line-height: 1.65;
+    margin: calc(var(--ui-pad-control-x) - 2px) 0;
+    overflow-wrap: anywhere;
+}
+
+/* 3D 视口里的那块画布由 shared/render/map-view.ts 直接挂进来，尺寸只能由这里给。 */
+:where(body[data-page="map"]) #map-stage canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+}
+
+/* The route map is drawn at its own size, never scaled; a map wider than the panel scrolls sideways. */
+:where(body[data-page="map"]) .map-route-steps {
+    display: grid;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    min-width: 0;
+}
+:where(body[data-page="map"]) .map-route-step {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    min-height: 30px;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    border: 1px solid transparent;
+    border-radius: var(--ui-radius-control);
+    background: transparent;
+    color: var(--ui-fg-1);
+    font: var(--ui-text-ui-sm) var(--ui-font-sans);
+    text-align: start;
+    cursor: pointer;
+}
+:where(body[data-page="map"]) .map-route-step:hover {
+    background: var(--ui-bg-hover);
+}
+:where(body[data-page="map"]) .map-route-step:focus-visible {
+    outline: 2px solid var(--ui-accent);
+    outline-offset: -2px;
+}
+:where(body[data-page="map"]) .map-route-step svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+}
+:where(body[data-page="map"]) .map-route-zone {
+    border-color: var(--ui-line);
+    background: var(--ui-bg-raised);
+    font-weight: 600;
+}
+:where(body[data-page="map"]) .map-route-zone.active {
+    border-color: var(--ui-accent-ink);
+    background: var(--ui-accent-soft);
+}
+:where(body[data-page="map"]) .map-route-door {
+    color: var(--ui-fg-2);
+    padding-inline-start: 14px;
+}
+:where(body[data-page="map"]) .map-route-tag {
+    flex: none;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--ui-bg-hover);
+    color: var(--ui-fg-2);
+    font-size: var(--ui-text-label);
+    font-weight: 400;
+}
+
+:where(body[data-page="map"]) #door-list {
+    display: grid;
+    gap: calc(var(--ui-gap-row) - 2px);
+}
+/* A boundary list with no doors is not a section: the spawn zone alone has none. */
+:where(body[data-page="map"]) #map-app details:has(> #door-list):not(:has(button)) {
+    display: none;
+}
+
+:where(body[data-page="map"]) #map-export-issues:focus-visible {
+    outline: 2px solid var(--ui-accent-ink);
+    outline-offset: 2px;
+}
+:where(body[data-page="map"]) .map-placement summary {
+    font-size: var(--ui-text-ui-sm);
+    color: var(--ui-fg-2);
+}
+:where(body[data-page="map"]) #selection-form > button {
+    margin: calc(var(--ui-gap-row) - 2px) calc(var(--ui-gap-row) - 2px) calc(var(--ui-gap-row) - 2px) 0;
+}
+
+:where(body[data-page="map"]) #zone-list {
+    margin-block: calc(var(--ui-pad-control-x) - 2px) var(--ui-gap-section);
+}
+
+:where(body[data-page="map"]) .map-room-browser {
+    display: grid;
+    grid-template-columns: clamp(20rem, 39%, 29rem) minmax(0, 1fr);
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+}
+:where(body[data-page="map"]) .map-room-browser-list {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+    border-right: 1px solid var(--ui-line);
+}
+:where(body[data-page="map"]) .map-room-filters {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--ui-line);
+}
+:where(body[data-page="map"]) .map-room-results {
+    overflow: auto;
+    min-height: 0;
+    flex: 1;
+    padding: 6px 8px;
+    overscroll-behavior: contain;
+}
+:where(body[data-page="map"]) .map-room-options {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+:where(body[data-page="map"]) .map-room-option {
+    display: grid;
+    grid-template-columns: 72px minmax(0, 1fr) 20px;
+    gap: 12px;
+    align-items: center;
+    width: 100%;
+    min-width: 0;
+    padding: 6px;
+    text-align: left;
+    border: 1px solid transparent;
+    border-radius: var(--ui-radius-control);
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+}
+:where(body[data-page="map"]) .map-room-option:hover {
+    background: var(--ui-bg-hover);
+}
+:where(body[data-page="map"]) .map-room-option:focus-visible {
+    outline: 2px solid var(--ui-accent);
+    outline-offset: -1px;
+}
+:where(body[data-page="map"]) .map-room-option[data-selected="true"] {
+    border-color: var(--ui-line-accent);
+    background: var(--ui-accent-soft);
+    color: var(--ui-accent-soft-ink);
+}
+:where(body[data-page="map"]) .map-room-option .map-preview {
+    width: 72px;
+    height: 54px;
+    aspect-ratio: 4/3;
+}
+:where(body[data-page="map"]) .map-room-option-body {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+    align-content: start;
+}
+:where(body[data-page="map"]) .map-room-option-body :is(strong, span) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+:where(body[data-page="map"]) .map-room-option-body strong {
+    font-size: var(--ui-text-ui);
+    font-weight: 500;
+}
+:where(body[data-page="map"]) .map-room-option-body span {
+    color: var(--ui-fg-3);
+    font-size: var(--ui-text-ui-sm);
+}
+:where(body[data-page="map"]) .map-room-option-body .map-room-option-status {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    color: var(--ui-accent-ink);
+}
+:where(body[data-page="map"]) .map-room-selected-mark {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    color: var(--ui-accent-ink);
+}
+:where(body[data-page="map"]) .map-room-selected-mark svg {
+    width: 18px;
+    height: 18px;
+}
+@media (max-width: 760px) {
+    :where(body[data-page="map"]) .map-room-browser {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: min(10rem, 34%) minmax(0, 1fr);
+    }
+    :where(body[data-page="map"]) .map-room-browser-list {
+        border-right: 0;
+        border-bottom: 1px solid var(--ui-line);
+    }
+    :where(body[data-page="map"]) .map-room-options {
+        flex-direction: row;
+        overflow-x: auto;
+        scroll-snap-type: x proximity;
+    }
+    :where(body[data-page="map"]) .map-room-option {
+        flex: 0 0 min(85%, 19rem);
+        scroll-snap-align: start;
+    }
+    :where(body[data-page="map"]) .map-room-viewer {
+        padding: 6px;
+        gap: 4px;
+    }
+}
+:where(body[data-page="map"]) .map-room-preview-scene {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+:where(body[data-page="map"]) .map-room-preview-scene .map-room-viewer-canvas {
+    min-height: 0;
+    flex: 1;
+}
+:where(body[data-page="map"]) .map-room-details-media .map-room-viewer {
+    padding: 0;
+    gap: calc(var(--ui-pad-control-x) - 2px);
+}
+:where(body[data-page="map"]) .map-room-details-media .map-room-viewer-toolbar {
+    justify-content: flex-end;
+}
+:where(body[data-page="map"]) .map-room-viewer-enter {
+    padding: calc(var(--ui-gap-row) - 2px) var(--ui-pad-panel);
+    border: 1px solid var(--ui-fg-4);
+    border-radius: var(--ui-radius-control);
+    font-size: var(--ui-text-ui-sm);
+    background: var(--ui-bg-popover);
+    color: var(--ui-fg-1);
+}
+
+/* Real, theme-independent room sections share one image treatment across pickers. */
+:where(body[data-page="map"]) .map-preview {
+    display: block;
+    position: relative;
+    flex: none;
+    width: 100%;
+    aspect-ratio: 4/3;
+    overflow: hidden;
+    background: var(--ui-bg-stage-3d);
+    border-radius: var(--ui-radius-control);
+}
+:where(body[data-page="map"]) .map-preview img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+:where(body[data-page="map"]) .map-preview img[hidden] {
+    display: none;
+}
+
+/* Titles describe the current location; settings own project metadata. */
+:where(body[data-page="map"]) #rundown-name {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+:where(body[data-page="map"]) .map-layout-stage {
+    position: relative;
+    aspect-ratio: 4/3;
+    max-height: 64dvh;
+    min-width: 0;
+    justify-self: center;
+    background: var(--ui-bg-stage-3d);
+    border-radius: var(--ui-radius-control);
+    overflow: hidden;
+}
+:where(body[data-page="map"]) .map-layout-stage > img,
+:where(body[data-page="map"]) .map-layout-stage > svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+:where(body[data-page="map"]) .map-layout-stage > img {
+    object-fit: contain;
+}
+:where(body[data-page="map"]) .map-layout-stage > img[hidden] {
+    display: none;
+}
+:where(body[data-page="map"]) .map-layout-stage > svg {
+    position: absolute;
+    inset: 0;
+}
+
+:where(body[data-page="map"]) .map-publish-dialog .community-preview-stage {
+    height: 320px;
+}
+:where(body[data-page="map"]) .map-publish-dialog .community-project-preview:empty {
+    display: none;
+}
+:where(body[data-page="map"]) h1[tabindex="-1"]:focus {
+    outline: none;
+}
+@media (max-width: 600px) {
+    :where(body[data-page="map"]) .map-publish-dialog fieldset {
+        max-height: 240px;
+        overflow: auto;
+    }
+}
+
+/* Map Workshop library: direct object settings and compact dialogs. */
+
+:where(body[data-page="map"]) .map-object-dialog {
+    width: min(540px, calc(100vw - 32px));
+    max-height: calc(100dvh - 32px);
+    padding: 0;
+    overflow: auto;
+    color: var(--ui-fg-1);
+    background: var(--ui-bg-raised);
+    border: 1px solid var(--ui-line-strong);
+    border-radius: calc(var(--ui-radius-overlay) + 4px);
+    box-shadow: var(--ui-shadow-e3);
+}
+:where(body[data-page="map"]) .map-object-dialog.map-publish-dialog {
+    width: min(680px, calc(100vw - 32px));
+    padding: 0;
+}
+:where(body[data-page="map"]) .map-object-dialog form {
+    display: grid;
+    gap: calc(var(--ui-pad-page) - 4px);
+    padding: var(--ui-pad-page);
+}
+:where(body[data-page="map"]) .map-object-dialog :is(header, [data-slot="dialog-header"]) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ui-gap-section);
+    height: auto;
+    min-height: var(--ui-control-h);
+    padding: 0;
+    border: 0;
+    margin: 0 0 calc(var(--ui-gap-row) - 2px);
+}
+:where(body[data-page="map"]) .map-object-dialog h2 {
+    margin: 0;
+    font-size: var(--ui-text-title);
+    letter-spacing: -0.02em;
+}
+:where(body[data-page="map"]) .map-object-dialog label {
+    display: grid;
+    gap: calc(var(--ui-pad-control-x) - 2px);
+    font-size: var(--ui-text-ui);
+    color: var(--ui-fg-2);
+}
+:where(body[data-page="map"]) .map-object-dialog :is(input, textarea, select) {
+    width: 100%;
+    min-width: 0;
+    background: var(--ui-bg-panel);
+    color: var(--ui-fg-1);
+    border: 1px solid var(--ui-line-strong);
+    border-radius: var(--ui-radius-control);
+    padding: var(--ui-pad-panel) var(--ui-pad-panel);
+    font: inherit;
+}
+:where(body[data-page="map"]) .map-object-dialog textarea {
+    min-height: 112px;
+    resize: vertical;
+}
+:where(body[data-page="map"]) .map-object-dialog .map-dialog-intro {
+    margin: 0;
+    color: var(--ui-fg-2);
+    font-size: var(--ui-text-ui);
+    line-height: 1.6;
+}
+:where(body[data-page="map"]) .map-object-dialog button {
+    min-height: var(--ui-control-h);
+    border-radius: var(--ui-radius-control);
+}
+:where(body[data-page="map"]) .map-object-dialog .map-dialog-footer {
+    flex-wrap: wrap;
+    padding-top: calc(var(--ui-gap-row) - 2px);
+}
+:where(body[data-page="map"]) .map-object-dialog .map-dialog-error:empty {
+    display: none;
+}
+:where(body[data-page="map"]) .map-icon-close {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    min-height: var(--ui-control-h);
+    padding: calc(var(--ui-pad-control-x) - 2px);
+    background: transparent;
+    border-color: transparent;
+}
+:where(body[data-page="map"]) .map-transfer-choice {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: var(--ui-pad-panel);
+    padding: var(--ui-pad-panel);
+    border: 1px solid var(--ui-line-strong);
+    border-radius: var(--ui-radius-overlay);
+    cursor: pointer;
+}
+:where(body[data-page="map"]) .map-transfer-choice:has(input:checked) {
+    background: color-mix(in srgb, var(--ui-accent) 10%, transparent);
+    border-color: var(--ui-accent-ink);
+}
+:where(body[data-page="map"]) .map-transfer-choice input {
+    width: 16px;
+    min-height: 16px;
+    margin: 0;
+    accent-color: var(--ui-accent-ink);
+}
+@media (max-width: 600px) {
+    :where(body[data-page="map"]) #add-tier {
+        min-height: var(--ui-touch);
+    }
+}
+@media (max-width: 600px) {
+    :where(body[data-page="map"]) .map-object-dialog {
+        width: calc(100vw - 16px);
+        height: fit-content;
+        max-height: calc(100dvh - 16px);
+    }
+    :where(body[data-page="map"]) .map-object-dialog form {
+        padding: var(--ui-gap-section);
+    }
+}
+
+/* Analysis and game reports stay in the right output panel beside the map. */
+:where(body[data-page="map"]) .map-balance-workspace {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+    flex-direction: column;
+    background: var(--ui-bg-raised);
+}
+:where(body[data-page="map"]) .map-balance-workspace[hidden] {
+    display: none;
+}
+/* Header and tabs keep their height; only the body scrolls. Title and close share the first row,
+   the scope note and its selector wrap onto the next one. */
+
+:where(body[data-page="map"]) .map-balance-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    padding: var(--ui-gap-section);
+}
+
+:where(body[data-page="map"]) .map-balance-block {
+    margin-bottom: calc(var(--ui-pad-page) - 4px);
+}
+:where(body[data-page="map"]) .map-balance-block h3 {
+    margin: 0 0 calc(var(--ui-pad-control-x) - 2px);
+    font-size: var(--ui-text-doc);
+}
+:where(body[data-page="map"]) .map-balance-block h4 {
+    margin: var(--ui-pad-panel) 0 calc(var(--ui-gap-row) - 2px);
+    font-size: var(--ui-text-ui-sm);
+    color: var(--ui-fg-2);
+}
+
+:where(body[data-page="map"]) .map-balance-scroll {
+    max-width: 100%;
+    overflow-x: auto;
+}
+:where(body[data-page="map"]) .map-balance-table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: var(--ui-text-ui-sm);
+}
+:where(body[data-page="map"]) .map-balance-table th,
+:where(body[data-page="map"]) .map-balance-table td {
+    text-align: left;
+    padding: calc(var(--ui-gap-row) - 2px) calc(var(--ui-pad-control-x) - 2px);
+    border-bottom: 1px solid var(--ui-line-strong);
+    vertical-align: top;
+    white-space: nowrap;
+}
+:where(body[data-page="map"]) .map-balance-table th {
+    color: var(--ui-fg-2);
+    font-weight: 600;
+}
+
+:where(body[data-page="map"]) .map-balance-field {
+    display: block;
+    margin: 0;
+    font-size: var(--ui-text-ui-sm);
+}
+:where(body[data-page="map"]) .map-balance-field > span:first-child {
+    display: block;
+    color: var(--ui-fg-2);
+    font-size: var(--ui-text-label);
+    margin-bottom: calc(var(--ui-gap-row) - 2px);
+}
+:where(body[data-page="map"]) .map-balance-field input,
+:where(body[data-page="map"]) .map-balance-field select {
+    width: 100%;
+}
+
+:where(body[data-page="map"]) .map-balance-missing summary {
+    cursor: pointer;
+    font-size: var(--ui-text-ui-sm);
+    color: var(--ui-fg-2);
+}
+:where(body[data-page="map"]) .map-balance-missing li {
+    display: flex;
+    gap: calc(var(--ui-pad-control-x) - 2px);
+    flex-wrap: wrap;
+}
+:where(body[data-page="map"]) .map-balance-missing code {
+    color: var(--ui-accent-ink);
+}
+
+:where(body[data-page="map"]) .map-balance-error {
+    color: var(--ui-danger);
+}
+:where(body[data-page="map"]) .map-balance-workspace :is(button, input, select, summary):focus-visible {
+    outline: 2px solid var(--ui-accent-ink);
+    outline-offset: 1px;
+}
+@media (max-width: 600px) {
+    :where(body[data-page="map"]) .map-balance-body {
+        padding: var(--ui-pad-panel);
+    }
+
+    /* Every action that must stay reachable on a phone keeps a 44px hit area, including the close
+    button and the tab strip outside the scrolling body. */
+    :where(body[data-page="map"]) #map-app .map-balance-body :is(button, input, select) {
+        min-height: var(--ui-touch);
+    }
+}
+
+/* Rundown Settings equipment picker: two compact columns of weapon cards. Only these component
+   selectors are added; the dialog width override is what the two-column layout needs. */
+:where(body[data-page="map"]) .rundown-equipment {
+    display: grid;
+    gap: var(--ui-pad-panel);
+}
+/* 装备池模式：开关、计数与缺口都在同一行里读，缺口用错误色而不是第二个警告层。 */
+:where(body[data-page="map"]) .rundown-equipment :is(button, input):focus-visible {
+    outline: 2px solid var(--ui-accent-ink);
+    outline-offset: 1px;
+}
+
+/* Pre-export package review dialog. Only .map-package-review-* selectors are added here. */
+:where(body[data-page="map"]) .map-package-review {
+    width: min(1000px, calc(100vw - 32px));
+    max-width: none;
+    max-height: calc(100dvh - 32px);
+    padding: 0;
+    color: var(--ui-fg-1);
+    background: var(--ui-bg-raised);
+    border: 1px solid var(--ui-line-strong);
+    border-radius: calc(var(--ui-radius-overlay) + 4px);
+    overflow: hidden;
+}
+:where(body[data-page="map"]) .map-package-review[open] {
+    display: flex;
+    flex-direction: column;
+}
+:where(body[data-page="map"]) .map-package-review::backdrop {
+    background: rgb(0 0 0 / 0.55);
+}
+:where(body[data-page="map"]) .map-package-review :is(button, input, summary):focus-visible {
+    outline: 2px solid var(--ui-accent-ink);
+    outline-offset: 1px;
+}
+@media (max-width: 760px) {
+    :where(body[data-page="map"]) .map-package-review {
+        width: calc(100vw - 16px);
+        max-height: calc(100dvh - 16px);
+    }
+    :where(body[data-page="map"]) .map-package-review :is(button, summary) {
+        min-height: var(--ui-touch);
+    }
+}
+
+/* Real region previews for the export checklist. Only .map-package-region-* selectors are added. */
+:where(body[data-page="map"]) .map-package-region-card {
+    display: grid;
+    grid-template-columns: 180px minmax(0, 1fr);
+    gap: var(--ui-pad-panel);
+    padding: calc(var(--ui-pad-control-x) - 2px) var(--ui-pad-panel);
+    border: 1px solid var(--ui-line-strong);
+    border-radius: var(--ui-radius-overlay);
+    background: var(--ui-bg-raised);
+}
+:where(body[data-page="map"]) .map-package-region-thumb-slot {
+    display: grid;
+    gap: calc(var(--ui-gap-row) - 2px);
+    align-content: start;
+    min-width: 0;
+}
+:where(body[data-page="map"]) .map-package-region-thumb {
+    width: 100%;
+    height: 112px;
+    object-fit: contain;
+    border: 1px solid var(--ui-line-strong);
+    border-radius: var(--ui-radius-control);
+    background: var(--ui-bg-panel);
+    pointer-events: none;
+}
+:where(body[data-page="map"]) .map-package-region-status {
+    margin: 0;
+    color: var(--ui-fg-2);
+    font-size: var(--ui-text-label);
+    line-height: 1.5;
+}
+:where(body[data-page="map"]) .map-package-region-card-unavailable .map-package-region-status {
+    color: var(--ui-accent-ink);
+}
+:where(body[data-page="map"]) .map-package-region-body {
+    display: grid;
+    gap: calc(var(--ui-gap-row) - 2px);
+    align-content: start;
+    min-width: 0;
+}
+:where(body[data-page="map"]) .map-package-region-name {
+    margin: 0;
+    font-size: var(--ui-text-doc);
+}
+:where(body[data-page="map"]) .map-package-region-meta {
+    margin: 0;
+    color: var(--ui-fg-2);
+    font-size: var(--ui-text-ui-sm);
+}
+:where(body[data-page="map"]) .map-package-region-open {
+    justify-self: start;
+    min-height: var(--ui-control-h);
+}
+:where(body[data-page="map"]) .map-package-region-viewer {
+    flex: 0 0 auto;
+    height: min(64dvh, 560px);
+    padding: 0 var(--ui-gap-section) var(--ui-pad-panel);
+}
+@media (max-width: 760px) {
+    :where(body[data-page="map"]) .map-package-region-card {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    :where(body[data-page="map"]) .map-package-region-thumb {
+        height: auto;
+        aspect-ratio: 4 / 3;
+    }
+    :where(body[data-page="map"]) .map-package-region-viewer {
+        height: min(58dvh, 420px);
+        padding: 0 var(--ui-pad-panel) var(--ui-pad-panel);
+    }
+    :where(body[data-page="map"]) .map-package-region-open {
+        min-height: var(--ui-touch);
+        width: 100%;
+    }
+}
+:where(body[data-page="map"]) .map-package-regions {
+    display: grid;
+    gap: calc(var(--ui-pad-control-x) - 2px);
+}
+
+/* Export is a review workspace; the region canvas owns the available height. */
+:where(body[data-page="map"]) .map-package-review {
+    width: min(1360px, calc(100vw - 40px));
+    height: calc(100dvh - 40px);
+    max-height: 960px;
+}
+:where(body[data-page="map"]) .map-package-review[open] {
+    display: grid;
+    grid-template-columns: 180px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+}
+:where(body[data-page="map"]) .map-package-regions {
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: var(--ui-gap-section);
+}
+:where(body[data-page="map"]) .map-package-region-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    padding: 0;
+    overflow: hidden;
+}
+:where(body[data-page="map"]) .map-package-region-thumb-slot {
+    aspect-ratio: 4/3;
+    position: relative;
+    display: grid;
+    place-items: center;
+    background: var(--ui-bg-panel);
+}
+:where(body[data-page="map"]) .map-package-region-thumb {
+    height: 100%;
+    width: 100%;
+    position: absolute;
+    inset: 0;
+    object-fit: contain;
+    border: 0;
+    border-radius: 0;
+}
+:where(body[data-page="map"]) .map-package-region-status {
+    padding: var(--ui-gap-section);
+    text-align: center;
+}
+:where(body[data-page="map"]) .map-package-region-status:empty {
+    display: none;
+}
+:where(body[data-page="map"]) .map-package-region-body {
+    padding: var(--ui-gap-section);
+    gap: calc(var(--ui-pad-control-x) - 2px);
+}
+:where(body[data-page="map"]) .map-package-region-name {
+    font-size: var(--ui-text-section);
+}
+:where(body[data-page="map"]) .map-package-region-open {
+    width: 100%;
+    min-height: var(--ui-touch);
+}
+:where(body[data-page="map"]) .map-package-region-viewer.map-room-viewer {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+    padding: var(--ui-gap-section) var(--ui-pad-page);
+    gap: var(--ui-pad-panel);
+}
+:where(body[data-page="map"]) .map-package-region-viewer .map-room-viewer-toolbar > h3 {
+    display: none;
+}
+:where(body[data-page="map"]) .map-package-region-viewer .map-room-viewer-toolbar {
+    justify-content: flex-end;
+    flex-shrink: 0;
+}
+:where(body[data-page="map"]) .map-package-region-viewer .map-room-viewer-canvas {
+    flex: 1 1 0;
+    min-height: 0;
+}
+
+@media (max-width: 760px) {
+    :where(body[data-page="map"]) .map-package-review {
+        width: calc(100vw - 16px);
+        height: calc(100dvh - 16px);
+        max-height: none;
+    }
+    :where(body[data-page="map"]) .map-package-review[open] {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto auto minmax(0, 1fr) auto;
+    }
+    :where(body[data-page="map"]) .map-package-regions {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    :where(body[data-page="map"]) .map-package-region-viewer.map-room-viewer {
+        padding: calc(var(--ui-pad-control-x) - 2px);
+    }
+    :where(body[data-page="map"]) .map-package-region-viewer .map-room-viewer-controls {
+        width: 100%;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+    }
+    :where(body[data-page="map"]) .map-package-region-viewer .map-room-viewer-controls select {
+        grid-column: 1/-1;
+        width: 100%;
+    }
+}
+
+/* 触屏命中区下限 44px（复选框与开关保持自身尺寸） */
+@media (pointer: coarse) {
+    :where(body[data-page="map"]) :is(button, select, summary) {
+        min-height: var(--ui-touch);
+    }
+    :where(body[data-page="map"]) input:not([type="checkbox"]):not([type="radio"]) {
+        min-height: var(--ui-touch);
+    }
+}

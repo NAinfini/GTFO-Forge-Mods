@@ -1,0 +1,1789 @@
+{
+  "format": "forge-enemy-spawning-reference",
+  "schemaVersion": "1.0.0",
+  "gameRevision": 34873,
+  "source": {
+    "schema": "catalog/native/native-schema.json",
+    "schemaSha256": "b7587b6476ab700e354714b6aac9ea2cc61089c3cbb0092592ca2198d5f8df65",
+    "data": "Source/map-workshop/native-datablocks.json",
+    "dataSha256": "09a1f9bbbf71b31abe28e02d038bd8a8699f871701e4edbe59f85da0fddebf09",
+    "resourcesAssetsSha256": "5833891d4f9d04c8ddb103e2f7feca5c67ed7ec70a7618374fa3cc51640aae5f"
+  },
+  "kraken": {
+    "source": "Tools/Forge/enemy-spawning-prefab-source.json",
+    "sourceSha256": "044d8a3121dc33f9c4b8f4d6af1a3203d690df5b868f2d5af87fc23b64c0d4f7",
+    "population": {
+      "id": 26,
+      "enemy": 42,
+      "cost": 1
+    },
+    "waves": [
+      {
+        "prefab": "Assets/AssetPrefabs/Characters/Enemies/Abilities/EAB_SquidBossSpawningPhase0.prefab",
+        "waveIndex": 0,
+        "settings": 101,
+        "count": 5,
+        "delay": 0,
+        "pathId": 7544,
+        "payloadSha256": "5d7a12f595410c75e5aeb11329366554b1547ffc706fa6e395b45f795437c4d3"
+      },
+      {
+        "prefab": "Assets/AssetPrefabs/Characters/Enemies/Abilities/EAB_SquidBossSpawningPhase0Intro.prefab",
+        "waveIndex": 0,
+        "settings": 105,
+        "count": 2,
+        "delay": 0,
+        "pathId": 7541,
+        "payloadSha256": "5263e02c19e7397eb8b9eb79f349cb47321189509fd8c682716edb50fb34f5c1"
+      },
+      {
+        "prefab": "Assets/AssetPrefabs/Characters/Enemies/Abilities/EAB_SquidBossSpawningPhase0Standard.prefab",
+        "waveIndex": 0,
+        "settings": 101,
+        "count": 5,
+        "delay": 0,
+        "pathId": 7544,
+        "payloadSha256": "5d7a12f595410c75e5aeb11329366554b1547ffc706fa6e395b45f795437c4d3"
+      },
+      {
+        "prefab": "Assets/AssetPrefabs/Characters/Enemies/Abilities/EAB_SquidBossSpawningPhase_1.prefab",
+        "waveIndex": 0,
+        "settings": 101,
+        "count": 5,
+        "delay": 0,
+        "pathId": 7539,
+        "payloadSha256": "fc405aafbae7d6d480b94fb8e52e6fb4b94e01afb6abd2360f0d74152bc49655"
+      },
+      {
+        "prefab": "Assets/AssetPrefabs/Characters/Enemies/Abilities/EAB_SquidBossSpawningPhase_2.prefab",
+        "waveIndex": 0,
+        "settings": 102,
+        "count": 6,
+        "delay": 0,
+        "pathId": 7538,
+        "payloadSha256": "664523067350b54af7da4d2c0168f3fb65a6cacbe44ce7f5bccadf0f037891bb"
+      },
+      {
+        "prefab": "Assets/AssetPrefabs/Characters/Enemies/Abilities/EAB_SquidBossSpawningPhase_3.prefab",
+        "waveIndex": 0,
+        "settings": 103,
+        "count": 8,
+        "delay": 0,
+        "pathId": 7542,
+        "payloadSha256": "2658b1f0e597579755483da38392bdbe22c92ab4dd9d1b2bde5a5ee1eda4d40f"
+      },
+      {
+        "prefab": "Assets/AssetPrefabs/Characters/Enemies/Abilities/EAB_SquidBossSpawningPhase_4.prefab",
+        "waveIndex": 0,
+        "settings": 104,
+        "count": 10,
+        "delay": 0,
+        "pathId": 7545,
+        "payloadSha256": "c1026936bf149c36f5b1c7354de32433ca3a5f19a3a9fbf2c68dd00ea57c2009"
+      },
+      {
+        "prefab": "Assets/AssetPrefabs/Characters/Enemies/Abilities/EAB_SquidBossSpawningPhase_5.prefab",
+        "waveIndex": 0,
+        "settings": 101,
+        "count": 5,
+        "delay": 0,
+        "pathId": 7540,
+        "payloadSha256": "27ccb80d1e45416b8d73fb9394c335516e80e782bf9ef1a56357a5a89769813c"
+      },
+      {
+        "prefab": "Assets/AssetPrefabs/Characters/Enemies/Abilities/EAB_SquidBossSpawningRaging.prefab",
+        "waveIndex": 0,
+        "settings": 113,
+        "count": 8,
+        "delay": 0,
+        "pathId": 6986,
+        "payloadSha256": "5a80638bc40d681f23c499bb2ac1937a570325b3ce0f76f17e473b791b09c596"
+      },
+      {
+        "prefab": "Assets/AssetPrefabs/Characters/Enemies/Abilities/EAB_SquidBossSpawningRaging_Phase_2.prefab",
+        "waveIndex": 0,
+        "settings": 115,
+        "count": 10,
+        "delay": 0,
+        "pathId": 6982,
+        "payloadSha256": "0c5fdc6ebb3077b5a5df7b681506f1f6c5af511b08ed8f237099a24915cc85a9"
+      },
+      {
+        "prefab": "Assets/AssetPrefabs/Characters/Enemies/Abilities/EAB_SquidBossSpawningRaging_Phase_3.prefab",
+        "waveIndex": 0,
+        "settings": 116,
+        "count": 12,
+        "delay": 0,
+        "pathId": 6984,
+        "payloadSha256": "436ed0414cb1bc6578cb94bf0729d6a6d67f281dd884362eb1e23fade86faf27"
+      },
+      {
+        "prefab": "Assets/AssetPrefabs/Characters/Enemies/Abilities/EAB_SquidBossSpawningRaging_Phase_4.prefab",
+        "waveIndex": 0,
+        "settings": 116,
+        "count": 12,
+        "delay": 0,
+        "pathId": 6983,
+        "payloadSha256": "ba3410641fc5f6689d480f4417f2eb69a693c3689d74634c15cdd8b10426d5db"
+      },
+      {
+        "prefab": "Assets/AssetPrefabs/Characters/Enemies/Abilities/EAB_SquidBossSpawningRaging_Phase_5.prefab",
+        "waveIndex": 0,
+        "settings": 116,
+        "count": 12,
+        "delay": 0,
+        "pathId": 6985,
+        "payloadSha256": "dc39a0c598382451e48fb0005abce1bb2f1d3a6306929e615c6c3e44ac6e9fe7"
+      }
+    ]
+  },
+  "singleEnemy": {
+    "groupSourceId": 37,
+    "populationSourceId": 1,
+    "groupFields": {
+      "Type": 6,
+      "Difficulty": 0,
+      "SpawnPlacementType": 0,
+      "MaxScore": 20,
+      "ScoreInAreaPaddingMulti": 1,
+      "RelativeWeight": 1,
+      "Roles": [
+        {
+          "Role": 8,
+          "Distribution": 5
+        }
+      ],
+      "internalEnabled": true
+    }
+  },
+  "enemies": [
+    {
+      "id": 11,
+      "name": "Shooter_Wave",
+      "enemyType": 2
+    },
+    {
+      "id": 13,
+      "name": "Striker_Wave",
+      "enemyType": 1
+    },
+    {
+      "id": 16,
+      "name": "Striker_Big_Wave",
+      "enemyType": 3
+    },
+    {
+      "id": 18,
+      "name": "Shooter_Big",
+      "enemyType": 4
+    },
+    {
+      "id": 19,
+      "name": "Striker_Boss",
+      "enemyType": 4
+    },
+    {
+      "id": 20,
+      "name": "Scout",
+      "enemyType": 2
+    },
+    {
+      "id": 21,
+      "name": "Shadow",
+      "enemyType": 0
+    },
+    {
+      "id": 22,
+      "name": "Cocoon",
+      "enemyType": 1
+    },
+    {
+      "id": 24,
+      "name": "Striker_Hibernate",
+      "enemyType": 1
+    },
+    {
+      "id": 26,
+      "name": "Shooter_Hibernate",
+      "enemyType": 2
+    },
+    {
+      "id": 28,
+      "name": "Striker_Big_Hibernate",
+      "enemyType": 3
+    },
+    {
+      "id": 29,
+      "name": "Tank",
+      "enemyType": 3
+    },
+    {
+      "id": 30,
+      "name": "Striker_Bullrush",
+      "enemyType": 1
+    },
+    {
+      "id": 31,
+      "name": "Striker_Wave_Fast",
+      "enemyType": 1
+    },
+    {
+      "id": 32,
+      "name": "Striker_Patrol",
+      "enemyType": 1
+    },
+    {
+      "id": 33,
+      "name": "Shooter_Big_RapidFire",
+      "enemyType": 4
+    },
+    {
+      "id": 34,
+      "name": "Shooter_Big_Infection",
+      "enemyType": 4
+    },
+    {
+      "id": 35,
+      "name": "Striker_Big_Shadow",
+      "enemyType": 3
+    },
+    {
+      "id": 36,
+      "name": "Birther",
+      "enemyType": 4
+    },
+    {
+      "id": 37,
+      "name": "Birther_Boss",
+      "enemyType": 4
+    },
+    {
+      "id": 38,
+      "name": "Striker_Child",
+      "enemyType": 1
+    },
+    {
+      "id": 39,
+      "name": "Striker_Big_Bullrush",
+      "enemyType": 3
+    },
+    {
+      "id": 40,
+      "name": "Scout_Shadow",
+      "enemyType": 2
+    },
+    {
+      "id": 41,
+      "name": "Scout_Bullrush",
+      "enemyType": 2
+    },
+    {
+      "id": 42,
+      "name": "Flyer",
+      "enemyType": 1
+    },
+    {
+      "id": 43,
+      "name": "Squidward",
+      "enemyType": 4
+    },
+    {
+      "id": 44,
+      "name": "SquidBoss_Big",
+      "enemyType": 4
+    },
+    {
+      "id": 45,
+      "name": "Flyer_Big",
+      "enemyType": 1
+    },
+    {
+      "id": 46,
+      "name": "Pouncer",
+      "enemyType": 1
+    },
+    {
+      "id": 47,
+      "name": "Tank_Boss",
+      "enemyType": 3
+    },
+    {
+      "id": 52,
+      "name": "Shooter_Spread",
+      "enemyType": 2
+    },
+    {
+      "id": 53,
+      "name": "Striker_Berserk",
+      "enemyType": 1
+    },
+    {
+      "id": 54,
+      "name": "Scout_zoomer",
+      "enemyType": 2
+    },
+    {
+      "id": 55,
+      "name": "MegaMother",
+      "enemyType": 4
+    },
+    {
+      "id": 56,
+      "name": "Scout_nightmare",
+      "enemyType": 2
+    },
+    {
+      "id": 58,
+      "name": "SquidBoss_Big_Complex",
+      "enemyType": 4
+    },
+    {
+      "id": 61,
+      "name": "SquidBoss_VS",
+      "enemyType": 4
+    },
+    {
+      "id": 62,
+      "name": "Striker_Big_nightmare",
+      "enemyType": 3
+    },
+    {
+      "id": 63,
+      "name": "Striker_Child_Nightmare",
+      "enemyType": 1
+    }
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "name": "Hibernate Easy Mix",
+      "type": 0,
+      "difficulty": 0,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 18,
+          "name": "Shooter_Big"
+        },
+        {
+          "id": 24,
+          "name": "Striker_Hibernate"
+        },
+        {
+          "id": 26,
+          "name": "Shooter_Hibernate"
+        },
+        {
+          "id": 28,
+          "name": "Striker_Big_Hibernate"
+        },
+        {
+          "id": 30,
+          "name": "Striker_Bullrush"
+        },
+        {
+          "id": 42,
+          "name": "Flyer"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "Hibernate Biss Large Melee Shadows",
+      "type": 0,
+      "difficulty": 6,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 21,
+          "name": "Shadow"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "Hibernate Easy Small Mix A",
+      "type": 0,
+      "difficulty": 0,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 18,
+          "name": "Shooter_Big"
+        },
+        {
+          "id": 24,
+          "name": "Striker_Hibernate"
+        },
+        {
+          "id": 26,
+          "name": "Shooter_Hibernate"
+        },
+        {
+          "id": 28,
+          "name": "Striker_Big_Hibernate"
+        },
+        {
+          "id": 30,
+          "name": "Striker_Bullrush"
+        },
+        {
+          "id": 42,
+          "name": "Flyer"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "name": "Hibernate Easy Small Mix B",
+      "type": 0,
+      "difficulty": 0,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 18,
+          "name": "Shooter_Big"
+        },
+        {
+          "id": 24,
+          "name": "Striker_Hibernate"
+        },
+        {
+          "id": 26,
+          "name": "Shooter_Hibernate"
+        },
+        {
+          "id": 28,
+          "name": "Striker_Big_Hibernate"
+        },
+        {
+          "id": 30,
+          "name": "Striker_Bullrush"
+        },
+        {
+          "id": 42,
+          "name": "Flyer"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "name": "Hibernate Easy Tiny Melee",
+      "type": 0,
+      "difficulty": 0,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 24,
+          "name": "Striker_Hibernate"
+        },
+        {
+          "id": 26,
+          "name": "Shooter_Hibernate"
+        },
+        {
+          "id": 28,
+          "name": "Striker_Big_Hibernate"
+        },
+        {
+          "id": 30,
+          "name": "Striker_Bullrush"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "name": "Hibernate Easy Tiny Mix B",
+      "type": 0,
+      "difficulty": 0,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 18,
+          "name": "Shooter_Big"
+        },
+        {
+          "id": 24,
+          "name": "Striker_Hibernate"
+        },
+        {
+          "id": 26,
+          "name": "Shooter_Hibernate"
+        },
+        {
+          "id": 28,
+          "name": "Striker_Big_Hibernate"
+        },
+        {
+          "id": 30,
+          "name": "Striker_Bullrush"
+        },
+        {
+          "id": 42,
+          "name": "Flyer"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "name": "Hibernate Easy Tiny Mix A",
+      "type": 0,
+      "difficulty": 0,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 18,
+          "name": "Shooter_Big"
+        },
+        {
+          "id": 24,
+          "name": "Striker_Hibernate"
+        },
+        {
+          "id": 26,
+          "name": "Shooter_Hibernate"
+        },
+        {
+          "id": 28,
+          "name": "Striker_Big_Hibernate"
+        },
+        {
+          "id": 30,
+          "name": "Striker_Bullrush"
+        },
+        {
+          "id": 42,
+          "name": "Flyer"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "name": "Hibernate Medium Small Mix A",
+      "type": 0,
+      "difficulty": 1,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 18,
+          "name": "Shooter_Big"
+        },
+        {
+          "id": 24,
+          "name": "Striker_Hibernate"
+        },
+        {
+          "id": 26,
+          "name": "Shooter_Hibernate"
+        },
+        {
+          "id": 28,
+          "name": "Striker_Big_Hibernate"
+        },
+        {
+          "id": 30,
+          "name": "Striker_Bullrush"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "name": "Hibernate Medium Tiny Mix A",
+      "type": 0,
+      "difficulty": 1,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 18,
+          "name": "Shooter_Big"
+        },
+        {
+          "id": 24,
+          "name": "Striker_Hibernate"
+        },
+        {
+          "id": 26,
+          "name": "Shooter_Hibernate"
+        },
+        {
+          "id": 28,
+          "name": "Striker_Big_Hibernate"
+        },
+        {
+          "id": 30,
+          "name": "Striker_Bullrush"
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "name": "Hibernate Medium Tiny Mix B",
+      "type": 0,
+      "difficulty": 1,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 18,
+          "name": "Shooter_Big"
+        },
+        {
+          "id": 24,
+          "name": "Striker_Hibernate"
+        },
+        {
+          "id": 26,
+          "name": "Shooter_Hibernate"
+        },
+        {
+          "id": 28,
+          "name": "Striker_Big_Hibernate"
+        },
+        {
+          "id": 30,
+          "name": "Striker_Bullrush"
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "name": "Hibernate Medium Mix B",
+      "type": 0,
+      "difficulty": 1,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 18,
+          "name": "Shooter_Big"
+        },
+        {
+          "id": 24,
+          "name": "Striker_Hibernate"
+        },
+        {
+          "id": 26,
+          "name": "Shooter_Hibernate"
+        },
+        {
+          "id": 28,
+          "name": "Striker_Big_Hibernate"
+        },
+        {
+          "id": 30,
+          "name": "Striker_Bullrush"
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "name": "Hibernate Hard Mix Scout",
+      "type": 0,
+      "difficulty": 2,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 18,
+          "name": "Shooter_Big"
+        },
+        {
+          "id": 20,
+          "name": "Scout"
+        },
+        {
+          "id": 24,
+          "name": "Striker_Hibernate"
+        },
+        {
+          "id": 26,
+          "name": "Shooter_Hibernate"
+        },
+        {
+          "id": 28,
+          "name": "Striker_Big_Hibernate"
+        },
+        {
+          "id": 30,
+          "name": "Striker_Bullrush"
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "name": "Hibernate Hard Small Mix Scout",
+      "type": 0,
+      "difficulty": 2,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 18,
+          "name": "Shooter_Big"
+        },
+        {
+          "id": 20,
+          "name": "Scout"
+        },
+        {
+          "id": 24,
+          "name": "Striker_Hibernate"
+        },
+        {
+          "id": 26,
+          "name": "Shooter_Hibernate"
+        },
+        {
+          "id": 28,
+          "name": "Striker_Big_Hibernate"
+        },
+        {
+          "id": 30,
+          "name": "Striker_Bullrush"
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "name": "Hibernate Hard Large Mix Scout",
+      "type": 0,
+      "difficulty": 2,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 18,
+          "name": "Shooter_Big"
+        },
+        {
+          "id": 20,
+          "name": "Scout"
+        },
+        {
+          "id": 24,
+          "name": "Striker_Hibernate"
+        },
+        {
+          "id": 26,
+          "name": "Shooter_Hibernate"
+        },
+        {
+          "id": 28,
+          "name": "Striker_Big_Hibernate"
+        },
+        {
+          "id": 30,
+          "name": "Striker_Bullrush"
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "name": "Pure Sneak Easy",
+      "type": 1,
+      "difficulty": 0,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 18,
+          "name": "Shooter_Big"
+        },
+        {
+          "id": 24,
+          "name": "Striker_Hibernate"
+        },
+        {
+          "id": 28,
+          "name": "Striker_Big_Hibernate"
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "name": "Pure Sneak Medium",
+      "type": 1,
+      "difficulty": 1,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 18,
+          "name": "Shooter_Big"
+        },
+        {
+          "id": 24,
+          "name": "Striker_Hibernate"
+        },
+        {
+          "id": 28,
+          "name": "Striker_Big_Hibernate"
+        },
+        {
+          "id": 33,
+          "name": "Shooter_Big_RapidFire"
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "name": "Pure Sneak Hard Birther Align_1",
+      "type": 1,
+      "difficulty": 2,
+      "spawnPlacementType": 2,
+      "members": [
+        {
+          "id": 18,
+          "name": "Shooter_Big"
+        },
+        {
+          "id": 28,
+          "name": "Striker_Big_Hibernate"
+        },
+        {
+          "id": 36,
+          "name": "Birther"
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "name": "Detect Lurker Bullrush Striker",
+      "type": 2,
+      "difficulty": 0,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 13,
+          "name": "Striker_Wave"
+        },
+        {
+          "id": 24,
+          "name": "Striker_Hibernate"
+        },
+        {
+          "id": 30,
+          "name": "Striker_Bullrush"
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "name": "Pure Detect Easy Scout",
+      "type": 3,
+      "difficulty": 0,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 20,
+          "name": "Scout"
+        }
+      ]
+    },
+    {
+      "id": 27,
+      "name": "Pure Detect Medium Scout",
+      "type": 3,
+      "difficulty": 1,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 20,
+          "name": "Scout"
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "name": "Pure Detect Hard Scout",
+      "type": 3,
+      "difficulty": 2,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 20,
+          "name": "Scout"
+        }
+      ]
+    },
+    {
+      "id": 29,
+      "name": "PatrolTest",
+      "type": 4,
+      "difficulty": 0,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 30,
+          "name": "Striker_Bullrush"
+        },
+        {
+          "id": 32,
+          "name": "Striker_Patrol"
+        }
+      ]
+    },
+    {
+      "id": 30,
+      "name": "Hunter Easy Infront strikers shooters",
+      "type": 6,
+      "difficulty": 0,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 18,
+          "name": "Shooter_Big"
+        },
+        {
+          "id": 24,
+          "name": "Striker_Hibernate"
+        },
+        {
+          "id": 26,
+          "name": "Shooter_Hibernate"
+        },
+        {
+          "id": 28,
+          "name": "Striker_Big_Hibernate"
+        },
+        {
+          "id": 30,
+          "name": "Striker_Bullrush"
+        },
+        {
+          "id": 42,
+          "name": "Flyer"
+        }
+      ]
+    },
+    {
+      "id": 31,
+      "name": "Hunter Easy Inback StrikersShootersHybrids",
+      "type": 6,
+      "difficulty": 0,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 18,
+          "name": "Shooter_Big"
+        },
+        {
+          "id": 24,
+          "name": "Striker_Hibernate"
+        },
+        {
+          "id": 26,
+          "name": "Shooter_Hibernate"
+        },
+        {
+          "id": 28,
+          "name": "Striker_Big_Hibernate"
+        },
+        {
+          "id": 30,
+          "name": "Striker_Bullrush"
+        },
+        {
+          "id": 33,
+          "name": "Shooter_Big_RapidFire"
+        },
+        {
+          "id": 42,
+          "name": "Flyer"
+        }
+      ]
+    },
+    {
+      "id": 32,
+      "name": "Hunter Easy Bullrush",
+      "type": 6,
+      "difficulty": 0,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 13,
+          "name": "Striker_Wave"
+        },
+        {
+          "id": 24,
+          "name": "Striker_Hibernate"
+        },
+        {
+          "id": 30,
+          "name": "Striker_Bullrush"
+        }
+      ]
+    },
+    {
+      "id": 33,
+      "name": "Hunter Medium Inback StrikersShootersHybrids",
+      "type": 6,
+      "difficulty": 1,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 18,
+          "name": "Shooter_Big"
+        },
+        {
+          "id": 24,
+          "name": "Striker_Hibernate"
+        },
+        {
+          "id": 26,
+          "name": "Shooter_Hibernate"
+        },
+        {
+          "id": 28,
+          "name": "Striker_Big_Hibernate"
+        },
+        {
+          "id": 30,
+          "name": "Striker_Bullrush"
+        },
+        {
+          "id": 33,
+          "name": "Shooter_Big_RapidFire"
+        }
+      ]
+    },
+    {
+      "id": 34,
+      "name": "Detect Lurker Hard Small Bullrush Bigs",
+      "type": 2,
+      "difficulty": 2,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 24,
+          "name": "Striker_Hibernate"
+        },
+        {
+          "id": 39,
+          "name": "Striker_Big_Bullrush"
+        }
+      ]
+    },
+    {
+      "id": 35,
+      "name": "Hunter Medium Biss Melee Shadows",
+      "type": 6,
+      "difficulty": 6,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 21,
+          "name": "Shadow"
+        }
+      ]
+    },
+    {
+      "id": 36,
+      "name": "Hunter Boss Birther",
+      "type": 6,
+      "difficulty": 2,
+      "spawnPlacementType": 1,
+      "members": [
+        {
+          "id": 36,
+          "name": "Birther"
+        }
+      ]
+    },
+    {
+      "id": 37,
+      "name": "Birther Children",
+      "type": 6,
+      "difficulty": 0,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 38,
+          "name": "Striker_Child"
+        }
+      ]
+    },
+    {
+      "id": 38,
+      "name": "Birther Boss Children",
+      "type": 6,
+      "difficulty": 0,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 38,
+          "name": "Striker_Child"
+        }
+      ]
+    },
+    {
+      "id": 40,
+      "name": "Hibernate Miniboss Minibos Birther Align_0",
+      "type": 0,
+      "difficulty": 3,
+      "spawnPlacementType": 1,
+      "members": [
+        {
+          "id": 36,
+          "name": "Birther"
+        },
+        {
+          "id": 55,
+          "name": "MegaMother"
+        }
+      ]
+    },
+    {
+      "id": 41,
+      "name": "Hibernate Boss Boss BirtherBoss Align_1",
+      "type": 0,
+      "difficulty": 4,
+      "spawnPlacementType": 2,
+      "members": [
+        {
+          "id": 44,
+          "name": "SquidBoss_Big"
+        },
+        {
+          "id": 58,
+          "name": "SquidBoss_Big_Complex"
+        }
+      ]
+    },
+    {
+      "id": 43,
+      "name": "Detect Lurker Medium Bullrush Striker",
+      "type": 2,
+      "difficulty": 1,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 30,
+          "name": "Striker_Bullrush"
+        }
+      ]
+    },
+    {
+      "id": 44,
+      "name": "Hibernate Miniboss Megaboss Tank Align_0",
+      "type": 0,
+      "difficulty": 5,
+      "spawnPlacementType": 1,
+      "members": [
+        {
+          "id": 29,
+          "name": "Tank"
+        }
+      ]
+    },
+    {
+      "id": 45,
+      "name": "Pure Detect Boss Shadow Scout",
+      "type": 3,
+      "difficulty": 4,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 40,
+          "name": "Scout_Shadow"
+        }
+      ]
+    },
+    {
+      "id": 46,
+      "name": "Hunter Boss Tank",
+      "type": 6,
+      "difficulty": 5,
+      "spawnPlacementType": 0,
+      "members": []
+    },
+    {
+      "id": 47,
+      "name": "Hunter Miniboss BirtherBoss",
+      "type": 6,
+      "difficulty": 3,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 37,
+          "name": "Birther_Boss"
+        }
+      ]
+    },
+    {
+      "id": 49,
+      "name": "Hunter Boss Birther Only One",
+      "type": 6,
+      "difficulty": 2,
+      "spawnPlacementType": 1,
+      "members": [
+        {
+          "id": 36,
+          "name": "Birther"
+        }
+      ]
+    },
+    {
+      "id": 50,
+      "name": "Pure Sneak Biss Hybrids",
+      "type": 1,
+      "difficulty": 6,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 33,
+          "name": "Shooter_Big_RapidFire"
+        }
+      ]
+    },
+    {
+      "id": 51,
+      "name": "Hunter Easy Inback StrikersShootersHybrids V2",
+      "type": 6,
+      "difficulty": 0,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 18,
+          "name": "Shooter_Big"
+        },
+        {
+          "id": 24,
+          "name": "Striker_Hibernate"
+        },
+        {
+          "id": 26,
+          "name": "Shooter_Hibernate"
+        },
+        {
+          "id": 28,
+          "name": "Striker_Big_Hibernate"
+        },
+        {
+          "id": 30,
+          "name": "Striker_Bullrush"
+        },
+        {
+          "id": 33,
+          "name": "Shooter_Big_RapidFire"
+        },
+        {
+          "id": 42,
+          "name": "Flyer"
+        }
+      ]
+    },
+    {
+      "id": 52,
+      "name": "Pure Sneak Buss Large BirtherChild",
+      "type": 1,
+      "difficulty": 7,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 38,
+          "name": "Striker_Child"
+        }
+      ]
+    },
+    {
+      "id": 54,
+      "name": "Pure Detect MiniBoss Bullrush Scout",
+      "type": 3,
+      "difficulty": 3,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 41,
+          "name": "Scout_Bullrush"
+        }
+      ]
+    },
+    {
+      "id": 55,
+      "name": "Hibernate Medium Small Mix B",
+      "type": 0,
+      "difficulty": 1,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 18,
+          "name": "Shooter_Big"
+        },
+        {
+          "id": 24,
+          "name": "Striker_Hibernate"
+        },
+        {
+          "id": 26,
+          "name": "Shooter_Hibernate"
+        },
+        {
+          "id": 28,
+          "name": "Striker_Big_Hibernate"
+        },
+        {
+          "id": 30,
+          "name": "Striker_Bullrush"
+        }
+      ]
+    },
+    {
+      "id": 57,
+      "name": "Hibernate Hard Large Mix",
+      "type": 0,
+      "difficulty": 2,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 18,
+          "name": "Shooter_Big"
+        },
+        {
+          "id": 24,
+          "name": "Striker_Hibernate"
+        },
+        {
+          "id": 26,
+          "name": "Shooter_Hibernate"
+        },
+        {
+          "id": 28,
+          "name": "Striker_Big_Hibernate"
+        },
+        {
+          "id": 30,
+          "name": "Striker_Bullrush"
+        }
+      ]
+    },
+    {
+      "id": 58,
+      "name": "Hibernate Hard Small Mix A",
+      "type": 0,
+      "difficulty": 2,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 18,
+          "name": "Shooter_Big"
+        },
+        {
+          "id": 24,
+          "name": "Striker_Hibernate"
+        },
+        {
+          "id": 26,
+          "name": "Shooter_Hibernate"
+        },
+        {
+          "id": 28,
+          "name": "Striker_Big_Hibernate"
+        },
+        {
+          "id": 30,
+          "name": "Striker_Bullrush"
+        }
+      ]
+    },
+    {
+      "id": 59,
+      "name": "Hibernate Hard Small Mix B",
+      "type": 0,
+      "difficulty": 2,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 18,
+          "name": "Shooter_Big"
+        },
+        {
+          "id": 24,
+          "name": "Striker_Hibernate"
+        },
+        {
+          "id": 26,
+          "name": "Shooter_Hibernate"
+        },
+        {
+          "id": 28,
+          "name": "Striker_Big_Hibernate"
+        },
+        {
+          "id": 30,
+          "name": "Striker_Bullrush"
+        }
+      ]
+    },
+    {
+      "id": 60,
+      "name": "Hibernate Biss Melee Shadows",
+      "type": 0,
+      "difficulty": 6,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 21,
+          "name": "Shadow"
+        }
+      ]
+    },
+    {
+      "id": 61,
+      "name": "Hibernate Biss Small Melee Shadows",
+      "type": 0,
+      "difficulty": 6,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 21,
+          "name": "Shadow"
+        }
+      ]
+    },
+    {
+      "id": 62,
+      "name": "Hibernate Biss Tiny Melee Shadows",
+      "type": 0,
+      "difficulty": 6,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 21,
+          "name": "Shadow"
+        }
+      ]
+    },
+    {
+      "id": 63,
+      "name": "Hibernate Buss Melee Big Shadows",
+      "type": 0,
+      "difficulty": 7,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 35,
+          "name": "Striker_Big_Shadow"
+        }
+      ]
+    },
+    {
+      "id": 64,
+      "name": "Hibernate Buss Small Melee Big Shadows",
+      "type": 0,
+      "difficulty": 7,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 35,
+          "name": "Striker_Big_Shadow"
+        }
+      ]
+    },
+    {
+      "id": 65,
+      "name": "Pure Sneak Buss BirtherChild",
+      "type": 1,
+      "difficulty": 7,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 38,
+          "name": "Striker_Child"
+        }
+      ]
+    },
+    {
+      "id": 66,
+      "name": "Pure Sneak Buss Small BirtherChild",
+      "type": 1,
+      "difficulty": 7,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 38,
+          "name": "Striker_Child"
+        }
+      ]
+    },
+    {
+      "id": 67,
+      "name": "Detect Lurker Small Bullrush Striker",
+      "type": 2,
+      "difficulty": 0,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 13,
+          "name": "Striker_Wave"
+        },
+        {
+          "id": 24,
+          "name": "Striker_Hibernate"
+        },
+        {
+          "id": 30,
+          "name": "Striker_Bullrush"
+        }
+      ]
+    },
+    {
+      "id": 68,
+      "name": "Squid Boss Children",
+      "type": 6,
+      "difficulty": 6,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 42,
+          "name": "Flyer"
+        }
+      ]
+    },
+    {
+      "id": 69,
+      "name": "Pure Sneak Boss Boss Squidward Align_0",
+      "type": 1,
+      "difficulty": 4,
+      "spawnPlacementType": 1,
+      "members": [
+        {
+          "id": 44,
+          "name": "SquidBoss_Big"
+        },
+        {
+          "id": 58,
+          "name": "SquidBoss_Big_Complex"
+        }
+      ]
+    },
+    {
+      "id": 70,
+      "name": "Pure Sneak Megaboss Tank",
+      "type": 1,
+      "difficulty": 5,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 29,
+          "name": "Tank"
+        }
+      ]
+    },
+    {
+      "id": 71,
+      "name": "Hibernate Pure Sneak Miniboss BirtherBoss Align_1",
+      "type": 1,
+      "difficulty": 3,
+      "spawnPlacementType": 2,
+      "members": [
+        {
+          "id": 37,
+          "name": "Birther_Boss"
+        }
+      ]
+    },
+    {
+      "id": 72,
+      "name": "Hunter Easy Large Bullrush",
+      "type": 6,
+      "difficulty": 0,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 13,
+          "name": "Striker_Wave"
+        },
+        {
+          "id": 24,
+          "name": "Striker_Hibernate"
+        },
+        {
+          "id": 30,
+          "name": "Striker_Bullrush"
+        }
+      ]
+    },
+    {
+      "id": 73,
+      "name": "Detect Lurker Hard Large Bullrush Bigs",
+      "type": 2,
+      "difficulty": 2,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 24,
+          "name": "Striker_Hibernate"
+        },
+        {
+          "id": 39,
+          "name": "Striker_Big_Bullrush"
+        }
+      ]
+    },
+    {
+      "id": 74,
+      "name": "Hunter Bigs",
+      "type": 6,
+      "difficulty": 7,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 16,
+          "name": "Striker_Big_Wave"
+        }
+      ]
+    },
+    {
+      "id": 75,
+      "name": "Hunter Biss Pouncer",
+      "type": 6,
+      "difficulty": 6,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 46,
+          "name": "Pouncer"
+        }
+      ]
+    },
+    {
+      "id": 76,
+      "name": "Hunter Medium Inback strikers shooters",
+      "type": 6,
+      "difficulty": 0,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 18,
+          "name": "Shooter_Big"
+        },
+        {
+          "id": 24,
+          "name": "Striker_Hibernate"
+        },
+        {
+          "id": 26,
+          "name": "Shooter_Hibernate"
+        },
+        {
+          "id": 28,
+          "name": "Striker_Big_Hibernate"
+        },
+        {
+          "id": 30,
+          "name": "Striker_Bullrush"
+        },
+        {
+          "id": 42,
+          "name": "Flyer"
+        }
+      ]
+    },
+    {
+      "id": 77,
+      "name": "Hunter Easy Shadows R2E1",
+      "type": 6,
+      "difficulty": 6,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 21,
+          "name": "Shadow"
+        }
+      ]
+    },
+    {
+      "id": 78,
+      "name": "Hunter Medium Melee Shadows R2C1",
+      "type": 6,
+      "difficulty": 6,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 21,
+          "name": "Shadow"
+        }
+      ]
+    },
+    {
+      "id": 79,
+      "name": "Hunter Boss Tank_R4C3_L3",
+      "type": 6,
+      "difficulty": 5,
+      "spawnPlacementType": 2,
+      "members": []
+    },
+    {
+      "id": 80,
+      "name": "Striker Berserks",
+      "type": 2,
+      "difficulty": 6,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 53,
+          "name": "Striker_Berserk"
+        }
+      ]
+    },
+    {
+      "id": 81,
+      "name": "Cluster Shooter",
+      "type": 2,
+      "difficulty": 7,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 52,
+          "name": "Shooter_Spread"
+        }
+      ]
+    },
+    {
+      "id": 82,
+      "name": "Pure Detect MegaBoss Scout R8B1",
+      "type": 3,
+      "difficulty": 5,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 54,
+          "name": "Scout_zoomer"
+        }
+      ]
+    },
+    {
+      "id": 83,
+      "name": "Pure Detect Biss Nightmare Scout",
+      "type": 3,
+      "difficulty": 6,
+      "spawnPlacementType": 0,
+      "members": [
+        {
+          "id": 56,
+          "name": "Scout_nightmare"
+        }
+      ]
+    },
+    {
+      "id": 84,
+      "name": "Detect Lurker Megaboss_Align0",
+      "type": 1,
+      "difficulty": 3,
+      "spawnPlacementType": 1,
+      "members": [
+        {
+          "id": 37,
+          "name": "Birther_Boss"
+        }
+      ]
+    },
+    {
+      "id": 85,
+      "name": "Pure Detect Buss Nightmare Scout",
+      "type": 3,
+      "difficulty": 7,
+      "spawnPlacementType": 2,
+      "members": [
+        {
+          "id": 56,
+          "name": "Scout_nightmare"
+        }
+      ]
+    }
+  ]
+}

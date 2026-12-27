@@ -1,0 +1,21 @@
+{
+  "addTextSign": "Place text sign",
+  "addImageBoard": "Place picture board",
+  "textSign": "Text sign",
+  "imageBoard": "Picture board",
+  "copyName": "{name} copy",
+  "place": "Start placing",
+  "text": "Text",
+  "showText": "Show text",
+  "previewUnavailable": "Text could not be drawn. Check canvas support in your browser.",
+  "textSizeHelp": "Preview fonts may differ from the game. Check the final layout in game.",
+  "width": "Board width (m)",
+  "height": "Board height (m)",
+  "surface": "Orientation",
+  "wall": "Wall",
+  "floor": "Floor",
+  "custom": "Custom orientation",
+  "problem.sign_source": "This text sign has conflicting appearances. Keep only its text board.",
+  "problem.sign_size": "Board width and height must be positive values the game can draw.",
+  "problem.sign_text": "Add text to this sign."
+}

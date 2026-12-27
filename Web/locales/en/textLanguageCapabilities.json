@@ -1,0 +1,8 @@
+{
+  "forge.action.player.set_text_language.name": "Set player text language",
+  "forge.action.player.set_text_language.description": "Choose the text language for selected players, or follow each player’s game language. Visible text refreshes immediately.",
+  "forge.action.presentation.model_text.name": "Show model text to players",
+  "forge.action.presentation.model_text.description": "Show the selected language of this model to selected players, using its primary language when that column is missing.",
+  "forge.query.player.text_language.name": "Player text language",
+  "forge.query.player.text_language.description": "Read one player’s effective text language, including their personal choice or game language."
+}

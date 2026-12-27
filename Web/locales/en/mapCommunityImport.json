@@ -1,0 +1,11 @@
+{
+  "addACommunityCopyToYourRundownListAndEditItsExpe": "Add a community copy to your rundown list and edit its expeditions.",
+  "addCommunityWork": "Add community work",
+  "added": "Community work added",
+  "addToMyRundowns": "Add to My rundowns",
+  "cancel": "Cancel",
+  "thisExpeditionWillEnterCommunitySharedMoveItToAn": "This expedition will enter Community Shared. Move it to another rundown in Expedition settings.",
+  "errors.unsupportedWork": "Only a complete Rundown or a single expedition can be added here. Select one of these work types in the community.",
+  "errors.emptyRundown": "The Rundown being added contains no expeditions. Download the complete work with its expeditions again.",
+  "errors.invalidWork": "The community work could not pass the content check. Download the complete work again before adding it. If your local work cannot be opened, restore a valid backup first."
+}

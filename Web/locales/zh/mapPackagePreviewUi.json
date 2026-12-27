@@ -1,0 +1,17 @@
+{
+  "close": "关闭",
+  "close2": "关闭",
+  "enterRegion2": "进入区域",
+  "noGeneratedGeometryYetCannotPreview2": "还没有生成房间，无法预览",
+  "preparingRegionPreview2": "正在准备区域预览…",
+  "previewRegion2": "预览区域",
+  "regionPreviewFailed2": "区域预览失败：",
+  "renderingThumbnail2": "正在生成缩略图…",
+  "roomsAndObjects": "{roomCount} · {objectCount}",
+  "roomCount_one": "{count} 个房间",
+  "roomCount_other": "{count} 个房间",
+  "objectCount_one": "{count} 个物体",
+  "objectCount_other": "{count} 个物体",
+  "thumbnailUnavailable2": "缩略图不可用：",
+  "zoneRenderedRegionAlt": "{name} · 真实区域渲染"
+}

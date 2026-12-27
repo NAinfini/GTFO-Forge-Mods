@@ -1,0 +1,7 @@
+{
+  "0None": "0 · 无",
+  "normalHSUDistribution": "额外普通 HSU 分布（非目标）",
+  "normalHSUDistributionHelp": "仅刷出普通空 HSU，不会成为任务目标；任务目标 HSU 请在「目标放置区域」勾选。",
+  "unknownItem": "未知物品",
+  "verify": "需核实"
+}

@@ -1,0 +1,8 @@
+.map-more-settings-dialog [data-slot="field-cell"]:has([data-placement-list]) {
+    grid-column: 1 / -1;
+}
+
+[data-placement-entry] input {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}

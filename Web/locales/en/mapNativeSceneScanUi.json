@@ -1,0 +1,16 @@
+{
+  "originalPoint": "Original scan point {n}",
+  "room": "Room",
+  "placeAtPoint": "Place a scan on the floor",
+  "placedScan": "Placed scan",
+  "position": "Floor position (m): {point}",
+  "floorRequired": "Click a real floor surface in the 3D view. If the floor cannot be read, no scan is placed.",
+  "invalidPlacement": "The scan's room, position or preset cannot be resolved. Choose a valid floor point in its own zone.",
+  "createIndependentSceneScan": "Add scan",
+  "noUnusedUniquelyMatchedHostChooseA": "No free scan point in this zone's rooms.",
+  "removeThisScanPlacementRetainStartEvents": "Remove this scan",
+  "thisScanIsSolved": "When the scan is done",
+  "startedBy": "Started by",
+  "addStart": "Add an event that starts this scan",
+  "noStart": "No event starts this scan yet."
+}

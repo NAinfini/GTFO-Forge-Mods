@@ -1,0 +1,29 @@
+{
+  "packages": [
+    { "name": "ForgeCore", "dll": "ForgeCore.dll" },
+    { "name": "ForgeEngine", "dll": "ForgeEngine.dll" },
+    { "name": "ForgeDevelopment", "dll": "ForgeDevelopment.Native.dll" }
+  ],
+  "dependencies": [
+    { "guid": "dev.gtfomodding.gtfo-api", "name": "GTFO-API", "package": "GTFOModding-GTFO_API" },
+    { "guid": "com.dak.MTFO", "name": "MTFO", "package": "dakkhuza-MTFO", "minVersion": "4.6.3" },
+    { "guid": "Inas.LocalProgression", "name": "LocalProgression", "package": "Inas07-LocalProgression", "optional": true }
+  ],
+  "primary": "ForgeEngine",
+  "pluginRoot": "artifacts/desktop/workshop/stage/publish/plugin",
+  "methods": [
+    "game.locate",
+    "game.setDir",
+    "profiles.list",
+    "profiles.get",
+    "profiles.add",
+    "profiles.remove",
+    "plugin.install",
+    "plugin.loadCheck",
+    "plugin.gameLog",
+    "plugin.mods",
+    "content.install",
+    "content.list",
+    "content.remove"
+  ]
+}

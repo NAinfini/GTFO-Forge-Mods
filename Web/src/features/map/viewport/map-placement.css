@@ -1,0 +1,47 @@
+#map-stage .map-placement-drop-target {
+    display: none;
+    position: absolute;
+    inset: 0;
+    z-index: var(--ui-z-floating);
+    pointer-events: none;
+    border: 2px solid var(--ui-accent);
+}
+#map-stage[data-drop-valid] .map-placement-drop-target {
+    display: block;
+}
+#map-stage[data-drop-valid="false"] .map-placement-drop-target {
+    border-color: var(--ui-danger);
+}
+#map-stage .map-drop-floor-point:not([hidden]) {
+    position: absolute;
+    z-index: var(--ui-z-floating);
+    width: 28px;
+    height: 28px;
+    pointer-events: none;
+    border: 2px solid var(--ui-accent);
+    border-radius: 50%;
+    background: var(--ui-accent-soft);
+    transform: translate(-50%, -50%);
+}
+#map-stage .map-drop-floor-point[data-valid="false"] {
+    border-color: var(--ui-danger);
+}
+#map-stage .map-drop-floor-point span {
+    position: absolute;
+    top: 34px;
+    bottom: auto;
+    left: 50%;
+    width: max-content;
+    max-width: min(18rem, calc(100vw - 40px));
+    padding: 6px 8px;
+    border-radius: var(--ui-radius-key);
+    background: var(--ui-bg-menu);
+    color: var(--ui-fg-1);
+    font-size: var(--ui-text-ui-sm);
+    font-variant-numeric: tabular-nums;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+    transform: translateX(-50%);
+}

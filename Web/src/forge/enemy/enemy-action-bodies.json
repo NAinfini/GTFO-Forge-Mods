@@ -1,0 +1,11 @@
+{
+  "format": "forge.enemy-action-bodies",
+  "source": "EnemyReplaceProbe, 2026-11-07 run: ForgeVisual Models.BindJoints refusal per native enemy type",
+  "refused": {
+    "22": "no-humanoid-body",
+    "43": "no-humanoid-body",
+    "44": "no-humanoid-body",
+    "58": "no-humanoid-body",
+    "61": "no-humanoid-body"
+  }
+}

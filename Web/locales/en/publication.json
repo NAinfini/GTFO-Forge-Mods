@@ -1,0 +1,16 @@
+{
+  "duration": "Duration within limits",
+  "extensions": "Supported extensions only",
+  "fileSize": "File size within limits",
+  "gameUnverified": "These checks do not establish playability or in-game testing",
+  "preview": "Preview ready",
+  "projectSchema": "Project structure and fields valid",
+  "references": "Resource references and publication access valid",
+  "structure": "Nesting, text and embedded-file checks passed",
+  "title": "Automatic checks",
+  "unavailable": "No automatic check report is available for this work",
+  "passed": "Checks passed",
+  "warningCount": "Checks · {count} notes",
+  "otherCheck": "Another check passed",
+  "otherWarning": "A note this page does not know yet. Reload the page to read it."
+}

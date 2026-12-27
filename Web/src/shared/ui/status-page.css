@@ -1,0 +1,351 @@
+/* 全站唯一的状态页：路由级故障（403/404/429/500/503/维护、页面崩溃）、一块工作区读不出来、启动失败。
+   画法是一张设施图纸：蓝灰制图网格、四角对位十字；有状态码时，码是图上的主体，上面一条尺寸线标着
+   没打开的那个地址；没有码时，是一格虚线框出的空位，两角状态色。
+   站内由 status-page.tsx 渲染；没有 bundle 的静态文档（Tools/Web/build-pages.ts 生成的 app.html 与
+   403/404/…html）把这份文件原样内联，令牌由同一个生成器从 ui.css 抽出。这里只写 var(--ui-*)，不写裸色值。 */
+
+/* 台面：把图纸摆在所在区域正中，自己滚；safe center 让内容太高时仍从顶部开始。 */
+.status-stage {
+    position: relative;
+    isolation: isolate;
+    container-type: inline-size;
+    display: grid;
+    place-items: center;
+    align-content: safe center;
+    /* 在定高的块里铺满；在纵向 flex 里（编辑器顶栏下面）吃掉剩下的高度。 */
+    flex: 1 1 0%;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: clamp(28px, 5vw, 64px) clamp(16px, 5vw, 64px);
+}
+/* 状态色：故障红、拒绝黄、登录青、找不到中性。只上状态灯、尺寸标注、空位两角和图标格；标题正文不染色。 */
+.status-tone {
+    --status-tone: var(--ui-line-strong);
+    --status-tone-ink: var(--ui-fg-3);
+    --status-tone-soft: var(--ui-bg-raised);
+}
+.status-tone[data-tone="danger"] {
+    --status-tone: var(--ui-danger);
+    --status-tone-ink: var(--ui-danger-ink);
+    --status-tone-soft: var(--ui-danger-soft);
+}
+.status-tone[data-tone="warn"] {
+    --status-tone: var(--ui-warn);
+    --status-tone-ink: var(--ui-warn-ink);
+    --status-tone-soft: var(--ui-warn-soft);
+}
+.status-tone[data-tone="info"] {
+    --status-tone: var(--ui-info);
+    --status-tone-ink: var(--ui-info-ink);
+    --status-tone-soft: var(--ui-info-soft);
+}
+
+/* 制图网格（96px 主格、16px 细格），往边缘淡出；启动屏铺同一张纸。 */
+:is(.status-stage, .boot)::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    --status-grid: color-mix(in oklab, var(--ui-info) 13%, transparent);
+    --status-grid-fine: color-mix(in oklab, var(--ui-info) 5%, transparent);
+    background:
+        linear-gradient(var(--status-grid) 1px, transparent 1px) 50% 50%/96px 96px,
+        linear-gradient(90deg, var(--status-grid) 1px, transparent 1px) 50% 50%/96px 96px,
+        linear-gradient(var(--status-grid-fine) 1px, transparent 1px) 50% 50%/16px 16px,
+        linear-gradient(90deg, var(--status-grid-fine) 1px, transparent 1px) 50% 50%/16px 16px;
+    mask-image: radial-gradient(85% 75% at 50% 46%, #000 30%, transparent 100%);
+}
+/* 整页才有的四角对位十字。 */
+:is(.status-stage[data-size="page"], .boot)::after {
+    content: "";
+    position: absolute;
+    inset: 16px;
+    z-index: -1;
+    pointer-events: none;
+    --c: var(--ui-line-strong);
+    background:
+        linear-gradient(var(--c), var(--c)) left 0 top 10px/21px 1px no-repeat,
+        linear-gradient(var(--c), var(--c)) left 10px top 0/1px 21px no-repeat,
+        linear-gradient(var(--c), var(--c)) right 0 top 10px/21px 1px no-repeat,
+        linear-gradient(var(--c), var(--c)) right 10px top 0/1px 21px no-repeat,
+        linear-gradient(var(--c), var(--c)) left 0 bottom 10px/21px 1px no-repeat,
+        linear-gradient(var(--c), var(--c)) left 10px bottom 0/1px 21px no-repeat,
+        linear-gradient(var(--c), var(--c)) right 0 bottom 10px/21px 1px no-repeat,
+        linear-gradient(var(--c), var(--c)) right 10px bottom 0/1px 21px no-repeat;
+}
+
+/* 图纸本身：有码时左图右文（窄了上下叠），没码时是一格空位。 */
+.status-sheet {
+    position: relative;
+    display: grid;
+    align-items: end;
+    gap: 28px 56px;
+    width: min(100%, 880px);
+    margin: 0;
+}
+@container (min-width:720px) {
+    .status-sheet[data-figure="code"] {
+        grid-template-columns: auto minmax(0, 26rem);
+    }
+}
+
+/* 状态码与两条尺寸线：横线标地址，竖线标高度。 */
+.status-figure {
+    position: relative;
+    justify-self: start;
+    min-width: 0;
+    max-width: 100%;
+    padding: 36px 0 0 36px;
+}
+.status-code {
+    display: block;
+    margin: 0;
+    color: var(--ui-fg-1);
+    font-size: clamp(104px, 17cqi, 208px);
+    font-weight: 200;
+    line-height: 0.9;
+    letter-spacing: -0.04em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.status-dim-x {
+    position: absolute;
+    top: 0;
+    left: 36px;
+    right: 0;
+    height: 22px;
+    border-inline: 1px solid var(--ui-line-strong);
+}
+.status-dim-x::before {
+    content: "";
+    position: absolute;
+    inset: 50% 0 auto;
+    height: 1px;
+    background: var(--ui-line-strong);
+}
+.status-address {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    max-width: calc(100% - 16px);
+    padding: 0 8px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    background: var(--ui-bg-page);
+    color: var(--status-tone-ink);
+    font-family: var(--ui-font-mono);
+    font-size: var(--ui-text-eyebrow);
+    line-height: 1.2;
+}
+.status-address:empty {
+    display: none;
+}
+.status-dim-y {
+    position: absolute;
+    left: 0;
+    top: 36px;
+    bottom: 0;
+    width: 22px;
+    border-block: 1px solid var(--ui-line-strong);
+}
+.status-dim-y::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 50%;
+    width: 1px;
+    background: var(--ui-line-strong);
+}
+
+/* 文字栏：顶上一道线，线下一行机读码和状态灯（灯的形状也分状态：错误方、提醒菱、信息圆、中性空心圈）。 */
+.status-text {
+    min-width: 0;
+    padding-top: 16px;
+    border-top: 1px solid var(--ui-line-strong);
+}
+.status-ref {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 0 18px;
+    color: var(--status-tone-ink);
+    font-family: var(--ui-font-mono);
+    font-size: var(--ui-text-eyebrow);
+    letter-spacing: 0.12em;
+    line-height: 1;
+}
+.status-ref::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    flex: none;
+    box-sizing: border-box;
+    border-radius: 50%;
+    border: 1.5px solid var(--status-tone);
+}
+.status-tone[data-tone="danger"] .status-ref::before {
+    border-radius: 0;
+    background: var(--status-tone);
+    box-shadow: 0 0 8px color-mix(in oklab, var(--status-tone) 60%, transparent);
+}
+.status-tone[data-tone="warn"] .status-ref::before {
+    border-radius: 0;
+    background: var(--status-tone);
+    transform: rotate(45deg);
+}
+.status-tone[data-tone="info"] .status-ref::before {
+    background: var(--status-tone);
+}
+
+.status-title {
+    margin: 0;
+    color: var(--ui-fg-1);
+    font-size: var(--ui-text-display);
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+}
+.status-stage[data-size="area"] .status-title {
+    font-size: var(--ui-text-title);
+}
+.status-body {
+    margin: 10px 0 0;
+    max-width: 46ch;
+    color: var(--ui-fg-2);
+    font-size: var(--ui-text-doc);
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+.status-stage[data-size="area"] .status-body {
+    font-size: var(--ui-text-ui);
+}
+.status-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 24px;
+}
+
+/* 没有码：一格虚线空位，左上右下两角状态色。 */
+.status-sheet[data-figure="bay"] {
+    width: min(100%, 540px);
+    gap: 0;
+    border: 1px dashed var(--ui-line-strong);
+    background: color-mix(in oklab, var(--ui-bg-page) 72%, transparent);
+}
+.status-stage[data-size="area"] .status-sheet[data-figure="bay"] {
+    width: min(100%, 480px);
+}
+.status-sheet[data-figure="bay"]::before,
+.status-sheet[data-figure="bay"]::after {
+    content: "";
+    position: absolute;
+    width: 12px;
+    height: 12px;
+    pointer-events: none;
+    border: 0 solid var(--status-tone);
+}
+.status-sheet[data-figure="bay"]::before {
+    top: -1px;
+    left: -1px;
+    border-top-width: 2px;
+    border-left-width: 2px;
+}
+.status-sheet[data-figure="bay"]::after {
+    right: -1px;
+    bottom: -1px;
+    border-right-width: 2px;
+    border-bottom-width: 2px;
+}
+.status-sheet[data-figure="bay"] .status-text {
+    padding: 28px 28px 26px;
+    border: 0;
+}
+.status-glyph {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    margin: 0 0 20px;
+    border: 1px solid color-mix(in oklab, var(--status-tone) 45%, transparent);
+    border-radius: var(--ui-radius-key);
+    background: var(--status-tone-soft);
+    color: var(--status-tone-ink);
+}
+.status-glyph > svg {
+    width: 20px;
+    height: 20px;
+}
+
+/* 给作者看的错误信息：默认收起，一行「详情」加「复制」。 */
+.status-detail {
+    position: relative;
+    border-top: 1px dashed var(--ui-line-strong);
+    background: var(--ui-bg-inset);
+}
+/* 复制键钉在详情条右端，收起时也在。 */
+.status-detail-copy {
+    position: absolute;
+    top: 6px;
+    right: 8px;
+}
+.status-detail summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 0 16px;
+    color: var(--ui-fg-3);
+    font-size: var(--ui-text-ui-sm);
+    cursor: pointer;
+    list-style: none;
+}
+.status-detail summary::-webkit-details-marker {
+    display: none;
+}
+.status-detail summary::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    margin: 0 4px 0 2px;
+    flex: none;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(-45deg);
+    transition: transform var(--ui-dur-fast) ease;
+}
+.status-detail details[open] summary::before {
+    transform: rotate(45deg) translate(-1px, -1px);
+}
+.status-detail summary:hover {
+    color: var(--ui-fg-1);
+}
+.status-detail pre {
+    margin: 0;
+    padding: 0 16px 14px;
+    max-height: 180px;
+    overflow: auto;
+    color: var(--ui-fg-2);
+    font-family: var(--ui-font-mono);
+    font-size: var(--ui-text-eyebrow);
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+    .status-sheet[data-figure="bay"] .status-text {
+        padding: 22px 18px 20px;
+    }
+    .status-actions > * {
+        flex: 1 1 100%;
+    }
+}

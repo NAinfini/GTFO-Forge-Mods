@@ -1,0 +1,16 @@
+{
+  "duration": "时长在限制内",
+  "extensions": "扩展在支持范围内",
+  "fileSize": "文件大小在限制内",
+  "gameUnverified": "此检查不证明关卡可通关或已通过游戏实测",
+  "preview": "预览已就绪",
+  "projectSchema": "作品结构与字段有效",
+  "references": "资源引用与发布权限有效",
+  "structure": "嵌套、文本及内嵌文件检查通过",
+  "title": "自动检查",
+  "unavailable": "这件作品没有自动检查报告",
+  "passed": "已通过自动检查",
+  "warningCount": "自动检查 · {count} 条提醒",
+  "otherCheck": "另一项检查已通过",
+  "otherWarning": "有一条本页还不认识的提醒，刷新页面后再看。"
+}

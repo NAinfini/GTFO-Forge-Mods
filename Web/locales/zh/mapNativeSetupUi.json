@@ -1,0 +1,9 @@
+{
+  "chooseAZone": "选择区域",
+  "clusterSpawnRequests": "集群生成请求 {clusters}。集群内成员由原版装置生成；这里的区域分配不是自由移动成员的坐标。",
+  "completeSelectedDeviceAndItemSetup": "补齐所选设备与物品配置",
+  "deficitOnlyNote": "将只补本目标的 {missing} 份数量差额，保留额外物品及已有候选组。其他来源的公共电池未抵扣；应用前请核对共享供给，应用后检查门的消耗、可达性和场景容量。",
+  "generatorObjectiveCounts": "发电机 {generators} 台 · 目标电池 {cells} 块 · 生成组 {groups}。电池数不一定等于发电机数。",
+  "requiredDevicesAndItems": "所需设备与物品",
+  "requiredSuppliesGroups": "目标需要 {required} · 本目标供给 {supply} · 候选组 {groups}"
+}

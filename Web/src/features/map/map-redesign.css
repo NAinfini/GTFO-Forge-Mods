@@ -1,0 +1,430 @@
+/* 地图创作的任务布局。颜色、字阶和圆角沿用全站；只覆盖地图组件。 */
+.map-rundown-workspace {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    min-width: 0;
+    background: var(--ui-bg-page);
+}
+.map-rundown-tabs {
+    padding: 8px 24px 0;
+    overflow-x: auto;
+}
+.map-section-count {
+    margin-left: auto;
+    font-size: var(--text-ui-sm);
+    font-variant-numeric: tabular-nums;
+    color: var(--ui-fg-3);
+}
+.map-rundown-content {
+    min-height: 0;
+    min-width: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 24px;
+}
+.map-rundown-weapons {
+    display: grid;
+    gap: 20px;
+    max-width: 1200px;
+    margin-inline: auto;
+}
+.map-slot-requirements {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+}
+.map-slot-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    padding: 14px;
+    border: 1px solid var(--ui-line);
+    border-radius: var(--ui-radius-control);
+    background: var(--ui-bg-panel);
+}
+.map-slot-card > div {
+    flex: 1;
+    min-width: 0;
+}
+.map-slot-card h3 {
+    margin: 0;
+    font-size: var(--text-ui);
+    color: var(--ui-fg-1);
+}
+.map-slot-card p,
+.map-slot-card small {
+    margin: 4px 0 0;
+    color: var(--ui-fg-2);
+    font-size: var(--text-ui-sm);
+}
+.map-slot-card[data-slot-status="missing"] {
+    border-color: var(--ui-warn);
+}
+.map-load-error {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    color: var(--ui-danger-ink);
+}
+.map-choice-popup {
+    width: max-content !important;
+    min-width: var(--anchor-width) !important;
+}
+
+[data-level-dialog="balance"] .map-balance-workspace {
+    height: auto;
+    overflow: visible;
+    background: transparent;
+}
+[data-level-dialog="balance"] .map-balance-body {
+    height: auto;
+    overflow: visible;
+    padding: 0;
+}
+[data-level-dialog="balance"] .map-balance-table {
+    width: 100%;
+    font-size: var(--text-ui-sm);
+}
+[data-level-dialog="balance"] .map-balance-table th,
+[data-level-dialog="balance"] .map-balance-table td {
+    padding: 10px 8px;
+}
+[data-level-dialog="balance"] .map-balance-scroll {
+    overflow: auto;
+    max-width: 100%;
+}
+[data-level-dialog="balance"] [data-zone-balance-bulk] {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+    border: 1px solid var(--ui-line);
+    border-radius: var(--ui-radius-control);
+    background: var(--ui-bg-raised);
+}
+[data-level-dialog="balance"] [data-zone-balance-bulk] [data-slot="field"] {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    width: auto;
+}
+[data-level-dialog="balance"] [data-zone-balance-bulk] input {
+    width: 80px;
+}
+[data-level-dialog="balance"] [data-zone-balance-bulk] .map-property {
+    flex: 1;
+    min-width: 200px;
+    max-width: 320px;
+}
+[data-level-dialog="balance"] [data-zone-balance-bulk] [role="combobox"] {
+    min-width: 100px;
+    max-width: 220px;
+}
+[data-panel="problems"] [data-review="route"] {
+    min-height: 440px;
+}
+[data-panel="problems"] .route-graph {
+    min-height: 200px;
+}
+[data-level-dialog="balance"] [data-level-detail="expedition-balance"] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+}
+[data-level-dialog="balance"] [data-level-detail="expedition-balance"] > p,
+[data-level-dialog="balance"] [data-balance-pending] {
+    grid-column: 1/-1;
+}
+[data-level-dialog="balance"] [data-balance-group] {
+    padding-inline: 0;
+}
+.map-drag-preview {
+    position: fixed;
+    top: 16px;
+    left: 16px;
+    pointer-events: none;
+    z-index: 200;
+    width: 84px;
+    height: 84px;
+    padding: 8px;
+    border: 3px solid var(--ui-accent) !important;
+    border-radius: var(--ui-radius-control);
+    background: var(--ui-bg-raised) !important;
+    box-shadow: 0 14px 28px rgb(0 0 0 / 0.45) !important;
+    opacity: 1 !important;
+}
+.map-drag-preview .map-object-icon {
+    width: 100%;
+    height: 100%;
+    max-width: none;
+}
+.map-drag-preview [data-drag-art] {
+    display: block;
+    width: 100%;
+    height: 100%;
+    aspect-ratio: auto;
+}
+.map-drag-preview[data-valid="false"] {
+    border-color: var(--ui-danger) !important;
+}
+.map-drag-preview[data-valid="false"]::after {
+    content: "";
+    position: absolute;
+    right: -8px;
+    bottom: -8px;
+    width: 24px;
+    height: 24px;
+    border: 3px solid var(--ui-danger);
+    border-radius: 50%;
+    background: linear-gradient(45deg, transparent 43%, var(--ui-danger) 44%, var(--ui-danger) 56%, transparent 57%) var(--ui-bg-panel);
+}
+[data-palette-entry][data-dragging] {
+    border-color: var(--ui-accent) !important;
+    background: var(--ui-accent-soft) !important;
+    opacity: 0.7;
+}
+#map-stage[data-drop-valid="true"] {
+    box-shadow: inset 0 0 0 3px var(--ui-accent);
+}
+#map-stage[data-drop-valid="false"] {
+    cursor: not-allowed;
+    box-shadow: inset 0 0 0 2px var(--ui-danger);
+}
+#map-stage[data-drop-valid]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 12;
+    border: 3px solid var(--ui-accent);
+    border-radius: inherit;
+}
+#map-stage[data-drop-valid="false"]::after {
+    border-color: var(--ui-danger);
+}
+.map-drop-floor-point {
+    position: absolute;
+    z-index: 13;
+    width: 48px;
+    height: 48px;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    border: 3px solid var(--ui-accent);
+    border-radius: 50%;
+    background: var(--ui-accent-soft);
+    box-shadow:
+        0 0 0 6px rgb(0 0 0 / 0.25),
+        0 0 20px var(--ui-accent);
+}
+.map-drop-floor-point[hidden] {
+    display: none;
+}
+.map-drop-floor-point:after {
+    content: "";
+    position: absolute;
+    inset: 18px;
+    background: var(--ui-accent);
+    border-radius: 50%;
+}
+.map-drop-floor-point span {
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 12px);
+    transform: translateX(-50%);
+    max-width: 220px;
+    width: max-content;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 5px 8px;
+    border: 1px solid var(--ui-accent);
+    border-radius: var(--ui-radius-control);
+    background: var(--ui-bg-panel);
+    color: var(--ui-fg-1);
+    font-size: var(--text-ui-sm);
+    box-shadow: 0 4px 12px rgb(0 0 0 / 0.3);
+}
+:where(body[data-page="map"]) .map-workshop-dialog .map-dialog-head {
+    padding: 16px 20px;
+}
+:where(body[data-page="map"]) .map-workshop-dialog .map-dialog-footer {
+    padding: 12px 20px;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+:where(body[data-page="map"]) .map-list-detail-rows [data-list-detail-row] .map-object-icon {
+    width: 44px;
+    height: 44px;
+}
+@media (max-width: 760px) {
+    [data-level-dialog="balance"] .map-balance-scroll {
+        overflow: visible;
+    }
+    [data-level-dialog="balance"] .map-balance-table {
+        display: block;
+        min-width: 0;
+        width: 100%;
+    }
+    [data-level-dialog="balance"] .map-balance-table thead {
+        display: none;
+    }
+    [data-level-dialog="balance"] .map-balance-table tbody {
+        display: grid;
+        gap: 12px;
+    }
+    [data-level-dialog="balance"] .map-balance-table tbody tr {
+        display: grid;
+        grid-template-columns: 28px minmax(0, 1fr);
+        gap: 6px;
+        padding: 12px;
+        border: 1px solid var(--ui-line);
+        border-radius: var(--ui-radius-control);
+    }
+    [data-level-dialog="balance"] .map-balance-table tbody :is(th, td) {
+        border: 0;
+        padding: 4px;
+        min-width: 0;
+        white-space: normal;
+    }
+    [data-level-dialog="balance"] .map-balance-table td[data-label] {
+        grid-column: 1/-1;
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+    }
+    [data-level-dialog="balance"] .map-balance-table td[data-label]:before {
+        content: attr(data-label);
+        color: var(--ui-fg-3);
+        text-align: left;
+    }
+    .map-rundown-tabs {
+        padding: 8px 12px 0;
+    }
+    .map-rundown-content {
+        padding: 16px 12px;
+    }
+    [data-level-dialog="balance"] [data-level-detail="expedition-balance"] {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .map-slot-requirements {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    [data-level-dialog="balance"] .map-balance-table {
+        min-width: 0;
+    }
+    [data-level-dialog="balance"] .map-balance-table th,
+    [data-level-dialog="balance"] .map-balance-table td {
+        padding: 8px 4px;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+    [data-level-dialog="balance"] [data-zone-balance-bulk] {
+        gap: 8px;
+        padding: 10px;
+    }
+    [data-level-dialog="balance"] [data-zone-balance-bulk] [data-slot="field"] {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 100px;
+        width: 100%;
+    }
+    [data-level-dialog="balance"] [data-zone-balance-bulk] > button {
+        width: 100%;
+    }
+    [data-level-dialog="balance"] [data-zone-balance-bulk] .map-property {
+        max-width: none;
+        width: 100%;
+    }
+
+    :where(body[data-page="map"]) .map-list-detail-dialog [data-slot="editor-dialog-body"] {
+        overflow-y: auto;
+        display: block;
+        min-height: 0;
+    }
+    :where(body[data-page="map"]) .map-list-detail-dialog .map-list-detail {
+        display: block;
+        height: auto;
+    }
+    :where(body[data-page="map"]) .map-list-detail-dialog .map-list-detail-list {
+        max-height: 180px;
+        overflow-y: auto;
+    }
+    :where(body[data-page="map"]) .map-list-detail-dialog .map-list-detail-body {
+        padding: 12px;
+        overflow: visible;
+    }
+    :where(body[data-page="map"]) .map-dialog-footer button {
+        min-width: 0;
+        white-space: normal;
+    }
+}
+
+/* 地图工坊弹窗里的表单（非 flush 正文）：标签一列同宽、控件左缘对齐、行距一致；标签过长换行，不把控件挤到中间。
+   上下叠的行（stacked）、窄屏的整屏弹窗照旧。 */
+body[data-page="map"] [data-slot="editor-dialog-body"]:not([data-flush]) {
+    display: grid;
+    align-content: start;
+    gap: 8px;
+    --map-dialog-label: 8.5rem;
+}
+body[data-page="map"]
+    :is([data-slot="editor-dialog-body"]:not([data-flush]), .map-effect-detail, .map-effect-context)
+    [data-slot="property-row"]:not([data-width="stacked"])
+    > div:first-child {
+    /* 卡片（PropertyGroup）里的行缩进了多少，标签列就窄多少，卡里卡外的控件左缘仍在同一条线上。 */
+    grid-template-columns: calc(var(--map-dialog-label) - var(--property-indent, 0px)) minmax(0, 1fr);
+}
+body[data-page="map"] :is([data-slot="editor-dialog-body"]:not([data-flush]), .map-effect-detail, .map-effect-context) [data-slot="map-stacked-row"] {
+    grid-template-columns: calc(var(--map-dialog-label) - var(--property-indent, 0px)) minmax(0, 1fr);
+    align-items: start;
+    column-gap: 8px;
+}
+body[data-page="map"]
+    :is([data-slot="editor-dialog-body"]:not([data-flush]), .map-effect-detail, .map-effect-context)
+    [data-slot="map-stacked-row"]
+    > :first-child {
+    padding-top: 6px;
+}
+body[data-page="map"]
+    :is([data-slot="editor-dialog-body"]:not([data-flush]), .map-effect-detail, .map-effect-context)
+    [data-slot="map-stacked-row"]
+    > :not(:first-child) {
+    grid-column: 2;
+}
+body[data-page="map"] :is([data-slot="editor-dialog-body"]:not([data-flush]), .map-effect-detail, .map-effect-context) [data-slot="property-row-control"] {
+    justify-content: flex-start;
+}
+body[data-page="map"]
+    :is([data-slot="editor-dialog-body"]:not([data-flush]), .map-effect-detail, .map-effect-context)
+    [data-slot="property-row-control"]
+    > [data-slot="property-text"] {
+    text-align: left;
+}
+body[data-page="map"]
+    :is([data-slot="editor-dialog-body"]:not([data-flush]), .map-effect-detail, .map-effect-context)
+    [data-slot="property-row-control"]
+    > :is(input[type="number"], [data-slot="number-field"]) {
+    max-width: 10rem;
+}
+/* 表单类弹窗（正文不是 flush 的列表或浏览）高度随内容，不在下面留一大片空白。 */
+@media (min-width: 640px) {
+    body[data-page="map"]
+        [data-slot="dialog-content"]:is([data-size="lg"], [data-size="xl"]):has([data-slot="editor-dialog-body"]):not(
+            :has([data-slot="editor-dialog-body"][data-flush])
+        ) {
+        height: auto;
+        max-height: min(85dvh, 760px);
+    }
+}
+/* 更多原版设置：带标题和「添加」的列表占整行，不挤在三列里的一格。 */
+.map-more-settings-dialog [data-slot="field-cell"]:has(> section) {
+    grid-column: 1/-1;
+}
+body[data-page="map"] .map-effect-command > [data-slot="property-row"]:last-child:nth-child(odd) {
+    grid-column: 1/-1;
+}

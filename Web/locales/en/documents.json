@@ -1,0 +1,15 @@
+{
+  "corrupt": "The recovery draft could not be read. Its stored contents were not overwritten.",
+  "deviceFull": "This device has no room left for the document, so it was not saved. Free space or download a backup, then retry.",
+  "failed": "Save failed. The draft was not saved either: {error}.",
+  "invalid": "This change cannot be saved into the work: {error}",
+  "manageStorage": "Manage this device’s storage",
+  "missing": "This document is not open on this device. Reopen it from the list.",
+  "navigationBlocked": "Changes have not been saved successfully. Resolve the error and retry saving before leaving.",
+  "recordInvalid": "A local project could not be read. Other projects are unaffected. Keep the original file and try restoring a backup.",
+  "retry": "Retry saving",
+  "failedDraftKept": "Could not write to this device; your changes are kept as a draft: {error}",
+  "setAsideTrashName": "Unsaved draft of “{name}”",
+  "storeClosed": "This device’s library was updated in another tab. Reload this page to keep saving.",
+  "changedElsewhere": "This work was changed in another tab. Reload this page and try again."
+}

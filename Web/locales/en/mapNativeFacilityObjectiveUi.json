@@ -1,0 +1,7 @@
+{
+  "0None": "0 · None",
+  "normalHSUDistribution": "Extra normal HSU distribution (non-target)",
+  "normalHSUDistributionHelp": "Spawns empty normal HSUs only. Configure mission target HSUs under Target objective zones below.",
+  "unknownItem": "Unknown item",
+  "verify": "verify"
+}

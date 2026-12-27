@@ -1,0 +1,11 @@
+{
+  "description": "说明与来源署名",
+  "login": "登录后可发布到社区。",
+  "title": "作品标题",
+  "loadFailed": "未能读取发布结果，请重试。",
+  "stopped": "停在“{name}”。已发布并保留：{completed}。{detail}",
+  "nonePublished": "无",
+  "changed": "操作期间作品已发生变化，请检查后重试。",
+  "nativeExportBlocked": "原版房间“{name}”和当前的游戏数据对不上，请重新打开作品后再导出。",
+  "nativeMissing": "房间库中找不到原版房间“{name}”，你的已保存作品未被改动。"
+}

@@ -1,0 +1,17 @@
+{
+  "confirm": "Save",
+  "defaultName": "{name} module",
+  "failed": "Module operation failed",
+  "kindLabel": "Behavior module",
+  "missing": "This module document is not in the local document library",
+  "nameLabel": "Module name",
+  "open": "Open module",
+  "openHint": "Opens the module as your own copy to edit. Behaviors already using it are not affected.",
+  "portLabel": "Description",
+  "portName": "Name",
+  "portsHint": "Ports come from the selection; names and descriptions only change what is shown",
+  "save": "Save as module",
+  "saveTitle": "Save as module",
+  "untitledName": "behavior",
+  "cardError": "Module card \"{name}\" in behavior \"{behavior}\": {detail}"
+}

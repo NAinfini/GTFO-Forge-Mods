@@ -1,0 +1,23 @@
+{
+  "title": "Forge 模组与工具",
+  "help": "下载后在 r2modman 里用「Import local mod」导入，或把文件夹放进 BepInEx 的 plugins。先装 ForgeCore，再装依赖它的包。两个程序只有 Windows 版，装好后会自己检查更新。",
+  "smartScreen": "程序没有签名：Windows 弹出「Windows 已保护你的电脑」时，点「更多信息」，再点「仍要运行」。",
+  "none": "暂时还没有可下载的版本，请稍后再来看看。",
+  "listFailed": "没能读到可下载的版本列表。检查网络后刷新页面。",
+  "download": "下载",
+  "thunderstore": "Thunderstore",
+  "purpose.ForgeCore": "共用底层：游戏内界面、音效与特效",
+  "purpose.ForgeEngine": "玩家、地图、敌人和装备的行为与内容",
+  "purpose.ForgeDevelopment": "在游戏里检查地图和武器，记录实际表现",
+  "purpose.ForgeWeapon_EnergyLab": "八把能量武器",
+  "purpose.ForgeOrdnance": "呼叫空投：补给、炮塔、重武器和四台战甲",
+  "purpose.ForgeReplay": "录制并回放每一局",
+  "purpose.ForgeEmote": "动作轮盘与舞蹈",
+  "purpose.ForgeSkin": "给自己的武器换皮肤",
+  "purpose.ForgeFrameGen": "NVIDIA DLSS 超分辨率与插帧",
+  "purpose.ForgePerformance": "可选的帧率优化",
+  "app.workshop": "地图工坊",
+  "app.skinEditor": "皮肤编辑器",
+  "appPurpose.workshop": "不开网站也能做地图、房间、敌人和装备，一键装进游戏试玩",
+  "appPurpose.skinEditor": "给武器做皮肤，做好直接用到游戏里"
+}

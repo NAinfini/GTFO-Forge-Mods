@@ -1,0 +1,8 @@
+{
+  "forge.action.player.set_text_language.name": "设置玩家文字语言",
+  "forge.action.player.set_text_language.description": "为选中的玩家设置文字语言，或恢复跟随其游戏语言。已经显示的文字会立即刷新。",
+  "forge.action.presentation.model_text.name": "向玩家显示模型文字",
+  "forge.action.presentation.model_text.description": "向选中的玩家显示这个模型的指定语言文字，缺少该语言时使用模型的主语言。",
+  "forge.query.player.text_language.name": "玩家文字语言",
+  "forge.query.player.text_language.description": "读取一个玩家当前使用的文字语言，包括其个人选择或游戏语言。"
+}

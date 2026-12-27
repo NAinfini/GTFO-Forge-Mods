@@ -1,0 +1,70 @@
+/* Enemy editor page: the shell fills the space under the site header; the 3D preview fills the viewport. */
+html:has(> body[data-page="enemy-editor"]),
+body.site-page[data-page="enemy-editor"] {
+    overflow: clip;
+}
+:where(body[data-page="enemy-editor"]) .enemy-editor {
+    height: calc(100dvh - var(--ui-shell-header-h, 52px));
+    min-height: 0;
+    overflow: hidden;
+}
+:where(body[data-page="enemy-editor"]) .enemy-editor:has([data-enemy-start]) {
+    overflow-y: auto;
+}
+:where(body[data-page="enemy-editor"]) .e1-preview {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    background: var(--ui-bg-stage-3d);
+}
+:where(body[data-page="enemy-editor"]) .e1-preview-canvas {
+    position: absolute;
+    inset: 0;
+    touch-action: none;
+}
+:where(body[data-page="enemy-editor"]) .e1-preview-canvas canvas {
+    display: block;
+    max-width: 100%;
+    outline: none;
+}
+:where(body[data-page="enemy-editor"]) .e1-preview-status {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0;
+    padding: 32px;
+    text-align: center;
+    background: var(--ui-bg-stage-3d);
+    color: var(--ui-fg-3);
+    font-size: var(--ui-text-ui-sm);
+    pointer-events: none;
+}
+:where(body[data-page="enemy-editor"]) .e1-preview-status[hidden] {
+    display: none;
+}
+/* The part panel docks at the bottom of the stage on phones and whenever the stage is too narrow for a side bubble. */
+:where(body[data-page="enemy-editor"]) .e1-preview {
+    bottom: var(--enemy-part-dock-h, 0px);
+}
+:where(body[data-page="enemy-editor"]) .enemy-part-dock {
+    position: absolute;
+    right: 8px;
+    bottom: 0;
+    left: 8px;
+    max-height: min(36dvh, 45%);
+}
+@media (max-width: 760px) {
+    :where(body[data-page="enemy-editor"]) .enemy-editor {
+        height: calc(100dvh - var(--ui-shell-header-h, 92px));
+    }
+}
+/* Keep the single inspector tab row reachable when translated labels exceed a resized panel. */
+:where(body[data-page="enemy-editor"]) [data-slot="editor-inspector"] > [data-slot="tabs"] > [data-slot="tabs-list"] {
+    min-width: 0;
+    overflow-x: auto;
+}
+:where(body[data-page="enemy-editor"]) [data-slot="editor-inspector"] > [data-slot="tabs"] > [data-slot="tabs-list"] > [role="tab"] {
+    flex-shrink: 0;
+}

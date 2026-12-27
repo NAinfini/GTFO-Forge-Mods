@@ -1,0 +1,10 @@
+{
+  "destination.community": "社区",
+  "destination.device": "此设备",
+  "state.error": "保存失败",
+  "state.invalid": "修正错误后才能保存",
+  "state.pending": "有改动还没保存",
+  "state.saved": "已保存",
+  "state.saving": "正在保存…",
+  "state.unapplied": "未应用"
+}

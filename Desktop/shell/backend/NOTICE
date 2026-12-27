@@ -1,0 +1,6 @@
+Forge Desktop Shell & Shared Backend - notices and credits
+Copyright (c) 2026 NAinfini. Licensed under the MIT License, except for the third-party material listed below, which keeps its own licence.
+
+The shared desktop backend (Desktop/shell/backend, ForgeDesktop.Backend) carries:
+- Authors of the NuGet packages named in the asset table: AssetsTools.NET (MIT, nesrak1).
+- The Unity class database Desktop/shell/backend/classdata.tpk: from UABEA by nesrak1 and UABEA contributors (https://github.com/nesrak1/UABEA, MIT), ReleaseFiles/classdata.tpk at commit 5adb448; it holds engine class layouts only.

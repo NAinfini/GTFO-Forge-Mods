@@ -1,0 +1,9 @@
+{
+  "chooseAZone": "Choose a zone",
+  "clusterSpawnRequests": "Cluster spawn requests: {clusters}. The vanilla device generates its members; zone allocation does not specify freely movable member coordinates.",
+  "completeSelectedDeviceAndItemSetup": "Complete selected device and item setup",
+  "deficitOnlyNote": "Adds only this objective’s deficit of {missing}; preserves surplus items and existing candidate groups. Shared cells from other sources are not deducted. Review shared supplies before applying, then check door consumption, reachability and scene capacity.",
+  "generatorObjectiveCounts": "{generators} generators · {cells} objective cells · {groups} spawn groups. Cell and generator counts may differ.",
+  "requiredDevicesAndItems": "Required devices and items",
+  "requiredSuppliesGroups": "Required {required} · This objective supplies {supply} · Allocation groups {groups}"
+}

@@ -1,0 +1,11 @@
+{
+  "addACommunityCopyToYourRundownListAndEditItsExpe": "以社区副本加入左侧列表，可编辑其中的全部关卡。",
+  "addCommunityWork": "添加社区作品",
+  "added": "社区作品已添加",
+  "addToMyRundowns": "添加到我的 Rundown",
+  "cancel": "取消",
+  "thisExpeditionWillEnterCommunitySharedMoveItToAn": "此关卡将加入社区共享列表。之后可在关卡设置中移动到其他 Rundown。",
+  "errors.unsupportedWork": "这里只能添加完整 Rundown 或单个关卡。请在社区中选择这两类作品。",
+  "errors.emptyRundown": "要添加的 Rundown 中没有关卡。请重新下载包含关卡的完整作品。",
+  "errors.invalidWork": "社区作品未能通过内容检查。请重新下载完整作品后再添加；若本机作品无法打开，先恢复有效备份。"
+}

@@ -1,0 +1,17 @@
+{
+  "accountUnavailable": "Your community account could not be read; try again later.",
+  "browse":"Browse community works",
+  "choose": "Use this work",
+  "clearSearch": "Clear search",
+  "empty": "No matching community works.",
+  "hint": "Choose a community work. A copy goes into your work and stays as it is from then on.",
+  "loading": "Loading…",
+  "mismatch": "This community work does not match the one you chose. Choose it again.",
+   "receiptMismatch": "The downloaded work does not match the one checked when it was published, so it cannot be previewed. Refresh and try again.",
+  "more": "Load more",
+  "pick": "Choose a work to preview it here.",
+  "search": "Search community works",
+  "searchAction": "Search",
+  "title": "Community works",
+  "unavailable": "This work could not be loaded. Choose another work."
+}

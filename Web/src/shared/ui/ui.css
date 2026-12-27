@@ -1,0 +1,891 @@
+/* ============================================================================
+   GTFO Forge · 「值班琥珀」设计令牌 —— 颜色、字号、尺寸、圆角、阴影、时长与叠放层级的唯一定义处。
+   DESIGN.md 只描述它们；页面和组件只写这里发布的工具类（bg-panel、text-fg-2、h-control…）或
+   var(--ui-*)，不写裸值，也不另起第三种名字。
+
+   - :root 是深色（默认）；:root[data-theme="light"] 是独立调过的暖灰纸面，不是反相。
+     3D 舞台在两个主题下都是深色。
+   - :root[data-density="comfortable"]（设置里的「界面大小：大」）只放大控件和外框。
+   - 减少动画：系统设置或站点设置任一开启，所有时长归零。
+   - 层序与 /review.css 一致：元素默认值在 base 层，组件工具类压过它们；Tailwind 的 preflight 不开。
+   ========================================================================= */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@import "tw-animate-css";
+@source "./";
+@source "../../**/*.tsx";
+@source "../visual/";
+@source "../editor/";
+
+:root {
+    /* ---- 字体 ---- */
+    --ui-text-scale: 1;
+    --ui-font-sans:
+        system-ui, "Microsoft YaHei UI", "PingFang SC", "Segoe UI", "Microsoft YaHei", "Hiragino Sans GB", "Noto Sans SC", "Source Han Sans SC", sans-serif;
+    /* 等宽只给数字、编号、坐标、代码；自托管 JetBrains Mono（@fontsource-variable，按 unicode-range 分子集）。 */
+    --ui-font-mono: "JetBrains Mono Variable", "Cascadia Mono", Consolas, ui-monospace, "SF Mono", monospace;
+    /* 字阶：13px 是中文最小字号。层级靠尺寸、颜色和留白，字重只有 400 / 500 / 600 三档。 */
+    --ui-text-eyebrow: calc(12px * var(--ui-text-scale)); /* 500 · 计数、副标题、元信息 */
+    --ui-text-label: calc(13px * var(--ui-text-scale)); /* 500 · 字段标签、徽章 */
+    --ui-text-ui-sm: calc(13px * var(--ui-text-scale)); /* 400 · 次要文字、状态栏 */
+    --ui-text-mono: calc(13px * var(--ui-text-scale)); /* 400 · 数值、编号、坐标 */
+    --ui-text-ui: calc(14px * var(--ui-text-scale)); /* 400/500 · 正文与控件 */
+    --ui-text-doc: calc(15px * var(--ui-text-scale)); /* 400 · 长文档 */
+    --ui-text-section: calc(17px * var(--ui-text-scale)); /* 600 · 分区、卡片与弹窗标题 */
+    --ui-text-brand: calc(18px * var(--ui-text-scale)); /* 600 · 站名 */
+    --ui-text-title: calc(24px * var(--ui-text-scale)); /* 600 · 着陆页工坊名、大标题 */
+    --ui-text-display: calc(32px * var(--ui-text-scale)); /* 600 · 状态页 */
+    --ui-text-readout: calc(20px * var(--ui-text-scale)); /* 500 等宽 · 读数 */
+    --ui-text-readout-lg: calc(28px * var(--ui-text-scale)); /* 500 等宽 · 大读数 */
+
+    /* ---- 尺寸（紧凑默认，4px 网格） ---- */
+    --ui-brand-mark: 28px;
+    --ui-control-h: 32px;
+    --ui-control-h-sm: 28px;
+    --ui-control-h-xs: 24px;
+    --ui-field-h: 28px;
+    --ui-row-h: 28px;
+    --ui-touch: 44px;
+    --ui-icon: 16px;
+    --ui-icon-sm: 14px;
+    --ui-topbar-h: 44px; /* 编辑器顶栏 */
+    --ui-site-header-h: 44px; /* 站点顶栏：一行，图标 + 页名 */
+    /* 页面要从一屏高里扣掉的页头高度：app-shell 写入实测值，编辑器打开时为 0。页头自己从不读它。 */
+    --ui-shell-header-h: var(--ui-site-header-h);
+    --ui-rail-w: 56px; /* 模式栏 */
+    --ui-statusbar-h: 28px;
+    --ui-sidebar-w: 248px; /* 站点导航展开 */
+    --ui-sidebar-w-collapsed: 56px;
+    --ui-sidebar-row-h: 40px;
+    --ui-left-w: 280px;
+    --ui-left-w-min: 232px;
+    --ui-left-w-max: 400px;
+    --ui-inspector-w: 340px;
+    --ui-inspector-w-min: 296px;
+    --ui-inspector-w-max: 480px;
+    --ui-detail-w: 340px; /* 浏览页的固定详情栏，写法与检查器相同 */
+    --ui-strip-w: 40px; /* 固定栏收起后留下的竖条把手 */
+    --ui-dock-h: 240px;
+    --ui-dock-h-min: 160px;
+    --ui-dock-tabs-h: 28px;
+    --ui-viewport-strip-h: 56px; /* 视口底边条（模式专用时间轴） */
+    --ui-viewport-min: 640px; /* 桌面编辑器视口下限 */
+
+    /* ---- 有自己含义的间距；普通节奏用 Tailwind 的 4px 刻度 ---- */
+    --ui-pad-control-x: 10px;
+    --ui-pad-panel: 12px;
+    --ui-pad-page: 24px;
+    --ui-gap-row: 6px;
+    --ui-gap-section: 16px;
+
+    /* ---- 线宽、圆角 ---- */
+    --ui-line-w: 1px;
+    --ui-line-w-strong: 2px; /* 选中、焦点、已修改、含义色线 */
+    --ui-radius-key: 2px;
+    --ui-radius-control: 2px;
+    --ui-radius-toolbar: 2px;
+    --ui-radius-overlay: 2px;
+    --ui-chamfer: 8px; /* 只给 Monitor 的两个切角 */
+    --ui-tick: 6px; /* 四角刻度臂长 */
+
+    /* ---- 动效：只动 opacity 与 transform ---- */
+    --ui-dur-fast: 120ms;
+    --ui-dur-popover: 160ms;
+    --ui-dur-dialog: 200ms;
+    --ui-dur-panel: 200ms;
+    --ui-dur-expand: 160ms; /* 原位展开 */
+    --ui-dur-boot: 600ms;
+    --ui-dur-readout: 90ms;
+    --ui-delay-skeleton: 180ms; /* 180ms 内载完就不出骨架 */
+    --ui-delay-tooltip: 500ms;
+    --ui-delay-hover-card: 400ms;
+    --ui-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+    --ui-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+
+    /* ---- 叠放层级：提示和菜单永远在弹窗之上 ---- */
+    --ui-z-sticky: 10;
+    --ui-z-floating: 20;
+    --ui-z-dock: 30;
+    --ui-z-sidebar: 40;
+    --ui-z-workspace: 50; /* 全屏的编辑区：盖住站点导航与页头，弹窗、菜单与通知仍在它上面 */
+    --ui-z-dialog-backdrop: 100;
+    --ui-z-dialog: 101;
+    --ui-z-popup: 110;
+    --ui-z-toast: 120;
+
+    /* ---- 表面阶梯（深色）：screen < chrome < page < panel < raised < popover < menu；inset 比所在面板低一级 ---- */
+    color-scheme: dark;
+    --ui-bg-screen: #050607;
+    --ui-bg-chrome: #07090a;
+    --ui-bg-page: #0a0d0f;
+    --ui-bg-panel: #0d1114;
+    --ui-bg-inset: #080b0d;
+    --ui-bg-stage: #111518;
+    --ui-bg-stage-3d: #14181b; /* 两个主题都不变 */
+    --ui-stage-ink-2: #a7b5bb; /* 3D 舞台上的次级文字，两个主题都不变 */
+    --ui-bg-raised: #151b1f;
+    --ui-bg-popover: #1b2328;
+    --ui-bg-menu: #222b31;
+    --ui-bg-active: #2a353b;
+    --ui-bg-hover: color-mix(in oklab, #3a464d 46%, transparent);
+    --ui-bg-backdrop: rgb(2 4 5 / 0.72);
+    --ui-dialog-chrome: #1b2328;
+    --ui-dialog-card: #182025;
+    --ui-dialog-body: #12181c;
+    --ui-dialog-rail: #0d1114;
+    --ui-dialog-edge: #34424a;
+    --ui-dialog-shadow: 0 2px 8px rgb(0 0 0 / 0.45), 0 28px 80px rgb(0 0 0 / 0.7);
+
+    /* ---- 文字：fg-1..3 都 ≥4.5:1；fg-4 不是文字，只给禁用字形和占位 ---- */
+    --ui-fg-1: #e6ecee;
+    --ui-fg-2: #a7b5bb;
+    --ui-fg-3: #90a1a9;
+    --ui-fg-4: #66767f;
+
+    /* ---- 线 ---- */
+    --ui-line: #1f282d; /* 发丝框、分区 */
+    --ui-line-strong: #5c6c74; /* 控件边框，≥3:1 */
+    --ui-line-accent: #8a6524; /* 安静的琥珀边：选中卡片、已修改字段 */
+    /* 机加工表面：面板顶边一条高光，分隔线是蚀刻的。 */
+    --ui-edge-hair: rgb(255 255 255 / 0.05);
+    --ui-etch: rgb(255 255 255 / 0.06);
+
+    /* ---- 琥珀：只做主操作、焦点（深色）、当前 / 选中、链接、2px「已修改」线 ---- */
+    --ui-accent: #f2a93b;
+    --ui-accent-ink: #f2a93b;
+    --ui-accent-hover: #ffba52;
+    --ui-accent-contrast: #0c1013;
+    --ui-accent-soft: #2b2316;
+    --ui-accent-soft-ink: #fbd08a;
+    --ui-accent-glow: rgb(242 169 59 / 0.35);
+    --ui-primary: #f2a93b;
+    --ui-primary-hover: #ffba52;
+    --ui-primary-ink: #0c1013;
+    --ui-primary-edge: #f2a93b;
+    --ui-focus: #f2a93b;
+
+    /* ---- 状态：只出现在状态灯、问题列表、通知里 ---- */
+    --ui-ok: #57c089;
+    --ui-ok-ink: #7ed4a6;
+    --ui-ok-soft: #13291d;
+    --ui-warn: #ffc468;
+    --ui-warn-ink: #ffc468;
+    --ui-warn-soft: #33270f;
+    --ui-danger: #ff7264;
+    --ui-danger-ink: #ff8a7e;
+    --ui-danger-soft: #351511;
+    --ui-danger-contrast: #0c1013;
+    --ui-info: #57c7d9;
+    --ui-info-ink: #8fd6e2;
+    --ui-info-soft: #0f2a32;
+    /* 状态灯 6px：圆 = 正常 / 信息 / 当前，菱形 = 提醒，方形 = 错误，空心圈 = 未运行 */
+    --ui-lamp-ok: var(--ui-ok);
+    --ui-lamp-warn: var(--ui-warn);
+    --ui-lamp-danger: var(--ui-danger);
+    --ui-lamp-info: var(--ui-info);
+    --ui-lamp-accent: var(--ui-accent);
+    --ui-lamp-idle: #66767f;
+    --ui-lamp-halo: 0 0 6px; /* 深色灯带一圈同色光晕 */
+
+    /* ---- 内容色：「这是什么」，从不表示选中或成败 ---- */
+    --ui-hue-map: #62b3f5;
+    --ui-hue-room: #45c7a9;
+    --ui-hue-enemy: #f47a8e;
+    --ui-hue-weapon: #f59a5e;
+    --ui-hue-behavior: #ae93f7;
+    --ui-hue-model: #52c8dd;
+    --ui-hue-audio: #e884cb;
+    --ui-hue-mechanism: #b9d660;
+    --ui-hue-guide: #68cc8e;
+    --ui-hue-community: #94a2f8;
+    --ui-hue-audio-command: #c98bf0;
+    --ui-hue-audio-dialogue: #ff9c8a;
+    --ui-hue-audio-motion: #e2be55;
+    --ui-hue-audio-interface: #a3b4c6;
+    --ui-soft-mix: 16%;
+    /* 局部「当前含义色」：根元素写 data-hue，子组件用 text-hue-current / bg-hue-current-soft。 */
+    --ui-hue-current: var(--ui-fg-2);
+
+    /* ---- 区域色：只在地图编辑器 2D 平面图上区分相邻区域（OKLCH，避开琥珀 60–85°） ---- */
+    --ui-zone-1: oklch(0.58 0.08 230);
+    --ui-zone-2: oklch(0.58 0.08 160);
+    --ui-zone-3: oklch(0.58 0.08 300);
+    --ui-zone-4: oklch(0.58 0.08 20);
+    --ui-zone-5: oklch(0.58 0.08 120);
+    --ui-zone-6: oklch(0.58 0.08 260);
+    --ui-zone-7: oklch(0.58 0.08 190);
+    --ui-zone-8: oklch(0.58 0.08 340);
+
+    /* ---- 敌人部位类别 ---- */
+    --ui-cat-weak: oklch(0.72 0.17 340);
+    --ui-cat-armor: #9aa7b4;
+
+    /* ---- 难度色阶：一条由淡到浓的红 ---- */
+    --ui-tier-1: #d2c4c1;
+    --ui-tier-2: #e6aea3;
+    --ui-tier-3: #f39686;
+    --ui-tier-4: #ff7d6b;
+    --ui-tier-5: #ff6455;
+
+    /* ---- 任务层：主要中性亮白、次要蓝、附加紫 ---- */
+    --ui-objective-main: #e6ecee;
+    --ui-objective-secondary: #62b3f5;
+    --ui-objective-overload: #c49af0;
+
+    /* ---- 坐标轴：三维手柄与 XYZ 框的 2px 线 ---- */
+    --ui-axis-x: #f06a6a;
+    --ui-axis-y: #7ccf6b;
+    --ui-axis-z: #5c9df5;
+
+    /* ---- 行为卡种类：line / text。模块卡用行为色；琥珀只表示选中 ---- */
+    --ui-kind-trigger-line: #5a3a2c;
+    --ui-kind-trigger: #ff9a70;
+    --ui-kind-selector-line: #24463a;
+    --ui-kind-selector: #57c089;
+    --ui-kind-condition-line: #4a2b40;
+    --ui-kind-condition: #e68ac0;
+    --ui-kind-action-line: #233a5e;
+    --ui-kind-action: #78a6f0;
+    --ui-kind-flow-line: #39444a;
+    --ui-kind-flow: #a9b8be;
+    --ui-kind-module-line: #3e3366;
+    --ui-kind-module: #ae93f7;
+    --ui-kind-vector: #9d8cf0;
+    --ui-kind-number: #57c7d9;
+    /* 端口：静止时无类型色；执行端口与执行连线是中性的 fg-2，靠箭头形状区分；选中的连线才是琥珀。 */
+    --ui-port-idle: #43525a;
+    --ui-port-exec: #a7b5bb;
+    --ui-port-target: #57c089;
+    --ui-port-number: #57c7d9;
+    --ui-port-bool: #e68ac0;
+    --ui-port-pos: #9d8cf0;
+    --ui-port-text: #c9d1a0;
+    --ui-port-other: #a9b8be;
+
+    /* ---- 画布 ---- */
+    --ui-plan-dim: 0.35; /* 2D 平面图里不在焦点的对象与连线 */
+    --ui-grid-fine: rgb(255 255 255 / 0.035);
+    --ui-grid: rgb(255 255 255 / 0.07);
+    --ui-grid-dot: rgb(255 255 255 / 0.05);
+    --ui-grid-line: rgb(255 255 255 / 0.05);
+    --ui-grid-line-fine: rgb(255 255 255 / 0.03);
+    --ui-selection-fill: rgb(242 169 59 / 0.12);
+    --ui-selection-stroke: var(--ui-accent);
+    --ui-hover-stroke: var(--ui-fg-3);
+
+    /* ---- 氛围：一屏只用一种；工作区里不用 ---- */
+    --ui-phosphor: rgb(242 169 59 / 0.06);
+    --ui-phosphor-dot: rgb(255 255 255 / 0.06);
+    --ui-scanline: rgb(255 255 255 / 0.022);
+    --ui-dots-size: 16px;
+    --ui-glow-sm: 0 0 0 1px rgb(242 169 59 / 0.5), 0 0 10px rgb(242 169 59 / 0.3);
+    --ui-glow-md: 0 0 0 1px rgb(242 169 59 / 0.6), 0 0 18px rgb(242 169 59 / 0.35);
+
+    /* ---- 投影：只给真正浮起来的东西 ---- */
+    --ui-shadow-e1: 0 1px 2px rgb(0 0 0 / 0.4);
+    --ui-shadow-e2: 0 4px 14px rgb(0 0 0 / 0.45);
+    --ui-shadow-e3: 0 10px 28px rgb(0 0 0 / 0.5), 0 0 0 1px rgb(255 255 255 / 0.03);
+    --ui-shadow-e4: 0 20px 56px rgb(0 0 0 / 0.6);
+}
+
+:root[data-theme="light"] {
+    color-scheme: light;
+    --ui-bg-screen: #e4e4df;
+    --ui-bg-chrome: #eaeae6;
+    --ui-bg-page: #f2f2ef;
+    --ui-bg-panel: #fbfbf9;
+    --ui-bg-inset: #efefeb;
+    --ui-bg-stage: #edede9;
+    --ui-bg-raised: #ffffff;
+    --ui-bg-popover: #ffffff;
+    --ui-bg-menu: #ffffff;
+    --ui-bg-active: #e2e2dc;
+    --ui-bg-hover: color-mix(in oklab, #9c9c90 18%, transparent);
+    --ui-bg-backdrop: rgb(28 28 22 / 0.42);
+    --ui-dialog-chrome: #f6f6f3;
+    --ui-dialog-card: #ffffff;
+    --ui-dialog-body: #fbfbf9;
+    --ui-dialog-rail: #f2f2ef;
+    --ui-dialog-edge: #c3c6c3;
+    --ui-dialog-shadow: 0 2px 8px rgb(30 30 20 / 0.12), 0 28px 80px rgb(30 30 20 / 0.28);
+
+    --ui-fg-1: #0f1619;
+    --ui-fg-2: #37454c;
+    --ui-fg-3: #53626a;
+    --ui-fg-4: #78878f;
+
+    --ui-line: #cdd1d3;
+    --ui-line-strong: #7a8792;
+    --ui-line-accent: #c9963f;
+    --ui-edge-hair: rgb(255 255 255 / 0.9);
+    --ui-etch: rgb(20 24 20 / 0.08);
+
+    --ui-accent: #ae6e08;
+    --ui-accent-ink: #8a5406;
+    --ui-accent-hover: #965e06;
+    --ui-accent-contrast: #ffffff;
+    --ui-accent-soft: #f6e7c8;
+    --ui-accent-soft-ink: #6e4304;
+    --ui-accent-glow: rgb(240 169 58 / 0.45);
+    /* 浅色主按钮：亮琥珀实底 + 深字 + 1px 深边（琥珀底在浅面板上不到 3:1，边界靠这条深边）。 */
+    --ui-primary: #f0a93a;
+    --ui-primary-hover: #f6b850;
+    --ui-primary-ink: #1a1206;
+    --ui-primary-edge: #3a2a0c;
+    --ui-focus: #0f1619;
+
+    --ui-ok: #1f8a55;
+    --ui-ok-ink: #18784a;
+    --ui-ok-soft: #ddf0e3;
+    --ui-warn: #8f5a00;
+    --ui-warn-ink: #8f5a00;
+    --ui-warn-soft: #f8ebcb;
+    --ui-danger: #c8392c;
+    --ui-danger-ink: #b23226;
+    --ui-danger-soft: #f8deda;
+    --ui-danger-contrast: #ffffff;
+    --ui-info: #1c8597;
+    --ui-info-ink: #167080;
+    --ui-info-soft: #d9eef1;
+    --ui-lamp-idle: #78878f;
+    --ui-lamp-halo: 0 0 0; /* 浅色灯不发光，是「插座里的点」 */
+
+    --ui-hue-map: #1a5e9e;
+    --ui-hue-room: #0d6e5b;
+    --ui-hue-enemy: #a8283f;
+    --ui-hue-weapon: #9a440c;
+    --ui-hue-behavior: #5c3dbf;
+    --ui-hue-model: #0e6a7d;
+    --ui-hue-audio: #952a7a;
+    --ui-hue-mechanism: #4e6a0c;
+    --ui-hue-guide: #1b6e40;
+    --ui-hue-community: #3a48b0;
+    --ui-hue-audio-command: #7b2fa0;
+    --ui-hue-audio-dialogue: #a63a28;
+    --ui-hue-audio-motion: #735a00;
+    --ui-hue-audio-interface: #4a5d70;
+    --ui-soft-mix: 11%;
+
+    --ui-zone-1: oklch(0.84 0.06 230);
+    --ui-zone-2: oklch(0.84 0.06 160);
+    --ui-zone-3: oklch(0.84 0.06 300);
+    --ui-zone-4: oklch(0.84 0.06 20);
+    --ui-zone-5: oklch(0.84 0.06 120);
+    --ui-zone-6: oklch(0.84 0.06 260);
+    --ui-zone-7: oklch(0.84 0.06 190);
+    --ui-zone-8: oklch(0.84 0.06 340);
+    --ui-cat-weak: oklch(0.48 0.17 340);
+    --ui-cat-armor: #56636e;
+    --ui-tier-1: #685c5a;
+    --ui-tier-2: #83544b;
+    --ui-tier-3: #984437;
+    --ui-tier-4: #aa3426;
+    --ui-tier-5: #b41e11;
+    --ui-objective-main: #0f1619;
+    --ui-objective-secondary: #1a5e9e;
+    --ui-objective-overload: #6b3fb0;
+    --ui-axis-x: #c23b3b;
+    --ui-axis-y: #3d8a2e;
+    --ui-axis-z: #2f66c4;
+
+    --ui-kind-trigger-line: #ebc0ac;
+    --ui-kind-trigger: #a6441b;
+    --ui-kind-selector-line: #a9d6bd;
+    --ui-kind-selector: #1a6440;
+    --ui-kind-condition-line: #e3b3ce;
+    --ui-kind-condition: #93306a;
+    --ui-kind-action-line: #b5c7ea;
+    --ui-kind-action: #2a58a8;
+    --ui-kind-flow-line: #c3cbcf;
+    --ui-kind-flow: #465455;
+    --ui-kind-module-line: #cdbff0;
+    --ui-kind-module: #5c3dbf;
+    --ui-kind-vector: #5b48c0;
+    --ui-kind-number: #1c8597;
+    --ui-port-idle: #97a2a6;
+    --ui-port-exec: #37454c;
+    --ui-port-target: #1a6440;
+    --ui-port-number: #1c8597;
+    --ui-port-bool: #93306a;
+    --ui-port-pos: #5b48c0;
+    --ui-port-text: #5c6633;
+    --ui-port-other: #465455;
+
+    --ui-grid-fine: rgb(0 0 0 / 0.04);
+    --ui-grid: rgb(0 0 0 / 0.08);
+    --ui-grid-dot: rgb(0 0 0 / 0.06);
+    --ui-grid-line: rgb(0 0 0 / 0.06);
+    --ui-grid-line-fine: rgb(0 0 0 / 0.035);
+    --ui-selection-fill: rgb(174 110 8 / 0.12);
+
+    --ui-phosphor: rgb(174 110 8 / 0.05);
+    --ui-phosphor-dot: rgb(0 0 0 / 0.07); /* 浅色点阵 ≤ .08 */
+    --ui-scanline: transparent; /* 浅色不用扫描线 */
+    --ui-glow-sm: 0 0 0 1px var(--ui-primary-edge);
+    --ui-glow-md: 0 0 0 2px var(--ui-primary-edge);
+
+    --ui-shadow-e1: 0 1px 2px rgb(30 30 20 / 0.1);
+    --ui-shadow-e2: 0 4px 14px rgb(30 30 20 / 0.13);
+    --ui-shadow-e3: 0 10px 28px rgb(30 30 20 / 0.16), 0 0 0 1px rgb(30 30 20 / 0.06);
+    --ui-shadow-e4: 0 20px 56px rgb(30 30 20 / 0.22);
+}
+
+/* 局部当前含义色：外壳或卡片根上写 data-hue="enemy"，子组件就跟着换色。 */
+[data-hue] {
+    --ui-hue-current-soft: color-mix(in oklab, var(--ui-hue-current) var(--ui-soft-mix), transparent);
+}
+[data-hue="map"] {
+    --ui-hue-current: var(--ui-hue-map);
+}
+[data-hue="room"] {
+    --ui-hue-current: var(--ui-hue-room);
+}
+[data-hue="enemy"] {
+    --ui-hue-current: var(--ui-hue-enemy);
+}
+[data-hue="weapon"] {
+    --ui-hue-current: var(--ui-hue-weapon);
+}
+[data-hue="behavior"] {
+    --ui-hue-current: var(--ui-hue-behavior);
+}
+[data-hue="model"] {
+    --ui-hue-current: var(--ui-hue-model);
+}
+[data-hue="audio"] {
+    --ui-hue-current: var(--ui-hue-audio);
+}
+[data-hue="mechanism"] {
+    --ui-hue-current: var(--ui-hue-mechanism);
+}
+[data-hue="guide"] {
+    --ui-hue-current: var(--ui-hue-guide);
+}
+[data-hue="community"] {
+    --ui-hue-current: var(--ui-hue-community);
+}
+[data-hue="neutral"] {
+    --ui-hue-current: var(--ui-fg-2);
+}
+
+/* 界面大小「大」：只放大控件和外框；字号由 --ui-text-scale 跟着放大（shared/lib/preferences.ts）。 */
+:root[data-density="comfortable"] {
+    --ui-control-h: 36px;
+    --ui-control-h-sm: 32px;
+    --ui-control-h-xs: 28px;
+    --ui-field-h: 32px;
+    --ui-row-h: 32px;
+    --ui-topbar-h: 48px;
+    --ui-site-header-h: 48px;
+    --ui-statusbar-h: 30px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    :root {
+        --ui-dur-fast: 0ms;
+        --ui-dur-popover: 0ms;
+        --ui-dur-dialog: 0ms;
+        --ui-dur-panel: 0ms;
+        --ui-dur-expand: 0ms;
+        --ui-dur-boot: 0ms;
+        --ui-dur-readout: 0ms;
+    }
+}
+:root[data-reduced-motion="true"] {
+    --ui-dur-fast: 0ms;
+    --ui-dur-popover: 0ms;
+    --ui-dur-dialog: 0ms;
+    --ui-dur-panel: 0ms;
+    --ui-dur-expand: 0ms;
+    --ui-dur-boot: 0ms;
+    --ui-dur-readout: 0ms;
+}
+
+/* 上面每个令牌发布成 Tailwind 工具类。inline 让工具类直接指向 --ui-* 变量，换主题、密度、字号都不用重建 CSS。
+   这里每个自定义的字号、间距、圆角、阴影名都必须在 shared/lib/utils.ts 的 cn() 表里登记。 */
+@theme inline {
+    --font-sans: var(--ui-font-sans);
+    --font-mono: var(--ui-font-mono);
+
+    --text-eyebrow: var(--ui-text-eyebrow);
+    --text-eyebrow--line-height: 1.25;
+    --text-eyebrow--font-weight: 500;
+    --text-label: var(--ui-text-label);
+    --text-label--line-height: 1.3;
+    --text-label--font-weight: 500;
+    --text-ui-sm: var(--ui-text-ui-sm);
+    --text-ui-sm--line-height: 1.4;
+    --text-mono: var(--ui-text-mono);
+    --text-mono--line-height: 1.4;
+    --text-ui: var(--ui-text-ui);
+    --text-ui--line-height: 1.45;
+    --text-doc: var(--ui-text-doc);
+    --text-doc--line-height: 1.65;
+    --text-section: var(--ui-text-section);
+    --text-section--line-height: 1.3;
+    --text-section--font-weight: 600;
+    --text-brand: var(--ui-text-brand);
+    --text-brand--line-height: 1.2;
+    --text-brand--font-weight: 600;
+    --text-title: var(--ui-text-title);
+    --text-title--line-height: 1.2;
+    --text-title--font-weight: 600;
+    --text-display: var(--ui-text-display);
+    --text-display--line-height: 1.1;
+    --text-display--font-weight: 600;
+    --text-readout: var(--ui-text-readout);
+    --text-readout--line-height: 1.1;
+    --text-readout--font-weight: 500;
+    --text-readout-lg: var(--ui-text-readout-lg);
+    --text-readout-lg--line-height: 1.05;
+    --text-readout-lg--font-weight: 500;
+
+    /* 间距刻度是绝对的 4px：根字号带着读者的 --ui-text-scale，rem 刻度会让整个布局跟着字号放大。 */
+    --spacing: 4px;
+    --spacing-control: var(--ui-control-h);
+    --spacing-control-sm: var(--ui-control-h-sm);
+    --spacing-control-xs: var(--ui-control-h-xs);
+    --spacing-field: var(--ui-field-h);
+    --spacing-row: var(--ui-row-h);
+    --spacing-touch: var(--ui-touch);
+    --spacing-topbar: var(--ui-topbar-h);
+    --spacing-site-header: var(--ui-site-header-h);
+    --spacing-rail: var(--ui-rail-w);
+    --spacing-statusbar: var(--ui-statusbar-h);
+    --spacing-sidebar-row: var(--ui-sidebar-row-h);
+    --spacing-sidebar: var(--ui-sidebar-w);
+    --spacing-sidebar-collapsed: var(--ui-sidebar-w-collapsed);
+    --spacing-left: var(--ui-left-w);
+    --spacing-inspector: var(--ui-inspector-w);
+    --spacing-detail: var(--ui-detail-w);
+    --spacing-strip: var(--ui-strip-w);
+    --spacing-dock: var(--ui-dock-h-min);
+    --spacing-dock-open: var(--ui-dock-h);
+    --spacing-dock-tabs: var(--ui-dock-tabs-h);
+    --spacing-viewport-strip: var(--ui-viewport-strip-h);
+    --spacing-viewport-min: var(--ui-viewport-min);
+    --spacing-brand-mark: var(--ui-brand-mark);
+    --spacing-icon: var(--ui-icon);
+    --spacing-icon-sm: var(--ui-icon-sm);
+    --spacing-panel: var(--ui-pad-panel);
+    --spacing-page: var(--ui-pad-page);
+    --spacing-row-gap: var(--ui-gap-row);
+    --spacing-section: var(--ui-gap-section);
+
+    --radius-key: var(--ui-radius-key);
+    --radius-control: var(--ui-radius-control);
+    --radius-toolbar: var(--ui-radius-toolbar);
+    --radius-overlay: var(--ui-radius-overlay);
+
+    --shadow-e1: var(--ui-shadow-e1);
+    --shadow-e2: var(--ui-shadow-e2);
+    --shadow-e3: var(--ui-shadow-e3);
+    --shadow-e4: var(--ui-shadow-e4);
+    --shadow-glow-sm: var(--ui-glow-sm);
+    --shadow-glow-md: var(--ui-glow-md);
+    --ease-standard: var(--ui-ease-standard);
+    --ease-exit: var(--ui-ease-exit);
+    --animate-progress-slide: progress-slide 1.4s var(--ui-ease-standard) infinite;
+
+    --color-screen: var(--ui-bg-screen);
+    --color-chrome: var(--ui-bg-chrome);
+    --color-page: var(--ui-bg-page);
+    --color-panel: var(--ui-bg-panel);
+    --color-inset: var(--ui-bg-inset);
+    --color-stage: var(--ui-bg-stage);
+    --color-stage-3d: var(--ui-bg-stage-3d);
+    --color-stage-ink-2: var(--ui-stage-ink-2);
+    --color-raised: var(--ui-bg-raised);
+    --color-popover: var(--ui-bg-popover);
+    --color-menu: var(--ui-bg-menu);
+    --color-hover: var(--ui-bg-hover);
+    --color-active: var(--ui-bg-active);
+    --color-backdrop: var(--ui-bg-backdrop);
+    --color-dialog-chrome: var(--ui-dialog-chrome);
+    --color-dialog-card: var(--ui-dialog-card);
+    --color-dialog-body: var(--ui-dialog-body);
+    --color-dialog-rail: var(--ui-dialog-rail);
+    --color-dialog-edge: var(--ui-dialog-edge);
+    --color-fg-1: var(--ui-fg-1);
+    --color-fg-2: var(--ui-fg-2);
+    --color-fg-3: var(--ui-fg-3);
+    --color-fg-4: var(--ui-fg-4);
+    --color-line: var(--ui-line);
+    --color-line-strong: var(--ui-line-strong);
+    --color-accent-line: var(--ui-line-accent);
+    --color-edge-hair: var(--ui-edge-hair);
+    --color-etch: var(--ui-etch);
+    --color-accent: var(--ui-accent);
+    --color-accent-ink: var(--ui-accent-ink);
+    --color-accent-hover: var(--ui-accent-hover);
+    --color-accent-contrast: var(--ui-accent-contrast);
+    --color-accent-soft: var(--ui-accent-soft);
+    --color-accent-soft-ink: var(--ui-accent-soft-ink);
+    --color-primary: var(--ui-primary);
+    --color-primary-hover: var(--ui-primary-hover);
+    --color-primary-ink: var(--ui-primary-ink);
+    --color-primary-edge: var(--ui-primary-edge);
+    --color-focus: var(--ui-focus);
+    --color-ok: var(--ui-ok);
+    --color-ok-ink: var(--ui-ok-ink);
+    --color-ok-soft: var(--ui-ok-soft);
+    --color-warn: var(--ui-warn);
+    --color-warn-ink: var(--ui-warn-ink);
+    --color-warn-soft: var(--ui-warn-soft);
+    --color-danger: var(--ui-danger);
+    --color-danger-ink: var(--ui-danger-ink);
+    --color-danger-soft: var(--ui-danger-soft);
+    --color-danger-contrast: var(--ui-danger-contrast);
+    --color-info: var(--ui-info);
+    --color-info-ink: var(--ui-info-ink);
+    --color-info-soft: var(--ui-info-soft);
+    --color-lamp-ok: var(--ui-lamp-ok);
+    --color-lamp-warn: var(--ui-lamp-warn);
+    --color-lamp-danger: var(--ui-lamp-danger);
+    --color-lamp-info: var(--ui-lamp-info);
+    --color-lamp-accent: var(--ui-lamp-accent);
+    --color-lamp-idle: var(--ui-lamp-idle);
+    --color-kind-trigger: var(--ui-kind-trigger);
+    --color-kind-trigger-line: var(--ui-kind-trigger-line);
+    --color-kind-selector: var(--ui-kind-selector);
+    --color-kind-selector-line: var(--ui-kind-selector-line);
+    --color-kind-condition: var(--ui-kind-condition);
+    --color-kind-condition-line: var(--ui-kind-condition-line);
+    --color-kind-action: var(--ui-kind-action);
+    --color-kind-action-line: var(--ui-kind-action-line);
+    --color-kind-flow: var(--ui-kind-flow);
+    --color-kind-flow-line: var(--ui-kind-flow-line);
+    --color-kind-module: var(--ui-kind-module);
+    --color-kind-module-line: var(--ui-kind-module-line);
+    --color-kind-vector: var(--ui-kind-vector);
+    --color-kind-number: var(--ui-kind-number);
+    --color-hue-current: var(--ui-hue-current);
+    --color-hue-current-soft: var(--ui-hue-current-soft);
+    --color-hue-map: var(--ui-hue-map);
+    --color-hue-map-soft: color-mix(in oklab, var(--ui-hue-map) var(--ui-soft-mix), transparent);
+    --color-hue-room: var(--ui-hue-room);
+    --color-hue-room-soft: color-mix(in oklab, var(--ui-hue-room) var(--ui-soft-mix), transparent);
+    --color-hue-enemy: var(--ui-hue-enemy);
+    --color-hue-enemy-soft: color-mix(in oklab, var(--ui-hue-enemy) var(--ui-soft-mix), transparent);
+    --color-hue-weapon: var(--ui-hue-weapon);
+    --color-hue-weapon-soft: color-mix(in oklab, var(--ui-hue-weapon) var(--ui-soft-mix), transparent);
+    --color-hue-behavior: var(--ui-hue-behavior);
+    --color-hue-behavior-soft: color-mix(in oklab, var(--ui-hue-behavior) var(--ui-soft-mix), transparent);
+    --color-hue-model: var(--ui-hue-model);
+    --color-hue-model-soft: color-mix(in oklab, var(--ui-hue-model) var(--ui-soft-mix), transparent);
+    --color-hue-audio: var(--ui-hue-audio);
+    --color-hue-audio-soft: color-mix(in oklab, var(--ui-hue-audio) var(--ui-soft-mix), transparent);
+    --color-hue-mechanism: var(--ui-hue-mechanism);
+    --color-hue-mechanism-soft: color-mix(in oklab, var(--ui-hue-mechanism) var(--ui-soft-mix), transparent);
+    --color-hue-guide: var(--ui-hue-guide);
+    --color-hue-guide-soft: color-mix(in oklab, var(--ui-hue-guide) var(--ui-soft-mix), transparent);
+    --color-hue-community: var(--ui-hue-community);
+    --color-hue-community-soft: color-mix(in oklab, var(--ui-hue-community) var(--ui-soft-mix), transparent);
+    --color-hue-audio-command: var(--ui-hue-audio-command);
+    --color-hue-audio-command-soft: color-mix(in oklab, var(--ui-hue-audio-command) var(--ui-soft-mix), transparent);
+    --color-hue-audio-dialogue: var(--ui-hue-audio-dialogue);
+    --color-hue-audio-dialogue-soft: color-mix(in oklab, var(--ui-hue-audio-dialogue) var(--ui-soft-mix), transparent);
+    --color-hue-audio-motion: var(--ui-hue-audio-motion);
+    --color-hue-audio-motion-soft: color-mix(in oklab, var(--ui-hue-audio-motion) var(--ui-soft-mix), transparent);
+    --color-hue-audio-interface: var(--ui-hue-audio-interface);
+    --color-hue-audio-interface-soft: color-mix(in oklab, var(--ui-hue-audio-interface) var(--ui-soft-mix), transparent);
+    --color-zone-1: var(--ui-zone-1);
+    --color-zone-2: var(--ui-zone-2);
+    --color-zone-3: var(--ui-zone-3);
+    --color-zone-4: var(--ui-zone-4);
+    --color-zone-5: var(--ui-zone-5);
+    --color-zone-6: var(--ui-zone-6);
+    --color-zone-7: var(--ui-zone-7);
+    --color-zone-8: var(--ui-zone-8);
+    --color-cat-weak: var(--ui-cat-weak);
+    --color-cat-weak-soft: color-mix(in oklab, var(--ui-cat-weak) var(--ui-soft-mix), transparent);
+    --color-cat-armor: var(--ui-cat-armor);
+    --color-cat-armor-soft: color-mix(in oklab, var(--ui-cat-armor) var(--ui-soft-mix), transparent);
+    --color-tier-1: var(--ui-tier-1);
+    --color-tier-1-soft: color-mix(in oklab, var(--ui-tier-1) var(--ui-soft-mix), transparent);
+    --color-tier-2: var(--ui-tier-2);
+    --color-tier-2-soft: color-mix(in oklab, var(--ui-tier-2) var(--ui-soft-mix), transparent);
+    --color-tier-3: var(--ui-tier-3);
+    --color-tier-3-soft: color-mix(in oklab, var(--ui-tier-3) var(--ui-soft-mix), transparent);
+    --color-tier-4: var(--ui-tier-4);
+    --color-tier-4-soft: color-mix(in oklab, var(--ui-tier-4) var(--ui-soft-mix), transparent);
+    --color-tier-5: var(--ui-tier-5);
+    --color-tier-5-soft: color-mix(in oklab, var(--ui-tier-5) var(--ui-soft-mix), transparent);
+    --color-objective-main: var(--ui-objective-main);
+    --color-objective-main-soft: color-mix(in oklab, var(--ui-objective-main) var(--ui-soft-mix), transparent);
+    --color-objective-secondary: var(--ui-objective-secondary);
+    --color-objective-secondary-soft: color-mix(in oklab, var(--ui-objective-secondary) var(--ui-soft-mix), transparent);
+    --color-objective-overload: var(--ui-objective-overload);
+    --color-objective-overload-soft: color-mix(in oklab, var(--ui-objective-overload) var(--ui-soft-mix), transparent);
+    --color-axis-x: var(--ui-axis-x);
+    --color-axis-y: var(--ui-axis-y);
+    --color-axis-z: var(--ui-axis-z);
+    --color-port-idle: var(--ui-port-idle);
+    --color-port-exec: var(--ui-port-exec);
+    --color-port-target: var(--ui-port-target);
+    --color-port-number: var(--ui-port-number);
+    --color-port-bool: var(--ui-port-bool);
+    --color-port-pos: var(--ui-port-pos);
+    --color-port-text: var(--ui-port-text);
+    --color-port-other: var(--ui-port-other);
+    --color-grid: var(--ui-grid);
+    --color-grid-fine: var(--ui-grid-fine);
+    --color-grid-dot: var(--ui-grid-dot);
+    --color-grid-line: var(--ui-grid-line);
+    --color-grid-line-fine: var(--ui-grid-line-fine);
+    --color-selection-fill: var(--ui-selection-fill);
+    --color-selection-stroke: var(--ui-selection-stroke);
+    --color-hover-stroke: var(--ui-hover-stroke);
+    --color-phosphor: var(--ui-phosphor);
+}
+
+@keyframes progress-slide {
+    from {
+        translate: -100% 0;
+    }
+    to {
+        translate: 250% 0;
+    }
+}
+@keyframes ui-skeleton-in {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+@layer base {
+    /* 组件控件（data-slot）从空白盒子起步，外观全部来自工具类。原生 <select> 不动。 */
+    [data-slot]:where(button, input, textarea) {
+        margin: 0;
+        padding: 0;
+        border: 0 solid;
+        border-radius: 0;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        letter-spacing: inherit;
+        appearance: none;
+    }
+    :where(button) {
+        border: 0;
+        background: none;
+    }
+    [data-slot]:where(button) {
+        cursor: pointer;
+    }
+    [data-slot]:where(button):disabled {
+        cursor: default;
+    }
+    :focus-visible {
+        outline: 2px solid var(--ui-focus);
+        outline-offset: 1px;
+    }
+}
+
+@layer utilities {
+    /* 等宽工具类自带表格数字与带斜杠的 0。 */
+    .font-mono {
+        font-variant-numeric: tabular-nums slashed-zero;
+        font-feature-settings:
+            "zero" 1,
+            "tnum" 1;
+    }
+    /* 氛围：点阵与扫描线，一屏只用一种，工作区与 3D 视口里不用。 */
+    .bg-dots {
+        background-image: radial-gradient(var(--ui-phosphor-dot) 1px, transparent 1.2px);
+        background-size: var(--ui-dots-size) var(--ui-dots-size);
+    }
+    .bg-scanlines {
+        background-image: repeating-linear-gradient(to bottom, var(--ui-scanline) 0 1px, transparent 1px 3px);
+    }
+}
+
+/* 文字输入在点击后也会命中 :focus-visible。只有导航键才显示焦点环，打字保持当前输入方式。 */
+:root[data-focus-mode="pointer"] :is(:focus, :focus-within) {
+    outline: none !important;
+}
+:root[data-focus-mode="keyboard"] :is(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--ui-focus);
+    outline-offset: 2px;
+}
+/* 浅色主题下所有焦点环统一成最深墨色，组件里写的 outline-accent 也被覆盖：落在琥珀主按钮上仍看得见。 */
+:root[data-theme="light"] :focus-visible {
+    outline-color: var(--ui-focus) !important;
+}
+
+[data-slot="dialog-overlay"] {
+    z-index: var(--ui-z-dialog-backdrop);
+}
+[data-slot="dialog-content"] {
+    z-index: var(--ui-z-dialog);
+}
+/* 弹窗打开时，它外面还开着的气泡、菜单（比如打开这个弹窗的那个气泡）被 Base UI 标成惰性：它们退到弹窗的遮罩下面，
+   不再按「菜单在弹窗之上」压住弹窗。弹窗里面自己打开的菜单不带这个标记，照样在弹窗之上。 */
+[data-base-ui-portal][data-base-ui-inert]:not([data-slot="dialog-portal"]) > * {
+    z-index: var(--ui-z-dialog-backdrop);
+}
+
+/* 下拉共享定位器给出的可用空间，只有自己的列表滚动。宽度跟着触发框走：最宽是触发框与 --ui-dropdown-max（默认 360px）
+   中较大的那个，长选项换行而不是把列表撑过半个屏幕。默认高度放在组件层：调用方写了自己的 max-h 就以调用方为准。 */
+@layer components {
+    .ui-dropdown-popup {
+        max-height: min(20rem, var(--available-height, calc(100dvh - 16px)));
+    }
+}
+.ui-dropdown-popup {
+    min-width: min(var(--anchor-width, 0px), var(--available-width, calc(100dvw - 16px)));
+    max-width: min(max(var(--anchor-width, 0px), var(--ui-dropdown-max, 22.5rem)), var(--available-width, calc(100dvw - 16px)));
+}
+/* 长选项名完整显示，不被调用方的 truncate 截断。 */
+.ui-dropdown-popup :is([role="option"], [role^="menuitem"]) .truncate {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+}
+:is(
+    [data-slot="dropdown-menu-content"],
+    [data-slot="dropdown-menu-sub-content"],
+    [data-slot="context-menu-content"],
+    [data-slot="point-menu-content"],
+    [data-slot="menubar-content"],
+    [data-slot="popover-content"]
+) {
+    max-width: min(24rem, var(--available-width, calc(100dvw - 16px)));
+}
+:is([data-slot="context-menu-content"], [data-slot="point-menu-content"]) {
+    max-height: min(32rem, var(--available-height, calc(100dvh - 16px)));
+}
+/* 取色器（react-colorful）：方角、细把手，与全站控件同一套边线。 */
+.forge-color-picker.react-colorful {
+    width: 100%;
+    height: 168px;
+    gap: 8px;
+}
+.forge-color-picker .react-colorful__saturation {
+    border-radius: var(--ui-radius-control);
+    border-bottom: 0;
+}
+.forge-color-picker .react-colorful__hue {
+    height: 12px;
+    border-radius: var(--ui-radius-control);
+}
+.forge-color-picker .react-colorful__pointer {
+    width: 14px;
+    height: 14px;
+    border: 2px solid var(--ui-fg-1);
+    box-shadow: 0 0 0 1px var(--ui-bg-screen);
+}
+.forge-color-picker .react-colorful__interactive:focus .react-colorful__pointer {
+    transform: translate(-50%, -50%) scale(1.15);
+}
+@media (max-width: 600px) {
+    .ui-dropdown-popup {
+        width: calc(100dvw - 16px);
+        min-width: 0;
+        max-width: min(calc(100dvw - 16px), var(--available-width, calc(100dvw - 16px)));
+    }
+}

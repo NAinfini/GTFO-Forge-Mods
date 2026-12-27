@@ -1,0 +1,38 @@
+/* Behaviour workshop start page: the shared WorksHome lays the page out; this file only draws the
+   small picture of a behaviour's own layout on its work and template cards. */
+.logic-home {
+    height: 100%;
+    min-height: 0;
+    background: var(--ui-bg-page);
+}
+.logic-recent-preview {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: radial-gradient(circle at 1px 1px, var(--ui-grid-dot, var(--ui-line)) 1px, transparent 1.2px);
+    background-size: 14px 14px;
+}
+.logic-recent-preview[data-empty] {
+    display: grid;
+    place-items: center;
+    color: var(--ui-hue-behavior);
+}
+.logic-recent-preview[data-empty] > svg {
+    width: 28px;
+    height: 28px;
+}
+.logic-recent-wire {
+    fill: none;
+    stroke: color-mix(in oklab, var(--ui-hue-behavior) 55%, transparent);
+    stroke-width: 1.4;
+}
+.logic-recent-card-mark {
+    fill: var(--ui-bg-popover);
+    stroke: var(--ui-fg-4);
+    stroke-width: 1;
+}
+.logic-recent-card-tick {
+    fill: var(--ui-hue-behavior);
+    stroke: none;
+}
+/* The preview borrows the behaviour hue (DESIGN.md「含义色与图标」): amber stays for selection and the primary action. */

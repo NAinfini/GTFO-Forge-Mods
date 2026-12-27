@@ -1,0 +1,188 @@
+{
+  "schemaVersion": "1.0.0",
+  "generatedBy": "Tools/Forge/extract-projectile-prefabs.py",
+  "source": {
+    "gameRevision": 34873,
+    "unityPy": "1.25.3",
+    "files": {
+      "sharedassets7.assets": {
+        "file": "GTFO_Data/sharedassets7.assets",
+        "sha256": "5824445724896efb1c879286fbb059ab7295d33b29cefeaa72b1322391456f98"
+      }
+    }
+  },
+  "projectiles": [
+    {
+      "type": "GlueFlying",
+      "prefab": {
+        "file": "sharedassets7.assets",
+        "pathId": 39,
+        "name": "GlueGunProjectile"
+      },
+      "scripts": [
+        "GlueGunProjectile"
+      ],
+      "nativeSpeed": false
+    },
+    {
+      "type": "InfectionBomb",
+      "prefab": {
+        "file": "sharedassets7.assets",
+        "pathId": 96,
+        "name": "ProjInfectionBomb"
+      },
+      "scripts": [
+        "ProjectileTargeting"
+      ],
+      "nativeSpeed": true
+    },
+    {
+      "type": "NotTargetingBigFast",
+      "prefab": {
+        "file": "sharedassets7.assets",
+        "pathId": 79,
+        "name": "ProjNotTargetingBigFast"
+      },
+      "scripts": [
+        "ProjectileTargeting"
+      ],
+      "nativeSpeed": true
+    },
+    {
+      "type": "NotTargetingSmallFast",
+      "prefab": {
+        "file": "sharedassets7.assets",
+        "pathId": 78,
+        "name": "ProjNotTargetingSmallFast"
+      },
+      "scripts": [
+        "ProjectileTargeting"
+      ],
+      "nativeSpeed": true
+    },
+    {
+      "type": "NotTargetingSmallPellet",
+      "prefab": {
+        "file": "sharedassets7.assets",
+        "pathId": 77,
+        "name": "ProjNotTargetingSmallPellet"
+      },
+      "scripts": [
+        "ProjectileTargeting"
+      ],
+      "nativeSpeed": true
+    },
+    {
+      "type": "RagingBoss",
+      "prefab": {
+        "file": "sharedassets7.assets",
+        "pathId": 81,
+        "name": "ProjRagingBoss"
+      },
+      "scripts": [
+        "ProjectileTargeting"
+      ],
+      "nativeSpeed": true
+    },
+    {
+      "type": "SemiTargetingBoss",
+      "prefab": {
+        "file": "sharedassets7.assets",
+        "pathId": 76,
+        "name": "ProjSemiTargetingBoss"
+      },
+      "scripts": [
+        "ProjectileTargeting"
+      ],
+      "nativeSpeed": true
+    },
+    {
+      "type": "SemiTargetingBossArtillery",
+      "prefab": {
+        "file": "sharedassets7.assets",
+        "pathId": 80,
+        "name": "ProjSemiTargetingBossArtillery"
+      },
+      "scripts": [
+        "ProjectileTargeting"
+      ],
+      "nativeSpeed": true
+    },
+    {
+      "type": "SemiTargetingQuick",
+      "prefab": {
+        "file": "sharedassets7.assets",
+        "pathId": 124,
+        "name": "ProjSemiTargetingQuick"
+      },
+      "scripts": [
+        "ProjectileTargeting"
+      ],
+      "nativeSpeed": true
+    },
+    {
+      "type": "TargetingLarge",
+      "prefab": {
+        "file": "sharedassets7.assets",
+        "pathId": 146,
+        "name": "ProjTargetingLarge"
+      },
+      "scripts": [
+        "ProjectileTargeting"
+      ],
+      "nativeSpeed": true
+    },
+    {
+      "type": "TargetingMedium",
+      "prefab": {
+        "file": "sharedassets7.assets",
+        "pathId": 92,
+        "name": "ProjTargetingMedium"
+      },
+      "scripts": [
+        "ProjectileTargeting"
+      ],
+      "nativeSpeed": true
+    },
+    {
+      "type": "TargetingSmall",
+      "prefab": {
+        "file": "sharedassets7.assets",
+        "pathId": 112,
+        "name": "ProjTargetingSmall"
+      },
+      "scripts": [
+        "ProjectileTargeting"
+      ],
+      "nativeSpeed": true
+    },
+    {
+      "type": "TargetingSmallFast",
+      "prefab": {
+        "file": "sharedassets7.assets",
+        "pathId": 111,
+        "name": "ProjTargetingSmallFast"
+      },
+      "scripts": [
+        "ProjectileTargeting"
+      ],
+      "nativeSpeed": true
+    },
+    {
+      "type": "TargetingTiny",
+      "prefab": {
+        "file": "sharedassets7.assets",
+        "pathId": 75,
+        "name": "ProjTargetingTiny"
+      },
+      "scripts": [
+        "ProjectileTargeting"
+      ],
+      "nativeSpeed": true
+    }
+  ],
+  "withoutPrefab": [
+    "GlueLanded",
+    "TargetSpread"
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "addTextSign": "放文字牌",
+  "addImageBoard": "放图片板",
+  "textSign": "文字牌",
+  "imageBoard": "图画板",
+  "copyName": "{name} 副本",
+  "place": "开始摆放",
+  "text": "文字内容",
+  "showText": "显示文字",
+  "previewUnavailable": "无法绘制文字，请检查浏览器是否支持画布。",
+  "textSizeHelp": "预览字体与游戏可能不同，请在游戏中确认文字排版。",
+  "width": "板面宽度（米）",
+  "height": "板面高度（米）",
+  "surface": "摆放朝向",
+  "wall": "墙面",
+  "floor": "地面",
+  "custom": "自定义朝向",
+  "problem.sign_source": "文字牌有重复外形，请保留文字板外形。",
+  "problem.sign_size": "板面宽高必须为游戏能绘制的正数。",
+  "problem.sign_text": "请为这块文字牌添加文字。"
+}

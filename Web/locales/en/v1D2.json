@@ -1,0 +1,7 @@
+{
+  "d2.markerName": "Ground marker",
+  "d2.medicalName": "Medical turret",
+  "d2.supplyName": "Supply turret",
+  "d2.latestDevice": "Latest deployed tool",
+  "d2.deviceActive": "Tool still on the ground"
+}

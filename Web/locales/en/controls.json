@@ -1,0 +1,17 @@
+{
+  "account": "My Account",
+  "appearance": "Appearance",
+  "dark": "Dark",
+  "language": "Language",
+  "light": "Light",
+  "loggedOut": "Logged out",
+  "loggingOut": "Logging out…",
+  "logout": "Log out",
+  "logoutFailed": "Could not log out. Please try again.",
+  "system": "System",
+  "viewportScene": "Hold right mouse to look; WASD moves, Space / E rises, Q descends, Shift speeds up. Release to stop.",
+  "viewportHelp": "Viewport controls",
+  "viewportModel": "Hold right mouse to orbit the model. Release to stop.",
+  "viewportCommon": "Left: select / drag handles · Middle: pan · Wheel: zoom to pointer (speed while flying) · F / double-click: frame · Esc: cancel",
+  "viewportTouch": "Touch: drag a handle with one finger; use two fingers to pan, pinch to zoom, or twist to orbit."
+}

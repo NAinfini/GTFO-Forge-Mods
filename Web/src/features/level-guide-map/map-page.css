@@ -1,0 +1,1487 @@
+.gm-page {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--ui-bg-panel);
+}
+.gm-toolbar {
+    position: relative;
+    isolation: isolate;
+    z-index: 5;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 60px;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--ui-line);
+    background: var(--ui-bg-panel);
+}
+/* 页头：返回（回到上一页）、所在位置（选关 › 本关攻略）、关卡代号与名称（只出现一次）。 */
+.gm-crumbs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+    font-size: var(--ui-text-ui-sm);
+}
+.gm-crumbs a {
+    padding: 2px 4px;
+    border-radius: var(--ui-radius-key);
+    color: var(--ui-fg-2);
+    text-decoration: none;
+}
+.gm-crumbs a:hover {
+    color: var(--ui-accent-ink);
+}
+.gm-crumbs a:focus-visible {
+    outline: 2px solid var(--ui-accent);
+    outline-offset: 1px;
+}
+.gm-crumbs svg {
+    width: 13px;
+    height: 13px;
+    color: var(--ui-fg-4);
+}
+.gm-level-title {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+    margin: 0 auto 0 6px;
+    padding-left: 10px;
+    border-left: 1px solid var(--ui-line);
+    font-size: inherit;
+    font-weight: inherit;
+}
+.gm-level-title strong {
+    font: 600 var(--ui-text-section) / 1.2 var(--ui-font-mono);
+    font-variant-numeric: tabular-nums;
+}
+.gm-level-title span {
+    font-size: var(--ui-text-ui);
+    color: var(--ui-fg-3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.gm-desktop-filters {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.gm-mobile-filters {
+    display: none;
+}
+.gm-filter-popup {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    max-width: calc(100vw - 24px);
+}
+.gm-dimension-select {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+    font-size: var(--ui-text-ui-sm);
+}
+.gm-dimension-select select {
+    background: var(--ui-bg-raised);
+    color: var(--ui-fg-1);
+    border: 1px solid var(--ui-line);
+    border-radius: var(--ui-radius-control);
+    padding: 6px;
+}
+.gm-zone-menu nav {
+    display: grid;
+    max-height: min(520px, 70dvh);
+    overflow: auto;
+    scrollbar-width: thin;
+}
+.gm-zone-menu nav button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 10px 12px;
+    border: 0;
+    background: transparent;
+    color: var(--ui-fg-2);
+    border-radius: var(--ui-radius-key);
+    font-size: var(--ui-text-ui-sm);
+    cursor: pointer;
+}
+.gm-zone-menu nav button span:first-child {
+    font-family: var(--ui-font-mono);
+}
+.gm-zone-menu nav button:hover,
+.gm-zone-menu nav button:focus-visible {
+    background: var(--ui-bg-raised);
+    color: var(--ui-fg-1);
+}
+.gm-workspace {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+}
+.gm-page .gm-viewport {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-width: 0;
+}
+.gm-dimension-gap {
+    position: absolute;
+    z-index: 5;
+    top: 50%;
+    left: 16px;
+    right: 16px;
+    max-width: 28rem;
+    margin: 0 auto;
+    transform: translateY(-50%);
+    pointer-events: none;
+}
+.gm-scene-content {
+    padding: 8px;
+    min-width: 0;
+}
+.gm-scene-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0 0 8px;
+    padding: 8px;
+    border: 0;
+    border-bottom: 1px solid var(--ui-line);
+}
+.gm-scene-filters label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    font-size: var(--ui-text-ui-sm);
+    color: var(--ui-fg-2);
+}
+.gm-scene-content ul,
+.gm-tactic-legend ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+.gm-scene-group {
+    margin-top: 8px;
+}
+.gm-scene-group li button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    min-height: 32px;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: var(--ui-radius-control);
+    background: transparent;
+    text-align: left;
+    color: var(--ui-fg-1);
+    font-size: var(--ui-text-ui-sm);
+}
+.gm-scene-group li button:hover {
+    background: var(--ui-bg-hover);
+}
+.gm-scene-group li button:focus-visible {
+    outline: 2px solid var(--ui-accent);
+    outline-offset: -2px;
+}
+.gm-scene-group li button:disabled {
+    color: var(--ui-fg-3);
+    opacity: 0.6;
+}
+.gm-scene-group li span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.gm-scene-group li small {
+    margin-left: auto;
+    max-width: 5em;
+    flex-shrink: 1;
+    color: var(--ui-fg-3);
+    font-size: var(--ui-text-label);
+}
+.gm-tactic-legend li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px;
+    font-size: var(--ui-text-ui-sm);
+    color: var(--ui-fg-2);
+}
+.gm-tactic-legend svg {
+    width: 18px;
+    height: 18px;
+    color: var(--tactic-color);
+}
+.gm-tactic-legend p {
+    margin: 8px;
+    font-size: var(--ui-text-ui-sm);
+    color: var(--ui-fg-2);
+}
+.gm-layer-legend li > span {
+    width: 18px;
+    height: 18px;
+    border: 2px solid var(--layer);
+    background: color-mix(in srgb, var(--layer) 12%, var(--ui-bg-panel));
+    border-radius: var(--ui-radius-key);
+}
+.gm-tactic-icon,
+.gm-tactic-legend [data-tactic] {
+    --tactic-color: var(--ui-fg-3);
+}
+.gm-tactic-icon[data-tactic="sneak"],
+.gm-tactic-legend [data-tactic="sneak"] {
+    --tactic-color: var(--ui-info);
+}
+.gm-tactic-icon[data-tactic="clear"],
+.gm-tactic-legend [data-tactic="clear"] {
+    --tactic-color: var(--ui-danger);
+}
+.gm-tactic-icon[data-tactic="mixed"],
+.gm-tactic-legend [data-tactic="mixed"] {
+    --tactic-color: var(--ui-warn);
+}
+.gm-tactic-icon[data-tactic="advice"],
+.gm-tactic-legend [data-tactic="advice"] {
+    --tactic-color: var(--ui-ok);
+}
+.gm-tactic-icon {
+    display: inline-grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 4px;
+    border: 1px solid var(--tactic-color);
+    border-radius: var(--ui-radius-control);
+    background: var(--ui-bg-panel);
+    color: var(--tactic-color);
+}
+.gm-tactic-icon svg {
+    width: 18px;
+    height: 18px;
+}
+.gm-tactic-icon:focus-visible {
+    outline: 2px solid var(--ui-accent);
+    outline-offset: 2px;
+}
+.gm-tactic-icon[data-tactic="advice"] {
+    border-style: dashed;
+}
+.gm3-zone-labels {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+}
+.gm3-zone-label {
+    position: absolute;
+    left: 0;
+    top: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    pointer-events: auto;
+}
+.gm3-zone-label[hidden] {
+    display: none;
+}
+.gm3-zone-teleport {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 1px solid var(--layer);
+    border-radius: var(--ui-radius-control);
+    background: var(--ui-bg-panel);
+    color: var(--layer);
+}
+.gm3-zone-teleport svg {
+    width: 15px;
+    height: 15px;
+}
+.gm3-zone-teleport:hover {
+    background: color-mix(in srgb, var(--layer) 22%, var(--ui-bg-panel));
+}
+.gm3-zone-teleport:focus-visible {
+    outline: 2px solid var(--ui-accent);
+    outline-offset: 2px;
+}
+.gm3-zone-label > button:first-child {
+    padding: 4px 8px;
+    border: 1px solid var(--layer);
+    border-radius: var(--ui-radius-control);
+    background: color-mix(in srgb, var(--layer) 12%, var(--ui-bg-panel));
+    color: var(--layer);
+    font-size: var(--ui-text-ui-sm);
+    font-weight: 600;
+}
+.gm-page .gm-missing-trigger {
+    min-width: 0;
+    max-width: 100%;
+    box-shadow: var(--ui-shadow-e2);
+}
+.gm-page .gm-missing-trigger > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+@media (max-width: 767px) {
+    .gm-page .gm-missing-trigger > span {
+        display: none;
+    }
+}
+.gm-missing-list {
+    width: min(420px, calc(100vw - 24px));
+    max-height: min(620px, calc(100dvh - 120px));
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+.gm-missing-list h2 {
+    margin: 0 0 8px;
+    font-size: var(--ui-text-section);
+    color: var(--ui-fg-1);
+}
+.gm-missing-list ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.gm-missing-list li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 8px;
+    padding: 8px;
+    border-bottom: 1px solid var(--ui-line);
+}
+.gm-missing-list li > div {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    grid-column: 1;
+}
+.gm-missing-list li strong {
+    font-size: var(--ui-text-ui-sm);
+    color: var(--ui-fg-1);
+}
+.gm-missing-list li span,
+.gm-missing-list li p {
+    font-size: var(--ui-text-ui-sm);
+    color: var(--ui-fg-2);
+    overflow-wrap: anywhere;
+}
+.gm-missing-list li p {
+    margin: 0;
+    grid-column: 1;
+}
+.gm-missing-list li button {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    align-self: center;
+}
+.gm-missing-list .gm-missing-unlocated {
+    grid-column: 1 / -1;
+}
+.gm-optional-steps {
+    margin: 8px 12px 16px;
+    border-top: 1px solid var(--ui-line);
+    padding-top: 8px;
+}
+.gm-optional-steps p {
+    margin: 4px 8px;
+    font-size: var(--ui-text-ui-sm);
+    color: var(--ui-fg-2);
+}
+.gm-optional-steps ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+.gm-optional-step {
+    width: 100%;
+    border: 1px dashed var(--ui-line-strong);
+    border-radius: var(--ui-radius-control);
+    padding: 8px;
+    background: transparent;
+    color: var(--ui-fg-2);
+    text-align: left;
+    font-size: var(--ui-text-ui-sm);
+    line-height: 1.6;
+}
+.gm-optional-step:hover,
+.gm-optional-step[aria-pressed="true"] {
+    background: var(--ui-bg-raised);
+    color: var(--ui-fg-1);
+}
+.gm-optional-step:focus-visible {
+    outline: 2px solid var(--ui-accent);
+    outline-offset: 2px;
+}
+
+/* 图例 */
+.gm-warp-notes {
+    flex: none;
+    max-height: 30%;
+    overflow: auto;
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    padding: 8px 12px;
+    list-style: none;
+    border-bottom: var(--ui-line-w) solid var(--ui-line);
+    background: var(--ui-bg-panel);
+    font-size: var(--ui-text-ui-sm);
+    color: var(--ui-fg-2);
+}
+.gm-warp-notes li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+.gm-warp-notes svg {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    color: var(--ui-accent-ink);
+}
+.gm-warp-notes button {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ui-accent-ink);
+    font: inherit;
+    cursor: pointer;
+}
+.gm-warp-notes button:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+.gm-warp-notes button:focus-visible {
+    outline: 2px solid var(--ui-accent);
+    outline-offset: 2px;
+    border-radius: var(--ui-radius-key);
+}
+.gm-warp-timing {
+    color: var(--ui-fg-3);
+}
+
+/* 右侧：通关步骤 / 对象详情 */
+/* position:relative：面板里绝对定位的读屏文字（sr-only）以面板为包含块，被面板裁掉，不把整页撑出第二条滚动条。 */
+.gm-page .gm-side-panel {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: auto;
+    background: var(--ui-bg-panel);
+    scrollbar-width: thin;
+    scrollbar-gutter: stable;
+}
+.gm-steps {
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    min-height: 0;
+}
+.gm-branch-choices {
+    display: grid;
+    gap: 10px;
+    margin-bottom: 6px;
+}
+.gm-branch-choices fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+.gm-branch-choices legend {
+    margin-bottom: 6px;
+    color: var(--ui-fg-2);
+    font-size: var(--ui-text-label);
+}
+.gm-branch-choices [role="group"] {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+}
+.gm-branch-choices button {
+    flex: 1;
+    min-width: 0;
+    height: auto;
+    min-height: 36px;
+    white-space: normal;
+    line-height: 1.45;
+}
+.gm-steps > header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: grid;
+    gap: 6px;
+    padding: 14px 16px 12px;
+    border-bottom: 1px solid var(--ui-line);
+    background: var(--ui-bg-panel);
+}
+/* 面板标题吸在最上，步骤标题与播放控件吸在它下面。 */
+.gm-page .gm-side-panel .gm-steps > header {
+    top: var(--ui-touch);
+}
+.gm-steps-note {
+    font-size: var(--ui-text-label);
+    color: var(--ui-fg-3);
+}
+.gm-steps-empty {
+    display: grid;
+    justify-items: start;
+    gap: 12px;
+    margin: 16px;
+    padding: 16px;
+    border: 1px dashed var(--ui-line-strong);
+    border-radius: var(--ui-radius-control);
+    color: var(--ui-fg-2);
+    font-size: var(--ui-text-ui-sm);
+    line-height: 1.6;
+}
+.gm-steps-empty p {
+    margin: 0;
+}
+.gm-steps ol {
+    margin: 0;
+    padding: 8px;
+    list-style: none;
+}
+.gm-steps ol > li {
+    border-radius: var(--ui-radius-control);
+    scroll-margin-top: 108px;
+}
+/* 整张卡（标题行、配对行、检查点）一起突出：悬停、播放到、选中与地图上悬停到的相关步骤。 */
+.gm-step-card {
+    border-radius: var(--ui-radius-control);
+    transition: background-color 0.12s;
+}
+.gm-step-card:has(.gm-step-main:hover),
+.gm-step-card:has(.gm-step-main[data-active]),
+.gm-step-card:has(.gm-step-main:focus-visible) {
+    background: var(--ui-bg-raised);
+}
+.gm-step-card:has(.gm-step-main[data-pinned]) {
+    background: var(--ui-accent-soft);
+}
+.gm-steps ol > li[data-related] .gm-step-card {
+    box-shadow: inset 3px 0 0 var(--guide-route);
+    background: color-mix(in srgb, var(--guide-route) 8%, transparent);
+}
+.gm-step-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+    padding-right: 8px;
+}
+.gm-step-main {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    gap: 10px;
+    padding: 10px 8px;
+    border: 0;
+    border-radius: var(--ui-radius-key);
+    text-align: left;
+    background: transparent;
+    color: var(--ui-fg-2);
+    cursor: pointer;
+    font-size: var(--ui-text-ui-sm);
+    line-height: 1.6;
+}
+.gm-step-main:focus-visible {
+    outline: none;
+}
+.gm-step-main[data-pinned] {
+    color: var(--ui-fg-1);
+}
+.gm-step-number {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 1.5px solid var(--guide-route);
+    font: 700 var(--ui-text-label) / 1 var(--ui-font-mono);
+    color: var(--ui-fg-1);
+}
+.gm-step-number svg {
+    width: 13px;
+    height: 13px;
+}
+.gm-step-main[data-active] .gm-step-number,
+.gm-step-main[data-pinned] .gm-step-number {
+    background: var(--guide-route);
+    color: var(--ui-bg-panel);
+}
+li[data-done] .gm-step-number {
+    border-color: var(--ui-ok);
+    background: color-mix(in srgb, var(--ui-ok) 18%, transparent);
+    color: var(--ui-ok);
+}
+.gm-step-text {
+    white-space: pre-line;
+}
+li[data-done] .gm-step-text {
+    color: var(--ui-fg-3);
+}
+.gm-step-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+    min-width: 0;
+}
+.gm-step-extra {
+    display: grid;
+    gap: 8px;
+    margin: 0 8px 0 40px;
+    padding-bottom: 10px;
+}
+.gm-step-extra:empty {
+    display: none;
+}
+/* 进度与播放：步骤面板顶部，同一个位置。 */
+.gm-steps-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 12px;
+    min-width: 0;
+}
+.gm-step-group {
+    margin: 16px 8px 6px;
+    padding-top: 12px;
+    border-top: 1px solid var(--ui-line-strong);
+    color: var(--ui-fg-1);
+    font-size: var(--ui-text-label);
+    font-weight: 700;
+    letter-spacing: 0.04em;
+}
+.gm-steps ol > li:first-child .gm-step-group {
+    margin-top: 0;
+    border-top: 0;
+    padding-top: 0;
+}
+.gm-step-details {
+    color: var(--ui-fg-3);
+    font-size: var(--ui-text-label);
+}
+.gm-step-details:not(:has(.gm-step-more > *)) {
+    display: none;
+}
+.gm-step-details summary {
+    width: max-content;
+    padding: 4px 0;
+    cursor: pointer;
+    transition: color var(--ui-dur-fast);
+}
+.gm-step-details summary:hover {
+    color: var(--ui-accent-ink);
+}
+/* 展开「更多说明」：内容从上方轻轻落下。 */
+.gm-step-more {
+    display: grid;
+    gap: 8px;
+    padding-top: 6px;
+    animation: gm-more-in var(--ui-dur-expand) var(--ui-ease-standard);
+}
+@keyframes gm-more-in {
+    from {
+        opacity: 0;
+        transform: translateY(-4px);
+    }
+}
+.gm-step-more .gm-step-text {
+    font-size: var(--ui-text-ui-sm);
+}
+.gm-step-advice-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    font-weight: 600;
+    color: var(--ui-fg-1);
+}
+.gm-step-advice-title svg {
+    width: 14px;
+    height: 14px;
+}
+.gm-step-advice ol {
+    margin: 4px 0 0;
+    padding-left: 20px;
+}
+/* 完成条件：带一条完成色细边，和上面的「要做什么」分开。 */
+.gm-page .gm-step-success {
+    margin-top: 2px;
+    padding-left: 8px;
+    border-left: 2px solid var(--ui-ok);
+    line-height: 1.6;
+}
+.gm-step-details p {
+    display: grid;
+    gap: 2px;
+    margin: 8px 0;
+    padding-left: 8px;
+    border-left: 2px solid var(--ui-line);
+    line-height: 1.55;
+    color: var(--ui-fg-2);
+}
+.gm-step-details p > span:first-child {
+    font-weight: 600;
+    color: var(--ui-fg-1);
+}
+.gm-step-target {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    color: var(--ui-fg-1);
+    font-weight: 600;
+}
+.gm-step-target svg {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    margin-top: 0.3em;
+    color: var(--ui-fg-3);
+}
+.gm-step-target svg[data-icon="alarm"] {
+    color: var(--ui-danger);
+}
+.gm-step-target svg[data-icon="objective"] {
+    color: var(--ui-ok);
+}
+/* 短标题下面一行小字：这一步经过的区域与门。 */
+.gm-step-path {
+    padding-left: 20px;
+    color: var(--ui-fg-3);
+    font-size: 12px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+/* 过法：每种做法一个分段，标题长时换行。 */
+.gm-plan-switch {
+    display: flex;
+    width: 100%;
+}
+.gm-plan-switch .gm-plan-option {
+    height: auto;
+    min-height: 28px;
+    padding: 5px 8px;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.35;
+}
+.gm-plan-switch[data-orientation="vertical"] .gm-plan-option {
+    justify-content: flex-start;
+    text-align: left;
+}
+.gm-plan-title {
+    margin: 0;
+    padding: 7px 0;
+    color: var(--ui-fg-1);
+    font-size: var(--ui-text-ui);
+    font-weight: 600;
+}
+/* 播放速度：和播放按钮同一行的小下拉框。 */
+.gm-speed {
+    display: flex;
+    position: relative;
+    align-items: center;
+    margin-left: 4px;
+}
+.gm-speed select {
+    appearance: none;
+    height: 28px;
+    padding: 0 22px 0 8px;
+    border: 1px solid var(--ui-line-strong);
+    border-radius: var(--ui-radius-control);
+    background: var(--ui-bg-raised);
+    color: var(--ui-fg-1);
+    font-family: var(--ui-font-mono);
+    font-size: var(--ui-text-ui-sm);
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+}
+.gm-speed select:focus-visible {
+    outline: 2px solid var(--ui-accent);
+    outline-offset: 1px;
+}
+.gm-speed svg {
+    position: absolute;
+    right: 6px;
+    width: 12px;
+    height: 12px;
+    pointer-events: none;
+    color: var(--ui-fg-3);
+}
+@media (pointer: coarse) {
+    .gm-speed select {
+        height: 36px;
+    }
+}
+.gm-detail-panel > header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--ui-line);
+    background: var(--ui-bg-panel);
+}
+.gm-drawer-body {
+    padding: 16px;
+}
+
+@media (max-width: 1239px) {
+    .gm-desktop-filters {
+        display: none;
+    }
+    .gm-mobile-filters {
+        display: block;
+    }
+    .gm-level-title span {
+        max-width: 140px;
+    }
+}
+@media (max-width: 767px) {
+    .gm-toolbar {
+        min-height: 52px;
+        padding: 6px 8px;
+        gap: 4px;
+    }
+    .gm-crumbs {
+        font-size: var(--ui-text-label);
+    }
+    .gm-level-title {
+        margin-left: 2px;
+        padding-left: 6px;
+    }
+    .gm-level-title span {
+        display: none;
+    }
+    .gm-toolbar > [data-slot="toggle-group"] {
+        margin-left: auto;
+    }
+    .gm-steps > header {
+        padding: 8px 12px;
+    }
+}
+
+/* 首次阅读：标题 → 本关目标 → 地图与当前行动。 */
+.gm-page .gm-page-heading {
+    flex-shrink: 0;
+    z-index: 5;
+    background: var(--ui-bg-panel);
+    border-bottom: 1px solid var(--ui-line);
+}
+.gm-page .gm-toolbar {
+    border-bottom: 0;
+    min-height: 52px;
+}
+.gm-page .gm-level-title strong {
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+.gm-page .gm-overview {
+    overflow-x: auto;
+    scrollbar-width: thin;
+    padding: 0 16px 10px;
+}
+.gm-page .gm-overview ol {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: max-content;
+    max-width: 100%;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--ui-text-ui-sm);
+    line-height: 1.6;
+}
+.gm-page .gm-overview li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    color: var(--ui-fg-2);
+}
+.gm-page .gm-overview svg {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+}
+.gm-page .gm-overview [data-overview-tone="goal"] {
+    color: var(--ui-ok);
+    font-weight: 600;
+}
+.gm-page .gm-overview [data-overview-tone="item"] > svg:not(.gm-overview-arrow) {
+    color: var(--ui-info);
+}
+.gm-page .gm-overview [data-overview-tone="stage"] > svg:not(.gm-overview-arrow) {
+    color: var(--ui-warn);
+}
+.gm-page .gm-overview [data-overview-tone="exit"] {
+    color: var(--ui-ok);
+}
+.gm-page .gm-overview .gm-overview-arrow {
+    width: 12px;
+    color: var(--ui-fg-3);
+    margin-right: 2px;
+}
+.gm-page .gm-step-main {
+    cursor: default;
+    padding-bottom: 8px;
+}
+.gm-page .gm-step-select {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    align-self: flex-start;
+    padding: 0;
+    min-width: 24px;
+    min-height: 28px;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    border-radius: var(--ui-radius-key);
+}
+.gm-page .gm-step-select:focus-visible,
+.gm-page .gm-step-route-select:focus-visible {
+    outline: 2px solid var(--ui-accent);
+    outline-offset: 2px;
+}
+.gm-page .gm-step-route-select {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ui-fg-3);
+    text-align: left;
+    font: inherit;
+    font-size: var(--ui-text-label);
+    cursor: pointer;
+}
+.gm-page .gm-step-route-select:hover {
+    color: var(--ui-accent-ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+.gm-page .gm-step-text {
+    display: block;
+    line-height: 1.75;
+    color: var(--ui-fg-2);
+}
+.gm-page .gm-step-row {
+    position: relative;
+    padding-right: 8px;
+    flex-wrap: wrap;
+}
+.gm-page .gm-step-main {
+    flex-basis: 100%;
+}
+.gm-page .gm-step-extra {
+    margin-left: 42px;
+}
+.gm-page .gm-demo-progress {
+    margin: 0;
+    color: var(--ui-info);
+    font-size: var(--ui-text-ui-sm);
+    font-variant-numeric: tabular-nums;
+}
+.gm-page .gm-step-status:empty {
+    display: none;
+}
+.gm-page .gm-step-status p {
+    margin: 0;
+}
+.gm-page .gm-step-wait {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    color: var(--ui-warn);
+    font-size: var(--ui-text-ui-sm);
+    line-height: 1.6;
+}
+.gm-page .gm-step-wait svg {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    margin-top: 3px;
+}
+.gm-page .gm-step-demo-ended {
+    font-size: var(--ui-text-label);
+    color: var(--ui-info);
+}
+.gm-page .gm-step-roles {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 6px 0;
+    padding: 0;
+    list-style: none;
+}
+.gm-page .gm-step-roles li {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: var(--ui-text-label);
+    color: var(--ui-fg-2);
+}
+.gm-page .gm-step-roles li > span {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    font: 600 var(--ui-text-label) / 1 var(--ui-font-mono);
+    color: var(--ui-bg-panel);
+}
+.gm-page .gm-step-roles svg {
+    width: 13px;
+    height: 13px;
+}
+.gm-page .gm-item-status {
+    font-size: var(--ui-text-label);
+    color: var(--ui-fg-2);
+}
+.gm-page .gm-item-status strong {
+    font-weight: 500;
+}
+.gm-page .gm-item-status ul {
+    display: grid;
+    gap: 4px;
+    margin: 6px 0 0;
+    padding: 0;
+    list-style: none;
+}
+.gm-page .gm-item-status li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.gm-page .gm-item-status svg {
+    width: 14px;
+    height: 14px;
+    color: var(--ui-info);
+}
+.gm-page .gm-rounds {
+    margin: 8px 0;
+}
+.gm-page .gm-rounds-heading {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 8px;
+    color: var(--ui-warn);
+    font-size: var(--ui-text-ui-sm);
+}
+.gm-page .gm-rounds-heading svg {
+    width: 16px;
+    height: 16px;
+}
+.gm-page .gm-rounds-heading span {
+    margin-left: auto;
+    font-size: var(--ui-text-label);
+}
+.gm-page .gm-round-table-scroll {
+    overflow-x: auto;
+    scrollbar-width: thin;
+}
+.gm-page .gm-round-table-scroll:focus-visible {
+    outline: 2px solid var(--ui-accent);
+    outline-offset: 2px;
+}
+.gm-page .gm-rounds-shared {
+    display: grid;
+    gap: 4px;
+    margin: 0 0 8px;
+    font-size: var(--ui-text-label);
+    line-height: 1.5;
+}
+.gm-page .gm-rounds-shared > div {
+    display: grid;
+    grid-template-columns: 5em minmax(0, 1fr);
+    gap: 8px;
+}
+.gm-page .gm-rounds-shared dt {
+    color: var(--ui-fg-3);
+}
+.gm-page .gm-rounds-shared dd {
+    margin: 0;
+    color: var(--ui-fg-2);
+    font-variant-numeric: tabular-nums;
+}
+.gm-page .gm-rounds-shared dd small,
+.gm-page .gm-rounds-shared dd span {
+    display: block;
+    font: inherit;
+    color: var(--ui-fg-3);
+}
+.gm-page .gm-round-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.gm-page .gm-round-chips li {
+    min-width: 28px;
+    padding: 2px 8px;
+    border: 1px solid var(--ui-line);
+    border-radius: var(--ui-radius-control);
+    text-align: center;
+    font-family: var(--ui-font-mono);
+    font-size: var(--ui-text-label);
+    color: var(--ui-fg-2);
+}
+.gm-page .gm-round-chips li[data-current-round] {
+    border-color: var(--ui-warn);
+    color: var(--ui-warn);
+}
+.gm-page .gm-rounds table {
+    width: 100%;
+    table-layout: auto;
+    border-collapse: collapse;
+    font-size: var(--ui-text-label);
+    line-height: 1.5;
+}
+.gm-page .gm-rounds th,
+.gm-page .gm-rounds td {
+    padding: 6px 4px;
+    text-align: left;
+    vertical-align: top;
+    border-bottom: 1px solid var(--ui-line);
+}
+.gm-page .gm-rounds thead th {
+    color: var(--ui-fg-2);
+    font-weight: 500;
+    white-space: nowrap;
+}
+.gm-page .gm-rounds tbody th {
+    color: var(--ui-warn);
+    font-family: var(--ui-font-mono);
+    font-weight: 500;
+}
+.gm-page .gm-rounds td {
+    color: var(--ui-fg-2);
+    font-variant-numeric: tabular-nums;
+}
+.gm-page .gm-rounds td span {
+    display: block;
+    white-space: nowrap;
+}
+.gm-page .gm-rounds td small {
+    display: block;
+    max-width: 18ch;
+    margin-top: 3px;
+    font: inherit;
+    color: var(--ui-fg-3);
+}
+.gm-page .gm-step-operation {
+    color: var(--ui-warn);
+    font-size: var(--ui-text-ui-sm);
+}
+.gm-page .gm-rounds [data-current-round] {
+    background: var(--ui-bg-raised);
+}
+.gm-page .gm-rounds [data-current-round] > th::before {
+    content: "";
+    display: inline-block;
+    width: 4px;
+    height: 4px;
+    margin-right: 4px;
+    border-radius: 50%;
+    background: var(--ui-warn);
+    vertical-align: middle;
+}
+.gm-page .gm-wave-timeline {
+    margin: 8px 0;
+    padding-top: 8px;
+    border-top: 1px solid var(--ui-line);
+    font-size: var(--ui-text-ui-sm);
+}
+.gm-page .gm-wave-timeline > summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--ui-warn);
+    cursor: pointer;
+    min-height: 32px;
+    list-style: none;
+}
+.gm-page .gm-wave-timeline > summary::after {
+    content: "+";
+    margin-left: auto;
+    font-family: var(--ui-font-mono);
+}
+.gm-page .gm-wave-timeline[open] > summary::after {
+    content: "−";
+}
+.gm-page .gm-wave-timeline > summary::-webkit-details-marker {
+    display: none;
+}
+.gm-page .gm-wave-timeline > summary:focus-visible {
+    outline: 2px solid var(--ui-accent);
+    outline-offset: 2px;
+}
+.gm-page .gm-wave-timeline > summary svg {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+}
+.gm-page .gm-wave-timeline > ol {
+    display: grid;
+    gap: 12px;
+    margin: 8px 0;
+    padding: 0;
+    list-style: none;
+}
+.gm-page .gm-timepoint-heading {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    align-items: baseline;
+    color: var(--ui-fg-2);
+    font-size: var(--ui-text-label);
+}
+.gm-page .gm-timepoint-heading time {
+    color: var(--ui-info);
+    white-space: nowrap;
+    font-family: var(--ui-font-mono);
+}
+.gm-page .gm-candidate {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    text-align: left;
+    min-height: 36px;
+}
+.gm-page .gm-candidate strong {
+    font-weight: 500;
+    font-family: var(--ui-font-mono);
+}
+.gm-page .gm-term-link {
+    padding: 0;
+    border: 0;
+    border-bottom: 1px dotted currentColor;
+    border-radius: 1px;
+    background: transparent;
+    color: var(--ui-info);
+    font: inherit;
+    line-height: inherit;
+    text-align: inherit;
+    cursor: pointer;
+    text-underline-offset: 3px;
+}
+.gm-page .gm-term-link[data-category="scan"] {
+    color: var(--ui-warn);
+}
+.gm-page .gm-term-link[data-category="enemy"] {
+    color: var(--ui-danger);
+}
+.gm-page .gm-term-link[data-category="item"],
+.gm-page .gm-term-link[data-category="tool"] {
+    color: var(--ui-ok);
+}
+.gm-page .gm-term-link:hover {
+    background: var(--ui-bg-hover);
+}
+.gm-page .gm-term-link:focus-visible {
+    outline: 2px solid var(--ui-accent);
+    outline-offset: 3px;
+}
+.gm-term-popover {
+    width: min(360px, calc(100vw - 24px));
+    max-height: min(600px, 75dvh);
+}
+.gm-term-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+.gm-term-heading [data-slot="popover-title"],
+.gm-term-sheet [data-slot="dialog-title"] {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    color: var(--ui-fg-1);
+}
+.gm-term-heading svg,
+.gm-term-sheet [data-slot="dialog-title"] svg {
+    width: 18px;
+    height: 18px;
+    color: var(--ui-info);
+}
+.gm-term-copy {
+    line-height: 1.7;
+    font-size: var(--ui-text-ui-sm);
+    color: var(--ui-fg-2);
+}
+.gm-term-copy p {
+    margin: 10px 0;
+}
+.gm-term-copy img {
+    display: block;
+    max-width: 100%;
+    width: 144px;
+    height: 144px;
+    object-fit: contain;
+    margin: 12px auto;
+    background: var(--ui-bg-raised);
+    border-radius: var(--ui-radius-control);
+}
+.gm-term-need {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid var(--ui-line);
+}
+.gm-term-need strong {
+    color: var(--ui-ok);
+    font-weight: 500;
+}
+.gm-term-need p {
+    margin-top: 4px;
+}
+.gm-term-sheet [data-slot="dialog-body"] {
+    padding: 0 16px 16px;
+}
+.gm-page .gm-mobile-route {
+    display: none;
+}
+@media (max-width: 1239px) {
+    .gm-page .gm-crumbs {
+        display: none;
+    }
+}
+@media (max-width: 767px) {
+    .gm-page .gm-toolbar {
+        gap: 4px;
+        padding: 4px 8px;
+        min-height: 48px;
+    }
+    .gm-page .gm-crumbs {
+        display: none;
+    }
+    .gm-page .gm-level-title {
+        border: 0;
+        margin: 0 auto 0 0;
+        padding: 0;
+        gap: 0;
+        white-space: nowrap;
+    }
+    .gm-page .gm-level-title strong {
+        font-size: var(--ui-text-ui);
+    }
+    .gm-page .gm-overview {
+        padding: 0 12px 8px;
+    }
+    .gm-page .gm-overview ol {
+        gap: 8px;
+        font-size: var(--ui-text-label);
+        max-width: none;
+    }
+    .gm-page .gm-steps-entry {
+        gap: 4px;
+        padding-inline: 6px;
+        min-height: 36px;
+    }
+    .gm-page .gm-steps-entry svg {
+        width: 16px;
+        height: 16px;
+    }
+    .gm-page .gm-mobile-route {
+        display: flex;
+        flex-direction: column;
+        min-height: 48px;
+        max-height: 46dvh;
+        flex-shrink: 0;
+        background: var(--ui-bg-panel);
+        border-top: 1px solid var(--ui-line);
+    }
+    .gm-page .gm-mobile-route[data-expanded] {
+        height: 46dvh;
+    }
+    .gm-page .gm-mobile-route > header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        min-height: 48px;
+        padding: 0 8px;
+        gap: 8px;
+    }
+    .gm-page .gm-mobile-route > header > span {
+        color: var(--ui-info);
+        font-size: var(--ui-text-label);
+    }
+    .gm-page .gm-mobile-route-body {
+        min-height: 0;
+        overflow: auto;
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
+        padding-bottom: env(safe-area-inset-bottom);
+    }
+    .gm-page .gm-mobile-route-body[hidden] {
+        display: none;
+    }
+    .gm-page .gm-step-extra {
+        margin-left: 36px;
+    }
+    .gm-page .gm-step-main {
+        gap: 6px;
+        padding-inline: 6px;
+    }
+    .gm-page .gm-step-select {
+        min-height: 36px;
+    }
+    .gm-page .gm-step-route-select {
+        min-height: 32px;
+    }
+    .gm-page .gm-mobile-route .gm-steps > header {
+        padding: 8px 12px;
+    }
+    .gm-page .gm-candidate {
+        min-height: 44px;
+    }
+    .gm-page .gm-step-text {
+        font-size: var(--ui-text-ui-sm);
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .gm-page .gm-step-card {
+        transition: none;
+    }
+}
+.gm-page .gm-rounds th {
+    white-space: nowrap;
+}
+
+@media (max-width: 767px) {
+    .gm-panel-toggle > span {
+        display: none;
+    }
+}

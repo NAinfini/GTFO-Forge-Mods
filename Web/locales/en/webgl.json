@@ -1,0 +1,6 @@
+{
+  "unavailable": "3D preview is unavailable because this browser has WebGL or hardware acceleration disabled. Enable hardware acceleration in your browser settings, or restart the browser, then try again.",
+  "treeMaterialUnavailable": "The original tree material could not be verified. Reload the preview to try again.",
+  "treeMaterialIncomplete": "This model's original tree material is missing required data. An accurate preview is unavailable.",
+  "roomMaterialUnavailable": "The original room material could not be verified. Reload the preview to try again."
+}

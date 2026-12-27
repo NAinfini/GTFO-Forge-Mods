@@ -1,0 +1,14 @@
+{
+  "zoneClusters": "原版发电机组",
+  "clusterCount": "机组数量",
+  "clusterHelp": "由游戏在本区域的机组位置生成。每组使用本目标层主任务的发电机数量、扫描和雾设置；电池在任务设置中另行分配。",
+  "registrationRequired": "原版发电机组要求所在目标层的主任务为中央发电机组；不能关联链式任务或其它任务类型。",
+  "invalidClusterCount": "机组数量必须是 -2147483648 到 2147483647 的整数。",
+  "addFogStep": "添加雾步骤",
+  "fogSteps": "雾变化步骤",
+  "powerCells": "电池数量",
+  "removeStep": "删除此步骤",
+  "requiredGenerators": "要求发电机数量",
+  "resetPowerCellSupply": "重设电池供给",
+  "theseSharedGeneratorClustersBelongToThe": "在区域的设置中添加原版发电机组；机组关联所在目标层的主任务。这里单独分配电池。"
+}

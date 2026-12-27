@@ -1,0 +1,157 @@
+/* 方块图：画布 + 时间轴 + 图例，竖着排满视口。 */
+.gp {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 0;
+    background: var(--ui-bg-stage);
+}
+.gp-stage {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+}
+.gp-canvas {
+    position: absolute;
+    inset: 0;
+}
+.gp-follow {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    z-index: 2;
+    box-shadow: var(--ui-shadow-pop, 0 2px 8px color-mix(in srgb, black 30%, transparent));
+}
+
+.gp-timeline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    padding: 6px 12px;
+    border-top: var(--ui-line-w) solid var(--ui-line);
+    background: var(--ui-bg-panel);
+}
+.gp-track {
+    position: relative;
+    flex: 1;
+    min-width: 120px;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    --plan-progress: 0;
+}
+.gp-segments {
+    position: absolute;
+    inset: 11px 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    pointer-events: none;
+}
+.gp-segments > li {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    background: var(--ui-line-strong);
+    box-shadow: inset -1px 0 0 var(--ui-bg-panel);
+}
+.gp-segments > li[data-done] {
+    background: color-mix(in oklab, var(--ui-accent) 45%, var(--ui-line-strong));
+}
+.gp-segments > li[data-current] {
+    background: var(--ui-accent);
+}
+.gp-track input {
+    position: relative;
+    width: 100%;
+    height: 28px;
+    margin: 0;
+    background: transparent;
+    appearance: none;
+    -webkit-appearance: none;
+    cursor: pointer;
+}
+.gp-track input::-webkit-slider-runnable-track {
+    height: 6px;
+    background: transparent;
+}
+.gp-track input::-moz-range-track {
+    height: 6px;
+    background: transparent;
+}
+.gp-track input::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 4px;
+    height: 18px;
+    margin-top: -6px;
+    border-radius: 1px;
+    background: var(--ui-fg-1);
+    box-shadow: 0 0 0 2px var(--ui-bg-panel);
+}
+.gp-track input::-moz-range-thumb {
+    width: 4px;
+    height: 18px;
+    border: 0;
+    border-radius: 1px;
+    background: var(--ui-fg-1);
+    box-shadow: 0 0 0 2px var(--ui-bg-panel);
+}
+.gp-track input:focus-visible {
+    outline: 2px solid var(--ui-focus);
+    outline-offset: 2px;
+}
+.gp-step-count,
+.gp-time {
+    font-family: var(--ui-font-mono);
+    font-size: var(--ui-text-mono);
+    color: var(--ui-fg-3);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+.gp-step-count {
+    color: var(--ui-fg-2);
+}
+.gp-rate {
+    min-width: 34px;
+    font-family: var(--ui-font-mono);
+}
+
+.gp-legend {
+    padding: 6px 12px 8px;
+    border-top: var(--ui-line-w) solid var(--ui-line);
+    background: var(--ui-bg-panel);
+}
+.gp-legend:empty {
+    display: none;
+}
+
+@media (max-width: 767px) {
+    .gp-timeline {
+        flex-wrap: wrap;
+        padding: 6px 8px;
+        gap: 4px;
+    }
+    /* 进度条单独一行。 */
+    .gp-track {
+        order: 10;
+        flex-basis: calc(100% - 40px);
+    }
+    .gp-time {
+        margin-left: auto;
+    }
+    /* 手机上图例只占一行，左右滑动看全。 */
+    .gp-legend {
+        overflow: hidden;
+    }
+    .gp-legend .plan-legend {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+    }
+    /* 手机上展开步骤时，让出图例那几行给地图。 */
+    .gm-page:has(.gm-mobile-route[data-expanded]) .gp-legend {
+        display: none;
+    }
+}

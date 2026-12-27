@@ -1,0 +1,30 @@
+{
+  "name": "forge-workshop",
+  "productName": "ForgeWorkshop",
+  "version": "1.0.8",
+  "description": "GTFO Forge 本地地图工坊",
+  "author": "NAinfini",
+  "private": true,
+  "type": "module",
+  "main": ".vite/build/main.cjs",
+  "scripts": {
+    "start": "electron-forge start",
+    "package": "electron-forge package",
+    "make": "electron-forge make",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "electron-squirrel-startup": "1.0.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@electron-forge/cli": "8.0.1",
+    "@electron-forge/maker-squirrel": "8.0.1",
+    "@electron-forge/plugin-vite": "8.0.1",
+    "@types/electron-squirrel-startup": "^1.0.2",
+    "@types/node": "^26.6.6",
+    "electron": "45.3.0",
+    "typescript": "5.9.3",
+    "vite": "8.3.8"
+  }
+}

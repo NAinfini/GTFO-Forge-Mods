@@ -1,0 +1,699 @@
+{
+ "format": "forge-guide-enemies",
+ "formatVersion": "1.0.0",
+ "generatedBy": "Tools/Forge/build-browse-projections.ts",
+ "enemies": [
+  {
+   "id": "striker",
+   "displayName": "Striker",
+   "thumbnail": "/assets/thumbnails/striker-low-c05a5a6dff9a.webp",
+   "values": {
+    "balancing.Health.HealthMax": 20,
+    "balancing.Health.WeakspotDamageMulti": 3,
+    "balancing.Health.ArmorDamageMulti": 0.3,
+    "balancing.Health.BodypartHealth": 10,
+    "balancing.Health.DamageUntilHitreact": 5,
+    "balancing.AllowDamgeBonusFromBehind": true
+   },
+   "variants": [
+    {
+     "enemyId": 13,
+     "name": "Striker_Wave",
+     "healthMax": 20,
+     "weakspotDamageMulti": 3,
+     "values": {}
+    },
+    {
+     "enemyId": 24,
+     "name": "Striker_Hibernate",
+     "healthMax": 20,
+     "weakspotDamageMulti": 3,
+     "values": {}
+    },
+    {
+     "enemyId": 31,
+     "name": "Striker_Wave_Fast",
+     "healthMax": 20,
+     "weakspotDamageMulti": 3,
+     "values": {}
+    },
+    {
+     "enemyId": 32,
+     "name": "Striker_Patrol",
+     "healthMax": 20,
+     "weakspotDamageMulti": 3,
+     "values": {}
+    }
+   ]
+  },
+  {
+   "id": "big-striker",
+   "displayName": "Big Striker",
+   "thumbnail": "/assets/thumbnails/big-striker-low-b38ca028015f.webp",
+   "values": {
+    "balancing.Health.HealthMax": 120,
+    "balancing.Health.WeakspotDamageMulti": 1.5,
+    "balancing.Health.ArmorDamageMulti": 0.3,
+    "balancing.Health.BodypartHealth": 15,
+    "balancing.Health.DamageUntilHitreact": 40,
+    "balancing.AllowDamgeBonusFromBehind": true
+   },
+   "variants": [
+    {
+     "enemyId": 16,
+     "name": "Striker_Big_Wave",
+     "healthMax": 120,
+     "weakspotDamageMulti": 1.5,
+     "values": {}
+    },
+    {
+     "enemyId": 19,
+     "name": "Striker_Boss",
+     "healthMax": 120,
+     "weakspotDamageMulti": 1.5,
+     "values": {}
+    },
+    {
+     "enemyId": 28,
+     "name": "Striker_Big_Hibernate",
+     "healthMax": 120,
+     "weakspotDamageMulti": 1.5,
+     "values": {}
+    }
+   ]
+  },
+  {
+   "id": "baby",
+   "displayName": "Baby",
+   "thumbnail": "/assets/thumbnails/baby-low-4286b9e5ee73.webp",
+   "values": {
+    "balancing.Health.HealthMax": 5,
+    "balancing.Health.WeakspotDamageMulti": 2,
+    "balancing.Health.ArmorDamageMulti": 0.3,
+    "balancing.Health.BodypartHealth": 2,
+    "balancing.Health.DamageUntilHitreact": 5,
+    "balancing.AllowDamgeBonusFromBehind": true
+   },
+   "variants": [
+    {
+     "enemyId": 38,
+     "name": "Striker_Child",
+     "healthMax": 5,
+     "weakspotDamageMulti": 2,
+     "values": {}
+    }
+   ]
+  },
+  {
+   "id": "shooter",
+   "displayName": "Shooter",
+   "thumbnail": "/assets/thumbnails/shooter-low-dda791226555.webp",
+   "values": {
+    "balancing.Health.HealthMax": 30,
+    "balancing.Health.WeakspotDamageMulti": 5,
+    "balancing.Health.ArmorDamageMulti": 0.3,
+    "balancing.Health.BodypartHealth": 15,
+    "balancing.Health.DamageUntilHitreact": 5,
+    "balancing.AllowDamgeBonusFromBehind": true
+   },
+   "variants": [
+    {
+     "enemyId": 11,
+     "name": "Shooter_Wave",
+     "healthMax": 30,
+     "weakspotDamageMulti": 5,
+     "values": {}
+    },
+    {
+     "enemyId": 26,
+     "name": "Shooter_Hibernate",
+     "healthMax": 30,
+     "weakspotDamageMulti": 5,
+     "values": {}
+    }
+   ]
+  },
+  {
+   "id": "big-shooter",
+   "displayName": "Big Shooter",
+   "thumbnail": "/assets/thumbnails/big-shooter-low-6efd7c49cbb1.webp",
+   "values": {
+    "balancing.Health.HealthMax": 150,
+    "balancing.Health.WeakspotDamageMulti": 2,
+    "balancing.Health.ArmorDamageMulti": 0.3,
+    "balancing.Health.BodypartHealth": 15,
+    "balancing.Health.DamageUntilHitreact": 40,
+    "balancing.AllowDamgeBonusFromBehind": true
+   },
+   "variants": [
+    {
+     "enemyId": 18,
+     "name": "Shooter_Big",
+     "healthMax": 150,
+     "weakspotDamageMulti": 2,
+     "values": {}
+    },
+    {
+     "enemyId": 34,
+     "name": "Shooter_Big_Infection",
+     "healthMax": 150,
+     "weakspotDamageMulti": 2,
+     "values": {}
+    }
+   ]
+  },
+  {
+   "id": "scout",
+   "displayName": "Scout",
+   "thumbnail": "/assets/thumbnails/scout-low-f9e2faeb88da.webp",
+   "values": {
+    "balancing.Health.HealthMax": 42,
+    "balancing.Health.WeakspotDamageMulti": 3,
+    "balancing.Health.ArmorDamageMulti": 0.3,
+    "balancing.Health.BodypartHealth": 25,
+    "balancing.Health.DamageUntilHitreact": 5,
+    "balancing.AllowDamgeBonusFromBehind": true
+   },
+   "variants": [
+    {
+     "enemyId": 20,
+     "name": "Scout",
+     "healthMax": 42,
+     "weakspotDamageMulti": 3,
+     "values": {}
+    }
+   ]
+  },
+  {
+   "id": "zoomer-scout",
+   "displayName": "Zoomer Scout",
+   "thumbnail": "/assets/thumbnails/zoomer-scout-low-9d6b0aacbad1.webp",
+   "values": {
+    "balancing.Health.HealthMax": 33,
+    "balancing.Health.WeakspotDamageMulti": 3,
+    "balancing.Health.ArmorDamageMulti": 0.3,
+    "balancing.Health.BodypartHealth": 25,
+    "balancing.Health.DamageUntilHitreact": 5,
+    "balancing.AllowDamgeBonusFromBehind": true
+   },
+   "variants": [
+    {
+     "enemyId": 54,
+     "name": "Scout_zoomer",
+     "healthMax": 33,
+     "weakspotDamageMulti": 3,
+     "values": {}
+    }
+   ]
+  },
+  {
+   "id": "shadow",
+   "displayName": "Shadow",
+   "thumbnail": "/assets/thumbnails/shadow-low-3a42609f532d.webp",
+   "values": {
+    "balancing.Health.HealthMax": 20,
+    "balancing.Health.WeakspotDamageMulti": 3,
+    "balancing.Health.ArmorDamageMulti": 0.3,
+    "balancing.Health.BodypartHealth": 17,
+    "balancing.Health.DamageUntilHitreact": 5,
+    "balancing.AllowDamgeBonusFromBehind": true
+   },
+   "variants": [
+    {
+     "enemyId": 21,
+     "name": "Shadow",
+     "healthMax": 20,
+     "weakspotDamageMulti": 3,
+     "values": {}
+    }
+   ]
+  },
+  {
+   "id": "big-shadow",
+   "displayName": "Big Shadow",
+   "thumbnail": "/assets/thumbnails/big-shadow-low-322ad2e440e2.webp",
+   "values": {
+    "balancing.Health.HealthMax": 120,
+    "balancing.Health.WeakspotDamageMulti": 1.5,
+    "balancing.Health.ArmorDamageMulti": 0.3,
+    "balancing.Health.BodypartHealth": 15,
+    "balancing.Health.DamageUntilHitreact": 40,
+    "balancing.AllowDamgeBonusFromBehind": true
+   },
+   "variants": [
+    {
+     "enemyId": 35,
+     "name": "Striker_Big_Shadow",
+     "healthMax": 120,
+     "weakspotDamageMulti": 1.5,
+     "values": {}
+    }
+   ]
+  },
+  {
+   "id": "shadow-scout",
+   "displayName": "Shadow Scout",
+   "thumbnail": "/assets/thumbnails/shadow-scout-low-45f2fe17f4bb.webp",
+   "values": {
+    "balancing.Health.HealthMax": 42,
+    "balancing.Health.WeakspotDamageMulti": 3,
+    "balancing.Health.ArmorDamageMulti": 0.3,
+    "balancing.Health.BodypartHealth": 25,
+    "balancing.Health.DamageUntilHitreact": 5,
+    "balancing.AllowDamgeBonusFromBehind": true
+   },
+   "variants": [
+    {
+     "enemyId": 40,
+     "name": "Scout_Shadow",
+     "healthMax": 42,
+     "weakspotDamageMulti": 3,
+     "values": {}
+    }
+   ]
+  },
+  {
+   "id": "charger",
+   "displayName": "Charger",
+   "thumbnail": "/assets/thumbnails/charger-low-765c70fac5f1.webp",
+   "values": {
+    "balancing.Health.HealthMax": 30,
+    "balancing.Health.WeakspotDamageMulti": 1,
+    "balancing.Health.ArmorDamageMulti": 0.3,
+    "balancing.Health.BodypartHealth": 10,
+    "balancing.Health.DamageUntilHitreact": 6.5,
+    "balancing.AllowDamgeBonusFromBehind": true
+   },
+   "variants": [
+    {
+     "enemyId": 30,
+     "name": "Striker_Bullrush",
+     "healthMax": 30,
+     "weakspotDamageMulti": 1,
+     "values": {}
+    }
+   ]
+  },
+  {
+   "id": "big-charger",
+   "displayName": "Big Charger",
+   "thumbnail": "/assets/thumbnails/big-charger-low-fa1c27f1e39a.webp",
+   "values": {
+    "balancing.Health.HealthMax": 120,
+    "balancing.Health.WeakspotDamageMulti": 1.5,
+    "balancing.Health.ArmorDamageMulti": 0.3,
+    "balancing.Health.BodypartHealth": 15,
+    "balancing.Health.DamageUntilHitreact": 40,
+    "balancing.AllowDamgeBonusFromBehind": true
+   },
+   "variants": [
+    {
+     "enemyId": 39,
+     "name": "Striker_Big_Bullrush",
+     "healthMax": 120,
+     "weakspotDamageMulti": 1.5,
+     "values": {}
+    }
+   ]
+  },
+  {
+   "id": "charger-scout",
+   "displayName": "Charger Scout",
+   "thumbnail": "/assets/thumbnails/charger-scout-low-00c31fdd4b92.webp",
+   "values": {
+    "balancing.Health.HealthMax": 60,
+    "balancing.Health.WeakspotDamageMulti": 1,
+    "balancing.Health.ArmorDamageMulti": 0.3,
+    "balancing.Health.BodypartHealth": 25,
+    "balancing.Health.DamageUntilHitreact": 5,
+    "balancing.AllowDamgeBonusFromBehind": true
+   },
+   "variants": [
+    {
+     "enemyId": 41,
+     "name": "Scout_Bullrush",
+     "healthMax": 60,
+     "weakspotDamageMulti": 1,
+     "values": {}
+    }
+   ]
+  },
+  {
+   "id": "hybrid",
+   "displayName": "Hybrid",
+   "thumbnail": "/assets/thumbnails/hybrid-low-8843f9867e7b.webp",
+   "values": {
+    "balancing.Health.HealthMax": 150,
+    "balancing.Health.WeakspotDamageMulti": 2,
+    "balancing.Health.ArmorDamageMulti": 0.3,
+    "balancing.Health.BodypartHealth": 15,
+    "balancing.Health.DamageUntilHitreact": 40,
+    "balancing.AllowDamgeBonusFromBehind": true
+   },
+   "variants": [
+    {
+     "enemyId": 33,
+     "name": "Shooter_Big_RapidFire",
+     "healthMax": 150,
+     "weakspotDamageMulti": 2,
+     "values": {}
+    }
+   ]
+  },
+  {
+   "id": "nightmare-striker",
+   "displayName": "Nightmare Striker",
+   "thumbnail": "/assets/thumbnails/nightmare-striker-low-071935e16016.webp",
+   "values": {
+    "balancing.Health.HealthMax": 37,
+    "balancing.Health.WeakspotDamageMulti": 2,
+    "balancing.Health.ArmorDamageMulti": 0.3,
+    "balancing.Health.BodypartHealth": 43,
+    "balancing.Health.DamageUntilHitreact": 20,
+    "balancing.AllowDamgeBonusFromBehind": true
+   },
+   "variants": [
+    {
+     "enemyId": 53,
+     "name": "Striker_Berserk",
+     "healthMax": 37,
+     "weakspotDamageMulti": 2,
+     "values": {}
+    }
+   ]
+  },
+  {
+   "id": "nightmare-shooter",
+   "displayName": "Nightmare Shooter",
+   "thumbnail": "/assets/thumbnails/nightmare-shooter-low-c2f7d051f747.webp",
+   "values": {
+    "balancing.Health.HealthMax": 18,
+    "balancing.Health.WeakspotDamageMulti": 3,
+    "balancing.Health.ArmorDamageMulti": 0.3,
+    "balancing.Health.BodypartHealth": 23,
+    "balancing.Health.DamageUntilHitreact": 8,
+    "balancing.AllowDamgeBonusFromBehind": true
+   },
+   "variants": [
+    {
+     "enemyId": 52,
+     "name": "Shooter_Spread",
+     "healthMax": 18,
+     "weakspotDamageMulti": 3,
+     "values": {}
+    }
+   ]
+  },
+  {
+   "id": "nightmare-scout",
+   "displayName": "Nightmare Scout",
+   "thumbnail": "/assets/thumbnails/nightmare-scout-low-05774a4926d2.webp",
+   "values": {
+    "balancing.Health.HealthMax": 161,
+    "balancing.Health.WeakspotDamageMulti": 1,
+    "balancing.Health.ArmorDamageMulti": 0.3,
+    "balancing.Health.BodypartHealth": 81,
+    "balancing.Health.DamageUntilHitreact": 15,
+    "balancing.AllowDamgeBonusFromBehind": true
+   },
+   "variants": [
+    {
+     "enemyId": 56,
+     "name": "Scout_nightmare",
+     "healthMax": 161,
+     "weakspotDamageMulti": 1,
+     "values": {}
+    }
+   ]
+  },
+  {
+   "id": "nightmare-baby",
+   "displayName": "Nightmare Baby",
+   "thumbnail": "/assets/thumbnails/nightmare-baby-low-4cc7ebacf02c.webp",
+   "values": {
+    "balancing.Health.HealthMax": 5,
+    "balancing.Health.WeakspotDamageMulti": 2,
+    "balancing.Health.ArmorDamageMulti": 0.3,
+    "balancing.Health.BodypartHealth": 2,
+    "balancing.Health.DamageUntilHitreact": 5,
+    "balancing.AllowDamgeBonusFromBehind": true
+   },
+   "variants": [
+    {
+     "enemyId": 63,
+     "name": "Striker_Child_Nightmare",
+     "healthMax": 5,
+     "weakspotDamageMulti": 2,
+     "values": {}
+    }
+   ]
+  },
+  {
+   "id": "nightmare-giant",
+   "displayName": "Nightmare Giant / Potatoe",
+   "thumbnail": "/assets/thumbnails/nightmare-giant-low-24183b31cf59.webp",
+   "values": {
+    "balancing.Health.HealthMax": 640,
+    "balancing.Health.WeakspotDamageMulti": 1.1,
+    "balancing.Health.ArmorDamageMulti": 0.3,
+    "balancing.Health.BodypartHealth": 640,
+    "balancing.Health.DamageUntilHitreact": 640,
+    "balancing.AllowDamgeBonusFromBehind": true
+   },
+   "variants": [
+    {
+     "enemyId": 62,
+     "name": "Striker_Big_nightmare",
+     "healthMax": 640,
+     "weakspotDamageMulti": 1.1,
+     "values": {}
+    }
+   ]
+  },
+  {
+   "id": "snatcher",
+   "displayName": "Snatcher",
+   "thumbnail": "/assets/thumbnails/snatcher-low-4a8768b4ff3c.webp",
+   "values": {
+    "balancing.Health.HealthMax": 225,
+    "balancing.Health.WeakspotDamageMulti": 2,
+    "balancing.Health.ArmorDamageMulti": 0.2,
+    "balancing.Health.BodypartHealth": 900,
+    "balancing.Health.DamageUntilHitreact": 50,
+    "balancing.AllowDamgeBonusFromBehind": true
+   },
+   "variants": [
+    {
+     "enemyId": 46,
+     "name": "Pouncer",
+     "healthMax": 225,
+     "weakspotDamageMulti": 2,
+     "values": {}
+    }
+   ]
+  },
+  {
+   "id": "tank",
+   "displayName": "Tank",
+   "thumbnail": "/assets/thumbnails/tank-low-936a05c14e7d.webp",
+   "values": {
+    "balancing.Health.HealthMax": 1000,
+    "balancing.Health.WeakspotDamageMulti": 3,
+    "balancing.Health.ArmorDamageMulti": 0.01,
+    "balancing.Health.BodypartHealth": 150,
+    "balancing.Health.DamageUntilHitreact": 400,
+    "balancing.AllowDamgeBonusFromBehind": false
+   },
+   "variants": [
+    {
+     "enemyId": 29,
+     "name": "Tank",
+     "healthMax": 1000,
+     "weakspotDamageMulti": 3,
+     "values": {}
+    }
+   ]
+  },
+  {
+   "id": "immortal-tank",
+   "displayName": "Immortal Tank",
+   "thumbnail": "/assets/thumbnails/immortal-tank-low-4dc758db6ec2.webp",
+   "values": {
+    "balancing.Health.HealthMax": 9999999,
+    "balancing.Health.WeakspotDamageMulti": 0.01,
+    "balancing.Health.ArmorDamageMulti": 0.01,
+    "balancing.Health.BodypartHealth": 99999,
+    "balancing.Health.DamageUntilHitreact": 400,
+    "balancing.AllowDamgeBonusFromBehind": false
+   },
+   "variants": [
+    {
+     "enemyId": 47,
+     "name": "Tank_Boss",
+     "healthMax": 9999999,
+     "weakspotDamageMulti": 0.01,
+     "values": {}
+    }
+   ]
+  },
+  {
+   "id": "mother",
+   "displayName": "Mother",
+   "thumbnail": "/assets/thumbnails/mother-low-6546015ad0ac.webp",
+   "values": {
+    "balancing.Health.HealthMax": 1000,
+    "balancing.Health.WeakspotDamageMulti": 5,
+    "balancing.Health.ArmorDamageMulti": 0.001,
+    "balancing.Health.BodypartHealth": 126,
+    "balancing.Health.DamageUntilHitreact": 1000,
+    "balancing.AllowDamgeBonusFromBehind": false
+   },
+   "variants": [
+    {
+     "enemyId": 36,
+     "name": "Birther",
+     "healthMax": 1000,
+     "weakspotDamageMulti": 5,
+     "values": {}
+    }
+   ]
+  },
+  {
+   "id": "big-mother",
+   "displayName": "Big Mother",
+   "thumbnail": "/assets/thumbnails/big-mother-low-c19e07ae6d81.webp",
+   "values": {
+    "balancing.Health.HealthMax": 2500,
+    "balancing.Health.WeakspotDamageMulti": 5,
+    "balancing.Health.ArmorDamageMulti": 0.001,
+    "balancing.Health.BodypartHealth": 313,
+    "balancing.Health.DamageUntilHitreact": 2500,
+    "balancing.AllowDamgeBonusFromBehind": false
+   },
+   "variants": [
+    {
+     "enemyId": 37,
+     "name": "Birther_Boss",
+     "healthMax": 2500,
+     "weakspotDamageMulti": 5,
+     "values": {}
+    }
+   ]
+  },
+  {
+   "id": "mega-mother",
+   "displayName": "Mega Mother",
+   "thumbnail": "/assets/thumbnails/mega-mother-low-a5fd242be45e.webp",
+   "values": {
+    "balancing.Health.HealthMax": 5000,
+    "balancing.Health.WeakspotDamageMulti": 3,
+    "balancing.Health.ArmorDamageMulti": 0.001,
+    "balancing.Health.BodypartHealth": 313,
+    "balancing.Health.DamageUntilHitreact": 5000,
+    "balancing.AllowDamgeBonusFromBehind": false
+   },
+   "variants": [
+    {
+     "enemyId": 55,
+     "name": "MegaMother",
+     "healthMax": 5000,
+     "weakspotDamageMulti": 3,
+     "values": {}
+    }
+   ]
+  },
+  {
+   "id": "flyer",
+   "displayName": "Flyer",
+   "thumbnail": "/assets/thumbnails/flyer-low-e3db08e80a08.webp",
+   "values": {
+    "balancing.Health.HealthMax": 16.2,
+    "balancing.Health.WeakspotDamageMulti": 3,
+    "balancing.Health.ArmorDamageMulti": 0.3,
+    "balancing.Health.BodypartHealth": 16.2,
+    "balancing.Health.DamageUntilHitreact": 4,
+    "balancing.AllowDamgeBonusFromBehind": true
+   },
+   "variants": [
+    {
+     "enemyId": 42,
+     "name": "Flyer",
+     "healthMax": 16.2,
+     "weakspotDamageMulti": 3,
+     "values": {}
+    }
+   ]
+  },
+  {
+   "id": "big-flyer",
+   "displayName": "Big Flyer",
+   "thumbnail": "/assets/thumbnails/big-flyer-low-12829aaec5e1.webp",
+   "values": {
+    "balancing.Health.HealthMax": 150,
+    "balancing.Health.WeakspotDamageMulti": 3,
+    "balancing.Health.ArmorDamageMulti": 0.0001,
+    "balancing.Health.BodypartHealth": 150,
+    "balancing.Health.DamageUntilHitreact": 150,
+    "balancing.AllowDamgeBonusFromBehind": true
+   },
+   "variants": [
+    {
+     "enemyId": 45,
+     "name": "Flyer_Big",
+     "healthMax": 150,
+     "weakspotDamageMulti": 3,
+     "values": {}
+    }
+   ]
+  },
+  {
+   "id": "squid",
+   "displayName": "Squid",
+   "thumbnail": "/assets/thumbnails/squid-low-64ff37060912.webp",
+   "values": {
+    "balancing.Health.HealthMax": 6000,
+    "balancing.Health.WeakspotDamageMulti": 1.5,
+    "balancing.Health.ArmorDamageMulti": 0.001,
+    "balancing.Health.BodypartHealth": 1200,
+    "balancing.Health.DamageUntilHitreact": 1500,
+    "balancing.AllowDamgeBonusFromBehind": false
+   },
+   "variants": [
+    {
+     "enemyId": 43,
+     "name": "Squidward",
+     "healthMax": 6000,
+     "weakspotDamageMulti": 1.5,
+     "values": {}
+    },
+    {
+     "enemyId": 44,
+     "name": "SquidBoss_Big",
+     "healthMax": 6000,
+     "weakspotDamageMulti": 1.5,
+     "values": {}
+    },
+    {
+     "enemyId": 58,
+     "name": "SquidBoss_Big_Complex",
+     "healthMax": 4500,
+     "weakspotDamageMulti": 1.7,
+     "values": {
+      "balancing.Health.BodypartHealth": 900,
+      "balancing.Health.DamageUntilHitreact": 1300
+     }
+    },
+    {
+     "enemyId": 61,
+     "name": "SquidBoss_VS",
+     "healthMax": 1500,
+     "weakspotDamageMulti": 1.5,
+     "values": {
+      "balancing.Health.BodypartHealth": 500,
+      "balancing.Health.DamageUntilHitreact": 1000
+     }
+    }
+   ]
+  }
+ ]
+}

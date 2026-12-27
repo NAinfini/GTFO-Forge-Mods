@@ -1,0 +1,17 @@
+{
+  "busy": "Too many requests are loading at once. Please wait and try again.",
+  "denied": "Access was denied. Check the account you are signed in with.",
+  "downloadBytes": "The daily download transfer allowance has been reached. It resets at 00:00 UTC.",
+  "downloadMinute": "Your per-minute download limit has been reached. Please wait before downloading again.",
+  "failed": "Loading failed. Please try again later.",
+  "invalidBackup": "The backup is empty or invalid. Save a valid work before backing it up.",
+  "invalidProject": "The work is invalid or uses unavailable parts. Check it in the editor before publishing.",
+  "limited": "The limit for this operation has been reached. Please try again later.",
+  "minute": "The per-minute request limit has been reached. Please wait before continuing to edit or publish.",
+  "missing": "The resource does not exist or has been removed.",
+  "passkeyRequired": "Management changes need a passkey. Add one on your account page first.",
+  "retry": "Please wait {seconds} seconds before trying again.",
+  "signin": "Sign in to continue.",
+  "tooLarge": "The backup exceeds its size limit: 32 MiB for equipment or 64 MiB for rundowns.",
+  "verifyRequired": "This change was not made because the passkey was not verified."
+}

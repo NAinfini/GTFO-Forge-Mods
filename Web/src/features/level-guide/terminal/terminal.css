@@ -1,0 +1,125 @@
+.guide-terminal {
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+}
+.guide-terminal .guide-terminal-screen {
+    color: #fbd08a;
+    background: var(--ui-bg-stage-3d);
+    border: 1px solid var(--ui-line-strong);
+    border-radius: var(--ui-radius-control);
+    font-family: var(--ui-font-mono);
+    font-size: var(--ui-text-ui);
+    line-height: 1.6;
+}
+.guide-terminal .guide-terminal-output {
+    height: 320px;
+    overflow: auto;
+    padding: 16px;
+    scrollbar-color: var(--ui-line-strong) var(--ui-bg-stage-3d);
+}
+.guide-terminal .guide-terminal-output p {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.guide-terminal .guide-terminal-entry {
+    margin-top: 16px;
+}
+.guide-terminal .guide-terminal-echo,
+.guide-terminal .guide-terminal-prompt {
+    color: #fbd08a;
+}
+.guide-terminal .guide-terminal-note {
+    margin-top: 8px;
+    padding: 12px;
+    border-left: 2px solid var(--ui-line-strong);
+    color: var(--ui-fg-1);
+    background: var(--ui-bg-raised);
+    font-family: var(--ui-font-sans);
+    font-size: var(--ui-text-ui-sm);
+    line-height: 1.6;
+}
+.guide-terminal .guide-terminal-note p {
+    margin: 0;
+}
+.guide-terminal .guide-terminal-output .guide-terminal-note p {
+    white-space: normal;
+}
+.guide-terminal .guide-terminal-note p + p {
+    margin-top: 8px;
+}
+.guide-terminal .guide-terminal-note ul {
+    margin: 8px 0 0;
+    padding-left: 20px;
+    overflow-wrap: anywhere;
+}
+.guide-terminal .guide-terminal-prompt {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-top: 1px solid var(--ui-line-strong);
+}
+.guide-terminal .guide-terminal-prompt input {
+    flex: 1;
+    width: 0;
+    min-width: 0;
+    min-height: 44px;
+    padding: 4px;
+    color: inherit;
+    background: transparent;
+    border: 0;
+    font: inherit;
+    caret-color: #fbd08a;
+}
+.guide-terminal .guide-terminal-prompt input::placeholder {
+    color: #a9b8be;
+}
+.guide-terminal .guide-terminal-prompt input:focus-visible,
+.guide-terminal .guide-terminal-output:focus-visible {
+    outline: 2px solid #fbd08a;
+    outline-offset: -2px;
+}
+.guide-terminal .guide-terminal-screen ::selection {
+    color: #14181b;
+    background: #fbd08a;
+}
+.guide-terminal .guide-terminal-hints {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.guide-terminal .guide-terminal-hints button {
+    min-height: 44px;
+    max-width: 100%;
+    padding: 8px 12px;
+    border: 1px solid var(--ui-line-strong);
+    border-radius: var(--ui-radius-control);
+    background: var(--ui-bg-raised);
+    color: var(--ui-fg-1);
+    font-family: var(--ui-font-mono);
+    font-size: var(--ui-text-ui-sm);
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+.guide-terminal .guide-terminal-hints button:hover {
+    background: var(--ui-bg-hover);
+}
+.guide-terminal .guide-terminal-hints button:focus-visible {
+    outline: 2px solid var(--ui-accent);
+    outline-offset: 2px;
+}
+.guide-terminal .guide-terminal-history {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    font-size: var(--ui-text-ui-sm);
+    color: var(--ui-fg-2);
+}
+@media (max-width: 600px) {
+    .guide-terminal .guide-terminal-output {
+        height: 280px;
+        padding: 12px;
+    }
+}

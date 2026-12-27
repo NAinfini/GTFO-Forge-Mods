@@ -1,0 +1,17 @@
+{
+  "close": "Close",
+  "close2": "Close",
+  "enterRegion2": "Enter region",
+  "noGeneratedGeometryYetCannotPreview2": "No rooms generated yet, cannot preview",
+  "preparingRegionPreview2": "Preparing region preview…",
+  "previewRegion2": "Preview region",
+  "regionPreviewFailed2": "Region preview failed: ",
+  "renderingThumbnail2": "Rendering thumbnail…",
+  "roomsAndObjects": "{roomCount} · {objectCount}",
+  "roomCount_one": "{count} room",
+  "roomCount_other": "{count} rooms",
+  "objectCount_one": "{count} object",
+  "objectCount_other": "{count} objects",
+  "thumbnailUnavailable2": "Thumbnail unavailable: ",
+  "zoneRenderedRegionAlt": "{name} · Rendered region"
+}

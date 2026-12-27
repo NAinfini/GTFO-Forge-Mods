@@ -4,9 +4,6 @@ obj/
 *.csproj.user
 /ForgeHUD/
 /Testing/
-/Tools/
-/Web/
-/Desktop/
 /ForgeSkin/Editor/
 /ForgeSkin/Backend/
 node_modules/

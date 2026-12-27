@@ -1,0 +1,82 @@
+/* 波次敌人名单：一种敌人一张条目，名字与只数在上，数值按“名称 / 值”成格排开，窄侧栏里自动换行，不横向滚动。 */
+:where(body[data-page="map"]) .map-wave-roster {
+    display: grid;
+    gap: calc(var(--ui-gap-row) - 2px);
+}
+:where(body[data-page="map"]) .map-wave-roster > header {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--ui-gap-row) - 2px);
+    font-size: var(--ui-text-label);
+    color: var(--ui-fg-2);
+}
+:where(body[data-page="map"]) .map-wave-roster ul {
+    display: grid;
+    gap: calc(var(--ui-gap-row) - 2px);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+:where(body[data-page="map"]) .map-wave-roster li {
+    display: grid;
+    gap: calc(var(--ui-gap-row) - 2px);
+    padding: calc(var(--ui-pad-control-x) - 2px);
+    border: 1px solid var(--ui-line);
+    border-radius: var(--ui-radius-control);
+    background: var(--ui-bg-raised);
+}
+:where(body[data-page="map"]) .map-wave-roster-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: calc(var(--ui-gap-row) - 2px) calc(var(--ui-pad-control-x) - 2px);
+}
+:where(body[data-page="map"]) .map-wave-roster-title strong {
+    font-size: var(--ui-text-ui-sm);
+    font-weight: 600;
+}
+:where(body[data-page="map"]) .map-wave-roster-title small {
+    font-size: var(--ui-text-label);
+    color: var(--ui-fg-2);
+}
+:where(body[data-page="map"]) .map-wave-roster-title > span {
+    margin-left: auto;
+    font-size: var(--ui-text-ui-sm);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+:where(body[data-page="map"]) .map-wave-roster dl {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr));
+    gap: calc(var(--ui-gap-row) - 2px) calc(var(--ui-pad-control-x) - 2px);
+    margin: 0;
+}
+:where(body[data-page="map"]) .map-wave-roster dl > div {
+    display: grid;
+    min-width: 0;
+}
+:where(body[data-page="map"]) .map-wave-roster dt {
+    font-size: var(--ui-text-label);
+    color: var(--ui-fg-2);
+    overflow-wrap: anywhere;
+}
+:where(body[data-page="map"]) .map-wave-roster dd {
+    margin: 0;
+    font-size: var(--ui-text-ui-sm);
+    font-variant-numeric: tabular-nums;
+}
+:where(body[data-page="map"]) .map-wave-roster-empty {
+    margin: 0;
+    font-size: var(--ui-text-ui-sm);
+    color: var(--ui-fg-2);
+}
+:where(body[data-page="map"]) .map-wave-roster-variant {
+    padding: 0 calc(var(--ui-pad-control-x) - 4px);
+    border-radius: var(--ui-radius-control);
+    font-size: var(--ui-text-label);
+    font-style: normal;
+    font-weight: 600;
+    color: var(--color-hue-enemy, var(--ui-fg-1));
+    background: var(--color-hue-enemy-soft, var(--ui-bg-raised));
+}

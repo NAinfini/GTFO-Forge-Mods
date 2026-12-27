@@ -1,0 +1,573 @@
+/* Only graph geometry, interaction states, syntax colours and shell breakpoints live here.
+   Ordinary layout and controls use the shared UI kit and its utilities. */
+body.site-page[data-page="logic"] {
+    overflow: clip;
+}
+:where(body[data-page="logic"]) .forge-route-content > div {
+    height: 100%;
+    min-height: 0;
+}
+body[data-page="logic"] [data-sheet="left"] > [role="group"] {
+    flex-wrap: wrap;
+}
+.logic-editor {
+    display: flex;
+    width: 100%;
+    height: calc(100dvh - var(--ui-shell-header-h, 52px));
+    min-width: 0;
+    min-height: 0;
+    flex-direction: column;
+    background: var(--ui-bg-panel);
+    color: var(--ui-fg-1);
+}
+
+.logic-stage {
+    --logic-grid: rgb(255 255 255 / 0.045);
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    background-color: var(--ui-bg-stage);
+}
+:root[data-theme="light"] .logic-stage {
+    --logic-grid: rgb(0 0 0 / 0.065);
+}
+.logic-stage:focus-visible {
+    outline: none;
+}
+.logic-stage > .logic-flow {
+    position: absolute !important;
+    inset: 0;
+    width: auto !important;
+    height: auto !important;
+    overscroll-behavior: contain;
+}
+.logic-flow :is(.react-flow__pane, .react-flow__node) {
+    cursor: default;
+}
+/* The background rect must not inherit the site's icon stroke and outline the whole canvas. */
+.logic-flow .react-flow__background {
+    stroke: none;
+}
+.logic-flow .react-flow__pane.dragging {
+    cursor: grabbing;
+}
+.logic-flow[data-pan-ready="true"],
+.logic-flow[data-pan-ready="true"] * {
+    cursor: grab !important;
+}
+.logic-flow .react-flow__nodesselection {
+    display: none;
+}
+.logic-flow .react-flow__selection {
+    background: color-mix(in srgb, var(--ui-accent-ink) 8%, transparent);
+    border: 1px solid var(--ui-accent-ink);
+    border-radius: 2px;
+}
+.logic-flow .react-flow__minimap {
+    margin: 0;
+    right: 12px;
+    bottom: 12px;
+    overflow: hidden;
+    border: 1px solid var(--ui-line);
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--ui-bg-chrome) 85%, transparent);
+    cursor: pointer;
+    --xy-minimap-background-color: transparent;
+    --xy-minimap-mask-background-color: rgb(0 0 0 / 0.28);
+    --xy-minimap-mask-stroke-color: var(--ui-accent-ink);
+    --xy-minimap-mask-stroke-width: 1;
+}
+.logic-flow .react-flow__minimap svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+.logic-flow .react-flow__minimap-node {
+    fill: var(--ui-fg-4);
+    stroke: none;
+}
+.logic-flow .react-flow__minimap-node.sel {
+    fill: var(--ui-accent-ink);
+}
+.logic-flow .react-flow__minimap-node.frame {
+    display: none;
+}
+
+/* Control flow is a strong neutral; only a selected wire is amber. Type colours belong to eligible ports. */
+.logic-edge-line {
+    fill: none;
+    stroke: var(--ui-port-idle);
+    stroke-width: 1.25;
+    stroke-linejoin: round;
+    opacity: 0.62;
+    pointer-events: none;
+}
+.logic-edge-line[data-wire="exec"] {
+    stroke: var(--ui-port-exec);
+    stroke-width: 2.6;
+    opacity: 1;
+}
+:root[data-theme="light"] .logic-edge-line {
+    opacity: 0.85;
+}
+:root[data-theme="light"] .logic-edge-line[data-wire="exec"] {
+    opacity: 1;
+}
+.logic-edge-line[data-pending] {
+    stroke-dasharray: 6 5;
+}
+.logic-edge-line[data-pending][data-snapped="true"] {
+    stroke-dasharray: none;
+}
+.logic-flow .react-flow__edge:hover .logic-edge-line {
+    stroke: var(--ui-fg-3);
+    opacity: 1;
+}
+.logic-flow .react-flow__edge:hover .logic-edge-line[data-wire="exec"] {
+    stroke: var(--ui-fg-1);
+}
+.logic-edge-line[data-selected="true"] {
+    stroke: var(--ui-accent-ink);
+    opacity: 1;
+    stroke-width: 3;
+}
+.logic-edge-line[data-plucked="true"] {
+    display: none;
+}
+.logic-edge-line[data-cut="true"] {
+    stroke: var(--ui-danger);
+    opacity: 1;
+    stroke-dasharray: 6 5;
+}
+.logic-edge-line[data-replaced="true"] {
+    opacity: 0.3;
+    stroke-dasharray: 4 6;
+}
+
+/* Card geometry matches nodeHeight in logic-workspace: 32px title and 26px read-only rows. */
+.logic-node {
+    --kind: var(--ui-kind-flow);
+    position: relative;
+    width: 240px;
+    display: block;
+    overflow: visible;
+    background: var(--ui-bg-raised);
+    border: 1px solid color-mix(in srgb, var(--kind) 60%, var(--ui-line-strong));
+    border-radius: 6px;
+    box-shadow: 0 6px 18px rgb(0 0 0 / 0.35);
+}
+.logic-node[data-look="trigger"] {
+    --kind: var(--ui-kind-trigger);
+}
+.logic-node[data-look="selector"] {
+    --kind: var(--ui-kind-selector);
+}
+.logic-node[data-look="condition"] {
+    --kind: var(--ui-kind-condition);
+}
+.logic-node[data-look="modifier"] {
+    --kind: var(--ui-kind-number);
+}
+.logic-node[data-look="action"] {
+    --kind: var(--ui-kind-action);
+}
+.logic-node[data-look="module"] {
+    --kind: var(--ui-kind-module);
+}
+/* What a behavior is about reads first: when (trigger), who (selector) and what it does (action) carry their colour in a
+   full header with a bright title; the cards that only work things out for them stay quiet. */
+.logic-node:is([data-look="trigger"], [data-look="selector"], [data-look="action"]) .logic-node-head {
+    background: color-mix(in srgb, var(--kind) 26%, var(--ui-bg-popover));
+    box-shadow: inset 3px 0 0 var(--kind);
+}
+.logic-node:is([data-look="trigger"], [data-look="selector"], [data-look="action"]) .logic-node-title {
+    color: var(--ui-fg-1);
+    font-size: calc(13px * var(--ui-text-scale, 1));
+    font-weight: 700;
+}
+.logic-node:is([data-look="trigger"], [data-look="action"]) {
+    border-color: color-mix(in srgb, var(--kind) 80%, var(--ui-line-strong));
+}
+.logic-node:not([data-look="trigger"], [data-look="selector"], [data-look="action"]) {
+    border-color: var(--ui-line-strong);
+}
+.logic-node:not([data-look="trigger"], [data-look="selector"], [data-look="action"]) .logic-node-head {
+    background: color-mix(in srgb, var(--kind) 7%, var(--ui-bg-raised));
+}
+.logic-node:not([data-look="trigger"], [data-look="selector"], [data-look="action"]) .logic-node-title {
+    color: var(--ui-fg-3);
+}
+:root[data-theme="light"] .logic-node {
+    box-shadow: 0 4px 12px rgb(21 32 31 / 0.12);
+}
+.logic-node[data-selected="true"] {
+    border-color: var(--ui-accent-ink);
+    box-shadow:
+        0 0 0 1px var(--ui-accent-ink),
+        0 6px 18px rgb(0 0 0 / 0.35);
+}
+.logic-node[data-dim="true"] {
+    opacity: 0.42;
+}
+.logic-node[data-fit="true"]:not([data-selected="true"]) {
+    border-color: var(--ui-line-accent);
+    box-shadow: 0 0 0 1px var(--ui-line-accent);
+}
+.logic-node[data-related="true"]:not([data-selected="true"]) {
+    border-color: var(--ui-info);
+    box-shadow:
+        0 0 0 1px rgb(87 199 217 / 0.45),
+        0 6px 18px rgb(0 0 0 / 0.35);
+}
+/* The title bar is a row: the title shrinks and truncates, and a hosted trigger's event chip sits beside it. */
+.logic-node-head {
+    display: flex;
+    align-items: center;
+    height: 32px;
+    border-bottom: 1px solid var(--ui-line);
+    border-radius: 5px 5px 0 0;
+    background: color-mix(in srgb, var(--kind) 12%, var(--ui-bg-popover));
+}
+.logic-node-title {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    height: 100%;
+    padding: 0 8px 0 10px;
+    border: 0;
+    border-radius: 5px 5px 0 0;
+    background: transparent;
+    color: var(--ui-fg-2);
+    font-size: calc(12px * var(--ui-text-scale, 1));
+    font-weight: 600;
+    text-align: left;
+    white-space: nowrap;
+    cursor: grab;
+    touch-action: none;
+}
+.logic-node-head > [data-node-host] {
+    margin-right: 8px;
+}
+
+/* React Flow snaps to a handle's CENTER. Keep its measured width at zero on the visible
+   connector; a full-label handle moves that center inside the card and misses near-dot drops.
+   The pseudo-element supplies a 20px pointer target; the full label remains click-to-connect. */
+.logic-port,
+.logic-port-mark {
+    --port: var(--ui-port-other);
+}
+:is(.logic-port, .logic-port-mark)[data-port-kind="exec"] {
+    --port: var(--ui-port-exec);
+}
+:is(.logic-port, .logic-port-mark)[data-port-kind="target"] {
+    --port: var(--ui-port-target);
+}
+:is(.logic-port, .logic-port-mark)[data-port-kind="number"] {
+    --port: var(--ui-port-number);
+}
+:is(.logic-port, .logic-port-mark)[data-port-kind="bool"] {
+    --port: var(--ui-port-bool);
+}
+:is(.logic-port, .logic-port-mark)[data-port-kind="pos"] {
+    --port: var(--ui-port-pos);
+}
+:is(.logic-port, .logic-port-mark)[data-port-kind="text"] {
+    --port: var(--ui-port-text);
+}
+.logic-port {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+    max-width: calc(100% + 22px);
+    height: 26px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--port);
+    font-size: calc(12px * var(--ui-text-scale, 1));
+    white-space: nowrap;
+    cursor: crosshair;
+    touch-action: none;
+}
+.logic-flow .logic-port .react-flow__handle {
+    position: absolute;
+    top: 0;
+    bottom: auto;
+    transform: none;
+    min-width: 0;
+    min-height: 0;
+    width: 0;
+    height: 26px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    pointer-events: auto;
+    cursor: crosshair;
+}
+.logic-flow .logic-port[data-side="in"] .react-flow__handle {
+    left: 0;
+    right: auto;
+}
+.logic-flow .logic-port[data-side="out"] .react-flow__handle {
+    left: auto;
+    right: 0;
+}
+.logic-flow .logic-port * {
+    pointer-events: none;
+}
+.logic-flow .logic-port .react-flow__handle::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 -10px;
+    width: 20px;
+}
+.logic-port[data-side="in"] {
+    margin-left: -22px;
+    padding-left: 24px;
+}
+.logic-port[data-side="out"] {
+    margin-left: auto;
+    margin-right: -22px;
+    padding-right: 24px;
+}
+.logic-port > span {
+    min-width: 0;
+    height: 20px;
+    line-height: 20px;
+    margin: 0 -6px;
+    padding: 0 6px;
+    border-radius: 4px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--port);
+}
+.logic-port[data-port-kind="exec"] > span {
+    font-weight: 500;
+}
+.logic-required {
+    flex-shrink: 0;
+    margin-left: 4px;
+    border: 1px solid var(--ui-line);
+    border-radius: 3px;
+    padding: 0 3px;
+    color: var(--ui-fg-3);
+    font-size: calc(10px * var(--ui-text-scale, 1));
+    line-height: 14px;
+}
+.logic-port[data-missing] .logic-required,
+[data-node-parameter][data-missing] .logic-required {
+    color: var(--ui-danger);
+    border-color: var(--ui-danger);
+}
+/* An exposed input still to be chosen is guidance in the info colour, not a gap. */
+.logic-port[data-pending] .logic-required,
+[data-node-parameter][data-pending] .logic-required {
+    color: var(--ui-info-ink, var(--ui-info));
+    border-color: var(--ui-info);
+}
+.logic-flow .logic-port[aria-disabled="true"] {
+    cursor: default;
+}
+/* While a wire is held over a port that refuses it, the reason sits right above that port. */
+.logic-port-refusal {
+    position: absolute;
+    bottom: calc(100% + 4px);
+    z-index: 10;
+    width: max-content;
+    max-width: 240px;
+    padding: 4px 8px;
+    border: 1px solid var(--ui-danger);
+    border-radius: 5px;
+    background: var(--ui-bg-popover);
+    box-shadow: 0 4px 12px rgb(0 0 0 / 0.35);
+    color: var(--ui-fg-1);
+    font-size: calc(11.5px * var(--ui-text-scale, 1));
+    font-style: normal;
+    font-weight: 500;
+    line-height: 1.4;
+    white-space: normal;
+    pointer-events: none;
+}
+.logic-port[data-side="in"] .logic-port-refusal {
+    left: 0;
+}
+.logic-port[data-side="out"] .logic-port-refusal {
+    right: 0;
+}
+.logic-port[data-refusal]:has(.logic-port-refusal),
+.logic-node[data-dim="true"]:has(.logic-port-refusal) {
+    opacity: 1;
+}
+.logic-port[data-refusal]:has(.logic-port-refusal) .logic-port-mark {
+    border-color: var(--ui-danger);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-danger) 35%, transparent);
+}
+.logic-port:hover:not([aria-disabled="true"]) > span {
+    background: var(--ui-bg-popover);
+}
+.logic-port[data-connectable="true"] > span {
+    background: color-mix(in srgb, var(--port) 10%, transparent);
+}
+.logic-port:is([aria-pressed="true"], [data-snap="true"]) > span {
+    background: color-mix(in srgb, var(--port) 16%, transparent);
+    box-shadow: inset 0 0 0 1px var(--port);
+}
+.logic-port[data-refusal]:not([data-connectable="true"]) {
+    opacity: 0.4;
+}
+.logic-port:focus-visible {
+    outline: none;
+}
+.logic-port:focus-visible > span {
+    box-shadow: inset 0 0 0 2px var(--port);
+}
+.logic-port-mark {
+    position: absolute;
+    top: 8px;
+    width: 10px;
+    height: 10px;
+    display: block;
+    border-radius: 50%;
+    border: 2px solid var(--port);
+    background: var(--ui-bg-raised);
+    pointer-events: none;
+}
+.logic-port[data-side="in"] .logic-port-mark {
+    left: -5px;
+}
+.logic-port[data-side="out"] .logic-port-mark {
+    right: -5px;
+}
+.logic-port-mark[data-on="true"] {
+    background: var(--port);
+    box-shadow: 0 0 0 1px var(--port);
+    border-color: var(--ui-bg-raised);
+}
+.logic-port-mark[data-port-kind="exec"],
+.logic-port-mark[data-port-kind="exec"][data-on="true"] {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+.logic-port-mark svg {
+    display: block;
+    width: 10px;
+    height: 10px;
+    overflow: visible;
+}
+.logic-port-mark svg path {
+    fill: var(--ui-bg-raised);
+    stroke: var(--port);
+    stroke-width: 1.3;
+    stroke-linejoin: round;
+}
+.logic-port-mark[data-on="true"] svg path {
+    fill: var(--port);
+}
+.logic-port[data-missing="true"]:not([data-connectable="true"]) .logic-port-mark {
+    outline: 1px solid var(--ui-danger);
+    outline-offset: 3px;
+}
+.logic-port[data-missing="true"][data-pending="true"]:not([data-connectable="true"]) .logic-port-mark {
+    outline-color: var(--ui-info);
+}
+.logic-port[data-connectable="true"] .logic-port-mark {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--port) 28%, transparent);
+}
+.logic-port[data-snap="true"] .logic-port-mark {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--port) 45%, transparent);
+}
+.logic-port[data-connection-mode="bridge"] .logic-port-mark::after {
+    content: "";
+    position: absolute;
+    inset: -6px;
+    border: 1px dashed var(--port);
+    border-radius: 50%;
+}
+.logic-port:is([data-connectable="true"], [data-snap="true"]) .logic-port-mark[data-port-kind="exec"] {
+    box-shadow: none;
+    filter: drop-shadow(0 0 3px var(--port));
+}
+
+/* An empty canvas: one sentence, the one amber action, and the key that adds a card. */
+.logic-starter {
+    position: absolute;
+    left: 50%;
+    top: 30%;
+    z-index: 5;
+    display: flex;
+    width: min(420px, calc(100% - 32px));
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    transform: translateX(-50%);
+    text-align: center;
+}
+.logic-starter-title {
+    margin: 0;
+    color: var(--ui-fg-1);
+    font-size: calc(15px * var(--ui-text-scale, 1));
+    font-weight: 600;
+}
+
+@keyframes logic-flash {
+    0%,
+    100% {
+        box-shadow: 0 0 0 0 transparent;
+    }
+    30%,
+    70% {
+        box-shadow: 0 0 0 3px var(--ui-danger);
+    }
+}
+@keyframes logic-flash-wire {
+    0%,
+    100% {
+        stroke: inherit;
+    }
+    30%,
+    70% {
+        stroke: var(--ui-danger);
+        stroke-width: 4;
+    }
+}
+.logic-node[data-flash] {
+    animation: logic-flash 0.5s ease-in-out 3;
+}
+.logic-port[data-flash] > span {
+    animation: logic-flash 0.5s ease-in-out 3;
+    background: var(--ui-accent-soft);
+}
+.logic-edge-line[data-flash] {
+    animation: logic-flash-wire 0.5s ease-in-out 3;
+    opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+    .logic-node[data-flash],
+    .logic-port[data-flash] > span,
+    .logic-edge-line[data-flash] {
+        animation: none;
+    }
+    .logic-node[data-flash],
+    .logic-port[data-flash] > span {
+        box-shadow: 0 0 0 2px var(--ui-danger);
+    }
+    .logic-edge-line[data-flash] {
+        stroke: var(--ui-danger);
+    }
+}
+
+/* The canvas fills what the shell leaves for the viewport. */
+.logic-editing-area {
+    container-type: inline-size;
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+}

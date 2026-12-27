@@ -1,0 +1,664 @@
+/* 放在 :root：图例弹层与手机详情抽屉渲染在页面之外，也要拿到这些颜色。 */
+:root {
+    /* 三层使用现有主题令牌：主要金色、次要蓝色、附加紫色，明暗主题均有对应值。 */
+    --guide-layer-main: var(--ui-objective-main);
+    --guide-layer-secondary: var(--ui-info);
+    --guide-layer-third: var(--ui-objective-overload);
+    /* 路线用 accent-ink：暗色主题里就是金色，亮色主题里是深金色（金色在白底上只有 1.9:1，看不清）。 */
+    --guide-route: var(--ui-accent-ink);
+    --guide-marker-keycard: #f2c94c;
+    --guide-marker-cell: #59cfe2;
+    --guide-marker-generator: #72a9ff;
+    --guide-marker-objective: #86d76b;
+    --guide-marker-terminal: #c2a1ff;
+    --guide-marker-password: #f19ad0;
+    --guide-marker-bulkhead-key: #ffdca2;
+    --guide-marker-controller: #79e2bf;
+    --guide-marker-door: #9ebbea;
+    --guide-marker-apex: #ee9462;
+    --guide-marker-bulkhead: #ca8ebd;
+    --guide-marker-reactor: #ffab90;
+    --guide-marker-hsu: #7acbc1;
+    --guide-marker-hsu-activator: #96a6e9;
+    --guide-marker-landing: #e3b678;
+    --guide-marker-extraction: #b6d85d;
+    --guide-marker-scan: #9be1ed;
+    --guide-marker-cluster: #8993f3;
+    --guide-marker-exit: #7ed5a4;
+    --guide-marker-warp: #dbbff2;
+    --guide-marker-light: #c4bdad;
+    --guide-marker-fog: #adb6cd;
+    --guide-marker-log: #ddd091;
+    --guide-marker-respawn: #f19ab1;
+    --guide-marker-enemy: #ff7d94;
+    /* 资源颜色与游戏里的包一致：医疗红、弹药绿、工具蓝、消毒青。 */
+    --resource-health: var(--ui-danger);
+    --resource-ammo: var(--ui-ok);
+    --resource-tool: var(--ui-info);
+    --resource-disinfection: color-mix(in srgb, var(--ui-info) 45%, var(--ui-ok));
+}
+:root[data-theme="light"],
+:root.light {
+    --guide-marker-keycard: #806000;
+    --guide-marker-cell: #006b80;
+    --guide-marker-generator: #245bbb;
+    --guide-marker-objective: #367427;
+    --guide-marker-terminal: #7442b2;
+    --guide-marker-password: #a3327b;
+    --guide-marker-bulkhead-key: #885609;
+    --guide-marker-controller: #007657;
+    --guide-marker-door: #365c91;
+    --guide-marker-apex: #a34614;
+    --guide-marker-bulkhead: #904378;
+    --guide-marker-reactor: #ab4229;
+    --guide-marker-hsu: #23776c;
+    --guide-marker-hsu-activator: #515aa3;
+    --guide-marker-landing: #855c21;
+    --guide-marker-extraction: #586e0a;
+    --guide-marker-scan: #1b7280;
+    --guide-marker-cluster: #4c46aa;
+    --guide-marker-exit: #237344;
+    --guide-marker-warp: #8557a8;
+    --guide-marker-light: #706243;
+    --guide-marker-fog: #526486;
+    --guide-marker-log: #7e671c;
+    --guide-marker-respawn: #a33d60;
+    --guide-marker-enemy: #af2947;
+}
+.gm-page {
+    color: var(--ui-fg-1);
+    font-size: var(--ui-text-doc);
+    font-family: var(--ui-font-sans);
+}
+.gm-viewport {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    isolation: isolate;
+    background-color: var(--ui-bg-chrome);
+    background-image:
+        linear-gradient(color-mix(in srgb, var(--ui-fg-1) 5%, transparent) 1px, transparent 1px),
+        linear-gradient(90deg, color-mix(in srgb, var(--ui-fg-1) 5%, transparent) 1px, transparent 1px);
+    background-size: 120px 120px;
+}
+.gm-viewport[data-guide-view="3d"] {
+    background: var(--ui-bg-stage-3d);
+}
+.gm-viewport[data-guide-view="3d"] .gm-empty {
+    color: #e1ebee;
+}
+.gm-preview-links {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin: 16px 0 24px;
+}
+[data-resource="health"] {
+    --resource: var(--resource-health);
+}
+[data-resource="ammo"] {
+    --resource: var(--resource-ammo);
+}
+[data-resource="tool"] {
+    --resource: var(--resource-tool);
+}
+[data-resource="disinfection"] {
+    --resource: var(--resource-disinfection);
+}
+.gm-fact[data-resource],
+.gm-card-resources [data-resource] svg {
+    color: var(--resource);
+}
+.gm-empty {
+    position: absolute;
+    inset: 80px 24px 24px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    text-align: center;
+    color: var(--ui-fg-3);
+}
+.gm-empty-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    max-width: min(24rem, 100%);
+    padding: 20px 24px;
+    border: var(--ui-line-w) solid var(--ui-line);
+    border-radius: var(--ui-radius-toolbar);
+    background: var(--ui-bg-panel);
+    color: var(--ui-fg-1);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
+}
+.gm-empty-card p {
+    margin: 0;
+}
+.gm-data-notice {
+    position: absolute;
+    z-index: 5;
+    top: 12px;
+    left: 12px;
+    right: 12px;
+}
+/* 3D 右上角是「地图参考」按钮，提示条给它让出位置。 */
+.gm-data-notice[data-view="3d"] {
+    right: 132px;
+}
+/* 地图的地形说明：没有实机地形时说明这是示意布局。右下角，不挡左上的工具和左下的跃迁说明。 */
+.gm-plan-note {
+    position: absolute;
+    z-index: 4;
+    right: 12px;
+    bottom: 12px;
+    max-width: min(360px, calc(100% - 24px));
+    display: grid;
+    gap: 2px;
+    margin: 0;
+    padding: 6px 10px;
+    border: 1px solid var(--ui-line);
+    border-radius: var(--ui-radius-control);
+    background: color-mix(in srgb, var(--ui-bg-panel) 92%, transparent);
+    color: var(--ui-fg-2);
+    font-size: var(--ui-text-ui-sm);
+    line-height: 1.45;
+    pointer-events: none;
+}
+.gm-plan-note strong {
+    color: var(--ui-fg-1);
+    font-weight: 600;
+}
+.gm-plan-note[data-tone="warn"] {
+    border-color: var(--ui-warn);
+    color: var(--ui-warn);
+}
+
+.gm-fact {
+    color: var(--ui-fg-2);
+}
+.gm-fact[data-tone="accent"] {
+    color: var(--ui-accent-ink);
+}
+.gm-fact[data-tone="danger"] {
+    color: var(--ui-danger);
+}
+.gm-fact[data-tone="warn"] {
+    color: var(--ui-warn);
+}
+.gm-fact[data-tone="muted"] {
+    color: var(--ui-fg-3);
+}
+.gm-fact[data-tone="ok"] {
+    color: var(--ui-ok);
+}
+/* 可选日志：与动画里拾取的日志同色，不抢目标与物品的颜色。 */
+.gm-fact[data-tone="log"] {
+    color: var(--ui-fg-1);
+}
+.gm-fact[data-tone="info"] {
+    color: var(--ui-info);
+}
+.gm-fact-hit {
+    fill: transparent;
+}
+/* 区域建议：虚线描边的牌子（只是建议）；路线打法：按打法着色的实心牌子，放在区域右下，两者不混。 */
+.gm-fact-badge {
+    fill: color-mix(in srgb, currentColor 10%, var(--ui-bg-panel));
+    stroke: currentColor;
+    stroke-width: 1.5;
+}
+.gm-fact[data-badge="advice"] .gm-fact-badge {
+    stroke-dasharray: 4 3;
+}
+.gm-fact[data-badge="tactic"] .gm-fact-badge {
+    fill: color-mix(in srgb, currentColor 22%, var(--ui-bg-panel));
+}
+.gm-fact[data-badge="tactic"][data-tone="muted"] .gm-fact-badge {
+    fill: var(--ui-bg-panel);
+    stroke-dasharray: 2 3;
+}
+/* 布防位置：圆形标记挂在真实门旁，写了一侧时用细线连回门；封胶另在门外描一圈。 */
+.gm-chip rect {
+    fill: var(--ui-bg-panel);
+    stroke: var(--c, var(--ui-line-strong));
+    stroke-width: 1.5;
+    stroke-dasharray: 3 3;
+}
+.gm-chip[data-certain] rect {
+    stroke-dasharray: none;
+    fill: color-mix(in srgb, var(--c) 14%, var(--ui-bg-panel));
+}
+.gm-chip svg {
+    color: var(--marker, var(--c));
+}
+.gm-chip:hover rect,
+.gm-chip[data-selected] rect {
+    stroke-width: 2.5;
+}
+.gm-terminal-password circle {
+    fill: var(--ui-warn);
+    stroke: var(--ui-bg-panel);
+    stroke-width: 1.5;
+}
+.gm-terminal-password svg {
+    color: var(--ui-bg-panel);
+}
+.gm-door-body {
+    fill: var(--ui-bg-raised);
+    stroke: var(--layer);
+    stroke-width: 1.5;
+}
+.gm-door[data-gate="bulkhead"] .gm-door-body {
+    stroke-width: 2.5;
+}
+.gm-door-inner {
+    fill: none;
+    stroke: var(--layer);
+    stroke-width: 1;
+}
+.gm-door-icon {
+    color: var(--marker);
+}
+.gm-door-lock circle {
+    fill: var(--condition, var(--ui-warn));
+    stroke: var(--ui-bg-panel);
+    stroke-width: 1.5;
+}
+.gm-door-lock svg {
+    color: var(--ui-bg-panel);
+}
+.gm-door[data-lock="keycard"] .gm-door-body {
+    stroke: var(--condition);
+    stroke-width: 2.5;
+}
+.gm-door-blood circle {
+    fill: var(--ui-danger);
+    stroke: var(--ui-bg-panel);
+    stroke-width: 1.5;
+}
+.gm-door-blood svg {
+    color: var(--ui-bg-panel);
+}
+.gm-door:hover .gm-door-body,
+.gm-door[data-selected] .gm-door-body {
+    stroke-width: 3;
+    fill: color-mix(in srgb, var(--layer) 16%, var(--ui-bg-raised));
+}
+.gm-alarm-tag rect {
+    fill: color-mix(in srgb, var(--ui-danger) 16%, var(--ui-bg-panel));
+    stroke: var(--ui-danger);
+}
+.gm-alarm-tag svg {
+    color: var(--ui-danger);
+}
+.gm-task-badge {
+    display: inline-flex;
+    border: 1px solid var(--ui-line-strong);
+    border-radius: 4px;
+    padding: 1px 5px;
+    font-size: var(--ui-text-label);
+    font-weight: 600;
+    color: var(--ui-fg-1);
+}
+.gm-relations path {
+    fill: none;
+    stroke: var(--c);
+    stroke-width: 2.5;
+    stroke-dasharray: 3 6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: none;
+}
+.gm-relations path[data-certain] {
+    stroke-dasharray: none;
+}
+.gm-relations path[data-conditional] {
+    stroke-dasharray: 10 4 2 4;
+}
+/* 一步的路线：沿行进方向流动的虚线加箭头；可选或还没确定的支路是稀疏虚线。
+   折线的点按行进顺序排列，dashoffset 只往负方向走：虚线总是朝终点流动。每轮位移正好是一个虚线周期，循环处不跳。 */
+.gm-step-path {
+    fill: none;
+    stroke: var(--guide-route);
+    stroke-width: 5;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+    stroke-dasharray: 16 10;
+    animation: gm-flow 1.2s linear infinite;
+}
+.gm-step-path[data-possible] {
+    stroke-width: 3.5;
+    stroke-dasharray: 6 9;
+    opacity: 0.85;
+    animation-name: gm-flow-possible;
+    animation-duration: 0.9s;
+}
+@keyframes gm-flow {
+    from {
+        stroke-dashoffset: 0;
+    }
+    to {
+        stroke-dashoffset: -26;
+    }
+}
+@keyframes gm-flow-possible {
+    from {
+        stroke-dashoffset: 0;
+    }
+    to {
+        stroke-dashoffset: -15;
+    }
+}
+/* 配对编号：只在这一对被突出时出现，放在图标下方，不盖住图标。 */
+.gm-pair-tag rect {
+    fill: var(--ui-bg-panel);
+    stroke: var(--ui-line-strong);
+    stroke-width: 1;
+}
+/* 检查点排除的候选区。 */
+/* 打开：队员走到门前开门、电池插进发电机的那一刻闪两下；警报门闪它的警报牌。 */
+.gm-door[data-pulse] .gm-door-body,
+.gm-chip[data-pulse] rect {
+    animation: gm-pulse 0.7s ease-out 2 both;
+}
+.gm-door[data-pulse] .gm-alarm-tag rect {
+    animation: gm-alarm 0.7s ease-out 2 both;
+}
+@keyframes gm-pulse {
+    0% {
+        stroke-width: 2;
+    }
+    40% {
+        stroke-width: 7;
+    }
+    100% {
+        stroke-width: 2.5;
+    }
+}
+@keyframes gm-alarm {
+    0% {
+        fill: color-mix(in srgb, var(--ui-danger) 16%, var(--ui-bg-panel));
+    }
+    40% {
+        fill: var(--ui-danger);
+    }
+    100% {
+        fill: color-mix(in srgb, var(--ui-danger) 16%, var(--ui-bg-panel));
+    }
+}
+/* 步骤推演的状态：被拿走的东西在原处消失；开过的门、供上电的发电机、插过钥匙的控制器显示为完成。 */
+.gm-door:is([data-done], [data-live-done]) .gm-door-lock {
+    display: none;
+}
+.gm-door:is([data-done], [data-live-done]) .gm-door-body {
+    stroke-dasharray: 5 4;
+    fill: color-mix(in srgb, var(--ui-ok) 10%, var(--ui-bg-raised));
+}
+.gm-door:is([data-done], [data-live-done]) .gm-door-icon {
+    color: var(--marker);
+}
+.gm-chip:is([data-done], [data-live-done]) rect {
+    stroke: var(--ui-ok);
+    stroke-dasharray: none;
+    fill: color-mix(in srgb, var(--ui-ok) 18%, var(--ui-bg-panel));
+}
+.gm-chip:is([data-done], [data-live-done]) svg {
+    color: var(--marker, var(--c));
+}
+@media (prefers-reduced-motion: reduce) {
+    .gm-step-path {
+        animation: none;
+        stroke-dasharray: none;
+    }
+    .gm-step-path[data-possible] {
+        stroke-dasharray: 6 9;
+    }
+    .gm-door[data-pulse] .gm-door-body,
+    .gm-chip[data-pulse] rect,
+    .gm-door[data-pulse] .gm-alarm-tag rect {
+        animation: none;
+    }
+    .gm-door[data-pulse] .gm-door-body,
+    .gm-chip[data-pulse] rect {
+        stroke-width: 4;
+    }
+}
+
+/* 悬停卡片与右侧详情共用。 */
+.gm-hover {
+    position: fixed;
+    z-index: var(--ui-z-popup, 60);
+    width: 340px;
+    padding: 14px;
+    border: 1px solid var(--ui-line-strong);
+    border-radius: var(--ui-radius-overlay);
+    background: var(--ui-bg-popover);
+    box-shadow: var(--ui-shadow-e3);
+    pointer-events: none;
+    scrollbar-width: thin;
+}
+.gm-hover-hint {
+    margin: 12px 0 0;
+    padding-top: 8px;
+    border-top: 1px solid var(--ui-line);
+    color: var(--ui-fg-3);
+    font-size: var(--ui-text-label);
+}
+.gm-card {
+    display: grid;
+    gap: 8px;
+    font-size: var(--ui-text-ui-sm);
+    color: var(--ui-fg-1);
+}
+.gm-card > header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+}
+.gm-card > header strong {
+    font-size: var(--ui-text-section);
+    font-weight: 600;
+}
+.gm-card > header span {
+    color: var(--ui-fg-3);
+}
+.gm-mono {
+    font-family: var(--ui-font-mono);
+    font-variant-numeric: tabular-nums;
+}
+.gm-card-section {
+    display: grid;
+    gap: 6px;
+    padding-top: 8px;
+    border-top: 1px solid var(--ui-line);
+}
+.gm-card-section h3 {
+    margin: 0;
+    font-size: var(--ui-text-label);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--ui-fg-3);
+}
+.gm-card-row {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr);
+    gap: 8px;
+    align-items: start;
+    line-height: 1.5;
+}
+.gm-card-row > svg {
+    width: 16px;
+    height: 16px;
+    margin-top: 1px;
+    color: var(--c, var(--ui-fg-2));
+}
+.gm-card-row[data-tone="danger"] > svg {
+    color: var(--ui-danger);
+}
+.gm-card-row[data-tone="accent"] > svg {
+    color: var(--ui-accent-ink);
+}
+.gm-card-row[data-tone="muted"] > svg {
+    color: var(--ui-fg-3);
+}
+.gm-card-row[data-tone="warn"] > svg {
+    color: var(--ui-warn);
+}
+.gm-card-row[data-tone="ok"] > svg {
+    color: var(--ui-ok);
+}
+.gm-card-row > div {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+.gm-card-strong {
+    font-weight: 600;
+}
+.gm-card-row[data-tone="danger"] .gm-card-strong {
+    color: var(--ui-danger);
+}
+.gm-card-possible {
+    text-decoration: underline dashed;
+    text-underline-offset: 3px;
+    text-decoration-color: var(--ui-fg-3);
+}
+.gm-card-sub {
+    color: var(--ui-fg-2);
+}
+.gm-card-sub[data-tone="danger"] {
+    color: var(--ui-danger);
+}
+.gm-card-note,
+.gm-card-text {
+    margin: 0;
+    color: var(--ui-fg-2);
+    line-height: 1.6;
+}
+.gm-card-text {
+    color: var(--ui-fg-1);
+}
+.gm-card-link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ui-accent-ink);
+    font: inherit;
+    cursor: pointer;
+    text-align: left;
+    white-space: nowrap;
+}
+.gm-card-link:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+.gm-card-link:focus-visible {
+    outline: 2px solid var(--ui-accent);
+    outline-offset: 2px;
+    border-radius: var(--ui-radius-key);
+}
+.gm-scan-steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 4px 0 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: scan;
+}
+.gm-scan-steps li {
+    padding: 2px 8px;
+    border: 1px solid var(--ui-line);
+    border-radius: 999px;
+    background: var(--ui-bg-raised);
+    color: var(--ui-fg-1);
+}
+.gm-card-resources {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.gm-card-resources li {
+    display: grid;
+    grid-template-columns: 16px 1fr auto;
+    gap: 6px;
+    align-items: center;
+}
+.gm-card-resources svg {
+    width: 16px;
+    height: 16px;
+}
+.gm-card-notes {
+    display: grid;
+    gap: 6px;
+    margin: 0;
+}
+.gm-card-notes dt {
+    font-size: var(--ui-text-label);
+    color: var(--ui-fg-3);
+}
+.gm-card-notes dd {
+    margin: 0;
+    line-height: 1.6;
+}
+.gm-card-steps {
+    display: grid;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    line-height: 1.6;
+}
+.gm-card-steps li {
+    display: flex;
+    gap: 8px;
+}
+.gm-card-steps li > span:first-child {
+    color: var(--ui-fg-3);
+    flex-shrink: 0;
+}
+.gm-card-row[data-tone="ok"] .gm-card-strong {
+    color: var(--ui-ok);
+}
+/* 任务数量：所需、可找到、每区上限三格并排，一眼分清需求和库存。 */
+.gm-card-counts {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    margin: 0;
+}
+.gm-card-counts > div {
+    padding: 6px 8px;
+    border: 1px solid var(--ui-line);
+    border-radius: var(--ui-radius-key);
+    background: var(--ui-bg-raised);
+}
+.gm-card-counts dt {
+    font-size: var(--ui-text-label);
+    color: var(--ui-fg-3);
+}
+.gm-card-counts dd {
+    margin: 0;
+    font: 700 var(--ui-text-ui) / 1.4 var(--ui-font-mono);
+    color: var(--ui-fg-1);
+}
+.gm-card-counts > div:first-child dd {
+    color: var(--ui-ok);
+}
+.gm-item-summary {
+    padding: 10px 12px;
+    border: 1px solid var(--ui-line);
+    border-radius: var(--ui-radius-control);
+    background: var(--ui-bg-raised);
+}
+
+/* 3D：真实房间模型上仅覆盖实机对象标记与缺失清单。 */

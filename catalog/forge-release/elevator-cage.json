@@ -1,0 +1,18 @@
+{
+  "schemaVersion": "1.0.0",
+  "gameBuild": "20403457",
+  "frame": "Start elevator cage, metres in the ElevatorCage transform (ElevatorRide.m_elevatorCage): +z points from the cage origin toward the seats, +x to the right of that, y up from the cage origin.",
+  "floorHeight": 0.5,
+  "seatExit": [
+    [0.9406, 5.974],
+    [2.6865, 5.353],
+    [-2.6865, 5.353],
+    [-0.9406, 5.974]
+  ],
+  "bodyHalfWidth": 1.2385,
+  "sources": {
+    "floorHeight": "Native shaft floor above the cage origin with the cage at its end reference: V1 TestMap forge.log read 0.503, 0.523 and 0.558 in the mining and tech shafts.",
+    "seatExit": "Horizontal x, z of each seat's camera align at the seat exit, indexed by PlayerSlotIndex (map.elevator-landing phase=native-seat, a vanilla shaft and V1 A3's turned cage read the same cage-local values). Slots 2 and 3 mirror slots 1 and 0; their readings were -2.6506, 5.3477 and -0.9416, 5.9744. The party lands around the horizontal centre of the four.",
+    "bodyHalfWidth": "Half the horizontal side of the machine body column (mesh g_test, a 2.477 m square centred on the cage origin) in the ElevatorCageOpen prefab, sharedassets10.assets path id 4981, read with UnityPy from the installed game files."
+  }
+}
