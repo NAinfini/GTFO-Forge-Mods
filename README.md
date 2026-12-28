@@ -21,7 +21,7 @@ Source snapshots for the **GTFO Forge** plugins for BepInEx 6 IL2CPP. The versio
 
 ## Map workshop
 
-[Desktop/workshop](Desktop/workshop) 1.0.8 is the Windows program for building maps, rooms, enemies and weapons. It ships with ForgeEngine. Its editor pages are in `Web/src` and `Web/locales`. This source is for reading: models, textures and the website server are not included, so the program cannot be built from here alone. Download it from [Releases](https://github.com/NAinfini/GTFO-Forge-Mods/releases/tag/ForgeWorkshop-v1.0.8).
+[Desktop/workshop](Desktop/workshop) 1.0.9 is the Windows program for building maps, rooms, enemies and weapons. It ships with ForgeEngine. Its editor pages are in `Web/src` and `Web/locales`. This source is for reading: models, textures and the website server are not included, so the program cannot be built from here alone. Download it from [Releases](https://github.com/NAinfini/GTFO-Forge-Mods/releases/tag/ForgeWorkshop-v1.0.9).
 
 ## Building plugins
 

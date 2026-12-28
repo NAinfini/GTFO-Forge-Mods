@@ -2,6 +2,16 @@
 
 Each `## <version>` section is the text of that version's release on the public mirror (Tools/Deployment/release-workshop.ps1), with an English and a Chinese `###` part. The owner writes it before a release.
 
+## 1.0.9
+
+### English
+
+Fixed exporting: after opening a level and only looking at a room, the export window failed with "Resource request superseded" until something was edited. Applies to installing into a game profile, downloading the package and publishing. Game plugins are unchanged.
+
+### 中文
+
+修复导出：打开关卡后只点开看过某间房、没改东西，导出窗口就会报"Resource request superseded"，改动一笔才恢复。装进游戏档案、下载安装包和发布到社区都受影响，现已修好。游戏插件没有变化。
+
 ## 1.0.8
 
 ### English

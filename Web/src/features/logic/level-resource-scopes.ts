@@ -33,7 +33,7 @@ type Registration = LevelResourceScopeRead & {
 /** Live ownership belongs to a MapState, never to a level ID alone. Export checks own private
  * cloned projects; looking up their scopes must not register a new live document or retire one. */
 export function createLevelResourceScopeRegistry(onLiveChange: () => void = () => {}) {
-    const owners = new WeakMap<object, Map<string, Registration>>();
+    const owners = new WeakMap<object, Set<Registration>>();
     const projects = new WeakMap<MapProject, Set<Registration>>();
     const documents = new WeakMap<MapRundown, Map<string, Set<Registration>>>();
     // Indexed history is bounded independently of undo depth. Old async consumers retain their
@@ -126,33 +126,45 @@ export function createLevelResourceScopeRegistry(onLiveChange: () => void = () =
     return {
         lookup,
         scope: (project: MapProject): LevelResourceScope | null => lookup(project)?.scope ?? null,
-        /** `root` is the editor's own document when the registered one is its room-archive-bound view: both name the same
-         *  levels (same project objects) with the same rooms, so a reader holding either one gets this registration. */
+        /** `root` is the editor's own document when the registered one is its room-archive-bound view. A level both hold as the
+         *  same project object shares one registration. Decoding a room's parts replaces the level in the view alone: the root's
+         *  level is still the open document (the shell and the export read it), so it keeps a live registration of its own. */
         register(rundown: MapRundown, owner: object, root?: MapRundown | null, reader?: LevelWaveFactsReader): void {
-            const previous = owners.get(owner) ?? new Map<string, Registration>(),
-                next = new Map<string, Registration>();
-            for (const level of rundown.expeditions) {
-                const old = previous.get(level.id);
+            const previous = owners.get(owner) ?? new Set<Registration>(),
+                next = new Set<Registration>();
+            const claim = (rundown: MapRundown, level: LevelResourceSource['level']): Registration => {
+                const held = [...previous].find(
+                    row => row.current() && row.scope.id === level.id && row.scope.project === level.project && sameLibrary(row, rundown)
+                );
                 // Two owners of the exact same immutable project/library may share its scope;
                 // releasing either owner cannot retire facts still owned by the other.
                 const shared = [...(projects.get(level.project) ?? [])].find(
                     row => row.live && row.activeOwners > 0 && row.scope.id === level.id && sameLibrary(row, rundown)
                 );
-                const row =
-                    old?.current() && old.scope.project === level.project && sameLibrary(old, rundown) ? old : (shared ?? create({rundown, level}, true));
-                if (row !== old) row.activeOwners++;
+                const row = held ?? shared ?? create({rundown, level}, true);
+                if (!held && !next.has(row)) row.activeOwners++;
                 row.source = {rundown, level};
                 row.reader = reader;
-                row.rootLibrary = root?.expeditions.some(entry => entry.id === level.id && entry.project === level.project) ? root.roomLibrary : undefined;
-                next.set(level.id, row);
+                row.rootLibrary = undefined;
+                next.add(row);
                 remember(rundown, row);
-                if (row.rootLibrary !== undefined) remember(root!, row);
+                return row;
+            };
+            for (const level of rundown.expeditions) {
+                const row = claim(rundown, level),
+                    own = root?.expeditions.find(entry => entry.id === level.id);
+                if (!root || !own) continue;
+                if (own.project !== level.project) claim(root, own);
+                else if (root.roomLibrary !== undefined) {
+                    row.rootLibrary = root.roomLibrary;
+                    remember(root, row);
+                }
             }
-            for (const [id, row] of previous) if (next.get(id) !== row) retire(row);
+            for (const row of previous) if (!next.has(row)) retire(row);
             owners.set(owner, next);
         },
         release(owner: object): void {
-            for (const row of owners.get(owner)?.values() ?? []) retire(row);
+            for (const row of owners.get(owner) ?? []) retire(row);
             owners.delete(owner);
         },
         async read(
