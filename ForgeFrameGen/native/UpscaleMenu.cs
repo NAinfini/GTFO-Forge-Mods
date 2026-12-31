@@ -35,11 +35,34 @@ internal static class UpscaleMenu
             Choice("exposure.title", Plugin.Exposure, Upscaling(Available), Dlss("exposure.hint")),
             // Off or which frame generation, apart from the upscaler; the hint says which one runs. Without the present bridge (this PC can
             // run neither) only Off is left.
-            Choice("generation.title", Plugin.FrameGeneration, Upscaling(() => Plugin.FrameGenerationOn || Bridged()), Off(GenerationStatus)),
+            new SettingsChoice(UIText.Key("generation.title"), GenerationChoices(),
+                () => Plugin.FrameWarpOn ? 5 : (int)Plugin.FrameGeneration.Value, index => { if (index < 5) Plugin.FrameGeneration.Value = (FrameGenerationMethod)index; }, Upscaling(() => !Plugin.FrameWarpOn && (Plugin.FrameGenerationOn || Bridged())), Off(GenerationStatus)),
+            new SettingsChoice(UIText.Key("dlssmult.title"), Array.ConvertAll(new[] { 2, 3, 4, 5, 6 }, x => UIText.Key("xefg.multiplier.value", x)),
+                () => Plugin.DlssMultiplier.Value - 2, index => Plugin.DlssMultiplier.Value = index + 2, Upscaling(() => Plugin.FrameGenerationOn && Plugin.FrameGeneration.Value is FrameGenerationMethod.DLSS or FrameGenerationMethod.Auto), Off(() => UIText.Key("dlssmult.hint"))),
+            new SettingsChoice(UIText.Key("fsrmult.title"), Array.ConvertAll(new[] { 2, 3, 4, 5, 6 }, x => x == 2 ? UIText.Key("xefg.multiplier.value", x) : UIText.Key("fsrmult.value", x)),
+                () => Plugin.FsrMultiplier.Value - 2, index => Plugin.FsrMultiplier.Value = index + 2, Upscaling(() => Plugin.FrameGenerationOn && Plugin.FrameGeneration.Value == FrameGenerationMethod.FSR), Off(() => UIText.Key("fsrmult.hint"))),
+            new SettingsChoice(UIText.Key("xefg.multiplier"), Array.ConvertAll(new[] { 2, 3, 4, 5, 6 }, x => UIText.Key("xefg.multiplier.value", x)),
+                () => Plugin.XeFgMultiplier.Value - 2, index => Plugin.XeFgMultiplier.Value = index + 2, Upscaling(() => Plugin.FrameGenerationOn && Plugin.FrameGeneration.Value == FrameGenerationMethod.XeFG), Off(() => UIText.Key("xefg.multiplier.hint"))),
+            new SettingsChoice(UIText.Key("xefg.target"), Array.ConvertAll(Plugin.XeFgTargets, x => x == 0 ? UIText.Key("xefg.fixed") : UIText.Key("limit.fps", x)),
+                () => Array.IndexOf(Plugin.XeFgTargets, Plugin.XeFgTarget.Value), index => Plugin.XeFgTarget.Value = Plugin.XeFgTargets[index], Upscaling(XeFg), Off(() => UIText.Key("xefg.target.hint"))),
+            new SettingsToggle(UIText.Key("xefg.cap"), () => Plugin.XeFgCapTarget.Value, on => Plugin.XeFgCapTarget.Value = on, Upscaling(() => XeFg() && Plugin.XeFgTarget.Value > 0), Off(() => UIText.Key("xefg.cap.hint"))),
+            new SettingsChoice(UIText.Key("xefg.limit"), Array.ConvertAll(Plugin.XeFgLimits, x => x == 0 ? UIText.Key("limit.off") : UIText.Key("limit.fps", x)),
+                () => Array.IndexOf(Plugin.XeFgLimits, Plugin.XeFgLimit.Value), index => Plugin.XeFgLimit.Value = Plugin.XeFgLimits[index], Upscaling(() => XeFg() && !(Plugin.XeFgCapTarget.Value && Plugin.XeFgTarget.Value > 0)), Off(() => UIText.Key("xefg.limit.hint"))),
+            Choice("xefgsync.title", Plugin.XeFgSync, Upscaling(XeFg), Off(() => UIText.Key("xefgsync.hint"))),
+            Choice("xefgpacing.title", Plugin.XeFgPacing, Upscaling(XeFg), Off(() => UIText.Key("xefgpacing.hint", DlssBridge.XeFgLatencyReadback == 2 ? "Reflex Boost" : DlssBridge.XeFgLatencyReadback == 1 ? "Reflex" : "XeLL"))),
+            new SettingsChoice(UIText.Key("xefg.status.title"), new[] { UIText.Key("xefg.status.inactive"), UIText.Key("xefg.status.paused"), UIText.Key("xefg.status.active") },
+                () => Backend() == 3 ? DlssBridge.GenerationReadback().state : 0, _ => {}, () => false, Off(XeFgStatus)),
             // These act through the present bridge, which exists whenever this PC can run frame generation; Reflex and its limit only
             // with DLSS Frame Generation.
+            new SettingsToggle(UIText.Key("telemetry.title"), () => Plugin.ShowTelemetry.Value, on => Plugin.ShowTelemetry.Value = on, () => true, () => UIText.Key("telemetry.hint")),
+            new SettingsChoice(UIText.Key("telemetryscale.title"), Array.ConvertAll(Plugin.TelemetryScales, x => UIText.Key("telemetryscale.value", x)), () => Array.IndexOf(Plugin.TelemetryScales, Plugin.TelemetryScale.Value), index => Plugin.TelemetryScale.Value = Plugin.TelemetryScales[index], () => true, () => UIText.Key("telemetryscale.hint")),
+            new SettingsChoice(UIText.Key("telemetryopacity.title"), Array.ConvertAll(Plugin.TelemetryOpacities, x => UIText.Key("telemetryscale.value", x)), () => Array.IndexOf(Plugin.TelemetryOpacities, Plugin.TelemetryBackgroundOpacity.Value), index => Plugin.TelemetryBackgroundOpacity.Value = Plugin.TelemetryOpacities[index], () => true, () => UIText.Key("telemetryopacity.hint")),
+            new SettingsToggle(UIText.Key("mapfg.title"), () => Plugin.FrameGenerationOnMap.Value, on => Plugin.FrameGenerationOnMap.Value = on, Upscaling(() => Plugin.FrameGenerationOn && Bridged()), Off(() => UIText.Key("mapfg.hint"))),
             new SettingsToggle(UIText.Key("hud.title"), () => Plugin.HudInGeneratedFrames.Value, on => Plugin.HudInGeneratedFrames.Value = on, Upscaling(Bridged),
                 Bridge("hud.hint", "hud.hint.fsr")),
+            new SettingsToggle(UIText.Key("framewarp.toggle"), () => Plugin.ExperimentalFrameWarp.Value, on => Plugin.ExperimentalFrameWarp.Value = on,
+                () => Plugin.FrameWarpAvailable && Plugin.UpscalerOn, FrameWarpHint),
+            new SettingsToggle(UIText.Key("warphistory.title"), () => Plugin.WarpHistory.Value, on => Plugin.WarpHistory.Value = on, () => Plugin.FrameWarpOn, () => UIText.Key("warphistory.hint")),
             Choice("reflex.title", Plugin.Reflex, Upscaling(Reflex), Bridge("reflex.hint", "reflex.fsr")),
             new SettingsChoice(UIText.Key("limit.title"), Array.ConvertAll(Plugin.FrameLimits, limit => limit == 0 ? UIText.Key("limit.off") : UIText.Key("limit.fps", limit)),
                 () => Array.IndexOf(Plugin.FrameLimits, Plugin.FrameLimit.Value), index => Plugin.FrameLimit.Value = Plugin.FrameLimits[index], Upscaling(Reflex),
@@ -75,7 +98,7 @@ internal static class UpscaleMenu
     private static Func<UIText?> Bridge(string key, string fsr)
     {
         UIText text = UIText.Key(key), fsrText = UIText.Key(fsr);
-        return Off(() => !Bridged() ? NoGeneration : Backend() == 2 ? fsrText : text);
+        return Off(() => !Bridged() ? NoGeneration : Backend() == 3 && (key == "reflex.hint" || key == "limit.hint") ? UIText.Key("xefg.latency.hint") : Backend() == 2 ? fsrText : text);
     }
 
     /// <summary>The game's RESET TO DEFAULT on the video page.</summary>
@@ -84,7 +107,7 @@ internal static class UpscaleMenu
         foreach (var setting in new ConfigEntryBase[]
                  {
                      Plugin.Upscaler, Plugin.Mode, Plugin.Preset, Plugin.Exposure, Plugin.FrameGeneration, Plugin.HudInGeneratedFrames, Plugin.Reflex,
-                     Plugin.FrameLimit,
+                     Plugin.DlssMultiplier, Plugin.FsrMultiplier, Plugin.TelemetryScale, Plugin.TelemetryBackgroundOpacity, Plugin.ExperimentalFrameWarp, Plugin.WarpHistory, Plugin.FrameLimit, Plugin.ShowTelemetry, Plugin.FrameGenerationOnMap, Plugin.XeFgPacing, Plugin.XeFgMultiplier, Plugin.XeFgTarget, Plugin.XeFgCapTarget, Plugin.XeFgLimit, Plugin.XeFgSync,
                  })
             setting.BoxedValue = setting.DefaultValue;
     }
@@ -105,6 +128,28 @@ internal static class UpscaleMenu
 
     /// <summary>Reflex and its frame rate limit run with DLSS Frame Generation only.</summary>
     private static bool Reflex() => Bridged() && Backend() == 1;
+    private static UIText FrameWarpHint()
+    {
+        if (!System.IO.File.Exists(System.IO.Path.Combine(Plugin.Folder, "nvngx_latewarp.dll"))) return UIText.Key("framewarp.missing");
+        if (!Plugin.FrameWarpAvailable) return UIText.Key("framewarp.nvidia");
+        if (Plugin.FrameWarpOn && Backend() != 1) return UIText.Key("framewarp.reflexwait");
+        return UIText.Key(DlssBridge.FrameWarpStatus == 2 ? "framewarp.active" : DlssBridge.FrameWarpStatus == 3 ? "framewarp.failed" : Plugin.ExperimentalFrameWarp.Value ? "framewarp.pending" : "framewarp.toggle.hint");
+    }
+    private static UIText[] GenerationChoices()
+    {
+        var items = new List<UIText>(Array.ConvertAll(Enum.GetValues<FrameGenerationMethod>(), value => UIText.Key("generation." + value)));
+        items.Add(UIText.Key("framewarp.fgdisabled"));
+        return items.ToArray();
+    }
+    private static bool XeFg() => Plugin.EffectiveGeneration == FrameGenerationMethod.XeFG;
+
+    private static UIText XeFgStatus()
+    {
+        var status = DlssBridge.GenerationReadback();
+        var metrics = DlssBridge.XeFgMetrics();
+        string latency = metrics.simToPresentUs < 0 ? "—" : (metrics.simToPresentUs / 1000.0).ToString("0.0") + " ms";
+        return UIText.Key("xefg.status.detail", SystemInfo.graphicsDeviceName, metrics.baseFpsMilli / 1000.0, metrics.outputFpsMilli / 1000.0, latency, status.frames, status.generated);
+    }
 
     /// <summary>DLSS is the upscaler that runs (the model row is DLSS's own).</summary>
     private static bool DlssRuns() => Available() && DlssBridge.Upscaler().Running == UpscalerMethod.DLSS;
@@ -132,19 +177,26 @@ internal static class UpscaleMenu
 
     private static string Brand(UpscalerMethod method) => method == UpscalerMethod.FSR ? "AMD FSR™" : "NVIDIA® DLSS";
 
-    private static string GenerationBrand(int backend) => backend == 2 ? "AMD FSR™" : "NVIDIA® DLSS";
+    private static string GenerationBrand(int backend) => backend == 3 ? "Intel XeSS" : backend == 2 ? "AMD FSR™" : "NVIDIA® DLSS";
 
     /// <summary>The frame generation row's hint: what the choices do while it is off; that the pick cannot run here and which one runs
     /// instead (with what the pick needs); that it needs an upscaling mode; else which one runs, or is waiting for a game frame.</summary>
     private static UIText GenerationStatus()
     {
+        if (Plugin.FrameWarpOn) return UIText.Key("framewarp.fgpaused");
         if (!DlssBridge.Bridged || Backend() == 0) return NoGeneration;
         if (!Plugin.FrameGenerationOn) return UIText.Key("generation.hint");
         if (DlssBridge.FrameGenerationFallback() is { } wanted)
         {
+            if (wanted == FrameGenerationMethod.XeFG || Backend() == 3) return UIText.Key("xefg.fallback", GenerationBrand(Backend()));
             if (wanted == FrameGenerationMethod.FSR) return UIText.Key("generation.fallback.fsr");
             var why = MissingText(DlssBridge.FrameGenerationDlssMissing().Code, true);
             return UIText.Key(Plugin.FrameGeneration.Value == FrameGenerationMethod.Auto ? "generation.auto.fallback" : "generation.fallback.dlss", why);
+        }
+        if (Backend() == 3)
+        {
+            var status = DlssBridge.GenerationReadback();
+            return UIText.Key("xefg.status", status.state == 2 ? status.last : 0, status.frames, status.generated);
         }
         return UIText.Key(DlssBridge.Generating ? "generation.running" : "generation.waiting", GenerationBrand(Backend()));
     }

@@ -11,15 +11,16 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <GTFOBepInExPath Condition="'$(GTFOBepInExPath)' == ''">$(GTFO_BEPINEX_PATH)</GTFOBepInExPath>
     <!-- tools/build_native.ps1 builds the bridge into this folder of the checkout and puts the pinned NVIDIA and AMD files beside it. -->
-    <ForgeFrameGenNativeOut>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../../artifacts/native/ForgeFrameGen/production/Release'))</ForgeFrameGenNativeOut>
+    <ForgeFrameGenNativeOut>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../artifacts/native/ForgeFrameGen/production/Release'))</ForgeFrameGenNativeOut>
   </PropertyGroup>
+  <PropertyGroup><ForgeCoreReferencePath Condition="'$(ForgeCoreReferencePath)' == ''">$(GTFOBepInExPath)/plugins/NAinfini-ForgeCore/ForgeCore.dll</ForgeCoreReferencePath></PropertyGroup>
   <Import Project="GameReferences.props" />
   <Target Name="RequireGameReferences" BeforeTargets="ResolveReferences">
     <Error Condition="!Exists('$(GTFOBepInExPath)/core/BepInEx.Unity.IL2CPP.dll') or !Exists('$(GTFOBepInExPath)/interop/Modules-ASM.dll')"
            Text="Set GTFOBepInExPath to a GTFO BepInEx IL2CPP profile with generated interop assemblies." />
   </Target>
   <!-- The native bridge is rebuilt (and the pinned NVIDIA and AMD files fetched) whenever its sources or pins are newer than the built DLL. -->
-  <Target Name="BuildNative" BeforeTargets="ResolveReferences" Inputs="native/forge_framegen.cpp;native/present_bridge.cpp;native/frame_generation.cpp;native/frame_generation.h;native/frame_generation_backend.h;native/dlss_frame_generation.cpp;native/fsr_frame_generation.cpp;native/ffx_runtime.cpp;native/ffx_runtime.h;native/screen_pass.cpp;native/screen_pass.h;native/bridge_common.h;native/upscale_params.h;native/fsr_upscale.cpp;native/fsr_upscale.h;native/CMakeLists.txt;dlss-sdk.json;streamline-sdk.json;fidelityfx-sdk.json;tools/build_native.ps1" Outputs="$(ForgeFrameGenNativeOut)/ForgeFrameGen.Native.dll">
+  <Target Name="BuildNative" BeforeTargets="ResolveReferences" Inputs="native/forge_framegen.cpp;native/present_bridge.cpp;native/frame_generation.cpp;native/warp_input/warp_mouse.h;native/warp_input/warp_mouse.cpp;native/vendor/reflex2warp/draw_ahead.h;native/frame_generation.h;native/frame_generation_backend.h;native/dlss_frame_generation.cpp;native/fsr_frame_generation.cpp;native/xefg_frame_generation.cpp;native/xefg_latency.cpp;native/xefg_latency.h;native/vendor/mfg-unlocker/xefg_dynamic_count.h;native/vendor/mfg-unlocker/xefg_dynamic_cap.h;native/vendor/intel-xess/xell.h;native/vendor/intel-xess/xell_d3d12.h;native/vendor/intel-xess/xefg_swapchain.h;native/vendor/intel-xess/xefg_swapchain_d3d12.h;native/ffx_runtime.cpp;native/ffx_runtime.h;native/screen_pass.cpp;native/warp_history.cpp;native/warp_history.h;native/screen_pass.h;native/bridge_common.h;native/upscale_params.h;native/fsr_upscale.cpp;native/fsr_upscale.h;native/CMakeLists.txt;dlss-sdk.json;streamline-sdk.json;fidelityfx-sdk.json;tools/build_native.ps1;tools/prepare_mfg_headless.py" Outputs="$(ForgeFrameGenNativeOut)/ForgeFrameGen.Native.dll">
     <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)/tools/build_native.ps1&quot;" />
   </Target>
   <Target Name="RequireNative" AfterTargets="BuildNative" BeforeTargets="ResolveReferences">
@@ -30,9 +31,19 @@
     <Compile Include="*.cs;Native/**/*.cs" />
     <!-- Shipped beside the plugin DLL, unchanged: the bridge, NVIDIA's DLSS and Streamline libraries, AMD's FSR libraries and their licences (see Docs/forge-upscale/PLAN.md). -->
     <None Include="$(ForgeFrameGenNativeOut)/ForgeFrameGen.Native.dll;$(ForgeFrameGenNativeOut)/nvngx_dlss.dll;$(ForgeFrameGenNativeOut)/nvngx_dlssg.dll;$(ForgeFrameGenNativeOut)/NVIDIA-RTX-SDKs-LICENSE.txt;$(ForgeFrameGenNativeOut)/sl.interposer.dll;$(ForgeFrameGenNativeOut)/sl.common.dll;$(ForgeFrameGenNativeOut)/sl.dlss_g.dll;$(ForgeFrameGenNativeOut)/sl.reflex.dll;$(ForgeFrameGenNativeOut)/sl.pcl.dll;$(ForgeFrameGenNativeOut)/NVIDIA-Streamline-LICENSE.txt;$(ForgeFrameGenNativeOut)/NVIDIA-Reflex-LICENSE.txt;$(ForgeFrameGenNativeOut)/amd_fidelityfx_loader_dx12.dll;$(ForgeFrameGenNativeOut)/amd_fidelityfx_upscaler_dx12.dll;$(ForgeFrameGenNativeOut)/amd_fidelityfx_framegeneration_dx12.dll;$(ForgeFrameGenNativeOut)/AMD-FSR-SDK-LICENSE.txt;RiskOfRainUpscaling-LICENSE.txt" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(ForgeFrameGenNativeOut)/MFGUnlocker.dll" Condition="Exists('$(ForgeFrameGenNativeOut)/MFGUnlocker.dll')" Link="MFGUnlocker.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(ForgeFrameGenNativeOut)/libxess_fg.dll;$(ForgeFrameGenNativeOut)/libxell.dll" Condition="Exists('$(ForgeFrameGenNativeOut)/libxess_fg.dll') And Exists('$(ForgeFrameGenNativeOut)/libxell.dll')" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="native/vendor/mfg-unlocker/LICENSE" Link="MFG-Unlocker-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="native/vendor/intel-xess/MIT.txt" Link="Intel-XeSS-Headers-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Update="lang/*.forge" CopyToOutputDirectory="PreserveNewest" />
-    <ProjectReference Include="../ForgeCore/ForgeCore.csproj" Private="false" />
+    <Reference Include="ForgeCore" HintPath="$(ForgeCoreReferencePath)" Private="false" />
     <!-- Built alongside; packaged into patchers/ by tools/package_release.py. -->
     <ProjectReference Include="preloader/ForgeFrameGen.Preloader.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
+  <Target Name="CopyPreloaderPayload" AfterTargets="Build">
+    <MSBuild Projects="preloader/ForgeFrameGen.Preloader.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" ItemName="PreloaderPayload" />
+    </MSBuild>
+    <Copy SourceFiles="@(PreloaderPayload)" DestinationFiles="$(TargetDir)ForgeFrameGen.Preloader.payload" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

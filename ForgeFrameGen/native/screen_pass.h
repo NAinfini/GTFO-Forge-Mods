@@ -12,6 +12,9 @@ enum Mode : unsigned
 {
     Copy = 0,
     EncodeSrgb = 1, // a linear source, encoded like an sRGB back buffer
+    WeaponSilhouette = 5, // object mask sampled with conservative one-pixel dilation
+    WarpNearMask = 4, // protect very near geometry by projected device-depth threshold
+    DepthNearest = 3, // preserve discontinuities while scaling device depth
     Hud = 2,        // what the game's HUD compositor made of a black frame (source) and of a white one (other): the HUD's colour, already
                     // multiplied by its opacity, and its opacity (Final = HUD.rgb + (1 - HUD.a) x frame, Streamline's UI colour and alpha)
 };
@@ -24,6 +27,7 @@ enum Input : int
     Hudless,
     HudOnBlack,
     HudOnWhite,
+    WeaponMaskInput,
     InputCount,
 };
 
@@ -41,7 +45,7 @@ class Scope
 
     // flip: the target's rows are the sources' rows in reverse order (Unity's render textures to a swap chain's order).
     // other and otherInput are used by Hud only. Throws std::runtime_error when a view cannot be made.
-    void Draw(Mode mode, bool flip, Input input, void *source, Input otherInput, void *other, ID3D11RenderTargetView *target, UINT width, UINT height);
+    void Draw(Mode mode, bool flip, Input input, void *source, Input otherInput, void *other, ID3D11RenderTargetView *target, UINT width, UINT height, float depthThreshold = 0.f, bool reversedDepth = false);
 
   private:
     ID3D11DeviceContext *_context;

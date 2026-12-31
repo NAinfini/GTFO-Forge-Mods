@@ -112,19 +112,24 @@ public sealed unsafe class Preloader : BasePatcher
         var file = Path.Combine(Paths.ConfigPath, PackageFiles.PluginId + ".cfg");
         if (!File.Exists(file)) return 0;
         var section = "";
+        var method = 0;
+        var warp = false;
+        var upscalerOff = false;
         foreach (var raw in File.ReadLines(file))
         {
             var line = raw.Trim();
             if (line.StartsWith('[') && line.EndsWith(']')) section = line[1..^1].Trim();
+            else if (section == "Frame Generation" && line.StartsWith("ExperimentalFrameWarp") && line.IndexOf('=') is var warpAt and > 0 && line[..warpAt].Trim() == "ExperimentalFrameWarp")
+                warp = bool.TryParse(line[(warpAt + 1)..].Trim(), out var enabled) && enabled;
+            else if (section == "DLSS" && line.StartsWith("Upscaler") && line.IndexOf('=') is var upscaleAt and > 0 && line[..upscaleAt].Trim() == "Upscaler")
+                upscalerOff = line[(upscaleAt + 1)..].Trim() == "Off";
             else if (section == "Frame Generation" && line.StartsWith("Method") && line.IndexOf('=') is var at and > 0 && line[..at].Trim() == "Method")
             {
                 var value = line[(at + 1)..].Trim();
-                if (value == "FSR") return 2;
-                if (value == "DLSS") return 1;
-                if (value is not ("Auto" or "Off")) log.LogWarning("Method = " + value + " in " + file + " is not Off, Auto, DLSS or FSR; frame generation picks as for Auto.");
-                return 0;
+                method = value switch { "FSR" => 2, "XeFG" => 3, "DLSS" => 1, _ => 0 };
+                if (value is not ("Auto" or "Off" or "FSR" or "XeFG" or "DLSS")) log.LogWarning("Method = " + value + " in " + file + " is not Off, Auto, DLSS, FSR or XeFG; frame generation picks as for Auto.");
             }
         }
-        return 0;
+        return warp && !upscalerOff ? 1 : method;
     }
 }

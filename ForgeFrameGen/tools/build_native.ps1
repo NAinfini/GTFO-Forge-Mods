@@ -14,8 +14,8 @@
 # Prints that folder; ForgeFrameGen.csproj copies everything in it into the plugin output.
 $ErrorActionPreference = 'Stop'
 $package = Split-Path -Parent $PSScriptRoot
-$repo = (& git -C $package rev-parse --show-toplevel).Trim()
-if ($LASTEXITCODE -ne 0) { throw 'Not inside a Git checkout: ' + $package }
+$repo = Split-Path -Parent $package
+if (!(Test-Path -LiteralPath (Join-Path $repo 'Directory.Build.props'))) { throw 'Missing Forge repository root: ' + $repo }
 
 # Fetches the files a pin file names from its GitHub repository at its commit; returns the folder they are in.
 function Get-PinnedFiles([string]$pinFile, [string]$cacheName) {
@@ -72,7 +72,7 @@ if ($missing.Count -gt 0) {
 }
 
 $build = Join-Path $repo 'artifacts/native/ForgeFrameGen/production'
-& cmake -S (Join-Path $package 'native') -B $build -G 'Visual Studio 18 2026' -A x64 ('-DDLSS_SDK=' + $sdk) ('-DSTREAMLINE_SDK=' + $slFiles) ('-DFFX_SDK=' + $ffx)
+& cmake -S (Join-Path $package 'native') -B $build -G 'Visual Studio 17 2022' -A x64 ('-DDLSS_SDK=' + $sdk) ('-DSTREAMLINE_SDK=' + $slFiles) ('-DFFX_SDK=' + $ffx)
 if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed.' }
 & cmake --build $build --config Release --target ForgeFrameGen.Native
 if ($LASTEXITCODE -ne 0) { throw 'CMake build failed.' }
@@ -88,4 +88,18 @@ Copy-Item -LiteralPath (Join-Path $slFiles 'bin/x64/reflex.license.txt') -Destin
 Copy-Item -LiteralPath ((Get-Content -LiteralPath (Join-Path $package 'fidelityfx-sdk.json') -Raw | ConvertFrom-Json).files.PSObject.Properties.Name |
         Where-Object { $_ -like 'Kits/FidelityFX/signedbin/*.dll' } | ForEach-Object { Join-Path $ffx $_ }) -Destination $out
 Copy-Item -LiteralPath (Join-Path $ffx 'Kits/FidelityFX/docs/license.md') -Destination (Join-Path $out 'AMD-FSR-SDK-LICENSE.txt')
+# Optional runtimes for local XeFG development. The Intel DLLs are supplied by the player.
+if ($env:FORGE_XEFG_RUNTIME_DIR) {
+    foreach ($name in @('libxess_fg.dll', 'libxell.dll')) {
+        $source = Join-Path $env:FORGE_XEFG_RUNTIME_DIR $name
+        if (!(Test-Path -LiteralPath $source -PathType Leaf)) { throw "Missing XeFG runtime: $source" }
+        Copy-Item -LiteralPath $source -Destination $out -Force
+    }
+}
+if ($env:FORGE_MFG_UNLOCKER_DLL) {
+    $mfgHash = (Get-FileHash -LiteralPath $env:FORGE_MFG_UNLOCKER_DLL -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($mfgHash -ne 'b61d7f8441a369b2b2c795b73ed4a17d2ca379ed26ab48f45bd31c50a442089a') { throw 'MFG Unlocker DLL does not match tested v1.8.2.67.' }
+    & python (Join-Path $package 'tools/prepare_mfg_headless.py') $env:FORGE_MFG_UNLOCKER_DLL (Join-Path $out 'MFGUnlocker.dll')
+    if ($LASTEXITCODE -ne 0) { throw 'Preparing headless MFG Unlocker failed.' }
+}
 $out

@@ -247,8 +247,9 @@ internal static unsafe partial class WorldPass
         {
             var mode = Plugin.Mode.Value;
             int outputWidth = Frame.ScreenWidth, outputHeight = Frame.ScreenHeight;
-            bool measureHud = bridged && Plugin.FrameGenerationOn && Plugin.HudInGeneratedFrames.Value
-                              && DlssBridge.FrameGenerationBackend == 1 && _source.SupportsHudMeasurement;
+            bool measureHud = bridged && _source.SupportsHudMeasurement &&
+                              ((Plugin.FrameGenerationOn && Plugin.HudInGeneratedFrames.Value && DlssBridge.FrameGenerationBackend == 1) ||
+                               (Plugin.FrameWarpOn));
             if (!_active || mode != _mode || outputWidth != _outputWidth || outputHeight != _outputHeight || measureHud != _measureHud)
             {
                 _measureHud = measureHud;
@@ -272,7 +273,7 @@ internal static unsafe partial class WorldPass
             float y = Halton(_jitterIndex, 3) - 0.5f;
             AdjustJitter(ref x, ref y);
             _setup = new FrameSetup(_renderWidth, _renderHeight, _outputWidth, _outputHeight, x, y, Bias(),
-                bridged && Plugin.FrameGenerationOn, _measureHud, now);
+                bridged && (Plugin.FrameGenerationOn || Plugin.FrameWarpOn), _measureHud, now);
             _preparedFrame = now;
         }
 
@@ -370,7 +371,7 @@ internal static unsafe partial class WorldPass
             var view = worldFrame.WorldToCamera.m33 != 0f ? worldFrame.WorldToCamera : Matrix4x4.identity;
             command.IssuePluginEventAndData(DlssBridge.RenderEvent, DlssBridge.EventFrameGeneration,
                 (IntPtr)GenerationFrame(projection, view, frame, reset, worldFrame.SuppressFrameGeneration,
-                    worldFrame.SrgbColour, now));
+                    worldFrame.SrgbColour, now, WeaponMask.Draw(command, camera, _outputWidth, _outputHeight)));
         }
 
         var evaluateEvent = worldFrame.EvaluateEvent ?? CameraEvent.AfterImageEffects;
@@ -559,6 +560,7 @@ internal static unsafe partial class WorldPass
         {
             ReleaseTarget(ref _hudOnBlack);
             ReleaseTarget(ref _hudOnWhite);
+        WeaponMask.Release();
             _hudOnBlackPointer = _hudOnWhitePointer = IntPtr.Zero;
         }
         if (_measureHud && _hudOnBlack == null)

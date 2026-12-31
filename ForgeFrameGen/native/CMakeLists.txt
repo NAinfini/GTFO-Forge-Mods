@@ -19,11 +19,30 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # Static CRT with the static-CRT NGX loader (nvsdk_ngx_s.lib): players need no Visual C++ runtime installed.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
 
-add_library(ForgeFrameGen.Native SHARED forge_framegen.cpp present_bridge.cpp frame_generation.cpp dlss_frame_generation.cpp fsr_frame_generation.cpp
-  screen_pass.cpp fsr_upscale.cpp ffx_runtime.cpp)
+add_library(ForgeFrameGen.Native SHARED forge_framegen.cpp present_bridge.cpp frame_generation.cpp dlss_frame_generation.cpp fsr_frame_generation.cpp xefg_frame_generation.cpp xefg_latency.cpp warp_input/warp_mouse.cpp
+  screen_pass.cpp warp_history.cpp fsr_upscale.cpp ffx_runtime.cpp ../tools/framewarp-probe/latewarp.cpp)
 target_include_directories(ForgeFrameGen.Native PRIVATE "${DLSS_SDK}/include" "${STREAMLINE_SDK}/include" "${FFX_SDK}/Kits/FidelityFX/api/include"
   "${FFX_SDK}/Kits/FidelityFX/upscalers/include" "${FFX_SDK}/Kits/FidelityFX/framegeneration/include")
 target_compile_definitions(ForgeFrameGen.Native PRIVATE UNICODE _UNICODE)
 target_compile_options(ForgeFrameGen.Native PRIVATE /W4 /permissive- /utf-8 /Brepro)
 target_link_options(ForgeFrameGen.Native PRIVATE /Brepro)
-target_link_libraries(ForgeFrameGen.Native PRIVATE "${DLSS_SDK}/lib/Windows_x86_64/x64/nvsdk_ngx_s.lib" d3d11 d3d12 dxgi dxguid psapi d3dcompiler wintrust crypt32)
+target_link_libraries(ForgeFrameGen.Native PRIVATE "${DLSS_SDK}/lib/Windows_x86_64/x64/nvsdk_ngx_s.lib" d3d11 d3d12 dxgi dxguid psapi d3dcompiler wintrust crypt32 advapi32 tdh user32 "${CMAKE_CURRENT_SOURCE_DIR}/vendor/nvapi/amd64/nvapi64.lib")
+
+# Smoke test links the same XeFG implementation used by the production bridge.
+add_executable(ForgeFrameGen.XeFGSmoke EXCLUDE_FROM_ALL ../tools/xefg-smoke/probe.cpp xefg_frame_generation.cpp xefg_latency.cpp)
+target_include_directories(ForgeFrameGen.XeFGSmoke PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_definitions(ForgeFrameGen.XeFGSmoke PRIVATE UNICODE _UNICODE)
+target_compile_options(ForgeFrameGen.XeFGSmoke PRIVATE /W4 /permissive- /utf-8)
+target_link_libraries(ForgeFrameGen.XeFGSmoke PRIVATE d3d12 dxgi user32 advapi32 tdh "${CMAKE_CURRENT_SOURCE_DIR}/vendor/nvapi/amd64/nvapi64.lib")
+
+# Separate capability probe: keeps experimental NGX initialization out of GTFO.
+add_executable(ForgeFrameGen.FrameWarpProbe EXCLUDE_FROM_ALL ../tools/framewarp-probe/probe.cpp ../tools/framewarp-probe/latewarp.cpp)
+target_include_directories(ForgeFrameGen.FrameWarpProbe PRIVATE "${DLSS_SDK}/include")
+target_compile_definitions(ForgeFrameGen.FrameWarpProbe PRIVATE UNICODE _UNICODE)
+target_compile_options(ForgeFrameGen.FrameWarpProbe PRIVATE /W4 /utf-8)
+target_link_libraries(ForgeFrameGen.FrameWarpProbe PRIVATE "${DLSS_SDK}/lib/Windows_x86_64/x64/nvsdk_ngx_s.lib" d3d12 dxgi dxguid)
+
+add_executable(ForgeFrameGen.DepthSmoke EXCLUDE_FROM_ALL ../tools/depth-smoke/probe.cpp screen_pass.cpp)
+target_include_directories(ForgeFrameGen.DepthSmoke PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_definitions(ForgeFrameGen.DepthSmoke PRIVATE UNICODE _UNICODE)
+target_link_libraries(ForgeFrameGen.DepthSmoke PRIVATE d3d11 d3dcompiler)

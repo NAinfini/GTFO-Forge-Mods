@@ -33,7 +33,14 @@ enum Skip : int
 // One back buffer slot's inputs, drawn on the D3D11 side and read by the backend on the D3D12 queue.
 struct SlotInputs
 {
-    Shared depth, motion, hudless, hud;
+    Shared depth, motion, hudless, hud, warpDepth, warpMask;
+    Microsoft::WRL::ComPtr<ID3D12Resource> warpOutput, warpTimingReadback, warpMatrix;
+    Microsoft::WRL::ComPtr<ID3D12Fence> warpGate;
+    UINT64 warpGateValue = 0;
+    bool warpGateArmed = false;
+    Microsoft::WRL::ComPtr<ID3D12QueryHeap> warpTimingHeap;
+    uint64_t warpTimingFrequency = 0;
+    bool warpTimingPending = false;
     FrameParams params{};
     bool filled = false, hasHud = false;
     unsigned epoch = 0;        // the release request this slot has answered
@@ -67,6 +74,7 @@ public:
     // The bridge goes away or moves to the other backend: everything the backend made on the display swap chain goes before it (the
     // queue is drained).
     virtual void ReleaseDisplay() {}
+    virtual void DisplayReleased() {}
     // Around a switch of backend: Unload after the bridge let go of this backend's display swap chain, Load before it makes one again.
     // Throw on failure.
     virtual void Unload() {}
@@ -98,6 +106,7 @@ public:
 
 Backend &DlssBackend();
 Backend &FsrBackend();
+Backend &XeFgBackend();
 // After DlssBackend().Start: why it could not start (DlssMissing, bridge_common.h; DlssRuns when it did).
 int DlssStartMissing();
 } // namespace fg
