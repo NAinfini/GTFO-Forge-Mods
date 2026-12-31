@@ -88,11 +88,16 @@ Copy-Item -LiteralPath (Join-Path $slFiles 'bin/x64/reflex.license.txt') -Destin
 Copy-Item -LiteralPath ((Get-Content -LiteralPath (Join-Path $package 'fidelityfx-sdk.json') -Raw | ConvertFrom-Json).files.PSObject.Properties.Name |
         Where-Object { $_ -like 'Kits/FidelityFX/signedbin/*.dll' } | ForEach-Object { Join-Path $ffx $_ }) -Destination $out
 Copy-Item -LiteralPath (Join-Path $ffx 'Kits/FidelityFX/docs/license.md') -Destination (Join-Path $out 'AMD-FSR-SDK-LICENSE.txt')
-# Optional runtimes for local XeFG development. The Intel DLLs are supplied by the player.
+# Optional runtimes for local XeFG and Frame Warp development. Supply the exact tested binaries locally.
 if ($env:FORGE_XEFG_RUNTIME_DIR) {
     foreach ($name in @('libxess_fg.dll', 'libxell.dll')) {
         $source = Join-Path $env:FORGE_XEFG_RUNTIME_DIR $name
         if (!(Test-Path -LiteralPath $source -PathType Leaf)) { throw "Missing XeFG runtime: $source" }
+        $expected = @{
+            'libxess_fg.dll' = 'ec5e0c65e075570c6ede72618bb666d0be0c2e10b2ea9762c0fe8cb8e375ab27'
+            'libxell.dll' = 'd2030dcd694fda8f2ec7e044b13e6db8f0b56d4ba9113a5efad334e3f3ded8c7'
+        }
+        if (-not (Test-Pinned $source $expected[$name])) { throw "Unexpected XeSS SDK 3.0.2 runtime: $name" }
         Copy-Item -LiteralPath $source -Destination $out -Force
     }
 }
@@ -101,5 +106,11 @@ if ($env:FORGE_MFG_UNLOCKER_DLL) {
     if ($mfgHash -ne 'b61d7f8441a369b2b2c795b73ed4a17d2ca379ed26ab48f45bd31c50a442089a') { throw 'MFG Unlocker DLL does not match tested v1.8.2.67.' }
     & python (Join-Path $package 'tools/prepare_mfg_headless.py') $env:FORGE_MFG_UNLOCKER_DLL (Join-Path $out 'MFGUnlocker.dll')
     if ($LASTEXITCODE -ne 0) { throw 'Preparing headless MFG Unlocker failed.' }
+}
+if ($env:FORGE_LATEWARP_DLL) {
+    if (-not (Test-Pinned $env:FORGE_LATEWARP_DLL '4cd075c1602458f731480db39c8c84965fb15c36e77c5ecc3304a6c199a893d2')) {
+        throw 'Frame Warp runtime does not match tested 310.7.0.'
+    }
+    Copy-Item -LiteralPath $env:FORGE_LATEWARP_DLL -Destination (Join-Path $out 'nvngx_latewarp.dll') -Force
 }
 $out
