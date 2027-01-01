@@ -9,7 +9,7 @@ namespace ForgeFrameGen;
 /// with whatever composite steps drew on it before the HUD), with the camera's constants in the swap chain's space. Unity's render
 /// textures are stored bottom row first on Direct3D, the swap chain top row first: the native side flips the rows, so the projection is
 /// Unity's projection for the screen (no render-texture flip), the jitter's Y changes sign and the motion's Y keeps Unity's sign.
-/// While the map or the game's menu lies over a world the camera still draws, or the player types at a terminal (its text is world
+/// While the game's main menu lies over a world the camera still draws, or the player types at a terminal (its text is world
 /// geometry rebuilt as it scrolls, with no motion), the frame is marked as left out (NVIDIA's guide: frame generation off in full-screen
 /// menus); frame generation keeps its resources and is back with the first frame after.</summary>
 internal static unsafe partial class WorldPass
@@ -24,16 +24,20 @@ internal static unsafe partial class WorldPass
         bool reset,
         bool suppress,
         bool srgbColour,
-        int frameNumber)
+        int frameNumber, IntPtr weaponMask)
     {
         var p = DlssBridge.NextGenerationFrame();
         p->Frame = frameNumber;
-        p->Enabled = !Plugin.FrameGenerationOn ? 0 : suppress || Frame.Focus is eFocusState.Map or eFocusState.MainMenu or eFocusState.ComputerTerminal ? 2 : 1;
+        var focus = Frame.Focus;
+        bool mapPaused = focus == eFocusState.Map && !Plugin.FrameGenerationOnMap.Value;
+        bool pause = suppress || mapPaused || focus is eFocusState.MainMenu or eFocusState.ComputerTerminal;
+        p->Enabled = pause ? 2 : !Plugin.FrameGenerationOn ? 0 : 1;
         p->Depth = frame->Depth;
         p->Motion = frame->Motion;
         p->Hudless = _outputPointer;
         p->HudOnBlack = _measureHud ? _hudOnBlackPointer : IntPtr.Zero;
         p->HudOnWhite = _measureHud ? _hudOnWhitePointer : IntPtr.Zero;
+        p->WeaponMask = weaponMask;
         p->RenderWidth = (uint)_renderWidth;
         p->RenderHeight = (uint)_renderHeight;
         p->OutputWidth = (uint)_outputWidth;
@@ -82,6 +86,7 @@ internal static unsafe partial class WorldPass
         p->DepthInverted = _reversedDepth ? 1 : 0;
         p->FlipRows = 1;
         p->EncodeSrgb = !srgbColour && _linearColour ? 1 : 0;
+        if (focus == eFocusState.FPS && !pause) DlssBridge.PublishWarpCamera(p);
         return p;
     }
 

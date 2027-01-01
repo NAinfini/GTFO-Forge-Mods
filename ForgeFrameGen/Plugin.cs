@@ -18,6 +18,8 @@ internal sealed class Plugin : BasePlugin
 
     /// <summary>The frame rate limits offered, in frames a second; 0 is no limit.</summary>
     internal static readonly int[] FrameLimits = { 0, 30, 40, 50, 60, 72, 90, 120, 144, 165, 240 };
+    internal static readonly int[] XeFgTargets = { 0, 60, 90, 120, 144, 156, 165, 240, 300 };
+    internal static readonly int[] XeFgLimits = { 0, 30, 40, 50, 60, 72, 90, 120, 144, 165, 240, 300 };
 
     internal static ModLog Logger { get; private set; } = null!;
     internal static BepInEx.Logging.ManualLogSource Info { get; private set; } = null!;
@@ -26,7 +28,22 @@ internal sealed class Plugin : BasePlugin
     internal static ConfigEntry<DlssPreset> Preset = null!;
     internal static ConfigEntry<DlssExposure> Exposure = null!;
     internal static ConfigEntry<FrameGenerationMethod> FrameGeneration = null!;
+    internal static ConfigEntry<int> DlssMultiplier = null!, FsrMultiplier = null!, TelemetryScale = null!, TelemetryBackgroundOpacity = null!;
+    internal static readonly int[] TelemetryScales = { 25, 30, 35, 40, 45, 50, 60, 80, 100, 120, 150, 200 };
+    internal static readonly int[] TelemetryOpacities = { 0, 10, 20, 24, 30, 40, 50, 60, 70, 80, 90, 100 };
+    internal static bool FrameWarpAvailable { get; private set; }
+    internal static bool FrameWarpOn => FrameWarpAvailable && UpscalerOn && ExperimentalFrameWarp.Value;
+    internal static FrameGenerationMethod EffectiveGeneration => FrameWarpOn ? FrameGenerationMethod.Off : FrameGeneration.Value == FrameGenerationMethod.FSR && FsrMultiplier.Value > 2 ? FrameGenerationMethod.XeFG : FrameGeneration.Value;
+    internal static ConfigEntry<XeFgLatencyMode> XeFgPacing = null!;
+    internal static ConfigEntry<int> XeFgMultiplier = null!;
+    internal static ConfigEntry<int> XeFgTarget = null!;
+    internal static ConfigEntry<bool> XeFgCapTarget = null!;
+    internal static ConfigEntry<int> XeFgLimit = null!;
+    internal static ConfigEntry<XeFgVSync> XeFgSync = null!;
     internal static ConfigEntry<bool> HudInGeneratedFrames = null!;
+    internal static ConfigEntry<bool> FrameGenerationOnMap = null!;
+    internal static ConfigEntry<bool> ExperimentalFrameWarp = null!, WarpHistory = null!;
+    internal static ConfigEntry<bool> ShowTelemetry = null!;
     internal static ConfigEntry<ReflexMode> Reflex = null!;
     internal static ConfigEntry<int> FrameLimit = null!;
 
@@ -34,7 +51,7 @@ internal sealed class Plugin : BasePlugin
     internal static bool UpscalerOn => Upscaler.Value != UpscalerMethod.Off;
 
     /// <summary>Frame generation is not switched off.</summary>
-    internal static bool FrameGenerationOn => FrameGeneration.Value != FrameGenerationMethod.Off;
+    internal static bool FrameGenerationOn => EffectiveGeneration != FrameGenerationMethod.Off;
 
     /// <summary>The folder this plugin was loaded from: the native bridge and the packaged NVIDIA and AMD libraries sit beside the DLL, and
     /// the bridge loads DLSS and FSR only from here.</summary>
@@ -45,6 +62,7 @@ internal sealed class Plugin : BasePlugin
         Logger = ForgeCore.Log.For(Id);
         Info = Log;
         Folder = Path.GetDirectoryName(typeof(Plugin).Assembly.Location) ?? "";
+        FrameWarpAvailable = UnityEngine.SystemInfo.graphicsDeviceVendorID == 0x10DE && File.Exists(Path.Combine(Folder, "nvngx_latewarp.dll"));
         // A config written before Off moved from the mode to the upscaler says "Mode = Off"; that no longer parses (it would fall back to
         // DLAA and turn upscaling on), so it is read here once and becomes "Upscaler = Off".
         bool modeWasOff = StoredModeOff(Config.ConfigFilePath);
@@ -68,9 +86,23 @@ internal sealed class Plugin : BasePlugin
         FrameGeneration = Config.Bind("Frame Generation", "Method", FrameGenerationMethod.Off,
             "A generated frame between every two rendered frames. Off; Auto: NVIDIA® DLSS Frame Generation with NVIDIA® Reflex on an RTX 40 or 50 "
             + "series card with Windows' hardware-accelerated GPU scheduling turned on, AMD FSR™ Frame Generation on every other DirectX 12 card; DLSS "
-            + "or FSR: that one, with either upscaler (when this PC cannot run it, Auto is used and the settings row says so). Changes apply at once, "
+            + "or FSR: that one, with either upscaler. XeFG uses the optional MFG Unlocker provider and the Intel XeSS runtime. Changes apply at once, "
             + "while the game runs. Runs while the upscaler is not Off (any mode, DLAA included), in windowed or borderless mode only, and pauses while the "
-            + "map or the menu is open or you use a terminal." + InSettings);
+            + "main menu is open or you use a terminal. The Tab map can keep frame generation active." + InSettings);
+        DlssMultiplier = Config.Bind("Frame Generation", "DlssMultiplier", 2, new ConfigDescription("DLSS maximum output multiplier, limited by runtime capability.", new AcceptableValueRange<int>(2, 6)));
+        FsrMultiplier = Config.Bind("Frame Generation", "FsrMultiplier", 2, new ConfigDescription("2X native FSR; 3–6X uses XeFG output.", new AcceptableValueRange<int>(2, 6)));
+        TelemetryBackgroundOpacity = Config.Bind("Frame Generation", "TelemetryBackgroundOpacity", 24, new ConfigDescription("HUD background opacity percentage; 0 hides backgrounds.", new AcceptableValueList<int>(TelemetryOpacities)));
+        TelemetryScale = Config.Bind("Frame Generation", "TelemetryScale", 100, new ConfigDescription("HUD size percent.", new AcceptableValueList<int>(TelemetryScales)));
+        XeFgPacing = Config.Bind("XeFG", "LatencyMode", XeFgLatencyMode.XeLL, "XeFG low latency pacing. Reflex and Boost require NVIDIA; XeLL remains attached for FG timing and output cap.");
+        XeFgMultiplier = Config.Bind("XeFG", "MaxMultiplier", 3, new ConfigDescription("Maximum XeFG output multiplier. Actual capacity is queried from the XeFG runtime.", new AcceptableValueRange<int>(2, 6)));
+        XeFgTarget = Config.Bind("XeFG", "TargetFPS", 0, new ConfigDescription("Dynamic XeFG output target, zero selects fixed multiplier. Enable CapTarget to make this an output limit.", new AcceptableValueList<int>(XeFgTargets)));
+        XeFgCapTarget = Config.Bind("XeFG", "CapTarget", false, "When Dynamic Target FPS is nonzero, use XeLL to limit output FPS to that target.");
+        XeFgLimit = Config.Bind("XeFG", "OutputLimit", 0, new ConfigDescription("XeLL output FPS limit when dynamic target is not used as a cap.", new AcceptableValueList<int>(XeFgLimits)));
+        XeFgSync = Config.Bind("XeFG", "VSync", XeFgVSync.Game, "XeFG display synchronization override.");
+        WarpHistory = Config.Bind("Frame Generation", "WarpHistoryRepair", false, "Experimental two-frame edge disocclusion repair. Only geometrically verified edge samples are used.");
+        ExperimentalFrameWarp = Config.Bind("Frame Generation", "ExperimentalFrameWarp", false, "Experimental NVIDIA Frame Warp on real frames when frame generation is disabled and output-resolution reconstructed depth/HUD are available.");
+        ShowTelemetry = Config.Bind("Frame Generation", "ShowTelemetry", true, "Show frame generation telemetry in the upper-right HUD. Changes apply immediately." + InSettings);
+        FrameGenerationOnMap = Config.Bind("Frame Generation", "MapFrameGeneration", true, "Keep frame generation active while the in-game Tab map is open. It still needs valid world, depth and motion inputs." + InSettings);
         HudInGeneratedFrames = Config.Bind("Frame Generation", "HudInGeneratedFrames", true,
             "Keeps the HUD and crosshair out of the interpolation: DLSS Frame Generation gets the HUD as its own layer and composites it, AMD FSR "
             + "Frame Generation gets the picture without the HUD. Turn it off if the HUD flickers or doubles while frame generation runs." + InSettings);
@@ -88,8 +120,11 @@ internal sealed class Plugin : BasePlugin
         DlssBridge.Load();
         WorldPass.Load();
         UpscaleMenu.Load();
+        FrameTelemetry.Load();
     }
 
+    // BepInEx discovers patchers before plugins. A plugins-only copy installs the
+    // bundled payload once, so the next launch can install the graphics hooks.
     /// <summary>The config file's [DLSS] section holds <c>Mode = Off</c>.</summary>
     private static bool StoredModeOff(string path)
     {
@@ -125,6 +160,7 @@ internal enum FrameGenerationMethod
     Auto,
     DLSS,
     FSR,
+    XeFG,
 }
 
 /// <summary>What the player picks; the NGX quality each one asks for is <see cref="DlssBridge.Quality"/> (FSR maps it to its own modes).</summary>
@@ -151,6 +187,10 @@ internal enum DlssExposure
     Auto,
     Fixed,
 }
+
+internal enum XeFgLatencyMode { XeLL, Reflex, ReflexBoost }
+
+internal enum XeFgVSync { Game, Off, On }
 
 internal enum ReflexMode
 {

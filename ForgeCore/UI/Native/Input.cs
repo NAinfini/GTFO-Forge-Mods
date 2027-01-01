@@ -83,7 +83,7 @@ internal static class Input
         {
             // Our own items are all routed; one that reaches the game's handler lost its route.
             var name = instance.gameObject.name;
-            if (name.StartsWith("ForgeUI.", StringComparison.Ordinal))
+            if (name.StartsWith("ForgeUI.", StringComparison.Ordinal) && !SettingsPages.Copies.Contains(instance.Pointer))
                 Plugin.Error("ui-menu-press-has-no-route", "A press on " + name + " has no route; the game's own handler gets it.");
             return true;
         }

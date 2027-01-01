@@ -20,7 +20,7 @@ Texture2D<float4> Other : register(t1);
 SamplerState Linear : register(s0);
 // scaled: the sources are of another size than the target (the game draws its picture smaller than its window and scales it up), so they
 // are sampled bilinearly at the target pixel's place instead of read pixel for pixel.
-cbuffer Params : register(b0) { uint flip; uint mode; uint height; uint decoded; uint scaled; uint width; uint2 unused; };
+cbuffer Params : register(b0) { uint flip; uint mode; uint height; uint decoded; uint scaled; uint width; float depthThreshold; uint reversedDepth; };
 float4 Vertex(uint id : SV_VertexID) : SV_Position
 {
     float2 uv = float2((id << 1) & 2, id & 2);
@@ -38,6 +38,22 @@ float4 Pixel(float4 position : SV_Position) : SV_Target
     int3 at = int3(position.xy, 0);
     float2 uv = position.xy / float2(width, height);
     if (flip) at.y = (int)height - 1 - at.y, uv.y = 1 - uv.y;
+    if (mode == 5) {
+        uint sw, sh; Source.GetDimensions(sw, sh);
+        int2 p = min(int2(saturate(uv) * float2(sw, sh)), int2(sw - 1, sh - 1));
+        float mask = 0;
+        [unroll] for (int y = -1; y <= 1; ++y)
+            [unroll] for (int x = -1; x <= 1; ++x)
+                mask = max(mask, Source.Load(int3(clamp(p + int2(x,y), int2(0,0), int2(sw-1,sh-1)),0)).r);
+        return mask > 0.1 ? 1 : 0;
+    }
+    if (mode == 3 || mode == 4) {
+        uint sourceWidth, sourceHeight; Source.GetDimensions(sourceWidth, sourceHeight);
+        uint2 pixel = min(uint2(saturate(uv) * float2(sourceWidth, sourceHeight)), uint2(sourceWidth - 1, sourceHeight - 1));
+        float4 depth = Source.Load(int3(pixel, 0));
+        if (mode == 4) return (reversedDepth ? depth.r >= depthThreshold : depth.r <= depthThreshold) ? 1 : 0;
+        return depth;
+    }
     float4 c = Read(Source, at, uv);
     if (mode == 1) c.rgb = Encode(c.rgb);
     if (mode == 2)
@@ -166,12 +182,13 @@ Scope::~Scope()
     _context1->Release();
 }
 
-void Scope::Draw(Mode mode, bool flip, Input input, void *source, Input otherInput, void *other, ID3D11RenderTargetView *target, UINT width, UINT height)
+void Scope::Draw(Mode mode, bool flip, Input input, void *source, Input otherInput, void *other, ID3D11RenderTargetView *target, UINT width, UINT height, float depthThreshold, bool reversedDepth)
 {
     const auto &first = ViewOf(input, source);
     ID3D11ShaderResourceView *views[] = {first.view.Get(), other ? ViewOf(otherInput, other).view.Get() : nullptr};
     const bool scaled = first.width != width || first.height != height;
-    UINT values[8] = {flip ? 1u : 0u, (UINT)mode, height, first.decodes ? 1u : 0u, scaled ? 1u : 0u, width, 0, 0};
+    UINT values[8] = {flip ? 1u : 0u, (UINT)mode, height, first.decodes ? 1u : 0u, scaled ? 1u : 0u, width, 0, reversedDepth ? 1u : 0u};
+    memcpy(&values[6], &depthThreshold, sizeof depthThreshold);
     _context->UpdateSubresource(g.constants.Get(), 0, nullptr, values, 0, 0);
     D3D11_VIEWPORT viewport{0, 0, (float)width, (float)height, 0, 1};
     _context->RSSetViewports(1, &viewport);

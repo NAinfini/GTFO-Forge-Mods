@@ -385,7 +385,7 @@ class Bridge final : public IDXGISwapChain2
     // The present queue and the display swap chain for frame generation kind (0: none, the game's factory) on the game's window.
     void MakeDisplay(int kind)
     {
-        _display.Reset();
+        _display.Reset(); fg::DisplayReleased();
         _queue.Reset();
         ComPtr<ID3D12Device> queueDevice = _device12;
         ComPtr<IDXGIFactory2> factory = _factory;
@@ -402,6 +402,7 @@ class Bridge final : public IDXGISwapChain2
                 Require(factory->CreateSwapChainForHwnd(_queue.Get(), _window, &_displayDesc, fullscreen, _output.Get(), &chain), "D3D12 swap chain for the game window");
         }
         Require(chain.As(&_display), "D3D12 swap chain interface");
+        fg::TrackDisplay(_display.Get(), kind);
         // The display chain comes from a factory of the backend's that nothing has told to leave Alt+Enter alone: DXGI itself would
         // switch the real chain to exclusive fullscreen behind the bridge, with frame generation still on.
         if (kind && FAILED(factory->MakeWindowAssociation(_window, DXGI_MWA_NO_ALT_ENTER)))
@@ -423,7 +424,7 @@ class Bridge final : public IDXGISwapChain2
         fg::ReleaseInputs();
         ReleaseBuffers(false);
         fg::ReleaseDisplay();
-        _display.Reset();
+        _display.Reset(); fg::DisplayReleased();
         _queue.Reset();
         try
         {
@@ -437,7 +438,7 @@ class Bridge final : public IDXGISwapChain2
         {
             ReleaseBuffers(false);
             fg::ReleaseDisplay();
-            _display.Reset();
+            _display.Reset(); fg::DisplayReleased();
             _queue.Reset();
             try
             {
@@ -454,7 +455,7 @@ class Bridge final : public IDXGISwapChain2
         }
         QueryPerformanceCounter(&end);
         QueryPerformanceFrequency(&frequency);
-        auto name = [](int kind) { return kind == 1 ? "DLSS" : kind == 2 ? "AMD FSR" : "none (plain swap chain)"; };
+        auto name = [](int kind) { return kind == 1 ? "DLSS" : kind == 2 ? "AMD FSR" : kind == 3 ? "XeFG" : "none (plain swap chain)"; };
         Log(LogInfo, "Frame generation switched from %s to %s in %.1f ms (%ux%u, %u buffers).", name(from), name(_kind),
             (end.QuadPart - start.QuadPart) * 1000.0 / frequency.QuadPart, _desc.Width, _desc.Height, _desc.BufferCount);
     }
@@ -533,7 +534,7 @@ class Bridge final : public IDXGISwapChain2
             {
                 // The backend's display goes with its references below either way.
             }
-            _display.Reset();
+            _display.Reset(); fg::DisplayReleased();
             _queue.Reset();
             fg::Fail(why);
         }
@@ -551,7 +552,7 @@ class Bridge final : public IDXGISwapChain2
         }
         catch (const std::exception &error)
         {
-            _display.Reset();
+            _display.Reset(); fg::DisplayReleased();
             _nativeBuffer.Reset();
             Log(LogFailure, "The present bridge could not give the window back to the game's own swap chain either (%s).", error.what());
             return false;
@@ -651,7 +652,9 @@ class Bridge final : public IDXGISwapChain2
             barriers[1].Transition.StateBefore = D3D12_RESOURCE_STATE_PRESENT;
             barriers[1].Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
             slot.list->ResourceBarrier(2, barriers);
-            slot.list->CopyResource(slot.backbuffer.Get(), slot.shared12.Get());
+            const bool warped = fg::RecordFrameWarp(index, slot.list.Get(), _queue.Get(), slot.shared12.Get(), slot.backbuffer.Get());
+            if (!warped)
+                slot.list->CopyResource(slot.backbuffer.Get(), slot.shared12.Get());
             for (auto &barrier : barriers) std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
             slot.list->ResourceBarrier(2, barriers);
             Require(slot.list->Close(), "Bridge list close");
@@ -662,7 +665,10 @@ class Bridge final : public IDXGISwapChain2
             _context->Flush();
             Require(_queue->Wait(_produced12.Get(), value), "D3D12 wait for the D3D11 frame");
             ID3D12CommandList *lists[] = {slot.list.Get()};
+            if (warped) fg::QueueWarpGate(index, _queue.Get());
             _queue->ExecuteCommandLists(1, lists);
+            if (warped) fg::LatchWarpCamera(index);
+            if (_kind == 3) fg::ApplyXeFgVSync(interval, flags, _desc.Flags);
             fg::Prepare(index, _desc, interval, slot.backbuffer.Get());
             fg::PresentMarker(true);
             g_stage = StageDisplay;
@@ -749,9 +755,29 @@ public:
         catch (const std::exception &error)
         {
             if (!_kind) throw;
-            fg::Fail(error.what());
-            _kind = 0;
-            MakeDisplay(0);
+            if (_kind == 3)
+            {
+                fg::ReleaseDisplay();
+                _display.Reset(); fg::DisplayReleased();
+                try
+                {
+                    _kind = fg::FallbackAfterXeFgFailure(error.what());
+                    if (_kind) MakeDisplay(_kind);
+                    else { fg::Fail(error.what()); MakeDisplay(0); }
+                }
+                catch (const std::exception &fallbackError)
+                {
+                    fg::Fail(fallbackError.what());
+                    _kind = 0;
+                    MakeDisplay(0);
+                }
+            }
+            else
+            {
+                fg::Fail(error.what());
+                _kind = 0;
+                MakeDisplay(0);
+            }
         }
         try
         {
@@ -762,7 +788,7 @@ public:
             // The window must be free for the game's own swap chain (CreateBridge falls back to it): the display chain, its buffers and
             // the backend's hold on it go now, not with the members.
             ReleaseBuffers();
-            _display.Reset();
+            _display.Reset(); fg::DisplayReleased();
             _queue.Reset();
             try
             {
@@ -772,6 +798,7 @@ public:
             {
                 // The construction's own failure is the one reported.
             }
+            fg::DisplayReleased();
             fg::Fail(error.what());
             for (HANDLE *handle : {&_event, &_latency, &_retireEvent})
                 if (*handle) CloseHandle(*handle), *handle = nullptr;
@@ -813,6 +840,7 @@ public:
             if (!_failed && _queue) Drain();
             fg::ReleaseInputs();
             fg::ReleaseDisplay();
+            if (_kind == 3) { ReleaseBuffers(); _display.Reset(); fg::DisplayReleased(); }
         }
         catch (const std::exception &error)
         {
@@ -1397,6 +1425,29 @@ __declspec(dllexport) void ForgeFrameGen_SetReflex(int boost, int frameLimit) { 
 // whenever the setting changes. With FSR, frame generation is AMD FSR's even where DLSS Frame Generation runs; a change moves the display
 // swap chain to the other backend at the bridge's next present.
 __declspec(dllexport) void ForgeFrameGen_SetFrameGenerationPreference(int method) { fg::Prefer(method); }
+__declspec(dllexport) void ForgeFrameGen_SetXeFgOptions(int multiplier, int target) { fg::SetXeFgOptions(multiplier, target); }
+__declspec(dllexport) void ForgeFrameGen_SetXeFgCap(int enabled) { fg::SetXeFgCap(enabled != 0); }
+__declspec(dllexport) void ForgeFrameGen_SetXeFgDisplay(int limit, int sync) { fg::SetXeFgLimit(limit); fg::SetXeFgVSync(sync); }
+__declspec(dllexport) void ForgeFrameGen_SetXeFgLatencyMode(int mode) { fg::SetXeFgLatencyMode(mode); }
+__declspec(dllexport) int ForgeFrameGen_ReadXeFgRenderLatency() { return fg::ReadXeFgRenderLatency(); }
+__declspec(dllexport) int ForgeFrameGen_ReadXeFgLatencyMode() { return fg::ReadXeFgLatencyMode(); }
+__declspec(dllexport) void ForgeFrameGen_SetFrameWarp(int enabled) { fg::SetFrameWarp(enabled); }
+__declspec(dllexport) void ForgeFrameGen_SetWarpHistory(int enabled) { fg::SetWarpHistory(enabled); }
+__declspec(dllexport) void ForgeFrameGen_SetInputCapture(int enabled) { fg::SetInputCapture(enabled); }
+__declspec(dllexport) void ForgeFrameGen_PublishWarpCamera(const fg::FrameParams* params) { fg::PublishWarpCamera(params); }
+__declspec(dllexport) void ForgeFrameGen_FrameWarpDiagnostics(long long* count, int* reason, int* rendered, int* target) { fg::FrameWarpDiagnostics(count, reason, rendered, target); }
+__declspec(dllexport) void ForgeFrameGen_PublishWarpMovement(int frame, float horizontal, float vertical) { fg::PublishWarpMovement(frame, horizontal, vertical); }
+__declspec(dllexport) long long ForgeFrameGen_ReadFrameWarpCorrections() { return fg::ReadFrameWarpCorrections(); }
+__declspec(dllexport) int ForgeFrameGen_ReadFrameWarpInputUs() { return fg::ReadFrameWarpInputUs(); }
+__declspec(dllexport) int ForgeFrameGen_ReadInputDisplayUs() { return fg::ReadInputDisplayUs(); }
+__declspec(dllexport) int ForgeFrameGen_ReadFrameWarpAdvanceUs() { return fg::ReadFrameWarpAdvanceUs(); }
+__declspec(dllexport) int ForgeFrameGen_ReadFrameWarpGpuUs() { return fg::ReadFrameWarpGpuUs(); }
+__declspec(dllexport) int ForgeFrameGen_FrameWarpStatus() { return fg::FrameWarpStatus(); }
+__declspec(dllexport) void ForgeFrameGen_SetDlssMultiplier(int multiplier) { fg::SetDlssMultiplier(multiplier); }
+__declspec(dllexport) void ForgeFrameGen_ReadOutputDelay(int* fgUs, int* pcUs, int* fgSamples, int* pcSamples) { fg::ReadOutputDelay(fgUs, pcUs, fgSamples, pcSamples); }
+__declspec(dllexport) void ForgeFrameGen_ReadXeFgDelay(int* fgUs, int* pcUs, int* fgSamples, int* pcSamples) { fg::ReadXeFgDelay(fgUs, pcUs, fgSamples, pcSamples); }
+__declspec(dllexport) int ForgeFrameGen_ReadFrameLatency() { return fg::ReadFrameLatency(); }
+__declspec(dllexport) void ForgeFrameGen_ReadXeFgMetrics(int* base, int* output, int* latency) { fg::ReadXeFgMetrics(base, output, latency); }
 
 // Why DLSS Frame Generation did not start (DlssMissing, bridge_common.h; 0 when it did), with the reason and the adapter in why.
 __declspec(dllexport) int ForgeFrameGen_DlssFrameGenerationMissing(char *why, int capacity) { return fg::WhyNoDlss(why, capacity); }

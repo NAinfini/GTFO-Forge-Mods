@@ -17,8 +17,8 @@ internal static unsafe partial class DlssBridge
 {
     internal const uint AbiVersion = 3;
     internal const int EventInitialize = 1, EventEvaluate = 2, EventShutdown = 3, EventFrameGeneration = 4;
-    internal const uint FrameGenerationVersion = 2;
-    private const int FrameGenerationSize = 424;
+    internal const uint FrameGenerationVersion = 3;
+    private const int FrameGenerationSize = 432;
 
     /// <summary>The bridge's status codes (native Status).</summary>
     internal enum State
@@ -65,6 +65,7 @@ internal static unsafe partial class DlssBridge
         public Vector3 CameraPosition, CameraUp, CameraRight, CameraForward;
         public float CameraNear, CameraFar, CameraFov, CameraAspect;
         public int Reset, DepthInverted, FlipRows, EncodeSrgb;
+        public IntPtr WeaponMask;
     }
 
     /// <summary>The NVSDK_NGX_PerfQuality_Value a mode asks for (MaxPerf 0, Balanced 1, MaxQuality 2, UltraPerformance 3, DLAA 5).</summary>
@@ -119,6 +120,26 @@ internal static unsafe partial class DlssBridge
     private static delegate* unmanaged<int> _generationBackend;
     private static delegate* unmanaged<int, void> _setHud;
     private static delegate* unmanaged<int, void> _prefer;
+    private static delegate* unmanaged<int, int, void> _setXeFgOptions;
+    private static delegate* unmanaged<int, void> _setXeFgCap;
+    private static delegate* unmanaged<int, int, void> _setXeFgDisplay;
+    private static delegate* unmanaged<int*, int*, int*, void> _readXeFgMetrics;
+    private static delegate* unmanaged<int> _readFrameLatency;
+    private static delegate* unmanaged<int*, int*, int*, int*, void> _readXeFgDelay;
+    private static delegate* unmanaged<int, void> _setDlssMultiplier;
+    private static delegate* unmanaged<int, void> _setXeFgLatencyMode;
+    private static delegate* unmanaged<int> _readXeFgLatencyMode;
+    private static delegate* unmanaged<int> _readXeFgRenderLatency;
+    private static delegate* unmanaged<int, void> _setFrameWarp;
+    private static delegate* unmanaged<FrameGenerationParams*, void> _publishWarpCamera;
+    private static delegate* unmanaged<int, float, float, void> _publishWarpMovement;
+    private static delegate* unmanaged<int> _warpStatus;
+    private static delegate* unmanaged<int> _warpGpuUs, _warpAdvanceUs, _inputDisplayUs;
+    private static delegate* unmanaged<int, void> _setInputCapture, _setWarpHistory;
+    private static delegate* unmanaged<int> _warpInputUs;
+    private static delegate* unmanaged<long> _warpCorrections;
+    private static delegate* unmanaged<long*, int*, int*, int*, void> _warpDiagnostics;
+    private static float _nextWarpLog;
     private static delegate* unmanaged<void> _pluginConnected;
     private static delegate* unmanaged<uint*, uint*, int> _dlssMissing;
     private static delegate* unmanaged<byte*, int, int> _generationDlssMissing;
@@ -177,6 +198,28 @@ internal static unsafe partial class DlssBridge
             _generationBackend = (delegate* unmanaged<int>)NativeLibrary.GetExport(handle, "ForgeFrameGen_FrameGenerationBackend");
             _setHud = (delegate* unmanaged<int, void>)NativeLibrary.GetExport(handle, "ForgeFrameGen_SetHudInGeneratedFrames");
             _prefer = (delegate* unmanaged<int, void>)NativeLibrary.GetExport(handle, "ForgeFrameGen_SetFrameGenerationPreference");
+            _setXeFgOptions = (delegate* unmanaged<int, int, void>)NativeLibrary.GetExport(handle, "ForgeFrameGen_SetXeFgOptions");
+            _setXeFgCap = (delegate* unmanaged<int, void>)NativeLibrary.GetExport(handle, "ForgeFrameGen_SetXeFgCap");
+            _setXeFgDisplay = (delegate* unmanaged<int, int, void>)NativeLibrary.GetExport(handle, "ForgeFrameGen_SetXeFgDisplay");
+            _setFrameWarp = (delegate* unmanaged<int, void>)NativeLibrary.GetExport(handle, "ForgeFrameGen_SetFrameWarp");
+            _publishWarpMovement = (delegate* unmanaged<int, float, float, void>)NativeLibrary.GetExport(handle, "ForgeFrameGen_PublishWarpMovement");
+            _publishWarpCamera = (delegate* unmanaged<FrameGenerationParams*, void>)NativeLibrary.GetExport(handle, "ForgeFrameGen_PublishWarpCamera");
+            _warpDiagnostics = (delegate* unmanaged<long*, int*, int*, int*, void>)NativeLibrary.GetExport(handle, "ForgeFrameGen_FrameWarpDiagnostics");
+            _warpCorrections = (delegate* unmanaged<long>)NativeLibrary.GetExport(handle, "ForgeFrameGen_ReadFrameWarpCorrections");
+            _warpInputUs = (delegate* unmanaged<int>)NativeLibrary.GetExport(handle, "ForgeFrameGen_ReadFrameWarpInputUs");
+            _warpGpuUs = (delegate* unmanaged<int>)NativeLibrary.GetExport(handle, "ForgeFrameGen_ReadFrameWarpGpuUs");
+            _warpAdvanceUs = (delegate* unmanaged<int>)NativeLibrary.GetExport(handle, "ForgeFrameGen_ReadFrameWarpAdvanceUs");
+            _inputDisplayUs = (delegate* unmanaged<int>)NativeLibrary.GetExport(handle, "ForgeFrameGen_ReadInputDisplayUs");
+            _setInputCapture = (delegate* unmanaged<int, void>)NativeLibrary.GetExport(handle, "ForgeFrameGen_SetInputCapture");
+            _setWarpHistory = (delegate* unmanaged<int, void>)NativeLibrary.GetExport(handle, "ForgeFrameGen_SetWarpHistory");
+            _warpStatus = (delegate* unmanaged<int>)NativeLibrary.GetExport(handle, "ForgeFrameGen_FrameWarpStatus");
+            _setXeFgLatencyMode = (delegate* unmanaged<int, void>)NativeLibrary.GetExport(handle, "ForgeFrameGen_SetXeFgLatencyMode");
+            _readXeFgRenderLatency = (delegate* unmanaged<int>)NativeLibrary.GetExport(handle, "ForgeFrameGen_ReadXeFgRenderLatency");
+            _readXeFgLatencyMode = (delegate* unmanaged<int>)NativeLibrary.GetExport(handle, "ForgeFrameGen_ReadXeFgLatencyMode");
+            _setDlssMultiplier = (delegate* unmanaged<int, void>)NativeLibrary.GetExport(handle, "ForgeFrameGen_SetDlssMultiplier");
+            _readXeFgDelay = (delegate* unmanaged<int*, int*, int*, int*, void>)NativeLibrary.GetExport(handle, "ForgeFrameGen_ReadOutputDelay");
+            _readFrameLatency = (delegate* unmanaged<int>)NativeLibrary.GetExport(handle, "ForgeFrameGen_ReadFrameLatency");
+            _readXeFgMetrics = (delegate* unmanaged<int*, int*, int*, void>)NativeLibrary.GetExport(handle, "ForgeFrameGen_ReadXeFgMetrics");
             _pluginConnected = (delegate* unmanaged<void>)NativeLibrary.GetExport(handle, "ForgeFrameGen_PluginConnected");
             _dlssMissing = (delegate* unmanaged<uint*, uint*, int>)NativeLibrary.GetExport(handle, "ForgeFrameGen_DlssMissing");
             _generationDlssMissing = (delegate* unmanaged<byte*, int, int>)NativeLibrary.GetExport(handle, "ForgeFrameGen_DlssFrameGenerationMissing");
@@ -204,13 +247,37 @@ internal static unsafe partial class DlssBridge
         Plugin.FrameLimit.SettingChanged += (_, _) => SendReflex();
         SendHud();
         Plugin.HudInGeneratedFrames.SettingChanged += (_, _) => SendHud();
+        SendFrameWarp();
+        _setWarpHistory(Plugin.WarpHistory.Value ? 1 : 0);
+        Plugin.WarpHistory.SettingChanged += (_, _) => _setWarpHistory(Plugin.WarpHistory.Value ? 1 : 0);
+        Plugin.ExperimentalFrameWarp.SettingChanged += (_, _) => SendPreference();
+        Plugin.Upscaler.SettingChanged += (_, _) => SendPreference();
+        _setDlssMultiplier(Plugin.DlssMultiplier.Value);
+        Plugin.DlssMultiplier.SettingChanged += (_, _) => _setDlssMultiplier(Plugin.DlssMultiplier.Value);
+        Plugin.FsrMultiplier.SettingChanged += (_, _) => SendPreference();
+        _setXeFgLatencyMode((int)Plugin.XeFgPacing.Value);
+        Plugin.XeFgPacing.SettingChanged += (_, _) => _setXeFgLatencyMode((int)Plugin.XeFgPacing.Value);
+        SendXeFgOptions();
+        Plugin.XeFgMultiplier.SettingChanged += (_, _) => SendXeFgOptions();
+        Plugin.XeFgTarget.SettingChanged += (_, _) => SendXeFgOptions();
+        Plugin.XeFgCapTarget.SettingChanged += (_, _) => SendXeFgOptions();
+        Plugin.XeFgLimit.SettingChanged += (_, _) => SendXeFgOptions();
+        Plugin.XeFgSync.SettingChanged += (_, _) => SendXeFgOptions();
         SendPreference();
         Plugin.FrameGeneration.SettingChanged += (_, _) => SendPreference();
         if (_presentState() == 2) FrameMarkers.Load();
         Frame.OnUpdate(Plugin.Id, DrainMessages);
+        Frame.OnUpdate(Plugin.Id, LogFrameWarp);
     }
 
     /// <summary>Reflex as the player set it; the bridge sets it before the next frame's Reflex sleep.</summary>
+    private static void SendXeFgOptions()
+    {
+        _setXeFgOptions(Plugin.FrameGeneration.Value == FrameGenerationMethod.FSR ? Plugin.FsrMultiplier.Value : Plugin.XeFgMultiplier.Value, Plugin.XeFgTarget.Value);
+        _setXeFgCap(Plugin.XeFgCapTarget.Value ? 1 : 0);
+        _setXeFgDisplay(Plugin.XeFgLimit.Value, (int)Plugin.XeFgSync.Value);
+    }
+
     private static void SendReflex() => _setReflex(Plugin.Reflex.Value == ReflexMode.Boost ? 1 : 0, Plugin.FrameLimit.Value);
 
     /// <summary>"HUD in generated frames" for AMD FSR Frame Generation, which takes it as the HUD-less colour (DLSS Frame Generation gets the
@@ -219,9 +286,34 @@ internal static unsafe partial class DlssBridge
 
     /// <summary>The frame generation the player picked, for the bridge: it moves the display to that backend at its next present (Off keeps
     /// the one that runs; frame generation is then not used).</summary>
+    internal static void PublishWarpCamera(FrameGenerationParams* frame)
+    {
+        if (!Loaded) return;
+        _publishWarpMovement(frame->Frame, InputLease.Axis(InputAction.MoveHorizontal), InputLease.Axis(InputAction.MoveVertical));
+        _publishWarpCamera(frame);
+    }
+    private static void LogFrameWarp()
+    {
+        if (!Loaded || !Plugin.ExperimentalFrameWarp.Value || Frame.UnscaledTime < _nextWarpLog) return;
+        _nextWarpLog = Frame.UnscaledTime + 10f;
+        long count = 0; int reason = 0, rendered = 0, target = 0;
+        _warpDiagnostics(&count, &reason, &rendered, &target);
+        string state = Plugin.FrameGenerationOn ? "FG enabled (warp paused)" : FrameWarpStatus == 3 ? "runtime failure" : reason switch { 1 => "waiting for valid world/depth/HUD", 2 => "waiting for newer compatible camera", 3 => "camera displacement too large", 4 => "unsupported output/depth format", 5 => "warp command recorded", 6 => "waiting for Reflex-capable DLSS display", _ => "awaiting present" };
+        Plugin.Info.LogInfo($"Reflex 2+Frame Warp: evaluations recorded={count}, camera corrections={_warpCorrections()}, input-to-display={FrameWarpInputUs / 1000.0:0.000} ms, camera-input-advance={FrameWarpAdvanceUs / 1000.0:0.000} ms, GPU={FrameWarpGpuUs / 1000.0:0.000} ms (negative = unavailable), status={state}, rendered frame={rendered}, target frame={target}");
+    }
+    internal static int FrameWarpInputUs => Loaded ? _warpInputUs() : -1;
+    internal static int InputDisplayUs => Loaded ? _inputDisplayUs() : -1;
+    internal static int FrameWarpAdvanceUs => Loaded ? _warpAdvanceUs() : -1;
+    internal static int FrameWarpGpuUs => Loaded ? _warpGpuUs() : -1;
+    internal static int FrameWarpStatus => Loaded ? _warpStatus() : 0;
+    private static void SendFrameWarp() => _setFrameWarp(Plugin.FrameWarpOn ? 1 : 0);
+
     private static void SendPreference()
     {
-        if (Plugin.FrameGenerationOn) _prefer((int)Plugin.FrameGeneration.Value - 1);
+        SendFrameWarp();
+        SendXeFgOptions();
+        if (Plugin.FrameWarpOn) { SendReflex(); _prefer(1); }
+        else if (Plugin.FrameGenerationOn) _prefer((int)Plugin.EffectiveGeneration - 1);
         _pickedAt = Frame.Count;
     }
 
@@ -237,12 +329,14 @@ internal static unsafe partial class DlssBridge
         const string code = "framegen-frame-generation-fallback";
         var why = wanted == FrameGenerationMethod.DLSS ? FrameGenerationDlssMissing().Why : "see the bridge's error lines above";
         Plugin.Info.LogWarning(code + ": " + (Plugin.FrameGeneration.Value == FrameGenerationMethod.Auto ? "Auto wanted " : "picked ") + wanted
-            + " frame generation, which cannot run on this PC (" + why + "); " + (wanted == FrameGenerationMethod.DLSS ? "AMD FSR" : "DLSS")
+            + " frame generation, which cannot run on this PC (" + why + "); " + (FrameGenerationBackend == 3 ? "XeFG" : FrameGenerationBackend == 2 ? "AMD FSR" : "DLSS")
             + " frame generation runs instead.");
     }
 
     /// <summary>The frame generation backend that runs now: 0 none, 1 NVIDIA DLSS Frame Generation, 2 AMD FSR Frame Generation. It follows
     /// <see cref="Plugin.FrameGeneration"/> while the game runs.</summary>
+    internal static int XeFgRenderLatency => Loaded ? _readXeFgRenderLatency() : -1;
+    internal static int XeFgLatencyReadback => Loaded ? _readXeFgLatencyMode() : 0;
     internal static int FrameGenerationBackend => Loaded ? _generationBackend() : 0;
 
     /// <summary>The frame generation wanted and not running because this PC cannot run it, while the other one runs (null otherwise): the
@@ -250,7 +344,7 @@ internal static unsafe partial class DlssBridge
     /// present or two to reach the display, so for ten frames after it nothing counts as a fallback.</summary>
     internal static FrameGenerationMethod? FrameGenerationFallback()
     {
-        var picked = Plugin.FrameGeneration.Value;
+        var picked = Plugin.EffectiveGeneration;
         if (picked == FrameGenerationMethod.Off || Frame.Count - _pickedAt < 10) return null;
         int running = FrameGenerationBackend;
         if (picked == FrameGenerationMethod.Auto)
@@ -306,7 +400,11 @@ internal static unsafe partial class DlssBridge
     internal static bool Generating => Loaded && _generationState(null, 0, null, null, null) == 2;
 
     /// <summary>Main thread: a Reflex/PCL marker for a Unity frame (0 sleep and SimulationStart, 1 SimulationEnd).</summary>
-    internal static void Marker(int marker, int frame) => _frameMarker(marker, frame);
+    internal static void Marker(int marker, int frame)
+    {
+        if (marker == 0) _setInputCapture(Frame.Focus == eFocusState.FPS && (Plugin.ShowTelemetry.Value || Plugin.FrameWarpOn) ? 1 : 0);
+        _frameMarker(marker, frame);
+    }
 
     /// <summary>Main thread: frame generation's shared inputs and resources go, a back buffer slot at a time as the presents go on (a present
     /// still being drawn keeps its own); the pass is off, or frame generation was switched off. The next frame with inputs builds them again.</summary>
@@ -329,6 +427,42 @@ internal static unsafe partial class DlssBridge
 
     /// <summary>Frame generation as a readback line: state (0 not running, 1 running and off, 2 on), why it is off, frames presented with
     /// it on, frames generated, frames the last present showed; then <see cref="Counters"/>.</summary>
+    internal static (int fgUs, int pcUs, int fgSamples, int pcSamples) XeFgDelay()
+    {
+        if (!Loaded) return (-1, -1, 0, 0);
+        int fg, pc, fgSamples, pcSamples;
+        _readXeFgDelay(&fg, &pc, &fgSamples, &pcSamples);
+        return (fg, pc, fgSamples, pcSamples);
+    }
+
+    internal static int FrameLatency() => Loaded && Bridged ? _readFrameLatency() : -1;
+
+    internal static long PresentCount()
+    {
+        if (!Loaded || !Bridged) return -1;
+        long count;
+        _graphicsCounts(null, null, null, &count);
+        return count;
+    }
+
+    internal static (int baseFpsMilli, int outputFpsMilli, int simToPresentUs) XeFgMetrics()
+    {
+        if (!Loaded) return (0, 0, -1);
+        int baseFps, outputFps, latency;
+        _readXeFgMetrics(&baseFps, &outputFps, &latency);
+        return (baseFps, outputFps, latency);
+    }
+
+    internal static (int state, long frames, long generated, int last) GenerationReadback()
+    {
+        if (!Loaded) return default;
+        long frames, generated;
+        int last, state;
+        fixed (byte* buffer = ReasonBuffer)
+            state = _generationState(buffer, ReasonBuffer.Length, &frames, &generated, &last);
+        return (state, frames, generated, last);
+    }
+
     internal static string FrameGeneration()
     {
         if (!Loaded) return "native bridge not loaded";

@@ -35,7 +35,7 @@ struct FrameParams
     uint32_t size;
     uint32_t version;
     int32_t frame;            // Time.frameCount the frame was simulated in
-    int32_t enabled;          // 0 the player's setting is off; 1 on; 2 on, and left out while a full-screen menu or the map is open
+    int32_t enabled;          // 0 the player's setting is off; 1 on; 2 on, and suppressed by the source or focus state
     void *depth;              // render-size raw device depth (ID3D11Texture2D*, R32 family), rows in Unity render-texture order
     void *motion;             // render-size motion (R16G16 family), current minus previous in UV units
     void *hudless;            // output-size colour without the HUD (R16G16B16A16 family, linear)
@@ -54,9 +54,10 @@ struct FrameParams
     int32_t depthInverted;
     int32_t flipRows;         // 1: the inputs are flipped into swap-chain row order (development switch for the first in-game check)
     int32_t encodeSrgb;       // 1: the HUD-less colour is linear and is encoded like the back buffer
+    void* weaponMask;         // exact silhouette of the local held item and arms, in Unity texture order
 };
 #pragma pack(pop)
-static_assert(sizeof(FrameParams) == 424, "fg::FrameParams layout is shared with the plugin");
+static_assert(sizeof(FrameParams) == 432, "fg::FrameParams layout is shared with the plugin");
 
 // The frame generation the player picked (the plugin's [Frame Generation] Method less one: 0 Auto, 1 DLSS, 2 FSR; the upscaler does not
 // enter into it), any time: the preloader before the swap chain is made, the plugin whenever the setting changes. FSR: AMD's even on a
@@ -86,6 +87,38 @@ bool CreateDisplay(int kind, ID3D12CommandQueue *queue, HWND window, const DXGI_
                    IDXGIFactory2 *factory, IDXGISwapChain1 **chain);
 // The bridge goes away or switches (its queue drained): what the running backend made on the display swap chain goes before the chain.
 void ReleaseDisplay();
+void DisplayReleased();
+void SetXeFgOptions(int multiplier, int target);
+void SetXeFgCap(bool enabled);
+void SetXeFgLatencyMode(int mode);
+int ReadXeFgLatencyMode();
+int ReadXeFgRenderLatency();
+void SetXeFgLimit(int fps);
+void ReadXeFgMetrics(int* baseFpsMilli, int* outputFpsMilli, int* simToPresentUs);
+void SetDlssMultiplier(int multiplier);
+void SetFrameWarp(int enabled);
+void SetWarpHistory(int enabled);
+void PublishWarpCamera(const FrameParams* params);
+void SetInputCapture(int enabled);
+int FrameWarpStatus();
+void FrameWarpDiagnostics(long long* evaluated, int* reason, int* rendered, int* target);
+bool RecordFrameWarp(unsigned slot, ID3D12GraphicsCommandList* list, ID3D12CommandQueue* queue, ID3D12Resource* source, ID3D12Resource* backbuffer);
+int ReadFrameWarpGpuUs();
+void PublishWarpMovement(int frame, float horizontal, float vertical);
+void QueueWarpGate(unsigned slot, ID3D12CommandQueue* queue);
+void LatchWarpCamera(unsigned slot);
+int ReadFrameWarpInputUs();
+int ReadInputDisplayUs();
+int64_t FrameInputStamp(int frame);
+int ReadXeFgInputUs();
+int ReadFrameWarpAdvanceUs();
+long long ReadFrameWarpCorrections();
+void TrackDisplay(IDXGISwapChain* chain, int kind);
+void ReadOutputDelay(int* fgUs, int* pcUs, int* fgSamples, int* pcSamples);
+void ReadXeFgDelay(int* fgUs, int* pcUs, int* fgSamples, int* pcSamples);
+int ReadFrameLatency();
+void SetXeFgVSync(int mode);
+void ApplyXeFgVSync(UINT& interval, UINT& flags, UINT chainFlags);
 // A switch of backend, render thread, with SwitchLock held: Leave after the bridge let go of the running backend's display swap chain,
 // Enter (throws on failure) before it makes kind's. Broken: kind failed to take over (logged once with the reason); it is not wanted again.
 std::mutex &SwitchLock();
@@ -98,6 +131,7 @@ bool Unclaimed();
 bool Parked();
 bool Connected();
 void Broken(int kind, const char *why);
+int FallbackAfterXeFgFailure(const char *why);
 // 0 none, 1 DLSS Frame Generation, 2 AMD FSR Frame Generation.
 int Kind();
 bool Running();

@@ -61,6 +61,7 @@ std::atomic<bool> g_on{false};  // the options last set were eOn (set on the ren
 bool g_retained = false;        // off with its resources kept (render thread)
 bool g_loaded = true;           // DLSS Frame Generation is loaded (Streamline loads it at start; unloaded while AMD's runs)
 uint32_t g_minDimension = 0, g_maxGenerated = 0;
+std::atomic<int> g_requestedMultiplier{2};
 bool g_vsync = false, g_haveState = false;
 
 // Reflex as the player set it (any thread): bit 0 On + Boost, the rest the frame rate limit in frames a second (0 none). Applied on the
@@ -222,12 +223,13 @@ bool SetMarker(sl::PCLMarker marker, int frame)
 struct OptionsKey
 {
     bool on = false, hud = false;
+    UINT generated = 1;
     UINT width = 0, height = 0, renderWidth = 0, renderHeight = 0, buffers = 0;
     DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
     bool operator==(const OptionsKey &other) const
     {
         return on == other.on && hud == other.hud && width == other.width && height == other.height && renderWidth == other.renderWidth && renderHeight == other.renderHeight &&
-               buffers == other.buffers && format == other.format;
+               buffers == other.buffers && format == other.format && generated == other.generated;
     }
 } g_optionsKey, g_logged;
 
@@ -300,6 +302,8 @@ public:
             wchar_t loaded[MAX_PATH * 2]{};
             GetModuleFileNameW(g_module, loaded, MAX_PATH * 2);
             if (_wcsicmp(loaded, path.c_str())) throw std::runtime_error("sl.interposer.dll was loaded from another folder");
+            auto mfg = LoadLibraryExW((g_folder + L"\\MFGUnlocker.dll").c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+            if (mfg) Sleep(1500);
             g_init = Export<PFun_slInit *>("slInit");
             g_shutdown = Export<PFun_slShutdown *>("slShutdown");
             g_setDevice = Export<PFun_slSetD3DDevice *>("slSetD3DDevice");
@@ -571,12 +575,14 @@ public:
         key.renderHeight = p.renderHeight;
         key.buffers = desc.BufferCount;
         key.format = desc.Format;
+        key.generated = std::min(static_cast<UINT>(g_requestedMultiplier.load() - 1), std::max(1u, g_maxGenerated));
         if (!(key == g_optionsKey))
         {
             sl::DLSSGOptions on{};
             on.mode = sl::DLSSGMode::eOn;
             on.flags = sl::DLSSGFlags::eRetainResourcesWhenOff;
-            on.numFramesToGenerate = 1;
+            on.numFramesToGenerate = key.generated;
+            BridgeLog(LogInfo, "DLSS FG multiplier requested %dX, applying %uX.", g_requestedMultiplier.load(), key.generated + 1);
             on.numBackBuffers = desc.BufferCount;
             on.colorWidth = desc.Width;
             on.colorHeight = desc.Height;
@@ -590,7 +596,7 @@ public:
             {
                 // With the HUD-less colour and the HUD both tagged, the scene and the HUD are interpolated apart and composited afterwards
                 // (the guide's user interface recomposition). Streamline's own full-screen menu detection stays off: the helmet glass
-                // lies over the whole screen, and the plugin already leaves the map and the menu out by the game's focus state.
+                // lies over the whole screen, and the plugin controls menu and map behavior through the game's focus state.
                 on.uiBufferFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
                 on.enableUserInterfaceRecomposition = sl::Boolean::eTrue;
             }
@@ -651,4 +657,5 @@ Backend &DlssBackend()
 }
 
 int DlssStartMissing() { return g_missing; }
+void SetDlssMultiplier(int multiplier) { g_requestedMultiplier = std::clamp(multiplier, 2, 6); }
 } // namespace fg
