@@ -2,7 +2,9 @@ import {forgeRelease} from '../../forge/forge-release.ts';
 import {standaloneMods} from '../../forge/standalone-mods.ts';
 import {requestJson} from '../../shared/api/api.ts';
 import {apiPath, basePackageRecordSchema, type BasePackageRecord} from '../../forge/api-contract.ts';
+import {downloadOrigin} from '../../forge/download-host.ts';
 import {isRecord} from '../../forge/json.ts';
+import {z} from 'zod';
 
 /** 安装页列出的一个包，不带版本：版本由网站存档决定。`thunderstore` 只在它真的上了 Thunderstore 时有。 */
 export interface InstallSlot {
@@ -46,7 +48,7 @@ export const installMods: readonly InstallSlot[] = [
     ...standaloneMods.map(mod => slot(mod.packageName, mod.project))
 ];
 
-/** 给做图、做皮肤的人用的 Windows 桌面程序，安装包放在镜像的发行里；`installer` 是安装程序本身，`release` 是发行页。 */
+/** 给做图、做皮肤的人用的 Windows 桌面程序。安装包先从网站下（siteInstallersQuery），镜像的发行是备用：`installer` 是那里的安装程序，`release` 是发行页。 */
 export interface InstallApp {
     id: 'workshop' | 'skinEditor';
     release: string;
@@ -65,6 +67,42 @@ export const installApps: readonly InstallApp[] = [
     // 皮肤编辑器的每一版是镜像上标为 Latest 的那个发行；它的 Setup.exe 名字带版本号，所以链到发行页。
     {id: 'skinEditor', release: mirrorReleases + '/latest', installer: mirrorReleases + '/latest', icon: installIcon('ForgeSkinEditor')}
 ];
+
+/** 下载站上放着的那一版安装程序（Tools/Deployment/release-installer.ps1 写的记录，nginx 直接发）。 */
+export interface SiteInstaller {
+    version: string;
+    bytes: number;
+    download: string;
+}
+async function siteInstaller(id: InstallApp['id'], signal: AbortSignal): Promise<SiteInstaller | undefined> {
+    const response = await fetch(downloadOrigin + '/downloads/' + id + '.json', {signal, headers: {Accept: 'application/json'}});
+    // 还没放过安装包时是 404：用镜像的链接。
+    if (response.status === 404) return undefined;
+    if (!response.ok) throw Error('HTTP ' + response.status);
+    const {version, bytes, file} = siteInstallerSchema.parse(await response.json());
+    return {version, bytes, download: downloadOrigin + '/downloads/' + file};
+}
+const siteInstallerSchema = z.object({
+    version: z.string().regex(/^\d+\.\d+\.\d+$/),
+    file: z.string().regex(/^[A-Za-z0-9._-]+\.exe$/),
+    bytes: z.number().int().positive()
+});
+/** 两个程序在网站上的安装包；网站上没有或读不到的不在结果里。 */
+export const siteInstallersQuery = {
+    queryKey: ['install', 'site-installers'],
+    queryFn: async ({signal}: {signal: AbortSignal}): Promise<Partial<Record<InstallApp['id'], SiteInstaller>>> =>
+        Object.fromEntries(
+            await Promise.all(
+                installApps.map(async ({id}) => [
+                    id,
+                    await siteInstaller(id, signal).catch((error: unknown) => {
+                        if (!signal.aborted) console.warn('Installer record of ' + id + ' unavailable, linking the GitHub release:', error);
+                        return undefined;
+                    })
+                ])
+            )
+        )
+};
 
 /** 网站存档里实际存在的包版本（服务端按共享存档目录列出）。 */
 export function archivedBasePackages(signal?: AbortSignal): Promise<BasePackageRecord[]> {

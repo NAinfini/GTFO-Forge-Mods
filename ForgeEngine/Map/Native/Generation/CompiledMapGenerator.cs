@@ -155,6 +155,7 @@ internal static partial class CompiledMapGenerator
     /// of a world that never had a plan. It is dropped when the world changes, a plan set is activated or stopped, or
     /// a new run begins.</summary>
     private static (long Epoch, string Json)? Ended;
+    private static readonly IDisposable Followed = WorldFollow.Register((from, to) => FollowWorld(from, to));
     internal static void Clear()
     {
         FailureExit?.Dispose(); FailureExit = null;

@@ -38,6 +38,13 @@ if (Test-Path $site) { Remove-Item -Recurse -Force $site }
 robocopy (Join-Path $root 'dist/site') $site /E /XF *.br /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "copying dist/site failed ($LASTEXITCODE)" }
 $global:LASTEXITCODE = 0
+# Bundle the 3D/texture decoders (~3 MB) inside the workshop so preview works completely offline even without packs.
+$vendorSrc = Join-Path $root 'Web/public/assets/vendor'
+if (Test-Path -LiteralPath $vendorSrc -PathType Container) {
+    robocopy $vendorSrc (Join-Path $site 'assets/vendor') /E /XF *.br /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "copying assets/vendor failed ($LASTEXITCODE)" }
+    $global:LASTEXITCODE = 0
+}
 
 $env:FORGE_WORKSHOP_STAGE = $stage
 $env:FORGE_WORKSHOP_OUT = Join-Path $out 'out'
@@ -69,6 +76,7 @@ if (!$Version) { $Version = (Get-Content -Raw (Join-Path $app 'package.json') | 
 Assert-DesktopRelease $app $env:FORGE_WORKSHOP_OUT $Version $publish @(
     'resources/publish/ForgeDesktop.Backend.exe',
     'resources/site/app.html',
+    'resources/site/assets/vendor/addons/libs/basis/basis_transcoder.wasm',
     'resources/backend-manifest.json',
     'resources/publish/plugin/ForgeEngine/ForgeEngine.dll',
     'resources/publish/plugin/ForgeDevelopment/ForgeDevelopment.Native.dll'

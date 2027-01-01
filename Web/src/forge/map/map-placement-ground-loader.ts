@@ -5,7 +5,16 @@ import {readPublicData} from '../public-data.ts';
 import {excludeRoomPreviewVolumes} from './map-room-preview-mesh.ts';
 import type {MapModelSource} from './map-catalog.ts';
 import type {MapRoom, NativeRoomTemplate} from './map-types.ts';
-import {placementGround, rememberPlacementGround, type PlacementGround, type GroundTriangle, type GroundBox} from './map-placement-ground.ts';
+import {
+    groundHeight,
+    headroom,
+    nearestGroundHeight,
+    placementGround,
+    rememberPlacementGround,
+    type PlacementGround,
+    type GroundTriangle,
+    type GroundBox
+} from './map-placement-ground.ts';
 import {mapPartMatrix} from './map-part-matrix.ts';
 import {nativeRoomCenters} from './map-room-locators.ts';
 import {publishedToUnityLocal} from './room-pose.ts';
@@ -27,8 +36,8 @@ const geometry = new Map<string, Promise<GroundTriangle[]>>();
 export const releasePlacementGeometry = (): void => geometry.clear();
 /** `revision` is given for model files only, so a browser reader can share the 3D preview's versioned model cache. */
 export type PlacementAssetReader = (path: string, revision?: string) => Promise<ArrayBuffer>;
-const fetchAsset: PlacementAssetReader = async path => {
-    const response = await fetch('/' + path);
+const fetchAsset: PlacementAssetReader = async (path, revision) => {
+    const response = await fetch('/' + path + (revision === undefined ? '' : '?v=' + revision));
     if (!response.ok) throw Error('fixed_floor_missing');
     return response.arrayBuffer();
 };
@@ -100,6 +109,59 @@ export async function modelTriangles(model: MapModelSource, readAsset: Placement
     }
 }
 
+/** 每隔半米一根竖线，记下它穿过的各层地板高度：一间花园房有两百万个面，逐个面去找正下方的地板要十几秒，查这张表不到一秒。 */
+function floorColumns(floor: readonly GroundTriangle[]): (x: number, z: number) => readonly number[] {
+    const step = 0.5,
+        columns = new Map<number, number[]>(),
+        key = (column: number, row: number) => column * 65536 + row;
+    for (const triangle of floor) {
+        const [ax, , az, bx, , bz, cx, , cz] = triangle,
+            lastRow = Math.floor(Math.max(az, bz, cz) / step),
+            lastColumn = Math.floor(Math.max(ax, bx, cx) / step);
+        for (let column = Math.ceil(Math.min(ax, bx, cx) / step); column <= lastColumn; column++)
+            for (let row = Math.ceil(Math.min(az, bz, cz) / step); row <= lastRow; row++) {
+                const height = groundHeight(triangle, column * step, row * step);
+                if (height === null) continue;
+                const heights = columns.get(key(column, row));
+                if (heights) heights.push(height);
+                else columns.set(key(column, row), [height]);
+            }
+    }
+    return (x, z) => columns.get(key(Math.round(x / step), Math.round(z / step))) ?? [];
+}
+/** 接近水平的面（倾斜不到约 18 度）。 */
+const level = ([ax, ay, az, bx, by, bz, cx, cy, cz]: GroundTriangle) => {
+    const x = (by - ay) * (cz - az) - (bz - az) * (cy - ay),
+        y = (bz - az) * (cx - ax) - (bx - ax) * (cz - az),
+        z = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    return Math.abs(y) > 0.95 * Math.hypot(x, y, z);
+};
+/** 地形类里既有铺在脚下的地面和石头，也有挂在头顶的石顶和崖壁，类别分不出来，看它在这间房里的位置：一种地形零件朝上的面多数比下方
+ *  地板高出一人以上、又坑坑洼洼（多数面不接近水平，高处的地皮是平的），它就是挂着的，只留贴着地板露头的那些面。下方没有别的地板的面
+ *  （挖掘区的主地面）算它是地面的证据。 */
+function withoutHangingTerrain(floor: GroundTriangle[], terrain: ReadonlyMap<string, GroundTriangle[]>): GroundTriangle[] {
+    const floorsAt = floorColumns(floor),
+        kept = [...floor];
+    for (const triangles of terrain.values()) {
+        const near: GroundTriangle[] = [];
+        let flatArea = 0,
+            groundArea = 0,
+            highArea = 0;
+        for (const row of triangles) {
+            const y = (row[1] + row[4] + row[7]) / 3,
+                below = nearestGroundHeight(floorsAt((row[0] + row[3] + row[6]) / 3, (row[2] + row[5] + row[8]) / 3), y, true);
+            if (level(row)) flatArea += projectedArea(row);
+            if (below !== null && y - below > headroom) highArea += projectedArea(row);
+            else {
+                groundArea += projectedArea(row);
+                if (below !== null) near.push(row);
+            }
+        }
+        for (const row of highArea > groundArea && flatArea < (highArea + groundArea) / 2 ? near : triangles) kept.push(row);
+    }
+    return kept;
+}
+
 /** All transforms match map-view; renderer AABBs are used only as conservative wall exclusions. The room's parts are drawn in the view's
  *  frame, so each triangle is turned into game coordinates (the frame stored positions use) as it is kept. */
 export async function loadPlacementGround(
@@ -124,13 +186,19 @@ export async function loadPlacementGround(
     const assets = [...new Set(parts.map(part => part.assetId))];
     const meshes = new Map(await Promise.all(assets.map(async asset => [asset, await modelTriangles(byAsset.get(asset)!, readAsset)] as const)));
     const center = (room.sourcePrefab && nativeRoomCenters(templates).get(room.sourcePrefab)) || ([0, 0, 0] as const),
-        triangles: GroundTriangle[] = [],
+        floor: GroundTriangle[] = [],
+        terrain = new Map<string, GroundTriangle[]>(),
         point = new Vector3(),
         ab = new Vector3(),
         ac = new Vector3();
     for (const part of parts) {
         const matrix = mapPartMatrix(part);
         const orientation = Math.sign(matrix.determinant());
+        let rows = floor;
+        if (byAsset.get(part.assetId)!.category === 'architecture-terrain') {
+            rows = terrain.get(part.assetId) ?? [];
+            terrain.set(part.assetId, rows);
+        }
         for (const raw of meshes.get(part.assetId)!) {
             const row: number[] = [];
             for (let i = 0; i < 9; i += 3) {
@@ -141,7 +209,7 @@ export async function loadPlacementGround(
             ac.set(row[6]! - row[0]!, row[7]! - row[1]!, row[8]! - row[2]!);
             const normal = ab.cross(ac).normalize();
             if (normal.y * orientation > 0.5 && projectedArea(row) >= minimumTriangleArea)
-                triangles.push([0, 3, 6].flatMap(i => publishedToUnityLocal(row.slice(i, i + 3), center)) as unknown as GroundTriangle);
+                rows.push([0, 3, 6].flatMap(i => publishedToUnityLocal(row.slice(i, i + 3), center)) as unknown as GroundTriangle);
         }
     }
     const template = templates.find(value => value.sourcePrefab === room.sourcePrefab && !value.sourceArea),
@@ -161,7 +229,8 @@ export async function loadPlacementGround(
                 }
         }
     }
-    const ground = {triangles, walls, center};
+    const triangles = withoutHangingTerrain(floor, terrain),
+        ground = {triangles, walls, center};
     if (!triangles.length) throw Error('fixed_floor_missing');
     return rememberPlacementGround(room, ground);
 }

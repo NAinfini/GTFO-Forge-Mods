@@ -1,3 +1,4 @@
+import {deepCopyForgeJson} from '../json.ts';
 import {blockFor} from './map-native-lookup.ts';
 import {nativeNumber} from './map-native-values.ts';
 import {exactRowTiming, viewSettingsId, type MapWavePatch} from './map-waves.ts';
@@ -58,7 +59,7 @@ export function waveSubRows(game: NativeEditingDocument, data: NativeGameData, w
 export function waveRowPatch(row: WaveSubRow, field: WaveRowField, value: number | boolean): MapWavePatch {
     const number = value as number;
     if (row.index !== null) {
-        const roster = structuredClone(row.wave.roster ?? []),
+        const roster = deepCopyForgeJson(row.wave.roster ?? []),
             entry = roster[row.index];
         switch (field) {
             case 'count':

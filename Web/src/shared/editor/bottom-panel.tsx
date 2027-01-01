@@ -39,6 +39,7 @@ export interface EditorBottomPanel {
 export const PROBLEMS_TAB = 'problems';
 const STRIP = 28,
     MIN_OPEN = 160,
+    SHORT_HEIGHT = 132,
     MIN_STAGE = 120,
     DEFAULT_HEIGHT = 240;
 /** 窗口低于这个高度（如 1366x768 的 200% 缩放）时底部栏一进来是收起的，视口先留给画面；玩家这次点开就照常展开。 */
@@ -128,7 +129,10 @@ export function EditorDock({
     const dock = suspended ? {...state, open: false} : state;
     const handle = React.useRef<PanelImperativeHandle | null>(null);
     const group = React.useRef<HTMLDivElement>(null);
+    // 「没有发现问题」只有一句话：不按表格的高度展开。
+    const short = dock.tab === PROBLEMS_TAB && !problems.pending && problems.count === 0;
     const height = () => {
+        if (short) return SHORT_HEIGHT;
         const stored = Number(read(key(kind, 'height'), ''));
         return Number.isFinite(stored) && stored >= MIN_OPEN ? stored : (panel?.height ?? DEFAULT_HEIGHT);
     };
@@ -151,7 +155,7 @@ export function EditorDock({
             settled.current = true;
         });
         return () => cancelAnimationFrame(frame);
-    }, [dock.open]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [dock.open, short]); // eslint-disable-line react-hooks/exhaustive-deps
     const tabs = [{id: PROBLEMS_TAB, label: t('editorShell.problems'), count: problems.count, render: problems.render}, ...(panel?.tabs ?? [])];
     const current = tabs.find(entry => entry.id === dock.tab) ?? tabs[0]!;
     const maxHeight = () => Math.max(MIN_OPEN, (group.current?.getBoundingClientRect().height ?? 600) / 2);
@@ -164,7 +168,7 @@ export function EditorDock({
         observer.observe(element);
         return () => observer.disconnect();
     }, []);
-    const openMin = Math.floor(Math.min(MIN_OPEN, room / 2)),
+    const openMin = Math.floor(Math.min(short ? SHORT_HEIGHT : MIN_OPEN, room / 2)),
         stageMin = Math.floor(Math.min(MIN_STAGE, room / 2));
     const panelId = React.useId();
     // 一条底栏：左边是页签（问题在第一个，带灯和数），右边是读数与开合键。展开的页在底栏上方长出来，底栏一直贴在最下面。
@@ -193,7 +197,7 @@ export function EditorDock({
                                     expanding.current = false;
                                     return;
                                 }
-                                write(key(kind, 'height'), String(Math.round(Math.min(size.inPixels, maxHeight()))));
+                                if (!short) write(key(kind, 'height'), String(Math.round(Math.min(size.inPixels, maxHeight()))));
                             } else if (size.inPixels <= 2 && openRef.current && !expanding.current) dock.setOpen(false);
                         }}
                     >

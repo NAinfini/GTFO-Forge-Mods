@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Exosuit shots and bashes from another player with invalid positions are not drawn.
+
 ## 1.1.0
 
 - Clear support and equipment state on exit. ForgeCore now isolates errors from individual event listeners.

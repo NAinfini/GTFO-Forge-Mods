@@ -6,6 +6,7 @@ import {goPages, pageTools, siteCatalogKinds, siteTools, siteWorkshops, type Sit
 import {
     assistantCatalog,
     assistantContentCatalog,
+    assistantManual,
     currentLink,
     currentPage,
     currentStarter,
@@ -14,11 +15,14 @@ import {
     type AssistantStarter,
     type StartChoice
 } from './assistant-host.ts';
-import {toolArgsRefused, type AssistantToolResult} from './assistant-workshop.ts';
+import {textOf, toolArgsRefused, toolDone, toolRefused, type AssistantToolResult} from './assistant-workshop.ts';
 import {runLibraryTool, startGeomorphImport, type LibraryHost} from './assistant-library.ts';
 import {errorMessage} from '../../../forge/json.ts';
 import {prepareProblemReport, readGameLog} from './assistant-report.ts';
+import {runDesktopTool} from './assistant-desktop.ts';
+import {matcher} from './assistant-lists.ts';
 import {leaveRefusals} from '../leave-refusals.ts';
+import {workshopOmits} from '../../desktop-host.ts';
 import type {AnyRouter} from '@tanstack/react-router';
 
 /** The page of each workshop (its start page when the address carries no work). */
@@ -96,7 +100,6 @@ const refused = (text: string, reason: Reason, message: string): AssistantToolRe
 const isWorkshop = (value: unknown): value is SiteWorkshop => (siteWorkshops as readonly unknown[]).includes(value);
 /** Where a list of works or starting points starts (`offset`, checked against the tool's parameters before it runs). */
 const offsetOf = (input: Record<string, unknown>) => (typeof input.offset === 'number' ? input.offset : 0);
-const words = (value: unknown) => (typeof value === 'string' ? value.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean) : []);
 
 /** Where a task across pages set out from (the work, and what was selected there). */
 interface SessionOrigin {
@@ -127,6 +130,8 @@ const libraryTools: ReadonlySet<string> = new Set([
     'site_publish',
     'site_package'
 ]);
+/** The tools of the local workshop's own settings, run by `assistant-desktop.ts`. */
+const desktopTools: ReadonlySet<string> = new Set(['site_desktop', 'site_profile', 'site_repairProfile', 'site_offlineMode', 'site_offlinePack']);
 /** Moves the page to an address (the work left is remembered for site_return); true when the page is there, and when it already was. */
 async function goPath(path: string): Promise<boolean> {
     if (location.pathname + location.search === path) return true;
@@ -215,9 +220,11 @@ export async function runSiteTool(
     if (name === 'site_go') return goTo(input, signal);
     if (name === 'site_community') return {change: false, ...(await searchCommunity(input, signal))};
     if (name === 'site_catalog') return {change: false, ...(await searchContent(input, signal))};
+    if (name === 'site_manual') return {change: false, ...(await readManual(input, signal))};
     if (name === 'site_geomorph') return startGeomorphImport(goPath, signal);
     if (name === 'site_report') return prepareProblemReport(input);
     if (name === 'site_gameLog') return readGameLog(input);
+    if (desktopTools.has(name)) return runDesktopTool(name, input);
     const workshop = input.workshop;
     if (!isWorkshop(workshop))
         return {change: false, ...refused(t('assistant.site.unknown'), 'unknownWorkshop', 'workshop must be one of ' + siteWorkshops.join(', '))};
@@ -310,7 +317,7 @@ export async function runSiteTool(
     if (name === 'site_rename') {
         const text = t('assistant.site.rename', {workshop: label});
         const to = typeof input.name === 'string' ? input.name.trim() : '';
-        if (!to) return {change: false, ...refused(text, 'notFound', 'Give the id of one of the works in the list and the new name.')};
+        if (!to) return {change: false, ...toolRefused('BAD_ARGS', 'name must not be empty', text)};
         const found = await locate(input.work, text);
         if ('isError' in found) return found;
         const {work, start} = found;
@@ -359,6 +366,7 @@ export async function runSiteTool(
             };
         const id = input.work,
             work = works.find(row => row.id === id);
+        if (work?.unreadable) return {change: false, ...toolRefused('UNREADABLE', work.unreadable, t('assistant.site.openWork', {name: work.name}))};
         if (work) return finish(t('assistant.site.openWork', {name: work.name}), false, start => start.open(work.id), {top: !inner(workshop, work.id)});
         // A work inside a listed one (a level of a Rundown: `<Rundown id>/<level>`, as the level editor names it) opens through it.
         const parent = works.find(row => id.startsWith(row.id + '/') && !inner(workshop, row.id));
@@ -368,11 +376,8 @@ export async function runSiteTool(
     if (name === 'site_create') {
         const starts = choices;
         if (typeof input.start !== 'string' || !input.start) {
-            const query = words(input.query);
-            const matching = query.length
-                ? starts.filter(row => query.some(word => (row.name + ' ' + (row.detail ?? '') + ' ' + row.id).toLocaleLowerCase().includes(word)))
-                : starts;
-            const shown = matching.length ? matching : starts;
+            const matches = matcher(input.query),
+                shown = starts.filter(row => matches(row.name, row.detail ?? '', row.id));
             return {
                 change: false,
                 ...done(
@@ -380,7 +385,7 @@ export async function runSiteTool(
                         workshop,
                         starts: shown.slice(offsetOf(input), offsetOf(input) + listLimit),
                         total: shown.length,
-                        ...(matching.length ? {} : {note: 'Nothing matched the query; these are all starting points.'})
+                        ...(shown.length ? {} : {note: 'Nothing matched every word; leave query out for all ' + starts.length + ' starting points.'})
                     },
                     t('assistant.site.starts', {workshop: label})
                 )
@@ -407,10 +412,21 @@ async function goTo(input: Record<string, unknown>, signal: AbortSignal): Promis
     const id = goPages.find(row => row === input.page),
         text = t('assistant.site.goPage');
     if (!id) return {change: false, ...refused(text, 'unknownPage', 'page must be one of ' + goPages.join(', '))};
+    if (workshopOmits(id))
+        return {
+            change: false,
+            ...refused(
+                text,
+                'unknownPage',
+                id === 'install'
+                    ? 'The local workshop has no install page; site_go {page:"settings", item:"profile"} shows its game profile and Forge packages'
+                    : 'This page is on the website only; the local workshop leaves it out'
+            )
+        };
     const item = typeof input.item === 'string' ? input.item : undefined;
     const path = id === 'library' && item ? '/models/' + item : pageRoutes.find(row => row.id === id)!.path;
-    if (item && (id !== 'library' || !pageSubRoutes.some(row => row.page === 'library' && row.pattern.test(path))))
-        return {change: false, ...refused(text, 'badItem', 'item is a model id on library only')};
+    if (item && id !== 'settings' && (id !== 'library' || !pageSubRoutes.some(row => row.page === 'library' && row.pattern.test(path))))
+        return {change: false, ...refused(text, 'badItem', 'item is a model id on library or a section on settings')};
     remember();
     if (location.pathname !== path && (!navigate || !(await navigate(path))))
         return {change: false, ...refused(text, 'stayed', 'The player kept the current work open; nothing changed.')};
@@ -425,6 +441,22 @@ async function goTo(input: Record<string, unknown>, signal: AbortSignal): Promis
               signal
           )
         : null;
+    if (id === 'settings' && item) {
+        const section = await waitFor(() => document.querySelector('main[data-ready=true] #' + CSS.escape('settings-' + item)), startWait, signal);
+        if (!section)
+            return {
+                change: true,
+                ...refused(
+                    text,
+                    'badItem',
+                    'Settings is open but has no section ' +
+                        item +
+                        '; here: ' +
+                        [...document.querySelectorAll('main > [id^=settings-]')].map(row => row.id.slice(9)).join(', ')
+                )
+            };
+        section.scrollIntoView();
+    }
     return {change: true, ...done({opened: true, page: id, ...(page ? {summary: await page.summary()} : {})}, text)};
 }
 
@@ -443,10 +475,10 @@ async function searchCommunity(input: Record<string, unknown>, signal: AbortSign
         readyLanguage(getLanguage(), allNamespacesForPage('/community'))
     ]);
     try {
-        const page = await listCommunityWorks(workshopWorkKinds(workshop), typeof input.query === 'string' ? input.query : '', signal);
+        const page = await listCommunityWorks(workshopWorkKinds(workshop), textOf(input.query), signal, textOf(input.cursor));
         return done(
             {
-                works: page.items.slice(0, listLimit).map(row => ({
+                works: page.items.map(row => ({
                     id: row.id,
                     name: row.title,
                     kind: row.kind,
@@ -454,12 +486,25 @@ async function searchCommunity(input: Record<string, unknown>, signal: AbortSign
                     ...(row.description ? {description: row.description} : {}),
                     source: 'community'
                 })),
-                more: page.items.length > listLimit || !!page.next
+                next: page.next ?? null
             },
             text
         );
     } catch (error) {
         return refused(text, 'unreachable', errorMessage(error));
+    }
+}
+
+/** The manual: what there is, or one topic, example or lesson. */
+async function readManual(input: Record<string, unknown>, signal: AbortSignal): Promise<AssistantToolResult> {
+    const line = t('assistant.site.manual'),
+        picked = Object.entries(input).filter(([, value]) => value !== undefined);
+    if (picked.length > 1) return toolRefused('BAD_ARGS', 'Give one of topic, example and lesson', line);
+    try {
+        const found = await (await assistantManual())(input, signal);
+        return found ? toolDone(found, line) : toolRefused('NOT_FOUND', `No ${picked[0]![0]} ${String(picked[0]![1])}; site_manual {} lists the ids`, line);
+    } catch (error) {
+        return refused(line, 'notReady', errorMessage(error));
     }
 }
 

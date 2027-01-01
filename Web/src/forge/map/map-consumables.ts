@@ -122,7 +122,7 @@ function projectEquipmentHolders(project: Pick<MapProject, 'rooms' | 'systemObje
     return holders;
 }
 export function projectEquipmentReferences(project: Pick<MapProject, 'rooms' | 'systemObjects'>): RundownEquipmentReference[] {
-    return projectEquipmentHolders(project).map(row => structuredClone(row.reference));
+    return projectEquipmentHolders(project).map(row => deepCopyForgeJson(row.reference));
 }
 /** Point every matching reference of a level at another workshop document. */
 export function rewriteProjectEquipment(project: Pick<MapProject, 'rooms' | 'systemObjects'>, documentKeys: ReadonlyMap<string, string>): void {
@@ -180,13 +180,13 @@ export function bindMapFixedItemReference(
     const source = resolveRundownEquipmentSources({weapons: [reference]}, items)[0]!;
     if (!isConsumableProject(source.state)) throw Error(t('mapInspector.itemSource.wrongKind', {name: source.state.name}));
     const references = mapRundownEquipmentReferences(rundown);
-    if (!references.some(row => equipmentReferenceKey(row) === equipmentReferenceKey(reference))) references.push(structuredClone(reference));
+    if (!references.some(row => equipmentReferenceKey(row) === equipmentReferenceKey(reference))) references.push(deepCopyForgeJson(reference));
     validateWeaponReferences(references);
     const named = namedEquipmentReference(reference, source.state.name);
     item.reference = named;
     item.itemId = source.state.blockId;
     const selected = (rundown.weapons ??= []);
-    if (!selected.some(row => equipmentReferenceKey(row) === equipmentReferenceKey(reference))) selected.push(structuredClone(named));
+    if (!selected.some(row => equipmentReferenceKey(row) === equipmentReferenceKey(reference))) selected.push(deepCopyForgeJson(named));
 }
 
 /** Read a validated picker row by the exact source identity, never its display name or Item alias. */

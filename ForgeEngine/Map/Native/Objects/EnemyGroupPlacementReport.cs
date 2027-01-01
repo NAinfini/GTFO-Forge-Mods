@@ -20,6 +20,7 @@ internal static class EnemyGroupPlacementReport
     /// whole run and are not tallied here.</summary>
     private sealed class GroupTally
     {
+        [WorldBound("a log tally of the world that generated the group")]
         internal long World;
         internal string Zone = "";
         internal uint Block;
@@ -29,6 +30,8 @@ internal static class EnemyGroupPlacementReport
     }
 
     private static readonly Dictionary<IntPtr, GroupTally> Groups = new();
+    private static readonly IDisposable Reused = WorldNumbers.Register(Retire);
+    private static void Retire(long world) { foreach (var (key, tally) in Groups) if (tally.World == world) Groups.Remove(key); }
 
     internal static void Count(EnemyAgent agent, EnemyGroup group, AIG_CourseNode? node)
     {

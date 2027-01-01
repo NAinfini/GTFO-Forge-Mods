@@ -8,11 +8,14 @@ export function defaultPackageName(rundown: {name: string}): string {
         .join('')
         .slice(0, 128);
     if (joined) return joined;
-    // FNV-1a 32 位：只为得到稳定的短码，不作安全用途。
+    return 'Rundown_' + shortCode(rundown.name);
+}
+/** FNV-1a 32 位：只为得到稳定的短码，不作安全用途。 */
+export function shortCode(text: string): string {
     let hash = 0x811c9dc5;
-    for (const char of rundown.name) {
+    for (const char of text) {
         hash ^= char.codePointAt(0)!;
         hash = Math.imul(hash, 0x01000193) >>> 0;
     }
-    return 'Rundown_' + hash.toString(16).padStart(8, '0');
+    return hash.toString(16).padStart(8, '0');
 }

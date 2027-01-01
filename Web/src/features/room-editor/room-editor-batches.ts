@@ -107,6 +107,7 @@ export class RoomGeometryBatches {
     private batches: Batch[] = [];
     private reflected = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
     private sided = new OneSidedLook();
+    private preparing = new Set<Promise<unknown>>();
     private slots = new Map<string, Slot[]>();
     private parts: readonly RoomBatchPart[] = [];
     private source: THREE.Object3D | null = null;
@@ -205,7 +206,15 @@ export class RoomGeometryBatches {
                             group.add(b.mesh);
                         }
                     }
-                await options.prepare?.(group);
+                if (options.prepare) {
+                    const task = options.prepare(group);
+                    this.preparing.add(task);
+                    try {
+                        await task;
+                    } finally {
+                        this.preparing.delete(task);
+                    }
+                }
                 if (!current()) return;
                 for (const batch of built) {
                     this.batches.push(batch);
@@ -369,7 +378,11 @@ export class RoomGeometryBatches {
     private clear(): void {
         for (const {mesh} of this.batches) mesh.dispose();
         for (const geometry of this.reflected.values()) geometry.dispose();
-        this.sided.dispose();
+        // Three's compileAsync never settles once a material it compiles is disposed, and the room then never finishes loading.
+        const sided = this.sided;
+        this.sided = new OneSidedLook();
+        if (this.preparing.size) void Promise.allSettled([...this.preparing]).then(() => sided.dispose());
+        else sided.dispose();
         this.batches = [];
         this.slots.clear();
         this.reflected.clear();

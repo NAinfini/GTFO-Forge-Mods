@@ -22,19 +22,21 @@ export function logSceneAssetFailure(assetId: string, error: unknown): void {
     }
     console.error('Scene component load failed', {assetId, error});
 }
-export function reportSceneAssetFailure(progress: SceneLoadProgress | undefined, name: string, assetId: string, error: unknown): string {
-    logSceneAssetFailure(assetId, error);
+/** 给作者看的一句原因；资源编号和原始错误只进日志（`logSceneAssetFailure`）。 */
+export function sceneAssetFailureReason(error: unknown): string {
     const cause = error instanceof SceneAssetLoadError ? error.cause : error;
     const keys = {unavailable: 'sceneModelUnavailable', placement: 'scenePlacementFailed', decode: 'sceneDecodeFailed', material: 'sceneMaterialFailed'};
-    const reason =
-        error instanceof SceneAssetLoadError && error.reason !== 'model'
-            ? t('loading.' + keys[error.reason])
-            : cause instanceof Error && cause.name === 'TextureLoadError'
-              ? t('loading.sceneTextureFailed')
-              : cause instanceof Error && 'status' in cause
-                ? t('loading.sceneRequestFailed', {status: cause.status})
-                : t('loading.sceneModelFailed');
-    const message = t('loading.sceneComponentFailed', {name, reason});
+    return error instanceof SceneAssetLoadError && error.reason !== 'model'
+        ? t('loading.' + keys[error.reason])
+        : cause instanceof Error && cause.name === 'TextureLoadError'
+          ? t('loading.sceneTextureFailed')
+          : cause instanceof Error && 'status' in cause
+            ? t('loading.sceneRequestFailed', {status: cause.status})
+            : t('loading.sceneModelFailed');
+}
+export function reportSceneAssetFailure(progress: SceneLoadProgress | undefined, name: string, assetId: string, error: unknown): string {
+    logSceneAssetFailure(assetId, error);
+    const message = t('loading.sceneComponentFailed', {name, reason: sceneAssetFailureReason(error)});
     progress?.reportFailure(message);
     return message;
 }

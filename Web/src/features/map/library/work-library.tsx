@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type FormEvent} from 'react';
 import {Copy, Download, MapPinned, Trash2} from 'lucide-react';
 import {getLanguage, onLanguageChange, t} from '../../../shared/i18n/i18n.ts';
+import {lastLevel} from '../../../shared/storage/recent-work-location.ts';
 import {backupFileAccept} from '../../../shared/storage/project-file.ts';
 import {recycleUnreadableRundown, rundownRecycleSource} from '../../../shared/storage/unreadable-rundown.ts';
 import {Input} from '../../../shared/ui/input.tsx';
@@ -12,6 +13,7 @@ import {onWorkCapturesChanged, workCaptures} from '../../../forge/storage/work-c
 import {corruptLocalRundown, type StoredProjectRecord} from '../../../forge/map/map-document.ts';
 import {useMapStore, type MapState} from '../state/map-state.ts';
 import {sortProjectRecords} from './project-list.tsx';
+import {createRundownWork} from './menu-slot-grid.tsx';
 import {errorMessage} from '../../../forge/json.ts';
 
 /** 作品库：本机的全部 Rundown（新建、导入、打开、复制、删除进回收区）。`/map` 整页是它；卡片的图是这份
@@ -65,7 +67,7 @@ export function NewRundownDialog({state}: {state: MapState}) {
         if (!value || busy) return;
         setBusy(true);
         try {
-            await state.createNamedRundown(value);
+            await createRundownWork(state, value);
             setName('');
             onOpenChange(false);
         } catch (error) {
@@ -160,7 +162,7 @@ export function WorkLibraryPage({state}: {state: MapState}) {
             onImport={() => file.current?.click()}
             onDropFile={picked => void state.importProjectFile(picked)}
             onNew={() => state.view.setCreatingRundown(true)}
-            onNewNamed={name => void state.createNamedRundown(name ?? t('site.worksStart.blankTitle')).catch(state.report)}
+            onNewNamed={name => void createRundownWork(state, name ?? t('site.worksStart.blankTitle')).catch(state.report)}
             recycleBin={source ? {source, onRestored: () => void state.doc.refreshWorkshop()} : undefined}
             worksData={{'data-map-works': ''}}
             works={rows.map(record => {
@@ -182,6 +184,11 @@ export function WorkLibraryPage({state}: {state: MapState}) {
                     data: {'data-map-work': '', 'data-corrupt': unreadable ? 'true' : undefined},
                     unreadable,
                     onOpen: () => state.openRundown(record.key),
+                    onContinue: () => {
+                        const level = lastLevel(record.id);
+                        if (level) state.openExpedition(level, record.key);
+                        else state.openRundown(record.key);
+                    },
                     onRename: unreadable ? undefined : (name: string) => void state.renameRundown(record.key, name),
                     onBackup: () => state.storedBackup(record.key),
                     onDuplicate: unreadable ? undefined : () => state.duplicateRundown(record.key),

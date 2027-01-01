@@ -60,7 +60,11 @@ export class MapCheckClient {
             if (this.running === id && data.kind === 'authoring-check') this.running = undefined;
             this.sendPending();
         };
-        this.worker.onerror = event => this.fail(Error(`${event.message} (${event.filename}:${event.lineno}:${event.colno})`));
+        // A worker whose script does not load reports no message.
+        this.worker.onerror = event =>
+            this.fail(
+                Error(event.message ? `${event.message} (${event.filename}:${event.lineno}:${event.colno})` : 'The map analysis worker could not be loaded')
+            );
         this.worker.onmessageerror = () => this.fail(Error('Unreadable map analysis response'));
         signal.addEventListener('abort', this.abortOwner, {once: true});
     }
@@ -136,6 +140,10 @@ export class MapCheckClient {
         if (request.kind === 'wave-facts') return {...request, release, project: this.shared.pack(request.project), library: this.shared.pack(request.library)};
         return {...request, release};
     }
+    /** Whether the underlying worker has failed and been terminated. */
+    get isFailed(): boolean {
+        return this.failed;
+    }
     /** `revision` is the document revision the input was taken from; a reply for another revision is dropped. */
     check(input: MapCheckTaskInput, signal: AbortSignal, revision?: number): Promise<EditorProblem[]> {
         return this.request<EditorProblem[]>({kind: 'authoring-check', input, revision}, signal);
@@ -167,7 +175,7 @@ export class MapCheckClient {
 const owned = new WeakMap<object, MapCheckClient>();
 export function mapCheckClientFor(owner: {signal: AbortSignal}): MapCheckClient {
     let client = owned.get(owner);
-    if (!client) {
+    if (!client || (client.isFailed && !owner.signal.aborted)) {
         client = new MapCheckClient(owner.signal);
         owned.set(owner, client);
     }

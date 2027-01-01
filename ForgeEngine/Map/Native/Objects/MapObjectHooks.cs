@@ -37,6 +37,12 @@ internal static class DoorScanStatus
 [HarmonyPatch(typeof(LG_SecurityDoor_Locks), nameof(LG_SecurityDoor_Locks.OnDoorState))]
 internal static class DoorStateReadback
 {
+    [HarmonyPrefix, HarmonyPriority(Priority.First)]
+    private static void Prefix(LG_SecurityDoor_Locks __instance)
+    {
+        if (MapHost.Session is { } policy) policy.Run(policy.MapState, state => state.DoorStateChanging(__instance), "map-state door release");
+    }
+
     [HarmonyPostfix, HarmonyPriority(Priority.Last)]
     private static void Postfix(LG_SecurityDoor_Locks __instance, pDoorState state)
     {

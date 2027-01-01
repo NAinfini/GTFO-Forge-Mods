@@ -22,7 +22,7 @@ import {notify} from '../../shared/ui/toast.tsx';
 import {BehaviorInputField} from '../logic/logic-inspector.tsx';
 import {templateChoice, type BehaviorTarget} from '../logic/behavior-fit.ts';
 import {behaviorInputLabel, forgeTemplates} from '../logic/template-catalog.ts';
-import {errorMessage} from '../../forge/json.ts';
+import {deepCopyForgeJson, errorMessage} from '../../forge/json.ts';
 
 export interface AttackEffectHost {
     library: BehaviorLibrary | undefined;
@@ -104,7 +104,7 @@ export function EnemyAttackEffects(host: AttackEffectHost) {
 function EffectValues({effect, mounted, host, onError}: {effect: AttackEffect; mounted: Mounted; host: AttackEffectHost; onError: (error: unknown) => void}) {
     const {document} = mounted;
     const change = (inputId: string, value: JsonValue | undefined) => {
-        const next = structuredClone(document),
+        const next = deepCopyForgeJson(document),
             input = next.inputs?.find(row => row.id === inputId);
         if (!input) return;
         try {

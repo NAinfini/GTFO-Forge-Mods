@@ -15,11 +15,12 @@ import {SearchInput} from '../../shared/ui/search-input.tsx';
 import {SelectField} from '../../shared/ui/select.tsx';
 import {Tabs, TabsList, TabsTrigger} from '../../shared/ui/tabs.tsx';
 import {listAnimationLibrary, removeFromAnimationLibrary} from '../../shared/storage/animation-library.ts';
-import {readCustomAnimation, type CustomAnimation} from '../../forge/custom-animation.ts';
+import type {CustomAnimation} from '../../forge/custom-animation.ts';
 import {enemyActionIsCustom, type EnemyActionChoice, type EnemyActionClip, type EnemyGameAction} from '../../forge/enemy/enemy-actions.ts';
 import {showResourcePublishDialog} from '../../shared/editor/publish-consent.tsx';
 import {publishLocalResource} from '../../shared/storage/work-resources.ts';
 import {CommunityResourceList} from '../../shared/ui/community-resource-list.tsx';
+import {communityAnimationReference} from './animation-files.ts';
 import {showAnimationUploadDialog} from './animation-upload-dialog.tsx';
 
 const text = (key: string, params?: Record<string, unknown>) => t('enemy.actionPicker.' + key, params);
@@ -289,19 +290,7 @@ function CommunityPanel({chosen, onChoose}: {chosen: string | null; onChoose: (a
                     selected={chosen}
                     empty={text('communityEmpty')}
                     detail={row => [row.author, animationSeconds(row)].filter(Boolean).join(' · ')}
-                    onSelect={row =>
-                        onChoose(
-                            readCustomAnimation({
-                                reference: {id: row.id, revision: row.revision},
-                                name: row.name,
-                                frames: row.frames,
-                                rate: row.rate,
-                                bytes: row.bytes,
-                                rights: row.rights,
-                                data: ''
-                            })
-                        )
-                    }
+                    onSelect={row => onChoose(communityAnimationReference(row))}
                 />
             </div>
         </div>

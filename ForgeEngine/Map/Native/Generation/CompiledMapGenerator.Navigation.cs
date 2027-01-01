@@ -210,11 +210,13 @@ internal static partial class CompiledMapGenerator
         }
     }
 
-    /// <summary>The zone whose m_sourceExpander builds this gate (the gate Done's zone-source mark ends up on), or null.</summary>
+    /// <summary>The zone whose m_sourceExpander builds this gate (the gate Done's zone-source mark ends up on), or null. The source of a zone that
+    /// starts in its own room is a free exit, usually a sealed dead end with no partner and no gate (see ReleaseUnpairedRootSources).</summary>
     private static LG_Zone? SourceZone(LG_Gate gate)
     {
         foreach (var zone in new[] { gate.m_linksFrom?.m_zone, gate.m_linksTo?.m_zone })
-            if (zone?.m_sourceExpander?.GetGate() is { } source && source.Pointer == gate.Pointer) return zone;
+            if (zone?.m_sourceExpander is { } expander
+                && (expander.TryCast<LG_Plug>() is { } plug ? LinkedGate(plug) : expander.GetGate()) is { } source && source.Pointer == gate.Pointer) return zone;
         return null;
     }
 

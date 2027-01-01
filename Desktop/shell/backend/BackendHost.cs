@@ -7,9 +7,11 @@ using System.Text.Json.Serialization;
 
 namespace ForgeDesktop.Backend;
 
-public sealed class BackendException(string code, string message) : Exception(message)
+public sealed class BackendException(string code, string message, string? detail = null) : Exception(message)
 {
     public string Code { get; } = code;
+    // What the refusal is about, for a page that words it itself (a folder).
+    public string? Detail { get; } = detail;
 }
 
 // Portable data directory: DesktopData next to the exe, or --data-dir.
@@ -144,7 +146,7 @@ public static class BackendHost
             });
             if (code == "internal") Log.Write($"error {e}");
             else Log.Write($"{code}: {message}", echo: false);
-            Send(new { id, error = new { code, message } });
+            Send(new { id, error = new { code, message, detail = (e as BackendException)?.Detail } });
         }
     }
 }

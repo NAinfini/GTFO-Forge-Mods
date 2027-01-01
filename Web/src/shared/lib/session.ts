@@ -2,7 +2,6 @@ import {requestJson} from '../api/api.ts';
 import {endpoints, type SessionResponse, sessionResponseSchema} from '../../forge/api-contract.ts';
 import {createListeners} from '../../forge/lib/listeners.ts';
 import {responseError} from '../api/response-error.ts';
-import {desktopHost} from '../desktop-host.ts';
 // Presentation state only. Every protected request is independently authorized by the server.
 let current: SessionResponse | null = null,
     pending: Promise<SessionResponse | null> | undefined,
@@ -64,9 +63,6 @@ export async function signOut() {
     window.dispatchEvent(new Event('forge-session-changed'));
 }
 if (typeof window !== 'undefined') {
-    // In the local map workshop this session is the workshop's sign-in; its settings window shows who it is.
-    const host = desktopHost();
-    if (host) listeners.subscribe(value => host.accountChanged(value && {id: value.user.id, name: value.user.name}));
     window.addEventListener('forge-session-changed', () => getSession(true));
     window.addEventListener('pageshow', event => {
         if (event.persisted || Date.now() - checkedAt >= focusRecheckMs) void getSession(true);

@@ -11,7 +11,9 @@ import {
     type PageRunOptions
 } from '../../shared/editor/page-command-run.ts';
 import type {ModelAttachmentSource} from '../../forge/model-assembly.ts';
-import type {CommandStep} from '../../forge/lib/page-commands.ts';
+import {CommandFailure, type CommandStep} from '../../forge/lib/page-commands.ts';
+import {behaviorToMount} from '../logic/behavior-sources.ts';
+import {equipmentBehaviorTarget} from './hosted-triggers.tsx';
 import {t} from '../../shared/i18n/i18n.ts';
 import type {ModelPartAppearance} from '../../forge/composed-model.ts';
 import {itemAppearanceComponent} from '../../forge/equipment/consumable-data.ts';
@@ -32,7 +34,12 @@ import {jsonEqual} from '../../forge/json.ts';
 // 成功就作为一笔撤销写进作品，失败什么都不改。
 
 /** The outside inputs of the equipment commands for one open item. `original` is read through a ref so a new template table does not rebuild the assistant. */
-export function useEquipmentCommandEnv(catalog: WorkshopCatalog, original: (state: WorkshopState) => WorkshopState, signal: AbortSignal): EquipmentCommandEnv {
+export function useEquipmentCommandEnv(
+    catalog: WorkshopCatalog,
+    original: (state: WorkshopState) => WorkshopState,
+    documentKey: string,
+    signal: AbortSignal
+): EquipmentCommandEnv {
     const latest = React.useRef(original);
     latest.current = original;
     return React.useMemo(
@@ -42,9 +49,14 @@ export function useEquipmentCommandEnv(catalog: WorkshopCatalog, original: (stat
             library: () => loadModelPartsLibrary(signal),
             works: async () => (await listComposedModels()).models.map(row => row.model),
             soundNames: async () =>
-                new Set((await loadAudioBrowseCatalog()).entries.flatMap(entry => entry.references.flatMap(row => (row.kind === 'event' ? [row.name] : []))))
+                new Set((await loadAudioBrowseCatalog()).entries.flatMap(entry => entry.references.flatMap(row => (row.kind === 'event' ? [row.name] : [])))),
+            behaviorToMount: async (state, source) => {
+                const target = equipmentBehaviorTarget(state, documentKey);
+                if (!target.lock) throw new CommandFailure('INVALID', t('workshop.validation.blockId') + ' (equipment.setBlockId)', 'from');
+                return behaviorToMount(target, source, signal, 'equipment_behaviors');
+            }
         }),
-        [catalog, signal]
+        [catalog, documentKey, signal]
     );
 }
 
@@ -216,6 +228,7 @@ export function equipmentSteps(env: EquipmentCommandEnv, before: EquipmentProjec
             right = whole.adjust?.right,
             left = whole.adjust?.left;
         step('equipment.setWholeGun', {
+            replace: true,
             ...(whole.muzzle ? {muzzle: [...whole.muzzle]} : {}),
             ...(whole.sight ? {sight: [...whole.sight]} : {}),
             ...(whole.shellEject ? {shellEject: [...whole.shellEject]} : {}),
@@ -232,6 +245,7 @@ export function equipmentSteps(env: EquipmentCommandEnv, before: EquipmentProjec
         if (kept.has(object))
             step('equipment.setPartPoints', {
                 object,
+                replace: true,
                 ...(points?.muzzle ? {muzzle: [...points.muzzle]} : {}),
                 ...(points?.leftHand ? {leftHand: [...points.leftHand]} : {}),
                 ...(points?.sight ? {sight: [...points.sight]} : {})

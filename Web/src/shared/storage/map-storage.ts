@@ -230,6 +230,7 @@ export async function openProjectStore(): Promise<RundownLibrary> {
                     } satisfies StoredRundownHead)
                 ]);
                 await done;
+                return id;
             } catch (error) {
                 abortTransaction(transaction);
                 await settled(done);

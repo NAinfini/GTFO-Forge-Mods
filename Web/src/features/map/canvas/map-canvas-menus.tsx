@@ -272,6 +272,19 @@ export function zoneMenu(store: MapState, zoneId: string, view?: CanvasMenuView)
     return {header: {title: zoneTitle(project, zone.id), detail: layer === null ? undefined : t(layerNameKeys[layer]), icon: <Layers3 />}, entries};
 }
 
+/** 空白画布：加东西、加房间、看全图。 */
+export function blankMenu(store: MapState, frameAll: () => void): MenuDefinition {
+    return {
+        entries: [
+            {id: 'add', label: tm('add'), icon: <Plus />, run: () => openAdd(store)},
+            {id: 'add-room', label: t('mapShell.space.addRoom'), icon: <SquarePlus />, run: () => void store.addRoomFromLibrary()},
+            separator,
+            {id: 'frame-all', label: tm('frameAll'), icon: <Focus />, run: frameAll},
+            {id: '3d', label: tm('switch3d'), icon: <Box />, run: () => store.setLayout('3d')}
+        ]
+    };
+}
+
 /** 菜单只在打开时算：放在菜单内容里单独一个组件，画布每次重画不重算地址和出口。 */
 function LazyMenu({build}: {build: () => MenuDefinition}) {
     return <DefinedMenu menu={build()} />;

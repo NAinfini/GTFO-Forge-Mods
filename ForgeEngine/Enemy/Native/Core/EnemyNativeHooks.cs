@@ -79,6 +79,7 @@ internal static class EnemyNativeHooks
         (EnemyFeature.Scream, "GameHooks.EnemyScreamed", EnemyScreamHook.Subscribe),
         (EnemyFeature.Waves, "GameHooks.WaveStopped", EnemyWaveStop.Subscribe),
         (EnemyFeature.Wake, "GameHooks.HibernateWakeActivated", EnemyWakeActivation.Subscribe),
+        (EnemyFeature.WakeHearing, "GameHooks.HibernationNoiseCheck", EnemyWakeNoiseWindow.Subscribe),
         (EnemyFeature.Behavior, "GameHooks.EnemyTargetInjected", EnemyTargetInjected.Subscribe),
         (EnemyFeature.Noise, "GameHooks.HibernatingNoiseHeard", EnemyHibernatingNoiseHook.Subscribe),
         (EnemyFeature.Look, "GameHooks.HibernateWakeupStarted", EnemyWakeupGlow.Subscribe),

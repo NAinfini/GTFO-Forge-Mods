@@ -27,10 +27,26 @@ public static partial class GameHooks
     public static readonly Bracket<SNet_SyncManager> MasterMigrationFound = new("GameHooks.MasterMigrationFound", typeof(MasterMigrationFoundHook));
     /// <summary><c>SNet_SyncManager.OnFoundMaster</c>: a new session found its first host; <c>SNet.Master</c> holds it. The game's join events ran earlier, with no host yet.</summary>
     public static readonly Bracket<SNet_SyncManager> MasterFound = new("GameHooks.MasterFound", typeof(MasterFoundHook));
+    /// <summary><c>SNet_GlobalManager.OnPlayerEvent</c>, the receiver of <c>SNet_Events.OnPlayerEvent</c>: a player joined, left, was removed, spawned
+    /// or was synchronized. The game's <c>SNet_GlobalManager.Setup</c> runs after every plugin has loaded and assigns that event (and
+    /// <c>OnMasterChanged</c> and <c>OnResetSessionEvent</c>), so a handler a plugin added to it at load is gone.</summary>
+    public static readonly Bracket<(SNet_Player Player, SNet_PlayerEvent Event, SNet_PlayerEventReason Reason)> SessionPlayerEvent
+        = new("GameHooks.SessionPlayerEvent", typeof(SessionPlayerEventHook));
     /// <summary><c>SNet_SessionHub.AddPlayerToSession</c>: the session now lists a player (the call's value). The game's join events run before it.</summary>
     public static readonly Bracket<SNet_Player> SessionPlayerAdded = new("GameHooks.SessionPlayerAdded", typeof(SessionPlayerAddedHook));
     /// <summary><c>SNet_SessionHub.RemovePlayerFromSession</c>: the session no longer lists a player (the call's value).</summary>
     public static readonly Bracket<SNet_Player> SessionPlayerRemoved = new("GameHooks.SessionPlayerRemoved", typeof(SessionPlayerRemovedHook));
+}
+
+[HarmonyPatch(typeof(SNet_GlobalManager), nameof(SNet_GlobalManager.OnPlayerEvent))]
+internal static class SessionPlayerEventHook
+{
+    [HarmonyPrefix, HarmonyPriority(Priority.First)]
+    private static void Before(SNet_Player player, SNet_PlayerEvent playerEvent, SNet_PlayerEventReason reason) => GameHooks.SessionPlayerEvent.RunBefore((player, playerEvent, reason));
+    [HarmonyPostfix, HarmonyPriority(Priority.Last)]
+    private static void After(SNet_Player player, SNet_PlayerEvent playerEvent, SNet_PlayerEventReason reason, bool __runOriginal) => GameHooks.SessionPlayerEvent.RunAfter((player, playerEvent, reason), __runOriginal);
+    [HarmonyFinalizer, HarmonyPriority(Priority.Last)]
+    private static Exception? Faulted(Exception? __exception, SNet_Player player, SNet_PlayerEvent playerEvent, SNet_PlayerEventReason reason) { if (__exception != null) GameHooks.SessionPlayerEvent.RunFaulted((player, playerEvent, reason), __exception); return __exception; }
 }
 
 [HarmonyPatch(typeof(SNet_SessionHub), "AddPlayerToSession")]

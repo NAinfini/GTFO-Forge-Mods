@@ -5,6 +5,17 @@ using System.Text.Json;
 
 namespace ForgeEngine.Framework;
 
+public sealed partial class RuntimeModuleHandle
+{
+    /// <summary>The newest command of this provider's owner binding that this host sent <paramref name="holder"/> about
+    /// <paramref name="subject"/> (the entity on input <paramref name="port"/>) since <paramref name="since"/> and that
+    /// the holder did not refuse, with the parameters its loaded step carries. A host answers a holder's claim from
+    /// this, never from what the holder says it was told.</summary>
+    internal bool TryIssuedOwnerCommand(string bindingId, string holder, string port, EntityReference subject, long since,
+        out OwnerOutput request, out JsonElement parameters)
+        => kernel.TryIssuedOwnerCommand(this, bindingId, holder, port, subject, since, out request, out parameters);
+}
+
 /// <summary>Host decisions are sent to the mapped holder. Advance resumes only after a complete result;
 /// native writes, identity imports and effect endings share the owner channel.</summary>
 public sealed partial class RuntimeKernel
@@ -524,4 +535,28 @@ public sealed partial class RuntimeKernel
         }
     }
 
+    internal bool TryIssuedOwnerCommand(RuntimeModuleHandle owner, string bindingId, string holder, string port,
+        EntityReference subject, long since, out OwnerOutput request, out JsonElement parameters)
+    {
+        ReadThread();
+        request = null!; parameters = default;
+        if (!owner.IsRegistered) return false;
+        foreach (var application in kernelOwner.ownerIssued.NewestFirst)
+        {
+            var issued = application.Request;
+            if (issued.WorldEpoch != WorldEpoch || issued.SimulationTick < since) return false;
+            var result = application.Self!.Result;
+            // Refused, or withdrawn before its holder answered: the holder never carried it out.
+            if (result != null ? result.CommitState == CommitStates.None : application.Terminal) continue;
+            if (issued.Provider != owner.ProviderId || issued.BindingId != bindingId || issued.Holder != holder
+                || !issued.Inputs.TryGetProperty(port, out var named) || RuntimeJson.Entity(named) != subject) continue;
+            if (!plans.Loaded.TryGetValue(issued.PlanId, out var plan) || plan.Step(issued.StepIndex) is not { } step
+                || step.BindingId != bindingId) return false;
+            request = issued;
+            parameters = step.HandlerParameters.ValueKind != JsonValueKind.Undefined ? step.HandlerParameters
+                : RuntimeJson.ResolveEnumParameters(step.Parameters, step.Capability);
+            return true;
+        }
+        return false;
+    }
 }

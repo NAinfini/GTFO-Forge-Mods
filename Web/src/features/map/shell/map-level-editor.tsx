@@ -1,6 +1,6 @@
 import {isMapEquipmentField} from '../review/map-equipment-problems.ts';
 import {mapConnectorProblems} from '../review/map-connector-problems.ts';
-import {useEffect, useLayoutEffect, useMemo, useSyncExternalStore, type ReactNode} from 'react';
+import {useCallback, useEffect, useLayoutEffect, useMemo, useSyncExternalStore, type ReactNode} from 'react';
 import {Box, Check, ChevronDown, Download, FolderOpen, Plus, Skull} from 'lucide-react';
 import {getLanguage, onLanguageChange, t} from '../../../shared/i18n/i18n.ts';
 import {Button} from '../../../shared/ui/button.tsx';
@@ -10,7 +10,6 @@ import type {EditorContext, EditorDefinition} from '../../../shared/editor/defin
 import {mapBottomPanel} from '../level/map-level-drawer.tsx';
 import {useEditorDocumentSource} from '../../../shared/editor/document.ts';
 import type {EditorCommand} from '../../../shared/editor/commands.ts';
-import {snapshotBytes} from '../../../shared/editor/history.ts';
 import type {MapRundown} from '../../../forge/map/map-document.ts';
 import type {MapProject} from '../../../forge/map/map-types.ts';
 import {useMapStore, type MapState} from '../state/map-state.ts';
@@ -171,9 +170,19 @@ export function MapLevelEditor({state, documentKey, expeditionId}: {state: MapSt
     }, [documentKey, expeditionId, state]);
     const floorRevision = useSyncExternalStore(subscribePlacementGround, placementGroundRevision, placementGroundRevision);
     // 抽屉的展开、页签和刷怪表的作用域只在视图里：它们一变就重画外壳，外壳再取一次 bottomPanel。
-    const [roomTool] = useMapStore(
+    const [roomTool, pointPlacement] = useMapStore(
         state,
-        s => [s.view.roomTool, s.doc.nativeTemplates, s.doc.catalog, s.view.connectorIssues, s.view.drawerOpen, s.view.drawerTab, s.sel.scope] as const
+        s =>
+            [
+                s.view.roomTool,
+                s.sel.pointPlacement,
+                s.doc.nativeTemplates,
+                s.doc.catalog,
+                s.view.connectorIssues,
+                s.view.drawerOpen,
+                s.view.drawerTab,
+                s.sel.scope
+            ] as const
     );
     const connectorReport = state.view.connectorIssues;
     const source = useEditorDocumentSource(() => state.editorSource(documentKey, expeditionId), [state, documentKey, expeditionId]);
@@ -183,6 +192,12 @@ export function MapLevelEditor({state, documentKey, expeditionId}: {state: MapSt
     const nativeWaveProblems = useMapNativeWaveProblems(state, documentKey, language, expeditionId, enemyLibrary, sentryTools);
     const exportDefinition = useMapExportDefinition(state, documentKey, enemyLibrary, expeditionId, nativeWaveProblems);
     const decorationProblems = useMapRoomDecorationProblems(state, expeditionId);
+    const problemsPage = useCallback(
+        (context: EditorContext<MapRundown>) => (
+            <MapProblemsPage state={state} context={context} enemyLibrary={enemyLibrary} nativeWaveProblems={nativeWaveProblems} />
+        ),
+        [state, enemyLibrary, nativeWaveProblems]
+    );
     const definition = useMemo<EditorDefinition<MapRundown>>(
         () => ({
             kind: 'rundown',
@@ -218,11 +233,12 @@ export function MapLevelEditor({state, documentKey, expeditionId}: {state: MapSt
                 );
             },
             leftDefault: 'closed',
-            library: mapLibraryPages({state, project: context => levelOf(context.document, expeditionId)}),
+            library: mapLibraryPages({state, project: context => levelOf(context.document, expeditionId), problems: problemsPage}),
             canvasTool: roomTool,
             assistant: () => <MapAssistantLink store={state} />,
             checkPanel: 'check',
-            problemsPage: context => <MapProblemsPage state={state} context={context} enemyLibrary={enemyLibrary} nativeWaveProblems={nativeWaveProblems} />,
+            problemsPage,
+            placing: !!pointPlacement,
             fieldPanel: (field, context) => {
                 if (field.startsWith('map-connector:')) {
                     const selection = decodeSelection(field.slice('map-connector:'.length));
@@ -290,8 +306,6 @@ export function MapLevelEditor({state, documentKey, expeditionId}: {state: MapSt
             breadcrumb: context => <Breadcrumb state={state} context={context} expeditionId={expeditionId} />,
             // 对象上的行为在覆盖层里改：读写的都是这一关行为库里的那一份。
             behaviorHost: mapBehaviorHost,
-            // 一笔撤销只算这一关：别的关卡与房间库在相邻两笔之间原样共用，不该挤掉这一关的撤销深度。
-            historyMeasure: rundown => snapshotBytes(levelOf(rundown, expeditionId)),
             export: exportDefinition,
             status: ({document}) => {
                 const project = levelOf(document, expeditionId);
@@ -323,7 +337,8 @@ export function MapLevelEditor({state, documentKey, expeditionId}: {state: MapSt
             exportDefinition,
             mapBehaviorHost,
             connectorReport,
-            roomTool
+            roomTool,
+            pointPlacement
         ]
     );
     return (
@@ -368,7 +383,7 @@ function levelCommands(state: MapState, context: EditorContext<MapRundown>): Edi
                 else void state.deleteSelected();
             }
         },
-        {id: 'map.duplicate', label: t('mapOutline.outlineDuplicate'), group: edit, shortcuts: ['Ctrl+D'], run: () => duplicateKeys(context.selection)},
+        {id: 'map.duplicate', label: t('editorShell.viewportRow.duplicate'), group: edit, shortcuts: ['Ctrl+D'], run: () => duplicateKeys(context.selection)},
         {
             id: 'map.selectAll',
             label: t('editorShell.viewportRow.selectAll'),
@@ -395,7 +410,7 @@ function levelCommands(state: MapState, context: EditorContext<MapRundown>): Edi
             }
         },
         {id: 'map.teleport', label: t('map.teleportHere'), group: edit, shortcuts: ['T'], run: state.teleportSelected},
-        {id: 'map.add', label: t('mapAdd.title'), group: create, run: () => openAdd(state)},
+        {id: 'map.add', label: t('mapAdd.title'), group: create, shortcuts: ['Shift+A'], run: () => openAdd(state)},
         {id: 'map.addExpedition', label: tr('addExpedition'), group: create, shortcuts: ['Alt+N'], run: state.addExpedition},
         {
             id: 'map.frameView',

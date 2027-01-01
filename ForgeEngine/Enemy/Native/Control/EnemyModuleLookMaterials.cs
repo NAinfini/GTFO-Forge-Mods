@@ -279,8 +279,8 @@ internal static class EnemyMaterialPass
         order.Add(slot);
     }
 
-    /// <summary>The material's name as EEC matches it: the ` (Instance)` suffix Unity adds to a runtime copy is not
-    /// part of the name an author writes.</summary>
+    /// <summary>The material's name as an author writes it: the ` (Instance)` suffix Unity adds to a runtime copy is not
+    /// part of it.</summary>
     private static string Strip(string name)
         => name.EndsWith(InstanceSuffix, StringComparison.Ordinal) ? name[..^InstanceSuffix.Length] : name;
 

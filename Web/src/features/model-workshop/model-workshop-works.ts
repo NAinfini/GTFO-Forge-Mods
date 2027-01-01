@@ -124,7 +124,7 @@ export const modelRecycleBin: RecycleBinSource = {
         const bin = await openRecycleBin();
         try {
             const row = await bin.get(trashId);
-            if (row?.kind === modelWorkKind) await bin.remove(trashId);
+            if (row?.kind === modelWorkKind) await bin.purge(trashId);
         } finally {
             bin.close();
         }

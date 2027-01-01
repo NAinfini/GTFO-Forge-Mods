@@ -304,9 +304,30 @@ public static partial class Content
         {
             var package = Path.GetFileName(dir);
             var count = (JsonNode.Parse(File.ReadAllText(Path.Combine(dir, Record))) as JsonObject)?.Count ?? 0;
-            return new { package, folder = dir, files = count, modified = File.GetLastWriteTimeUtc(Path.Combine(dir, Record)).ToString("O") };
+            var (title, menuMode, menuSlot) = Menu(dir, Path.Combine(Game.BepInEx(profile), "GameData", package));
+            return new { package, folder = dir, files = count, modified = File.GetLastWriteTimeUtc(Path.Combine(dir, Record)).ToString("O"), title, menuMode, menuSlot };
         }).ToList() : [];
         return new { packages };
+    }
+
+    /// <summary>What an installed package shows in the main menu, from its rundown.forge; a package with only GameData is an MTFO one.</summary>
+    static (string? Title, string? Mode, int? Slot) Menu(string plugins, string data)
+    {
+        var rundown = Path.Combine(plugins, "forge", "rundown.forge");
+        if (!File.Exists(rundown)) return (null, Directory.Exists(data) ? "mtfo" : null, null);
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(rundown).TrimStart('\uFEFF'));
+            var root = document.RootElement;
+            int? slot = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("menuSlot", out var value) &&
+                value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number) ? number : null;
+            return (StringProperty(root, "title"), StringProperty(root, "menuMode") ?? (slot == null ? null : "slot"), slot);
+        }
+        catch (JsonException e)
+        {
+            Log.Write($"content.list {rundown} unreadable: {e.Message}");
+            return (null, null, null);
+        }
     }
 
     public static object Remove(string profile, string package)

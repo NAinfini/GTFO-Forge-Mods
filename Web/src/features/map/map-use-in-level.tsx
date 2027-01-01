@@ -46,6 +46,7 @@ import {loadLevelWork, type LevelWorkContent} from './map-use-in-level-work.ts';
 import {useLevelBehavior, useLevelSound} from './map-use-in-level-actions.ts';
 import {errorMessage} from '../../forge/json.ts';
 import {pickPointIn3d} from './place/map-point-placement.tsx';
+import {sameEdition} from './state/edition.ts';
 
 const InputFields = lazy(async () => {
     const [{BehaviorInputField}, {HostLevelContext}] = await Promise.all([import('../logic/logic-inspector.tsx'), import('../logic/logic-address-field.tsx')]);
@@ -683,7 +684,7 @@ export function MapUseInLevel({state}: {state: MapState}) {
                 if (!state.signal.aborted) await navigate(intent.back);
                 return;
             }
-            if (state.doc.project !== base || state.doc.expeditionId !== expeditionId) throw Error(tr('changed'));
+            if (!sameEdition(state.doc.project, base) || state.doc.expeditionId !== expeditionId) throw Error(tr('changed'));
             if (choice.pick) {
                 pickPointIn3d(
                     state,

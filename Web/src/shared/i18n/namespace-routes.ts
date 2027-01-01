@@ -7,8 +7,9 @@
 // A door that reads another page's copy (the assistant's workshop catalogs and community search, the map workers)
 // waits for that page's whole set (allNamespacesForPage).
 import {pageOfPath} from '../../forge/page-routes.ts';
+import {editorsHere} from '../desktop-host.ts';
 export const localeNamespaces =
-    'account assistant audio audioName audioPicker authoringMessages behaviorModule behaviorNames common community contentPack controls customAudio customImage developerDocs dialog documents downloads editorShell enemy equipmentAuthoring fogHeight forge glance guideCombatData guideCombatLoadouts guideCombatProfiles guideHome guidePrimitives guideScene guideTerminal guideTerms help hub install legal levelGuide loading logic logicEditorTutorials logicShell lounge map mapAdd mapBalanceInventory mapBalanceUi mapCanvas mapCommunityImport mapDoorInspector mapEditor mapEnvironment mapExport mapExtraction mapFeatures mapFlow mapGameUi mapGtfoChecks mapInspector mapInteractionPoint mapLevel mapLevelObjects mapLocate mapMedia mapModelTransformCapabilities mapNativeAudio mapNativeChecks mapNativeCommandUi mapNativeCommands mapNativeEventIndexUi mapNativeFacilityObjectiveUi mapNativeGeneratorObjectiveUi mapNativeItemObjectiveUi mapNativeLibrary mapNativeObjectiveUi mapNativePlacementUi mapNativeSceneScanUi mapNativeSetupUi mapNativeTimedObjectiveUi mapNativeTuning mapNavigation mapOutline mapPackagePreviewUi mapPackageReview mapPackageUi mapPlacedModel mapPlacement mapPreview mapProgression mapProject mapPublication mapReview mapRoomViewer mapRules mapShell mapStorage mapTerminalPicker mapTriggerZone mapViewport mapWaves mechanismTutorials messageNames modelWorkshop navigation notification packTest planCanvas projects publication publishedProjects request resourcePicker review roomEditorPage rundownEquipment settings sharedUi site status storageStatus textLanguageCapabilities toolbox tutorials useInLevel v1A1 v1A2 v1A3 v1B1 v1D1 v1D2 v1E2 webgl workshop'.split(
+    'account assistant audio audioName audioPicker authoringMessages behaviorModule behaviorNames common community contentPack controls customAudio customImage dialog documents downloads editorShell enemy equipmentAuthoring fogHeight forge glance guideCombatData guideCombatLoadouts guideCombatProfiles guideHome guidePrimitives guideScene guideTerminal guideTerms help hub install legal levelGuide loading logic logicEditorTutorials logicShell lounge map mapAdd mapBalanceInventory mapBalanceUi mapCanvas mapCommunityImport mapDoorInspector mapEditor mapEnvironment mapExport mapExtraction mapFeatures mapFlow mapGameUi mapGtfoChecks mapInspector mapInteractionPoint mapLevel mapLevelObjects mapLocate mapMedia mapModelTransformCapabilities mapNativeAudio mapNativeChecks mapNativeCommandUi mapNativeCommands mapNativeEventIndexUi mapNativeFacilityObjectiveUi mapNativeGeneratorObjectiveUi mapNativeItemObjectiveUi mapNativeLibrary mapNativeObjectiveUi mapNativePlacementUi mapNativeSceneScanUi mapNativeSetupUi mapNativeTimedObjectiveUi mapNativeTuning mapNavigation mapOutline mapPackagePreviewUi mapPackageReview mapPackageUi mapPlacedModel mapPlacement mapPreview mapProgression mapProject mapPublication mapReview mapRoomViewer mapRules mapShell mapStorage mapTerminalPicker mapTriggerZone mapViewport mapWaves mechanismTutorials messageNames modelWorkshop navigation notification packTest planCanvas projects publication publishedProjects request resourcePicker review roomEditorPage rundownEquipment settings sharedUi site status storageStatus textLanguageCapabilities toolbox tutorials useInLevel v1A1 v1A2 v1A3 v1B1 v1D1 v1D2 v1E2 webgl workshop workshopApp'.split(
         ' '
     );
 
@@ -29,7 +30,6 @@ const routes: Record<string, {first: string; later: string}> = {
         first: 'audio behaviorModule customAudio customImage dialog documents downloads editorShell enemy equipmentAuthoring hub logic mapPublication navigation publication roomEditorPage settings sharedUi storageStatus useInLevel workshop',
         later: 'account audioPicker behaviorNames glance logicShell map mapAdd mapDoorInspector mapEditor mapEnvironment mapExport mapExtraction mapFeatures mapGameUi mapGtfoChecks mapInspector mapInteractionPoint mapLevel mapLevelObjects mapMedia mapNativeAudio mapNativeChecks mapNativeCommandUi mapNativeCommands mapNativeGeneratorObjectiveUi mapNativeLibrary mapNativeObjectiveUi mapNativeSceneScanUi mapOutline mapPackageUi mapPlacedModel mapPlacement mapProject mapReview mapRoomViewer mapRules mapShell mapStorage mapTriggerZone mapWaves messageNames modelWorkshop packTest resourcePicker review webgl'
     },
-    '/docs': {first: 'developerDocs enemy logic map mapPackageUi', later: ''},
     '/enemy-editor': {
         first: 'behaviorModule behaviorNames customImage dialog documents editorShell enemy equipmentAuthoring glance logic logicShell map mapPackageUi mapProject mapPublication review roomEditorPage settings sharedUi storageStatus useInLevel workshop',
         later: 'account audio audioPicker customAudio logicEditorTutorials mapAdd mapDoorInspector mapEditor mapEnvironment mapExport mapExtraction mapFeatures mapGameUi mapGtfoChecks mapInspector mapInteractionPoint mapLevel mapLevelObjects mapMedia mapNativeAudio mapNativeChecks mapNativeCommandUi mapNativeCommands mapNativeGeneratorObjectiveUi mapNativeLibrary mapNativeObjectiveUi mapNativeSceneScanUi mapOutline mapPlacedModel mapPlacement mapReview mapRules mapShell mapStorage mapTriggerZone mapWaves messageNames modelWorkshop packTest resourcePicker webgl'
@@ -70,7 +70,7 @@ const routes: Record<string, {first: string; later: string}> = {
         later: 'account customAudio mapRoomViewer mapStorage modelWorkshop packTest webgl'
     },
     '/settings': {
-        first: 'behaviorModule behaviorNames dialog documents editorShell enemy equipmentAuthoring logic logicShell lounge map mapPackageUi mapProject review settings sharedUi workshop',
+        first: 'behaviorModule behaviorNames dialog documents editorShell enemy equipmentAuthoring logic logicShell lounge map mapPackageUi mapProject review settings sharedUi workshop workshopApp',
         later: 'account customImage glance mapAdd mapDoorInspector mapEditor mapEnvironment mapExport mapExtraction mapFeatures mapGameUi mapGtfoChecks mapInspector mapInteractionPoint mapLevel mapLevelObjects mapMedia mapNativeAudio mapNativeChecks mapNativeCommandUi mapNativeCommands mapNativeGeneratorObjectiveUi mapNativeLibrary mapNativeObjectiveUi mapNativeSceneScanUi mapOutline mapPlacedModel mapPlacement mapPublication mapReview mapShell mapStorage mapTriggerZone mapWaves modelWorkshop roomEditorPage storageStatus'
     },
     '/tools': {
@@ -82,8 +82,16 @@ const routes: Record<string, {first: string; later: string}> = {
         later: 'account audio audioPicker customAudio customImage downloads logicEditorTutorials mapAdd mapDoorInspector mapEditor mapEnvironment mapExport mapExtraction mapFeatures mapGameUi mapGtfoChecks mapInspector mapInteractionPoint mapLevel mapLevelObjects mapMedia mapNativeAudio mapNativeChecks mapNativeCommandUi mapNativeCommands mapNativeGeneratorObjectiveUi mapNativeLibrary mapNativeObjectiveUi mapNativeSceneScanUi mapOutline mapPlacedModel mapPublication mapReview mapRules mapShell mapStorage mapTriggerZone mapWaves messageNames modelWorkshop packTest resourcePicker review webgl'
     }
 };
+/** 首页和设置在网站上是另一套组件（routes/index.tsx、routes/settings.tsx）：上面两行是工坊那一面，网站只要这些。 */
+const siteRoutes: typeof routes = {
+    '/': {first: '', later: ''},
+    '/settings': {first: 'settings sharedUi', later: ''}
+};
 const words = (text: string | undefined) => (text ? text.split(' ') : []);
-const routeOf = (pathname: string) => routes[pageOfPath(pathname)?.path ?? pathname];
+const routeOf = (pathname: string) => {
+    const path = pageOfPath(pathname)?.path ?? pathname;
+    return (!editorsHere() && siteRoutes[path]) || routes[path];
+};
 /** What a page waits for before it shows. */
 export function namespacesForPage(pathname: string): readonly string[] {
     return [...new Set([...commonNamespaces, ...words(routeOf(pathname)?.first)])];

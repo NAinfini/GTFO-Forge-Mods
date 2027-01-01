@@ -20,6 +20,9 @@ internal static class ModelBuildWindow
 {
     private static bool _placed;
     private static long _world = long.MinValue;
+    private static readonly IDisposable Followed = WorldFollow.Register(Follow);
+    // A client can hear its host's number in the middle of this build, and the models are not placed twice for it.
+    private static void Follow(long from, long to) { if (_world == from) _world = to; }
 
     /// <summary>The first navigation build of a level build places the level's solid models.</summary>
     internal static bool Open(LG_BuildUnityGraphJob job)

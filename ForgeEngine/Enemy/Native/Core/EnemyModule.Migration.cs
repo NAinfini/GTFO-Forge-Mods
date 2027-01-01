@@ -28,6 +28,8 @@ internal sealed partial class EnemyModule
     private void FollowMigration()
     {
         CheckThread();
+        // The recalled world holds no sphere that was still to come, and a new host releasing it late would announce it to everyone again.
+        foreach (var waiting in _waitingFog) FogSphereMissing(waiting.Enemy, "host-changed");
         var survivors = new List<(EnemyAgent Enemy, AgentMode Mode, bool ModeKnown)>();
         foreach (var entry in _entities.Values.OrderBy(entry => entry.GlobalId))
         {

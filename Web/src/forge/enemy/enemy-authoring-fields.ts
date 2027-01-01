@@ -5,7 +5,7 @@ import {defineDataResource} from '../lib/data-resource.ts';
  *
  * Every choice offered here is a value some vanilla `Enemy` block (or a block it links) really uses: a customization
  * another enemy wears, a footstep another enemy makes. Ability prefabs are the exception: every ability prefab the game
- * ships is accepted in any slot (`enemy-attack-forms.ts`), and one vanilla never ran is only flagged for an in-game check.
+ * ships is accepted in any slot (`enemy-attack-forms.ts`), on any body that can use it.
  * The reference is generated from the same `resources.assets` as the profiles; a different game revision is refused.
  *
  * Only types come from the model module, so the model can import this file without a cycle.
@@ -24,7 +24,7 @@ import {
     type NativeEnemyAbility
 } from './enemy-authoring-reference.ts';
 import type {EnemyDraft, NativeBlockRef, ProfileParameter, ProfilePrototype, ProfileVariant} from './enemy-editor-model.ts';
-import {attackCardOf} from './enemy-attack-forms.ts';
+import {attackCardOf, attackFitsBody} from './enemy-attack-forms.ts';
 
 export const enemyReference = () => authoringResource.get().reference;
 
@@ -61,15 +61,11 @@ interface VanillaAbilityOption {
 }
 /** Every (slot, prefab) pair vanilla uses, with the enemy blocks that use it, in first-use order. */
 export const vanillaAbilityOptions = () => authoringResource.get().vanillaAbilityOptions;
-/** 游戏里有这个能力预制件（任何槽位都收）：原版敌人没这样用过只是「要进游戏验证」，不是错误。 */
+/** 游戏里有这个能力预制件（任何槽位都收）：原版敌人没这样用过不是错误。 */
 const isGameAbilityPrefab = (prefab: string): boolean => attackCardOf(prefab)?.prefab === prefab;
-/** Whether this enemy block itself uses the prefab in vanilla; anything else is a combination vanilla never ran. */
-export function sourceUsesAbility(enemyId: string, ability: Pick<NativeEnemyAbility, 'AbilityType' | 'AbilityPrefab'>): boolean {
-    return !!referenceEnemy(enemyId)?.abilities.some(row => row.AbilityType === ability.AbilityType && row.AbilityPrefab === ability.AbilityPrefab);
-}
 
-/** One `AI_Abilities` list's problems, or none. Stored entries keep the native spelling and key set. */
-export function abilityListIssues(value: JsonValue | undefined): string[] {
+/** One `AI_Abilities` list's problems on the vanilla enemy the draft starts from, or none. Stored entries keep the native spelling and key set. */
+export function abilityListIssues(value: JsonValue | undefined, enemyId: string): string[] {
     if (!Array.isArray(value)) return ['not a list'];
     const issues: string[] = [];
     value.forEach((entry, index) => {
@@ -85,6 +81,8 @@ export function abilityListIssues(value: JsonValue | undefined): string[] {
             issues.push(`${at} AbilityType ${String(entry.AbilityType)} is not an AgentAbility`);
         if (typeof entry.AbilityPrefab !== 'string' || !isGameAbilityPrefab(entry.AbilityPrefab))
             issues.push(`${at} prefab ${String(entry.AbilityPrefab)} is not an ability prefab of the game`);
+        else if (!attackFitsBody(enemyId, attackCardOf(entry.AbilityPrefab)!))
+            issues.push(`${at} ${entry.AbilityPrefab} would never happen on this enemy: only a snatcher can pounce, and it uses no other attack`);
         if (typeof entry.Cooldown !== 'number' || !Number.isFinite(entry.Cooldown)) issues.push(`${at} Cooldown must be a finite number`);
         const conditions = entry.AbilityConditions;
         if (

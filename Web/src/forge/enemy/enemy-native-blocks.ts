@@ -26,7 +26,7 @@ import {t as authoringText} from '../../shared/i18n/i18n.ts';
  * 外观与部位数值不走 `forge/enemies/*.forge` 的旧分节形状：它们按合同 §3.3 落成**块字段**——块 id 与
  * 字段 path 就是 `catalog/authoring/object-fields.json` 里 host=enemy 的那一套。这个文件只做草稿 → 块值的映射，
  * 写文件的形状在 `map/map-forge-plans.ts` 的 `enemyAppearanceDocument`（`{schemaVersion, enemies:[{
- * enemyType, blocks }]}`），游戏侧由 `Mods/ForgeEngine/Enemy/Profile/EnemyBlockReader.cs` 读。外观只有 EEC 一套字段：
+ * enemyType, blocks }]}`），游戏侧由 `Mods/ForgeEngine/Enemy/Profile/EnemyBlockReader.cs` 读。外观只有一套字段：
  * 换部位模型写 `ModelRef`、换材质与材质数值写 `Material`、摆放写 `Bone`、发光与过渡时间写 `Glow`；
  * 部位数值（含单次伤害上限、能否打爆、打爆后倍率）与背击倍率也各有 path。只有命中权重写不进游戏，
  * 由 `enemyExportGaps` 报给作者。
@@ -245,7 +245,7 @@ const MODEL_REF_BLOCK = 'forge.eec.Model.ModelRef';
 const LOOKS_BLOCK = 'forge.enemyAppearance';
 const COMBAT_BLOCK = 'forge.enemyCombat';
 
-/** 部位类型 → 字段表的 LimbType：带自定义倍率的弱点/护甲用 EEC 的 `*Custom` 两值，原版枚举里没有它们。 */
+/** 部位类型 → 字段表的 LimbType：带自定义倍率的弱点/护甲用 `*Custom` 两值，原版枚举里没有它们。 */
 function limbExportType(row: EnemyLimbExport, multiplier: number | undefined): string | undefined {
     if (row.type === 'weakspot') return multiplier === undefined ? 'Weakspot' : 'WeakspotCustom';
     if (row.type === 'armor') return multiplier === undefined ? 'Armor' : 'ArmorCustom';
@@ -403,7 +403,7 @@ function enemyLooksBlock(looks: readonly EnemyLook[], partIds: readonly string[]
 }
 
 /**
- * 草稿外观 → EEC 的部件、材质、骨骼块。草稿里 `full` 是底模、六个部位是覆盖；游戏里 `full` 不能和部位同列，
+ * 草稿外观 → 部件、材质、骨骼块。草稿里 `full` 是底模、六个部位是覆盖；游戏里 `full` 不能和部位同列，
  * 所以按每个部位最终用的模型展开：六个部位都回到本体模型就不写，六个都是同一个别的模型就写 `full`，
  * 否则只写和本体模型不同的部位。换部位模型是 `ModelRefs` 里 `Type` 为区域名的一项，换材质是 `MaterialSets`
  * 里 `From` 为区域名、`To` 为模型的一项。材质在游戏里是拼好部位之后按区域覆盖的，没写材质的区域保留该区域

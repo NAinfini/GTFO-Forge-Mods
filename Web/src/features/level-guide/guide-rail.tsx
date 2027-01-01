@@ -4,6 +4,7 @@ import {Collapsible as CollapsiblePrimitive} from '@base-ui/react/collapsible';
 import {ChevronDown, ChevronRight, House, ListTree} from 'lucide-react';
 import {t} from '../../shared/i18n/i18n.ts';
 import {ListRow} from '../../shared/ui/list-row.tsx';
+import {LoadingRows} from '../../shared/ui/loading-state.tsx';
 import {ScrollArea} from '../../shared/ui/scroll-area.tsx';
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from '../../shared/ui/dialog.tsx';
 import {SearchInput} from '../../shared/ui/search-input.tsx';
@@ -147,102 +148,109 @@ function RailContents({index, level, module, reference, onPick, query, onQuery}:
                     render={link({})}
                 />
             )}
-            <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-px" aria-label={t('levelGuide.railRundowns')}>
-                <SectionTitle
-                    tone="map"
-                    title={t('levelGuide.railRundowns')}
-                    count={<Count value={levelCount} label={t('levelGuide.railLevelCount', {count: levelCount})} />}
-                />
-                {rundowns.map(rundown => {
-                    const number = rundown.code.slice(1),
-                        current = rundown.levels.some(entry => entry.code === level);
-                    return (
-                        <Collapsible
-                            key={rundown.code}
-                            open={expanded[rundown.code] ?? (!!needle || current)}
-                            onOpenChange={open => setExpanded(previous => ({...previous, [rundown.code]: open}))}
-                        >
-                            <CollapsiblePrimitive.Trigger className={triggerRow}>
-                                <span
-                                    aria-hidden="true"
-                                    className={cn(
-                                        'flex h-6 w-9 shrink-0 items-center justify-center rounded-control border font-mono text-ui-sm font-semibold tabular-nums',
-                                        current ? 'border-accent-line bg-accent-soft text-accent-soft-ink' : 'border-line bg-raised text-fg-1'
-                                    )}
-                                >
-                                    {rundown.code}
-                                </span>
-                                <span className="sr-only">{t('levelGuide.rundown', {rundown: number})}</span>
-                                <TierDots levels={rundown.levels} />
-                                <Count value={rundown.levels.length} label={t('levelGuide.railLevelCount', {count: rundown.levels.length})} />
-                                <ChevronRight aria-hidden="true" className={disclosureChevron} />
-                            </CollapsiblePrimitive.Trigger>
-                            <CollapsibleContent>
-                                <div className={nestedList}>
-                                    {rundown.levels.map((entry, position) => (
-                                        <ListRow
-                                            key={entry.code}
-                                            selected={level === entry.code}
-                                            className={cn(position > 0 && rundown.levels[position - 1]!.tier !== entry.tier && 'mt-1')}
-                                            title={
-                                                <span className="flex min-w-0 items-center gap-2">
-                                                    <TierBadge entry={entry} />
-                                                    <span className="sr-only">{entry.code}</span>
-                                                    <span className="min-w-0 truncate text-fg-2 group-aria-selected/list-row:text-accent-soft-ink">
-                                                        {entry.name}
-                                                    </span>
-                                                </span>
-                                            }
-                                            render={link({level: entry.code})}
-                                        />
-                                    ))}
-                                </div>
-                            </CollapsibleContent>
-                        </Collapsible>
-                    );
-                })}
-                {needle && !rundowns.length && <p className="m-0 px-2 py-1 text-ui-sm text-fg-3">{t('levelGuide.reference.noResults')}</p>}
-            </section>
-            {/* 模块与查阅篇章都不多，直接平铺；每行的图标方块与首页卡片、页面抬头同色。 */}
-            {!needle && (
+            {/* 目录要等关卡索引：没到之前只放占位，不先画半截再被顶下去。 */}
+            {!index ? (
+                <LoadingRows label={t('levelGuide.loading')} count={8} />
+            ) : (
                 <>
-                    <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-px" aria-label={t('levelGuide.modulesTitle')}>
-                        <SectionTitle tone="mechanism" title={t('levelGuide.modulesTitle')} count={<Count value={modules.length} />} />
-                        {modules.map(id => (
-                            <ListRow
-                                key={id}
-                                className={tileRow}
-                                icon={tile(moduleLooks[id])}
-                                title={t('levelGuide.module.' + id + '.title')}
-                                selected={module === id}
-                                trailing={<Count value={index?.modules.find(entry => entry.id === id)?.entries ?? 0} />}
-                                render={link({module: id})}
-                            />
-                        ))}
+                    <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-px" aria-label={t('levelGuide.railRundowns')}>
+                        <SectionTitle
+                            tone="map"
+                            title={t('levelGuide.railRundowns')}
+                            count={<Count value={levelCount} label={t('levelGuide.railLevelCount', {count: levelCount})} />}
+                        />
+                        {rundowns.map(rundown => {
+                            const number = rundown.code.slice(1),
+                                current = rundown.levels.some(entry => entry.code === level);
+                            return (
+                                <Collapsible
+                                    key={rundown.code}
+                                    open={expanded[rundown.code] ?? (!!needle || current)}
+                                    onOpenChange={open => setExpanded(previous => ({...previous, [rundown.code]: open}))}
+                                >
+                                    <CollapsiblePrimitive.Trigger className={triggerRow}>
+                                        <span
+                                            aria-hidden="true"
+                                            className={cn(
+                                                'flex h-6 w-9 shrink-0 items-center justify-center rounded-control border font-mono text-ui-sm font-semibold tabular-nums',
+                                                current ? 'border-accent-line bg-accent-soft text-accent-soft-ink' : 'border-line bg-raised text-fg-1'
+                                            )}
+                                        >
+                                            {rundown.code}
+                                        </span>
+                                        <span className="sr-only">{t('levelGuide.rundown', {rundown: number})}</span>
+                                        <TierDots levels={rundown.levels} />
+                                        <Count value={rundown.levels.length} label={t('levelGuide.railLevelCount', {count: rundown.levels.length})} />
+                                        <ChevronRight aria-hidden="true" className={disclosureChevron} />
+                                    </CollapsiblePrimitive.Trigger>
+                                    <CollapsibleContent>
+                                        <div className={nestedList}>
+                                            {rundown.levels.map((entry, position) => (
+                                                <ListRow
+                                                    key={entry.code}
+                                                    selected={level === entry.code}
+                                                    className={cn(position > 0 && rundown.levels[position - 1]!.tier !== entry.tier && 'mt-1')}
+                                                    title={
+                                                        <span className="flex min-w-0 items-center gap-2">
+                                                            <TierBadge entry={entry} />
+                                                            <span className="sr-only">{entry.code}</span>
+                                                            <span className="min-w-0 truncate text-fg-2 group-aria-selected/list-row:text-accent-soft-ink">
+                                                                {entry.name}
+                                                            </span>
+                                                        </span>
+                                                    }
+                                                    render={link({level: entry.code})}
+                                                />
+                                            ))}
+                                        </div>
+                                    </CollapsibleContent>
+                                </Collapsible>
+                            );
+                        })}
+                        {needle && !rundowns.length && <p className="m-0 px-2 py-1 text-ui-sm text-fg-3">{t('levelGuide.reference.noResults')}</p>}
                     </section>
-                    <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-px" aria-label={t('levelGuide.reference.title')}>
-                        <SectionTitle tone="guide" title={t('levelGuide.reference.title')} />
-                        {collectedReferences.map(id => (
-                            <ListRow
-                                key={id}
-                                className={tileRow}
-                                icon={tile(referenceLooks[id])}
-                                title={t('levelGuide.reference.' + id + '.title')}
-                                selected={reference === id}
-                                render={link({reference: id})}
-                            />
-                        ))}
-                        {combatPages.map(page => (
-                            <ListRow
-                                key={page.reference}
-                                className={tileRow}
-                                icon={tile(combatPageLooks[page.category])}
-                                title={t('levelGuide.reference.combatCategory.' + page.category)}
-                                selected={reference === page.reference}
-                                render={link({reference: page.reference})}
-                            />
-                        ))}
-                    </section>
+                    {/* 模块与查阅篇章都不多，直接平铺；每行的图标方块与首页卡片、页面抬头同色。 */}
+                    {!needle && (
+                        <>
+                            <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-px" aria-label={t('levelGuide.modulesTitle')}>
+                                <SectionTitle tone="mechanism" title={t('levelGuide.modulesTitle')} count={<Count value={modules.length} />} />
+                                {modules.map(id => (
+                                    <ListRow
+                                        key={id}
+                                        className={tileRow}
+                                        icon={tile(moduleLooks[id])}
+                                        title={t('levelGuide.module.' + id + '.title')}
+                                        selected={module === id}
+                                        trailing={<Count value={index?.modules.find(entry => entry.id === id)?.entries ?? 0} />}
+                                        render={link({module: id})}
+                                    />
+                                ))}
+                            </section>
+                            <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-px" aria-label={t('levelGuide.reference.title')}>
+                                <SectionTitle tone="guide" title={t('levelGuide.reference.title')} />
+                                {collectedReferences.map(id => (
+                                    <ListRow
+                                        key={id}
+                                        className={tileRow}
+                                        icon={tile(referenceLooks[id])}
+                                        title={t('levelGuide.reference.' + id + '.title')}
+                                        selected={reference === id}
+                                        render={link({reference: id})}
+                                    />
+                                ))}
+                                {combatPages.map(page => (
+                                    <ListRow
+                                        key={page.reference}
+                                        className={tileRow}
+                                        icon={tile(combatPageLooks[page.category])}
+                                        title={t('levelGuide.reference.combatCategory.' + page.category)}
+                                        selected={reference === page.reference}
+                                        render={link({reference: page.reference})}
+                                    />
+                                ))}
+                            </section>
+                        </>
+                    )}
                 </>
             )}
         </div>

@@ -32,7 +32,8 @@ export function attachRoomTemplate(project: MapProject, source: MapProject, prof
     if (!['none', 'weak', 'security', 'apex', 'bulkhead'].includes(attachment.kind))
         throw Error(t('authoringMessages.mapRoomAssembly.invalid_attachment_kind_c90439'));
     const boundary = attachment.kind === 'security' || attachment.kind === 'apex';
-    if (source.roomLibrary) next.roomLibrary = next.roomLibrary ? mergeRoomArchives(next.roomLibrary, source.roomLibrary) : structuredClone(source.roomLibrary);
+    if (source.roomLibrary)
+        next.roomLibrary = next.roomLibrary ? mergeRoomArchives(next.roomLibrary, source.roomLibrary) : deepCopyForgeJson(source.roomLibrary);
     if (attachment.kind === 'bulkhead') {
         if (!next.native) throw Error(t('authoringMessages.mapRoomAssembly.a_target_layer_needs_native_d069dc'));
         const sourceLayout = next.native.layouts.find(layout => layout.id === parent.layoutId);

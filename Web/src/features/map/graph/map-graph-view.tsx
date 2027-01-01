@@ -1,6 +1,20 @@
 /** 地图工坊的 2D：区域连接图。区是卡片，卡片里是房间小卡；区之间是区域门，跨区回环是虚线。
  *  图只是作品的投影（`map-graph-model.ts`），位置按房间在游戏里的方位由 elkjs 两遍排出（`map-graph-layout.ts`）；作者拖过的区卡片位置存在区上（`MapZone.graphAt`），只给这张图用。 */
-import {createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode} from 'react';
+import {
+    createContext,
+    memo,
+    useCallback,
+    useContext,
+    useEffect,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+    type ComponentProps,
+    type DragEvent,
+    type ReactNode,
+    type RefObject
+} from 'react';
 import {
     BaseEdge,
     EdgeLabelRenderer,
@@ -73,8 +87,10 @@ import {roomLinkCandidates, roomLinkChoice} from '../../../forge/map/map-room-li
 import {RoomLinkToggle, roomLinkChoiceText} from '../room-link-toggle.tsx';
 import {zoneForDoor} from '../../../forge/map/map-zone-tree.ts';
 import {CanvasToolbar} from '../canvas/map-canvas-toolbar.tsx';
+import {MapAddButton} from '../place/map-add-button.tsx';
+import {PALETTE_DRAG, dropPaletteEntry, paletteDrag, paletteDropMode, paletteDropValid, paletteRoomIds, setPaletteDrag} from '../place/map-place-actions.tsx';
 import {MapLayoutSwitch} from '../canvas/map-layout-switch.tsx';
-import {MapPointMenu, doorMenu, roomMenu, zoneMenu, type CanvasMenuView} from '../canvas/map-canvas-menus.tsx';
+import {MapPointMenu, blankMenu, doorMenu, roomMenu, zoneMenu, type CanvasMenuView} from '../canvas/map-canvas-menus.tsx';
 import {mapDiagramObjects} from '../canvas/map-diagram-objects.ts';
 import {enemyRange, zoneEnemyTotals} from '../review/map-balance.ts';
 import {selectionRelations} from '../canvas/map-plan-relations.ts';
@@ -114,6 +130,7 @@ import {GraphDimensions} from './map-graph-dimensions.tsx';
 import {outlineNodes, type OutlineNode} from '../outline/map-outline-model.tsx';
 import type {NativeGameData} from '../../../forge/map/map-native-types.ts';
 import {nameInLanguage} from '../../../forge/map/map-room-title.ts';
+import {sameEdition} from '../state/edition.ts';
 import './map-graph.css';
 
 const tg = (key: string, params?: Record<string, unknown>) => t('mapCanvas.graph.' + key, params as never);
@@ -463,7 +480,20 @@ function AddRoom({room, actions}: {room: GraphRoom; actions: GraphActions}) {
     );
 }
 
-type RoomData = {room: GraphRoom; zoneId: string};
+type RoomData = {room: GraphRoom; zoneId: string; toolbar: Position};
+/** 选中后的工具条放在同区没有别的房间的那一面，不盖住邻居；四面都有就放上面。`REACH`：工具条约占的宽和高。 */
+const REACH = {x: 150, y: 48};
+function toolbarSide(at: {x: number; y: number}, rooms: Iterable<{x: number; y: number}>): Position {
+    const taken = new Set<Position>();
+    for (const other of rooms) {
+        const x = other.x - at.x,
+            y = other.y - at.y;
+        if (Math.abs(y) < ROOM_H && x > 0 && x < ROOM_W + REACH.x) taken.add(Position.Right);
+        if (Math.abs(y) < ROOM_H && x < 0 && -x < ROOM_W + REACH.x) taken.add(Position.Left);
+        if (Math.abs(x) < ROOM_W && y > 0 && y < ROOM_H + REACH.y) taken.add(Position.Bottom);
+    }
+    return [Position.Right, Position.Bottom, Position.Left].find(side => !taken.has(side)) ?? Position.Top;
+}
 function RoomCard({data}: NodeProps<Node<RoomData>>) {
     const actions = useGraph(),
         {room} = data;
@@ -518,7 +548,7 @@ function RoomCard({data}: NodeProps<Node<RoomData>>) {
                 </div>
             ) : null}
             {actions.editable && selected && !actions.reattach ? (
-                <NodeToolbar isVisible position={Position.Right} align="start" className="map-graph-toolbar">
+                <NodeToolbar isVisible position={data.toolbar} align="start" className="map-graph-toolbar">
                     <Button size="sm" variant="secondary" data-graph-reattach="" onClick={() => actions.startReattach(room.id)}>
                         <Spline />
                         {tg('reattach')}
@@ -546,6 +576,58 @@ function RoomCard({data}: NodeProps<Node<RoomData>>) {
             ) : null}
         </div>
     );
+}
+
+/** 从添加窗口拖进来的格子：指着哪张卡片就落在哪。随机的落进整个区域，定点的落进指着的那间房；能落的那张卡片描亮。 */
+function usePaletteDrop(store: MapState, host: RefObject<HTMLDivElement | null>, zones: readonly GraphZone[] | undefined, enabled: boolean) {
+    const placeable = useMemo(() => (store.doc.project ? paletteRoomIds(store.doc.project) : new Set<string>()), [store.doc.project]);
+    const clear = useCallback(() => {
+        host.current?.removeAttribute('data-drop-valid');
+        host.current?.querySelector('[data-drop-card]')?.removeAttribute('data-drop-card');
+    }, [host]);
+    // 拖动在哪里结束都收起描边。
+    useEffect(() => {
+        document.addEventListener('dragend', clear, true);
+        return () => document.removeEventListener('dragend', clear, true);
+    }, [clear]);
+    if (!enabled || !zones) return {};
+    const target = (event: DragEvent) => {
+        const drag = paletteDrag(),
+            card = (event.target as Element).closest<HTMLElement>('.map-graph-room,.map-graph-zone');
+        if (!drag || !card) return null;
+        const roomId = card.dataset.room,
+            zoneId = card.dataset.zone ?? zones.find(zone => zone.rooms.some(room => room.id === roomId))?.id;
+        return zoneId && paletteDropValid(drag, '2d', placeable, roomId) ? {drag, zoneId, ...(roomId ? {roomId} : {})} : null;
+    };
+    return {
+        onDragOver: (event: DragEvent) => {
+            if (!event.dataTransfer.types.includes(PALETTE_DRAG)) return;
+            event.preventDefault();
+            const at = target(event),
+                card =
+                    at &&
+                    host.current?.querySelector(
+                        at.roomId && paletteDropMode(at.drag, '2d') === 'fixed'
+                            ? `.map-graph-room[data-room="${CSS.escape(at.roomId)}"]`
+                            : `.map-graph-zone[data-zone="${CSS.escape(at.zoneId)}"]`
+                    );
+            if (card?.hasAttribute('data-drop-card') !== true) clear();
+            card?.setAttribute('data-drop-card', '');
+            host.current?.setAttribute('data-drop-valid', String(!!at));
+            event.dataTransfer.dropEffect = at ? 'copy' : 'none';
+        },
+        onDragLeave: (event: DragEvent) => {
+            if (!host.current?.contains(event.relatedTarget as Element | null)) clear();
+        },
+        onDrop: (event: DragEvent) => {
+            if (!event.dataTransfer.types.includes(PALETTE_DRAG)) return;
+            event.preventDefault();
+            const at = target(event);
+            clear();
+            setPaletteDrag(null);
+            if (at) void dropPaletteEntry(store, at.drag, '2d', at).catch(store.report);
+        }
+    };
 }
 
 /** 门线：按 `routeDoors` 走好的折线画；卡片刚出现、还没算出折线时先用连接点画一条折线。 */
@@ -1145,7 +1227,7 @@ const GraphCanvas = memo(function GraphCanvas({store, ...editor}: {store: MapSta
                     width: ROOM_W,
                     height: ROOM_H,
                     style: {width: ROOM_W, height: ROOM_H},
-                    data: {room, zoneId: zone.id} satisfies RoomData,
+                    data: {room, zoneId: zone.id, toolbar: toolbarSide(at, inner!.rooms.values())} satisfies RoomData,
                     className: preview && !existing.has(room.id) ? 'map-graph-preview' : undefined,
                     draggable: editable && !room.entry,
                     selectable: false,
@@ -1360,7 +1442,7 @@ const GraphCanvas = memo(function GraphCanvas({store, ...editor}: {store: MapSta
         const before = flow.getViewport(),
             original = store.doc.project;
         return () => {
-            if (store.doc.project === original) void flow.setViewport(before);
+            if (sameEdition(store.doc.project, original)) void flow.setViewport(before);
         };
     }, [tool, flow, store]);
     const framePlacement = useCallback(() => {
@@ -1474,7 +1556,7 @@ const GraphCanvas = memo(function GraphCanvas({store, ...editor}: {store: MapSta
             if (ids.length) void flow.fitView({nodes: ids, padding: 0.6, duration: 300});
         }
     };
-    const contextMenu = (event: React.MouseEvent, build: () => MenuDefinition) => {
+    const contextMenu = (event: React.MouseEvent | MouseEvent, build: () => MenuDefinition) => {
         if (phone) return;
         event.preventDefault();
         setMenu({point: {x: event.clientX, y: event.clientY}, build});
@@ -1484,7 +1566,14 @@ const GraphCanvas = memo(function GraphCanvas({store, ...editor}: {store: MapSta
     const live = useRef<
         Pick<
             ComponentProps<typeof ReactFlow>,
-            'onNodeClick' | 'onNodeMouseEnter' | 'onNodeMouseLeave' | 'onPaneClick' | 'onNodeContextMenu' | 'onEdgeContextMenu' | 'onNodeDragStop'
+            | 'onNodeClick'
+            | 'onNodeMouseEnter'
+            | 'onNodeMouseLeave'
+            | 'onPaneClick'
+            | 'onPaneContextMenu'
+            | 'onNodeContextMenu'
+            | 'onEdgeContextMenu'
+            | 'onNodeDragStop'
         >
     >({});
     live.current = {
@@ -1509,6 +1598,7 @@ const GraphCanvas = memo(function GraphCanvas({store, ...editor}: {store: MapSta
                 if (ok) editor.select(null);
             });
         },
+        onPaneContextMenu: event => contextMenu(event, () => blankMenu(store, () => void flow.fitView({padding: 0.1, duration: 300}))),
         onNodeContextMenu: (event, node) => {
             if (node.type === 'zone') {
                 const id = (node.data as ZoneData).zone.id;
@@ -1561,6 +1651,7 @@ const GraphCanvas = memo(function GraphCanvas({store, ...editor}: {store: MapSta
                 onNodeMouseEnter: (...args) => live.current.onNodeMouseEnter?.(...args),
                 onNodeMouseLeave: (...args) => live.current.onNodeMouseLeave?.(...args),
                 onPaneClick: (...args) => live.current.onPaneClick?.(...args),
+                onPaneContextMenu: (...args) => live.current.onPaneContextMenu?.(...args),
                 onNodeContextMenu: (...args) => live.current.onNodeContextMenu?.(...args),
                 onEdgeContextMenu: (...args) => live.current.onEdgeContextMenu?.(...args),
                 onNodeDragStop: (...args) => live.current.onNodeDragStop?.(...args)
@@ -1599,6 +1690,7 @@ const GraphCanvas = memo(function GraphCanvas({store, ...editor}: {store: MapSta
                 : null,
         [store, editable, lens, selected, containingNode, spotlight, collapsed, toggleZone, pick, reattach, startReattach, finishReattach, zoneDoors, roomName]
     );
+    const paletteDrop = usePaletteDrop(store, host, graph?.zones, editable && !tool);
     if (!project || !graph || !actions) return null;
     return (
         <GraphContext.Provider value={actions}>
@@ -1606,6 +1698,7 @@ const GraphCanvas = memo(function GraphCanvas({store, ...editor}: {store: MapSta
                 ref={host}
                 className="map-graph"
                 data-map-graph=""
+                {...paletteDrop}
                 data-placing-room={!!tool || undefined}
                 data-graph-lens={lens}
                 data-graph-spotlight={spotlight ? [...spotlight].map(key => key.replace('\n', ':')).join(' ') : undefined}
@@ -1656,6 +1749,7 @@ const GraphCanvas = memo(function GraphCanvas({store, ...editor}: {store: MapSta
                             <span className="px-2 text-ui-sm text-accent-ink">{tg('placementPreview')}</span>
                         ) : (
                             <div className="map-graph-start">
+                                {editable ? <MapAddButton store={store} /> : null}
                                 <GraphSearch store={store} graph={graph} data={data} jump={jump} />
                                 <SelectField
                                     label={tg('lens.label')}

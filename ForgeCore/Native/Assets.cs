@@ -91,7 +91,8 @@ public static class Assets
 
     /// <summary>Starts loading the bundle at <paramref name="path"/>, and first the bundles it depends on (<see cref="Dependencies"/>), over
     /// several frames: poll <see cref="BundleLoad.IsDone"/> from a coroutine or a per-frame step. When <paramref name="expectedDigest"/> is
-    /// given, the bundle's <see cref="Digest"/> must match it (any letter case). Unlike <see cref="Load"/> the bundle is not shared or kept:
+    /// given, the bundle's <see cref="Digest(string)"/> must match it (any letter case); it is computed on a worker before the load starts, so a
+    /// mismatch is logged when <see cref="BundleLoad.IsDone"/> is polled. Unlike <see cref="Load"/> the bundle is not shared or kept:
     /// the caller owns it and ends it with <see cref="BundleLoad.Unload"/>. Its dependencies are shared by every bundle that names them and
     /// unloaded when the last one is.</summary>
     public static BundleLoad LoadAsync(string modId, string path, string? expectedDigest = null)
@@ -103,11 +104,8 @@ public static class Assets
             var dependencies = Dependencies(full);
             foreach (var dependency in dependencies)
                 if (!File.Exists(dependency)) return BundleLoad.Failed(modId, "core-asset-bundle-dependency-missing", "Asset bundle " + full + " needs " + dependency + ", which is missing.");
-            if (expectedDigest != null && !string.Equals(Digest(full), expectedDigest, StringComparison.OrdinalIgnoreCase))
-                return BundleLoad.Failed(modId, "core-asset-bundle-changed", "Asset bundle " + full + " or a bundle it needs changed after it was registered.");
-            var shared = new SharedBundle[dependencies.Length];
-            for (var i = 0; i < shared.Length; i++) shared[i] = SharedBundle.Take(dependencies[i]);
-            return new BundleLoad(modId, full, AssetBundle.LoadFromFileAsync(full), shared);
+            if (expectedDigest == null) return new BundleLoad(modId, full, dependencies);
+            return new BundleLoad(modId, full, dependencies, System.Threading.Tasks.Task.Run(() => Digest(full, dependencies)), expectedDigest);
         }
         catch (Exception error) { return BundleLoad.Failed(modId, "core-asset-bundle-load-failed", "Asset bundle " + path + " could not be loaded: " + error); }
     }
@@ -131,10 +129,12 @@ public static class Assets
     /// <summary>The content identity of the bundle at <paramref name="path"/> and what it needs: the SHA-256 of the file, or for a bundle
     /// with <see cref="Dependencies"/>, the SHA-256 over its own and each dependency's (name and SHA-256, in order). Throws when a file
     /// cannot be read.</summary>
-    public static string Digest(string path)
+    public static string Digest(string path) => Digest(path, Dependencies(path));
+
+    // Reads files only, so LoadAsync runs it on a worker: the dependency list (a shared cache) is read before, on the caller's thread.
+    private static string Digest(string path, string[] dependencies)
     {
         var own = FileSha256(path);
-        var dependencies = Dependencies(path);
         if (dependencies.Length == 0) return own;
         var text = new System.Text.StringBuilder(own);
         foreach (var dependency in dependencies) text.Append('\n').Append(Path.GetFileName(dependency)).Append(' ').Append(FileSha256(dependency));
@@ -145,15 +145,16 @@ public static class Assets
     private static readonly Dictionary<string, (long Length, DateTime Written, string Hash)> FileHashes = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The SHA-256 of a file, read once per (path, length, last write time): a bundle shared by several guns, or checked again
-    /// when it loads, is not read twice, and a file replaced since is read again.</summary>
+    /// when it loads, is not read twice, and a file replaced since is read again. Any thread.</summary>
     private static string FileSha256(string path)
     {
         var info = new FileInfo(Path.GetFullPath(path));
         var written = info.LastWriteTimeUtc;
-        if (FileHashes.TryGetValue(info.FullName, out var known) && known.Length == info.Length && known.Written == written) return known.Hash;
+        lock (FileHashes)
+            if (FileHashes.TryGetValue(info.FullName, out var known) && known.Length == info.Length && known.Written == written) return known.Hash;
         string hash;
         using (var stream = info.OpenRead()) hash = Hash.Sha256Hex(stream);
-        FileHashes[info.FullName] = (info.Length, written, hash);
+        lock (FileHashes) FileHashes[info.FullName] = (info.Length, written, hash);
         return hash;
     }
 
@@ -220,13 +221,28 @@ public sealed class BundleLoad
     private readonly string _modId, _path;
     private AssetBundleCreateRequest? _request;
     private AssetBundle? _bundle;
-    private SharedBundle[] _dependencies;
+    private SharedBundle[] _dependencies = Array.Empty<SharedBundle>();
+    // Set while the files are being hashed; the load itself starts once they matched.
+    private System.Threading.Tasks.Task<string>? _digest;
+    private readonly string _expected = "";
+    private string[] _needed = Array.Empty<string>();
 
-    internal BundleLoad(string modId, string path, AssetBundleCreateRequest request, SharedBundle[] dependencies)
-    { _modId = modId; _path = path; _request = request; _dependencies = dependencies; }
+    internal BundleLoad(string modId, string path, string[] dependencies)
+    { _modId = modId; _path = path; Start(dependencies); }
+
+    internal BundleLoad(string modId, string path, string[] dependencies, System.Threading.Tasks.Task<string> digest, string expected)
+    { _modId = modId; _path = path; _needed = dependencies; _digest = digest; _expected = expected; }
+
+    private void Start(string[] dependencies)
+    {
+        var shared = new SharedBundle[dependencies.Length];
+        for (var i = 0; i < shared.Length; i++) shared[i] = SharedBundle.Take(dependencies[i]);
+        _dependencies = shared;
+        _request = AssetBundle.LoadFromFileAsync(_path);
+    }
 
     private BundleLoad(string modId, string code, string message)
-    { Assets.Fail<AssetBundle>(modId, code, message); _modId = modId; _path = ""; _dependencies = Array.Empty<SharedBundle>(); }
+    { Assets.Fail<AssetBundle>(modId, code, message); _modId = modId; _path = ""; }
 
     internal static BundleLoad Failed(string modId, string code, string message) => new(modId, code, message);
 
@@ -234,6 +250,26 @@ public sealed class BundleLoad
     {
         get
         {
+            if (_digest is { } digest)
+            {
+                if (!digest.IsCompleted) return false;
+                _digest = null;
+                try
+                {
+                    if (!string.Equals(digest.GetAwaiter().GetResult(), _expected, StringComparison.OrdinalIgnoreCase))
+                    {
+                        Assets.Fail<AssetBundle>(_modId, "core-asset-bundle-changed", "Asset bundle " + _path + " or a bundle it needs changed after it was registered.");
+                        return true;
+                    }
+                    Start(_needed);
+                }
+                catch (Exception error)
+                {
+                    Assets.Fail<AssetBundle>(_modId, "core-asset-bundle-load-failed", "Asset bundle " + _path + " could not be loaded: " + error);
+                    return true;
+                }
+                return false;
+            }
             if (_request == null) return true;
             if (!_request.isDone) return false;
             foreach (var dependency in _dependencies) if (!dependency.IsDone) return false;
@@ -272,6 +308,7 @@ public sealed class BundleLoad
     /// with the last bundle that needs it).</summary>
     public void Unload()
     {
+        _digest = null;
         _bundle?.Unload(true);
         _bundle = null;
         foreach (var dependency in _dependencies) dependency.Release();

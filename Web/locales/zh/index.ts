@@ -24,7 +24,6 @@ import contentPack from './contentPack.json';
 import controls from './controls.json';
 import customAudio from './customAudio.json';
 import customImage from './customImage.json';
-import developerDocs from './developerDocs.json';
 import dialog from './dialog.json';
 import documents from './documents.json';
 import downloads from './downloads.json';
@@ -122,6 +121,7 @@ import status from './status.json';
 import storageStatus from './storageStatus.json';
 import webgl from './webgl.json';
 import workshop from './workshop.json';
+import workshopApp from './workshopApp.json';
 import sharedUi from './sharedUi.json';
 
 export default {
@@ -150,7 +150,6 @@ export default {
     controls,
     customAudio,
     customImage,
-    developerDocs,
     dialog,
     documents,
     downloads,
@@ -249,5 +248,6 @@ export default {
     storageStatus,
     webgl,
     workshop,
+    workshopApp,
     sharedUi,
 };

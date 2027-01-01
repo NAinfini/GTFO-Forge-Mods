@@ -14,7 +14,7 @@ import {editNativeBlock} from './map-native-document.ts';
 import {isNativeBlock, nativeNumber, nativeObject, nativeObjects} from './map-native-values.ts';
 import type {NativeDataBlock, NativeEditingDocument, NativeGameData, NativeGameDocument} from './map-native-types.ts';
 import type {MapProject, NativeBlock, NativeMapProject} from './map-types.ts';
-import {isRecord} from '../json.ts';
+import {isRecord, deepCopyForgeJson} from '../json.ts';
 import {newNativeObjective} from './map-native-objective-default.ts';
 import type {ChainedObjectiveType} from './map-objective-zones.ts';
 import {generatorClusterRegistrationProblem} from './map-generator-clusters.ts';
@@ -148,7 +148,7 @@ export function editGeneratorObjective(game: NativeGameDocument, data: NativeGam
                 throw Error(t('authoringMessages.englisherrors.objectiveFogMissing'));
             if (transition === undefined || transition < 0) throw Error(t('authoringMessages.englisherrors.objectiveFogTime'));
         }
-        fields.CentralPowerGenClustser_FogDataSteps = structuredClone(patch.fogSteps);
+        fields.CentralPowerGenClustser_FogDataSteps = deepCopyForgeJson(patch.fogSteps);
     }
     if (patch.clusterPlacements !== undefined) {
         if (new Set(patch.clusterPlacements.map(entry => entry.zoneIndex)).size !== patch.clusterPlacements.length)
@@ -213,7 +213,7 @@ const itemReference = (game: NativeGameDocument, data: NativeGameData, entry: nu
     }
     const binding = game.bindings?.blocks[entry.id];
     if (entry.$ref !== 'block' || !binding || binding.type !== 'Item') throw Error(t('authoringMessages.englisherrors.objectiveItems'));
-    return structuredClone(entry);
+    return deepCopyForgeJson(entry);
 };
 export function editGatherObjective(
     game: NativeGameDocument,
@@ -271,7 +271,7 @@ export function editObjectivePlacements(game: NativeGameDocument, data: NativeGa
             const localIndex = nativeNumber(placement.LocalIndex);
             assertZonePlacement(placement, localIndex !== undefined && Number.isSafeInteger(localIndex) && localIndex >= 0);
         }
-    reference.ZonePlacementDatas = structuredClone(zonePlacementDatas);
+    reference.ZonePlacementDatas = deepCopyForgeJson(zonePlacementDatas);
 }
 export function resetObjectiveSupplies(game: NativeGameDocument, data: NativeGameData, context: ObjectiveContext, zoneGroups: number[][]): void {
     const {objective, layout, layoutId} = objectiveFor(
@@ -333,7 +333,7 @@ function objectiveParameters(
             throw Error(t('authoringMessages.englisherrors.objectiveValue'));
         if (kind === 'events' && (!Array.isArray(value) || value.some(group => !Array.isArray(group) || group.some(event => !isRecord(event)))))
             throw Error(t('authoringMessages.englisherrors.objectiveValue'));
-        fields[field] = kind === 'text' ? (copyNativeText(game, data, value) ?? 0) : structuredClone(value);
+        fields[field] = kind === 'text' ? (copyNativeText(game, data, value) ?? 0) : deepCopyForgeJson(value);
     }
     editNativeBlock(game, data, 'WardenObjective', reference.DataBlockId, objective => Object.assign(objective, fields));
 }
@@ -450,7 +450,7 @@ export function editActivateHsuObjective(game: NativeGameDocument, data: NativeG
             typeof value !== 'boolean'
         )
             throw Error(t('authoringMessages.englisherrors.objectiveValue'));
-        fields[key] = structuredClone(value);
+        fields[key] = deepCopyForgeJson(value);
     }
     editNativeBlock(game, data, 'WardenObjective', reference.DataBlockId, objective => Object.assign(objective, fields));
 }
@@ -492,7 +492,7 @@ export function editTerminalGatherObjective(
         });
     }
 }
-const cloneLayer = <T>(value: T): T => structuredClone(value);
+const cloneLayer = <T>(value: T): T => deepCopyForgeJson(value);
 const zoneRefId = (value: unknown): string | null => (isRecord(value) && value.$ref === 'zone' && typeof value.id === 'string' ? value.id : null);
 type ZoneIndexes = Record<string, {index: number}>;
 type ObjectiveSource = MapProject | NativeEditingDocument;
@@ -716,7 +716,7 @@ export function applyObjectiveChain(project: NativeMapProject, game: NativeEditi
 }
 
 /**
- * 目标事件表里每条事件的 `Trigger`（eWardenObjectiveEventTrigger：0 None、1 OnStart、2 OnMid、3 OnEnd）。
- * 游戏按阶段筛选执行：激活表的事件用 OnStart，完成（撤离）表的事件用 OnEnd；写成 0 的事件在阶段推进时被跳过。
+ * 目标开始、去撤离两张事件表里新事件的 `Trigger`（eWardenObjectiveEventTrigger：0 None、1 OnStart、2 OnMid、3 OnEnd），照原版的写法。
+ * 游戏执行这两张表时不看它，写什么都执行；真正按它挑时机的只有反应堆每一波与激活 HSU 的事件（`map-event-timing.ts`）。
  */
 export const objectiveEventTriggers = {EventsOnActivate: 1, EventsOnGotoWin: 3} as const;

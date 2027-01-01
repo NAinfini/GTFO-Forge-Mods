@@ -84,5 +84,6 @@
   "vanilla.stateUnknownHelp": "这些读数没有可核对的状态说明，不能根据列表序号推断含义。",
   "kind.audio": "音频",
   "basedOn.template": "基于：模板「{name}」",
-  "preview": "预览"
+  "preview": "预览",
+  "seconds": "{value} 秒"
 }

@@ -2,7 +2,7 @@ import {defineDataResource} from '../lib/data-resource.ts';
 import type {EnemyAuthoringReference} from './enemy-authoring-reference.ts';
 // 攻击形式：原版敌人的 `AI_Abilities` 只能选能力预制件、槽位、冷却和条件，攻击本身做什么写死在预制件里。
 // 这张表把游戏里每个能力预制件归到一种玩家看得懂的攻击形式（挥击、触手、射弹……），编辑器按它列「加攻击」的选择、
-// 起名字、决定右栏里显示哪些专属与共用数值。游戏能加载的预制件全部列给作者，原版敌人没用过的也在内（挂「要进游戏验证」）。
+// 起名字、决定右栏里显示哪些专属与共用数值。游戏能加载的预制件全部列给作者，原版敌人没用过的也在内。
 import type {NativeEnemyAbility} from './enemy-authoring-reference.ts';
 
 export const ENEMY_ATTACK_FORMS = ['melee', 'tentacle', 'projectile', 'pounce', 'birthing', 'fogSphere', 'detection', 'doorBreak', 'kraken'] as const;
@@ -269,6 +269,17 @@ export const attackCardOf = (prefab: string) => attackResource.get().cardsByBase
 export const enemyUsesAttack = (enemyId: string, card: Pick<EnemyAttackCard, 'users'>) => card.users.includes(enemyId);
 
 /**
+ * 这只敌人的身体做不做得了这种攻击。扑击的预制件出手是空的（build 20403457，`EAB_PouncerDashAttack.Trigger`），扑过去的是扑击者自己的
+ * 行为，别的身体加了什么也不会发生；反过来扑击者的行为从不使用攻击槽，给它加别的攻击也不会出手。破门不走攻击槽，不在此列。
+ */
+export function attackFitsBody(enemyId: string, card: Pick<EnemyAttackCard, 'users' | 'form'>): boolean {
+    if (enemyUsesAttack(enemyId, card) || card.form === 'doorBreak') return true;
+    return card.form !== 'pounce' && !enemyAttackCards().some(own => own.form === 'pounce' && enemyUsesAttack(enemyId, own));
+}
+/** 这只敌人能加的攻击。 */
+export const enemyAttackCardsFor = (enemyId: string) => enemyAttackCards().filter(card => attackFitsBody(enemyId, card));
+
+/**
  * 加上这种攻击时照搬的原版写法：这只敌人原版就有，就用它自己的那一条；否则取原版里用得最多的槽位，
  * 在这个槽位里取不带条件的、最常见的冷却（只有带条件的写法时才带条件）。原版没有敌人用过的预制件照搬同形式里用得最多的那条攻击，
  * 只换预制件。
@@ -277,7 +288,7 @@ export function attackStartingRow(card: EnemyAttackCard, enemyId: string): Nativ
     const resource = attackResource.get();
     const rows = resource.usesByBase.get(card.base);
     if (!rows) {
-        const model = resource.cards.filter(other => other.form === card.form && other.users.length).sort((a, b) => b.users.length - a.users.length)[0];
+        const model = formModelCard(card);
         const row = model ? attackStartingRow(model, enemyId) : {Enabled: true, AbilityPrefab: card.prefab, AbilityType: 0, Cooldown: 1};
         return {...row, AbilityPrefab: card.prefab};
     }
@@ -290,6 +301,18 @@ export function attackStartingRow(card: EnemyAttackCard, enemyId: string): Nativ
     const best = tally(pool, row => row.ability.Cooldown + '\u0000' + (row.ability.AbilityConditions ?? []).join(',')).sort((a, b) => b.count - a.count)[0]!
         .value;
     return startRow(best.ability);
+}
+/** 同形式里原版用得最多的那种攻击：原版没有敌人用过的预制件照搬它的写法。 */
+const formModelCard = (card: EnemyAttackCard) =>
+    attackResource
+        .get()
+        .cards.filter(other => other.form === card.form && other.users.length)
+        .sort((a, b) => b.users.length - a.users.length)[0];
+/** 原版哪些敌人用这种攻击、各放在哪个槽位；原版没用过的预制件取同形式里用得最多的那种攻击。 */
+export function attackVanillaUses(prefab: string): readonly {enemy: string; slot: number}[] {
+    const card = attackCardOf(prefab),
+        model = card && !card.users.length ? formModelCard(card) : card;
+    return (model ? (attackResource.get().usesByBase.get(model.base) ?? []) : []).map(row => ({enemy: row.enemy, slot: row.ability.AbilityType}));
 }
 const startRow = (ability: NativeEnemyAbility): NativeEnemyAbility => ({
     Enabled: true,
@@ -342,7 +365,7 @@ const attackResource = defineDataResource('data/authoring/enemy-authoring-refere
 /**
  * 攻击能放的全部槽位：`AgentAbility` 的每个成员。游戏在 `EnemyAbilities.Setup`（build 20403457）里按
  * `Enum.GetValues(AgentAbility).Length` 开数组、拿 `AbilityType` 当下标，超出 0…成员数−1 就抛越界异常，敌人建不起来；
- * 范围内的值都收。原版这个预制件没放过的槽位只算「要进游戏验证」。
+ * 范围内的值都收。普通敌人只从近处、远处两个攻击槽出手，换到别的身体上也一样。
  */
 export const attackSlotValues = (): readonly number[] => attackResource.get().slotValues;
 /** 这个预制件在原版里有没有放进过这个槽位（任何敌人）。 */

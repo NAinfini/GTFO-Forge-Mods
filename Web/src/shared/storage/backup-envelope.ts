@@ -4,7 +4,7 @@ import {isRecord} from '../../forge/json.ts';
 import {openZipWriter} from '../../forge/lib/zip.ts';
 import {readStoredZip} from '../../forge/lib/zip-codec.ts';
 import {emptyRoomArchive, writeRoomArchiveValue} from '../../forge/room/room-library-model.ts';
-import type {StoredPackIdentity} from './content-pack-identities.ts';
+import type {HostedPackIdentity, StoredPackIdentity} from './content-pack-identities.ts';
 import {importedModelBackupEntries, importedModelBackupRow, type StoredImportedModel} from './imported-models.ts';
 
 /* 本站只有一种作品备份：zip 里的 backup.json 是清单，顶层是 {format, schemaVersion} 加作品；导入模型的网格、贴图与源文件
@@ -20,6 +20,8 @@ export type BackupKind = 'rundown' | 'weapon' | 'enemy' | 'behavior' | 'room' | 
 export type PackIdentityRow = {id: string; identity: StoredPackIdentity | null};
 export interface BackupWorks {
     rundowns: string[];
+    /** Per Rundown, in the same order: the package identities of the behaviours it holds itself. */
+    hostedPackIdentities: HostedPackIdentity[][];
     rooms: unknown;
     enemies: unknown[];
     enemyIds: string[];
@@ -37,6 +39,7 @@ export interface BackupWorks {
 }
 export const emptyBackupWorks = (): BackupWorks => ({
     rundowns: [],
+    hostedPackIdentities: [],
     rooms: writeRoomArchiveValue(emptyRoomArchive()),
     enemies: [],
     enemyIds: [],

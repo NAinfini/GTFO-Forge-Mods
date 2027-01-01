@@ -33,5 +33,6 @@
   "sceneRequestFailed": "The component download failed (HTTP {status}).",
   "sceneDecodeFailed": "The model file could not be decoded.",
   "sceneMaterialFailed": "The model's materials could not be built.",
-  "dataResourceFailed": "Required content could not be loaded or verified. Refresh the page and try again, or try again later."
+  "dataResourceFailed": "Required content could not be loaded or verified. Refresh the page and try again, or try again later.",
+  "workshopNoPack": "The website cannot be reached and this computer has no resource pack. Reload once you are online. To work without a connection, download the resource packs or import a copy from another computer."
 }

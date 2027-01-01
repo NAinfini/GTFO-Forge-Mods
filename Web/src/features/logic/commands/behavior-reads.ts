@@ -1,14 +1,27 @@
 import type {CommandResult} from '../../../forge/lib/page-commands.ts';
-import {graphEffectFields, graphGateFields, type CapabilityGraphContract, type GraphPort, type JsonValue} from '../../../forge/contracts.ts';
-import {copyGraphNodes, graphDocumentRegistry, resolvedDocumentContracts, type GraphDocument} from '../../../forge/graph-document.ts';
+import type {CapabilityGraphContract, GraphPort, JsonValue} from '../../../forge/contracts.ts';
+import type {MapProject} from '../../../forge/map/map-types.ts';
+import {page, type Page} from '../../../shared/editor/assistant/assistant-lists.ts';
+import {
+    behaviorInputTargetValue,
+    copyGraphNodes,
+    graphDocumentRegistry,
+    graphEdgeKey,
+    resolvedDocumentContracts,
+    type GraphDocument
+} from '../../../forge/graph-document.ts';
+import {behaviorDisplayName} from '../../../forge/behavior-name.ts';
 import {behaviorModulePorts, isBehaviorModule} from '../../../forge/behavior-module.ts';
 import {hostEventName, hostEvents} from '../logic-host.ts';
 import {behaviorChanges} from '../logic-diff.ts';
+import {behaviorInputLabel} from '../template-catalog.ts';
+import {graphNodePosition, nodeHeight} from '../logic-card-geometry.ts';
 import {modulePortId} from './behavior-commands.ts';
+import {inputFacts, optionFacts, settingFacts, type FieldHolder} from './behavior-fields.ts';
 import {enumMembersOf, portLiteralMembers, resolveGraphContract} from '../../../forge/graph-schema.ts';
 import {nodeCopy, nodeDisplayContract, nodeNames, nodeParameterLabel, nodePortLabel} from '../../../forge/logic-node-copy.ts';
 import {authoringLibrary, type AuthoringLibraryRole} from '../logic-library.ts';
-import {cardEffectRestored, cardOptionBlock, tickOptionFields} from '../logic-card-option-rows.ts';
+import {cardEffectRestored, cardOptionBlock} from '../logic-card-option-rows.ts';
 import {behaviorProblems} from '../logic-problems.tsx';
 
 // What the page commands may read about the open behavior. Names are the ones the canvas shows; ids are exact. Nothing here changes the work.
@@ -27,43 +40,45 @@ function brief(value: JsonValue | undefined): JsonValue | undefined {
 const briefRecord = (values: Record<string, JsonValue> | undefined) =>
     Object.fromEntries(Object.entries(values ?? {}).map(([key, value]) => [key, brief(value)]));
 
-const portRow = (port: GraphPort, capabilityId: string, contract?: Pick<CapabilityGraphContract, 'inputs'>) => ({
+const portRow = (port: GraphPort, capabilityId: string) => ({
     id: port.id,
     label: nodePortLabel(port, capabilityId),
     type: port.type,
-    ...(port.type === 'enum' && port.schema ? {members: portLiteralMembers(port, contract)} : {}),
-    ...(port.unit ? {unit: port.unit} : {}),
-    ...(port.minimum !== undefined ? {min: port.minimum} : {}),
     ...(port.optional || port.nullable ? {optional: true} : {})
 });
-/** The option names of a block, with the ones counted in ticks marked. */
-const optionList = (fields: readonly string[]) => fields.map(id => (tickOptionFields.has(id) ? {id, unit: 'tick'} : {id}));
+const outputRow = (port: GraphPort, capabilityId: string) => ({
+    ...portRow(port, capabilityId),
+    ...(port.type === 'enum' && port.schema ? {members: portLiteralMembers(port)} : {}),
+    ...(port.unit ? {unit: port.unit} : {}),
+    ...(port.resourceKind ? {resourceKind: port.resourceKind} : {}),
+    ...(port.entityKinds?.length ? {entityKinds: [...port.entityKinds]} : {}),
+    ...(port.cardinality === 'many' ? {list: true} : {})
+});
 
 /** Cards the library offers for the words given. Every word must match; an empty query lists the everyday cards. */
-export function findCards(document: GraphDocument, query: string, role?: AuthoringLibraryRole) {
+export function findCards(document: GraphDocument, query: string, role: AuthoringLibraryRole | undefined, at: Page) {
     const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
     const entries = authoringLibrary(document, {search: words[0] ?? '', ...(role ? {category: role} : {})}).filter(
         entry => entry.status === 'exportable' && words.every(word => entry.searchText.includes(word))
     );
-    return {
-        total: entries.length,
-        cards: entries.slice(0, findLimit).map(entry => ({capability: entry.capability.id, name: entry.name, summary: entry.summary, role: entry.role}))
-    };
+    const {total, offset, items} = page(entries, {limit: findLimit, ...at});
+    return {total, offset, cards: items.map(entry => ({capability: entry.capability.id, name: entry.name, summary: entry.summary, role: entry.role}))};
 }
 
 /** One card in full: its ports, settings and options. A card already on the canvas also shows its values and wires. */
-export function describeCard(document: GraphDocument, target: {capability?: string; node?: string}): CommandResult<unknown> {
+export function describeCard(document: GraphDocument, target: {capability?: string; node?: string}, level: MapProject | null): CommandResult<unknown> {
     const registry = graphDocumentRegistry(document);
     const placed = target.node ? document.graph.nodes.find(node => node.id === target.node) : undefined;
     if (target.node && !placed) return miss(`There is no card ${target.node}.`, 'node');
     const capability = registry.getCapability(placed?.capabilityId ?? target.capability ?? '');
     if (!capability?.graph) return miss(`There is no card ${target.capability ?? ''}. Search with behavior_findCards.`, 'capability');
     const meta = capability.graph,
-        block = cardOptionBlock(
-            capability,
-            placed,
-            (placed ? [placed.bindingId] : registry.listBindings(capability.id).map(row => row.id)).some(bindingId => cardEffectRestored(document, {bindingId}))
-        );
+        restores = (placed ? [placed.bindingId] : registry.listBindings(capability.id).map(row => row.id)).some(bindingId =>
+            cardEffectRestored(document, {bindingId})
+        ),
+        block = cardOptionBlock(capability, placed, restores),
+        options = placed && (placed.gate ?? placed.effect),
+        holder: FieldHolder = {document, capabilityId: capability.id, level, ...(placed ? {node: placed} : {})};
     let contract: CapabilityGraphContract;
     try {
         const defaults = Object.fromEntries(
@@ -89,7 +104,8 @@ export function describeCard(document: GraphDocument, target: {capability?: stri
         name: placed ? nodeNames([placed], row => registry.getCapability(row), document.layout.nodeNames).get(placed.id)! : nodeCopy(capability).name,
         kind: capability.kind,
         inputs: contract.inputs.map(port => ({
-            ...portRow(port, capability.id, contract),
+            ...portRow(port, capability.id),
+            ...inputFacts(holder, port, contract),
             ...(placed
                 ? {
                       ...(wiredInputs.has(port.id) ? {wiredFrom: wiredInputs.get(port.id)} : {}),
@@ -98,7 +114,7 @@ export function describeCard(document: GraphDocument, target: {capability?: stri
                 : {})
         })),
         outputs: contract.outputs.map(port => ({
-            ...portRow(port, capability.id),
+            ...outputRow(port, capability.id),
             ...(placed && wiredOutputs.some(edge => edge.from.port === port.id)
                 ? {wiredTo: wiredOutputs.filter(edge => edge.from.port === port.id).map(edge => edge.to.node + '.' + edge.to.port)}
                 : {})
@@ -108,30 +124,27 @@ export function describeCard(document: GraphDocument, target: {capability?: stri
             label: nodeParameterLabel(capability.id, parameter.id),
             type: parameter.type,
             required: parameter.required,
-            ...(parameter.type === 'enum' ? {members: enumMembersOf(parameter)} : {}),
-            ...(parameter.unit ? {unit: parameter.unit} : {}),
-            ...(parameter.minimum !== undefined ? {min: parameter.minimum} : {}),
-            ...(parameter.maximum !== undefined ? {max: parameter.maximum} : {}),
+            ...settingFacts(holder, parameter),
             ...(placed && Object.hasOwn(placed.parameters, parameter.id) ? {value: brief(placed.parameters[parameter.id])} : {})
         })),
-        ...(block === 'gate'
-            ? {options: optionList(graphGateFields), ...(placed?.gate ? {optionValues: briefRecord(placed.gate as Record<string, JsonValue>)} : {})}
-            : {}),
-        ...(block === 'effect'
-            ? {options: optionList(graphEffectFields), ...(placed?.effect ? {optionValues: briefRecord(placed.effect as Record<string, JsonValue>)} : {})}
-            : {})
+        ...(block ? {options: optionFacts(holder, capability, block, restores)} : {}),
+        ...(options ? {optionValues: briefRecord(options as Record<string, JsonValue>)} : {})
     });
 }
 
 const hostText = (document: GraphDocument) => {
-    const host = document.layout.host;
-    return host ? `attached to ${host.kind} ${host.ref}; its trigger is ${host.trigger}` : 'not attached to anything yet';
+    const host = document.layout.host,
+        step = document.nativeHook;
+    if (step) return `the ${step.stage} step of the item's own flow; its trigger is ${step.node}`;
+    return host ? `attached to ${host.kind} ${host.ref}; its trigger is ${host.trigger}` : 'not tied to one object';
 };
 const wireText = (edge: GraphDocument['graph']['edges'][number]) => `${edge.from.node}.${edge.from.port} -> ${edge.to.node}.${edge.to.port}`;
 
 /** What the editor's check finds, all of it, errors first as the check lists them. */
-export function behaviorProblemRows(document: GraphDocument) {
-    return behaviorProblems(document).map(row => ({
+export function behaviorProblemRows(document: GraphDocument, level: MapProject | null) {
+    // Where it is mounted is not a problem, and attached says it.
+    const rows = behaviorProblems(document, level).filter(row => row.id !== 'compile:mount');
+    return rows.map(row => ({
         id: row.id,
         severity: row.severity,
         message: row.message,
@@ -143,12 +156,12 @@ export function behaviorProblemRows(document: GraphDocument) {
 }
 
 /** The whole behavior: cards with what is set on them, wires, and what the editor's check says is wrong (the first 20; behavior_read with path problems has them all). */
-export function readBehavior(document: GraphDocument) {
+export function readBehavior(document: GraphDocument, level: MapProject | null) {
     const registry = graphDocumentRegistry(document),
         names = nodeNames(document.graph.nodes, id => registry.getCapability(id), document.layout.nodeNames);
-    const problems = behaviorProblemRows(document);
+    const problems = behaviorProblemRows(document, level);
     return {
-        name: document.name,
+        name: behaviorDisplayName(document),
         attached: hostText(document),
         cards: document.graph.nodes.map(node => ({
             id: node.id,
@@ -161,11 +174,42 @@ export function readBehavior(document: GraphDocument) {
         })),
         wires: document.graph.edges.map(wireText),
         ...(document.layout.groups?.length ? {frames: document.layout.groups.map(group => ({id: group.id, name: group.label, cards: [...group.nodes]}))} : {}),
+        // One value may fill fields of several cards; behavior_setInput on any of them writes them all.
+        ...(document.inputs?.length
+            ? {
+                  inputs: document.inputs.map(input => {
+                      const value = behaviorInputTargetValue(document, input.targets[0]!);
+                      return {
+                          id: input.id,
+                          name: behaviorInputLabel(input),
+                          fields: input.targets.map(target => ({...target})),
+                          ...(value === undefined ? {} : {value: brief(value)})
+                      };
+                  })
+              }
+            : {}),
+        ...(document.layout.notes ? {notes: document.layout.notes} : {}),
         ...(isBehaviorModule(document)
             ? {modulePorts: behaviorModulePorts(document).map(row => ({port: modulePortId(row), side: row.side, name: row.name, label: row.label}))}
             : {}),
         problems: problems.slice(0, 20),
         ...(problems.length > 20 ? {moreProblems: problems.length - 20} : {})
+    };
+}
+
+/** Where every card is on the canvas and how high it is, and the wires that are drawn with bends. */
+export function layoutRows(document: GraphDocument) {
+    const registry = graphDocumentRegistry(document);
+    return {
+        cards: document.graph.nodes.map((node, index) => ({
+            id: node.id,
+            ...graphNodePosition(document, node.id, index),
+            height: nodeHeight(registry.getCapability(node.capabilityId), node)
+        })),
+        bends: document.graph.edges.flatMap(edge => {
+            const points = document.layout.reroutes?.[graphEdgeKey(edge)];
+            return points ? [{from: edge.from, to: edge.to, points}] : [];
+        })
     };
 }
 
@@ -200,11 +244,11 @@ export function moduleChangeRows(document: GraphDocument, baseline: GraphDocumen
 }
 
 /** The short account that starts every turn: what is open, what is selected, the cards and wires, how many problems. */
-export function summaryOf(document: GraphDocument, selected: readonly string[], limit = 3000): string {
+export function summaryOf(document: GraphDocument, selected: readonly string[], level: MapProject | null, limit = 3000): string {
     const registry = graphDocumentRegistry(document),
         names = nodeNames(document.graph.nodes, id => registry.getCapability(id), document.layout.nodeNames);
     const head = [
-        `Behavior "${document.name || '(unnamed)'}", ${hostText(document)}.`,
+        `Behavior "${behaviorDisplayName(document)}", ${hostText(document)}.`,
         selected.length ? `Selected: ${selected.map(id => `${id} "${names.get(id) ?? id}"`).join(', ')}.` : 'Nothing is selected.'
     ];
     const cards = document.graph.nodes.map(node => `- ${node.id} "${names.get(node.id)}" (${node.capabilityId})`);
@@ -224,7 +268,7 @@ export function summaryOf(document: GraphDocument, selected: readonly string[], 
     room(cards, 'read the behavior');
     lines.push(`Wires (${wires.length}):`);
     room(wires, 'read the behavior');
-    const problems = behaviorProblems(document).filter(row => row.severity !== 'info');
+    const problems = behaviorProblems(document, level).filter(row => row.severity !== 'info');
     lines.push(problems.length ? `The check finds ${problems.length} problems; read the behavior for them.` : 'The check finds no problems.');
     return `[Open work]\n${lines.join('\n')}\n\n[Request]`;
 }

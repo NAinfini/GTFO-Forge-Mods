@@ -923,6 +923,7 @@ public sealed partial class RuntimeKernel : IForgeEngine
         ReclaimEffects(CurrentTick);
         ClearSounds(broadcast: false);
         ClearPredictions();
+        WorldNumbers.Retire(worldEpoch);
         WorldEpoch = worldEpoch; world.worldStarted = true; CurrentTick = -1; world.worldHost = null; kernelFlow.scheduledThisTick = 0; kernelScheduler.deferredLogged = false;
         // The reported ends were about the lives of the world that just closed.
         entityLives.endedLives.Clear(); entityLives.verifyReportedLives = false;

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.2
+
+- Fixed: effects a skin plays when you equip the item or use a syringe never showed.
+- Requires ForgeCore 1.2.3.
+
 ## 1.1.1
 
 - Switching weapons no longer pauses the game to read inspect motions. They are read in the background and kept.
@@ -13,13 +18,37 @@
 - Duplicate skin IDs and outdated selections can no longer assign a skin to the wrong item or block the next matching skin.
 - The plugin skips the inspect camera lookup when no inspection is active.
 
-## Editor (unreleased)
+## Editor 1.2.3
 
-- Editor — Every assistant command has field definitions and examples. Invalid array paths can no longer remove the wrong layer. Pass null to clear a finish or texture.
-- Editor — Invalid camera settings leave the character preview unchanged. Animated layers use the ID returned by the editor.
-- Editor — Switching skins cancels pending decal and tile edits. Character mode keeps the weapon skin’s undo history untouched, including edits requested by the assistant.
-- Editor — The Apply button and work cards track the same edits and color variant. Clear an empty property search with Escape or the reset button.
-- Editor — Saving, installing and equipping have separate results. A failed build or install stops an AI batch. Switching works during validation cancels the pending edit.
+Installs the ForgeSkin plugin 1.1.2 and ForgeCore 1.2.3 into your profile, so skin effects on equipping an item or using a syringe now show.
+
+- A command line, `forgeskin`, does what the window does: skins, characters, sounds, sights, snapshots, exports and installing into a profile. Turn it on under the gear, Local AI control. Anything that writes into a profile or the game asks for a confirmation and is refused while the game runs.
+- Adding the first pattern, wear or gradient layer no longer freezes the window for several seconds.
+- Undoing a new layer or attachment goes back to the part it was on instead of an empty property panel.
+- Exporting a skin mod remembers each mod's version and description: the next export starts one version up.
+- Installing the plugin never downgrades: a newer ForgeCore or ForgeSkin in the profile stays, whoever put it there.
+- The installed editor and the installed map workshop share the game folder and the added profiles.
+- Every command an assistant can use now explains each setting with examples, and a mistyped one can no longer remove the wrong layer.
+- A wrong camera setting leaves the character preview unchanged.
+- Switching skins cancels pending decal and tile edits. Editing a character leaves the weapon skin’s undo history untouched, also for edits an assistant makes.
+- The Apply button and work cards track the same edits and color variant. Clear an empty property search with Escape or the reset button.
+- Opening a project file no longer overwrites newer work in your library. You choose which one to keep, and the other becomes a snapshot.
+- Closing the window, restarting to update and long stretches of editing no longer lose the last changes. A failed save keeps the window open and asks.
+- Imported models are kept beside the work instead of only in the cache. A missing model is listed when the work opens and can be picked again.
+- Moving a skin to another gun keeps its snapshots. Character skins have snapshots too.
+- The pack check points out toon materials whose animated layers or kill wear will not play in game.
+- Fixed: a character file with no model did nothing when opened, the launch after Save As opened the original, and clicks in a card's snapshot window closed it.
+- Large metallic and smoothness bakes no longer stall the window.
+- The 3D view starts on Select (V): handles show on the gun’s parts only after G, R or S.
+- A part with one material opens straight on its textures. Position, model and attachments are on its last page.
+- Paint layers stay listed above the selected layer’s settings and can be dragged into order.
+- Right-click a part, in the tree or the 3D view, for its add menu. Press ? for every shortcut.
+- Events & sounds lists everything a skin does on a kill, a shot, a reload and so on.
+- A File menu holds new, open, recent works, save to file, snapshots and the pack check. The export menu keeps game-file patching under Advanced.
+- Fixed: picking a picture from a texture slot did nothing, the + menu of an unselected part closed under the pointer, Replace texture stopped on the part page, and Ctrl+S on a character saved the gun behind it.
+- F2, Ctrl+D and Delete work on attachments, paint layers, animated layers and code effects. [ and ] fold the side panels (was Ctrl+B and Ctrl+Alt+B).
+- The colour sections are split into what players choose and your own swatches, under clearer names. Decal pictures have names, greyed buttons say why, and notices no longer cover the properties.
+- Saving, installing and equipping report their results separately, and a failed step stops an assistant’s run of commands. Switching to another work while a change is being checked cancels that change.
 
 ## Editor 1.2.2
 

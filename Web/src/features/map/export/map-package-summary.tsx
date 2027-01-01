@@ -21,8 +21,15 @@ function Row({label, children}: {label: string; children: ReactNode}) {
 }
 const missing = (text: string) => <span className="text-warn">{text}</span>;
 
-/** `version` false: a direct reload installs only on this computer under the last exported version, so the version row is left out. */
-export function MapPackageSummary({state, rundown, kind, version = true}: {state: MapState; rundown: MapRundown; kind: 'rundown' | 'map'; version?: boolean}) {
+/** 装好以后这份作品在游戏主菜单的哪里、替换哪个原版 Rundown；还没选位置时 undefined。 */
+export function menuPlaceText(rundown: MapRundown): string | undefined {
+    const {menuMode, menuSlot} = rundownPackageInfo(rundown);
+    if (menuMode === 'mtfo') return t('mapExport.mtfoMenu');
+    if (menuMode === 'single') return t('mapExport.package.menuSingle');
+    return menuSlot === undefined ? undefined : t('mapExport.menuSlot' + menuSlot);
+}
+
+export function MapPackageSummary({state, rundown, kind}: {state: MapState; rundown: MapRundown; kind: 'rundown' | 'map'}) {
     useLanguage();
     const info = rundownPackageInfo(rundown);
     const canvas = useRef<HTMLCanvasElement>(null);
@@ -46,15 +53,7 @@ export function MapPackageSummary({state, rundown, kind, version = true}: {state
                     )}
                 </div>
                 <dl className="m-0 grid min-w-0 content-start gap-1.5">
-                    <Row label={t('mapExport.package.menuSlot')}>
-                        {info.menuMode === 'mtfo'
-                            ? t('mapExport.mtfoMenu')
-                            : info.menuMode === 'single'
-                              ? t('mapExport.package.menuSingle')
-                              : info.menuSlot === undefined
-                                ? missing(t('mapExport.package.menuSlotNone'))
-                                : t('mapExport.menuSlot' + info.menuSlot)}
-                    </Row>
+                    <Row label={t('mapExport.package.menuSlot')}>{menuPlaceText(rundown) ?? missing(t('mapExport.package.menuSlotNone'))}</Row>
                     {/* 团队名、包名、版本按作品存在 Rundown 上，导出时在这里填；下次导出沿用，版本默认补丁位加一。 */}
                     <Row label={t('mapExport.package.author')}>
                         <PackageInput
@@ -79,21 +78,19 @@ export function MapPackageSummary({state, rundown, kind, version = true}: {state
                             onCommit={name => change({name})}
                         />
                     </Row>
-                    {version && (
-                        <Row label={t('mapExport.package.version')}>
-                            <PackageInput
-                                id="export-package-version"
-                                field="version"
-                                label={t('mapExport.package.version')}
-                                value={info.version}
-                                disabled={!info.author}
-                                mono
-                                rundown={rundown}
-                                end={info.exportedVersion ? t('mapExport.package.lastExported', {version: info.exportedVersion}) : undefined}
-                                onCommit={version => change({version})}
-                            />
-                        </Row>
-                    )}
+                    <Row label={t('mapExport.package.version')}>
+                        <PackageInput
+                            id="export-package-version"
+                            field="version"
+                            label={t('mapExport.package.version')}
+                            value={info.version}
+                            disabled={!info.author}
+                            mono
+                            rundown={rundown}
+                            end={info.exportedVersion ? t('mapExport.package.lastExported', {version: info.exportedVersion}) : undefined}
+                            onCommit={version => change({version})}
+                        />
+                    </Row>
                     {info.websiteUrl && <Row label={t('mapExport.package.website')}>{info.websiteUrl}</Row>}
                     {info.readme !== null && (
                         <Row label={t('mapExport.package.readme')}>

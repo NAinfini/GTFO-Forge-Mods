@@ -4443,9 +4443,8 @@
       "placement": "装备工坊 · 数值 · 更多原版设置 · 界面与持握",
       "ledgerRows": [
         "vanilla-player.item.item-data-block-common",
-        "etc.weapon.mine_deployer_data",
-        "etc.weapon.sentry_data",
-        "xetc.parameter.sentry_data"
+        "forge-engine.weapon.mine",
+        "forge-engine.weapon.sentry"
       ],
       "runtime": {
         "modifiable": false
@@ -4897,7 +4896,7 @@
       "helpEn": "Length of the recovery after a light hit; shorter chains the next swing sooner. The damage calculator uses the new length.",
       "placement": "装备工坊 · 数值 · 更多原版设置 · 近战节奏",
       "ledgerRows": [
-        "meleeswing.parameter.archetype_data"
+        "forge-engine.weapon.melee_speed"
       ],
       "runtime": {
         "modifiable": false
@@ -4967,7 +4966,7 @@
       "helpEn": "Length of the recovery after a charged hit. The damage calculator uses the new length.",
       "placement": "装备工坊 · 数值 · 更多原版设置 · 近战节奏",
       "ledgerRows": [
-        "meleeswing.parameter.archetype_data"
+        "forge-engine.weapon.melee_speed"
       ],
       "runtime": {
         "modifiable": false
@@ -5037,7 +5036,7 @@
       "helpEn": "Length of the shove motion.",
       "placement": "装备工坊 · 数值 · 更多原版设置 · 近战节奏",
       "ledgerRows": [
-        "meleeswing.parameter.archetype_data"
+        "forge-engine.weapon.melee_speed"
       ],
       "runtime": {
         "modifiable": false
@@ -5107,7 +5106,7 @@
       "helpEn": "How many seconds the attack key must be held for the swing to count as a charged hit.",
       "placement": "装备工坊 · 数值 · 更多原版设置 · 近战节奏",
       "ledgerRows": [
-        "meleeswing.parameter.archetype_data"
+        "forge-engine.weapon.melee_speed"
       ],
       "runtime": {
         "modifiable": false
@@ -5176,7 +5175,7 @@
       "helpEn": "How many seconds of charging it takes for the swing to reach full damage.",
       "placement": "装备工坊 · 数值 · 更多原版设置 · 近战节奏",
       "ledgerRows": [
-        "meleeswing.parameter.archetype_data"
+        "forge-engine.weapon.melee_speed"
       ],
       "runtime": {
         "modifiable": false
@@ -5245,7 +5244,7 @@
       "helpEn": "Seconds between swings while the attack key is held down.",
       "placement": "装备工坊 · 数值 · 更多原版设置 · 近战节奏",
       "ledgerRows": [
-        "meleeswing.parameter.archetype_data"
+        "forge-engine.weapon.melee_speed"
       ],
       "runtime": {
         "modifiable": false
@@ -5279,7 +5278,7 @@
       "helpEn": "Seconds after a light swing starts before it can hit anything.",
       "placement": "装备工坊 · 数值 · 更多原版设置 · 近战节奏",
       "ledgerRows": [
-        "meleeswing.parameter.archetype_data"
+        "forge-engine.weapon.melee_speed"
       ],
       "runtime": {
         "modifiable": false
@@ -5314,7 +5313,7 @@
       "helpEn": "How many seconds before an auto swing the wind-up starts.",
       "placement": "装备工坊 · 数值 · 更多原版设置 · 近战节奏",
       "ledgerRows": [
-        "meleeswing.parameter.archetype_data"
+        "forge-engine.weapon.melee_speed"
       ],
       "runtime": {
         "modifiable": false
@@ -5348,7 +5347,7 @@
       "helpEn": "Seconds after a light swing starts when it stops hitting; the rest is recovery.",
       "placement": "装备工坊 · 数值 · 更多原版设置 · 近战节奏",
       "ledgerRows": [
-        "meleeswing.parameter.archetype_data"
+        "forge-engine.weapon.melee_speed"
       ],
       "runtime": {
         "modifiable": false
@@ -5417,7 +5416,7 @@
       "helpEn": "Seconds after a light swing starts from which the next attack can be chained.",
       "placement": "装备工坊 · 数值 · 更多原版设置 · 近战节奏",
       "ledgerRows": [
-        "meleeswing.parameter.archetype_data"
+        "forge-engine.weapon.melee_speed"
       ],
       "runtime": {
         "modifiable": false
@@ -5485,7 +5484,7 @@
       "helpEn": "Seconds after releasing a heavy swing before it can hit anything.",
       "placement": "装备工坊 · 数值 · 更多原版设置 · 近战节奏",
       "ledgerRows": [
-        "meleeswing.parameter.archetype_data"
+        "forge-engine.weapon.melee_speed"
       ],
       "runtime": {
         "modifiable": false
@@ -5552,7 +5551,7 @@
       "helpEn": "Seconds after releasing a heavy swing when it stops hitting.",
       "placement": "装备工坊 · 数值 · 更多原版设置 · 近战节奏",
       "ledgerRows": [
-        "meleeswing.parameter.archetype_data"
+        "forge-engine.weapon.melee_speed"
       ],
       "runtime": {
         "modifiable": false
@@ -5619,7 +5618,7 @@
       "helpEn": "Seconds after releasing a heavy swing from which the next attack can be chained.",
       "placement": "装备工坊 · 数值 · 更多原版设置 · 近战节奏",
       "ledgerRows": [
-        "meleeswing.parameter.archetype_data"
+        "forge-engine.weapon.melee_speed"
       ],
       "runtime": {
         "modifiable": false
@@ -6984,8 +6983,7 @@
       "helpEn": "Center damage.",
       "placement": "装备工坊 · 数值 · 工具数值 · 爆炸与放置",
       "ledgerRows": [
-        "etc.weapon.mine_deployer_data",
-        "xetc.parameter.mine_data"
+        "forge-engine.weapon.mine"
       ],
       "runtime": {
         "modifiable": false
@@ -7054,8 +7052,7 @@
       "helpEn": "Edge damage.",
       "placement": "装备工坊 · 数值 · 工具数值 · 爆炸与放置",
       "ledgerRows": [
-        "etc.weapon.mine_deployer_data",
-        "xetc.parameter.mine_data"
+        "forge-engine.weapon.mine"
       ],
       "runtime": {
         "modifiable": false
@@ -7125,8 +7122,7 @@
       "helpEn": "Explosion radius.",
       "placement": "装备工坊 · 数值 · 工具数值 · 爆炸与放置",
       "ledgerRows": [
-        "etc.weapon.mine_deployer_data",
-        "xetc.parameter.mine_data"
+        "forge-engine.weapon.mine"
       ],
       "runtime": {
         "modifiable": false
@@ -7161,8 +7157,7 @@
       "helpEn": "Damage falloff start distance.",
       "placement": "装备工坊 · 数值 · 工具数值 · 爆炸与放置",
       "ledgerRows": [
-        "etc.weapon.mine_deployer_data",
-        "xetc.parameter.mine_data"
+        "forge-engine.weapon.mine"
       ],
       "runtime": {
         "modifiable": false
@@ -7197,8 +7192,7 @@
       "helpEn": "Damage falloff end distance.",
       "placement": "装备工坊 · 数值 · 工具数值 · 爆炸与放置",
       "ledgerRows": [
-        "etc.weapon.mine_deployer_data",
-        "xetc.parameter.mine_data"
+        "forge-engine.weapon.mine"
       ],
       "runtime": {
         "modifiable": false
@@ -7232,8 +7226,7 @@
       "helpEn": "Explosion push force.",
       "placement": "装备工坊 · 数值 · 工具数值 · 爆炸与放置",
       "ledgerRows": [
-        "etc.weapon.mine_deployer_data",
-        "xetc.parameter.mine_data"
+        "forge-engine.weapon.mine"
       ],
       "runtime": {
         "modifiable": false
@@ -7268,8 +7261,7 @@
       "helpEn": "Detonation delay.",
       "placement": "装备工坊 · 数值 · 工具数值 · 爆炸与放置",
       "ledgerRows": [
-        "etc.weapon.mine_deployer_data",
-        "xetc.parameter.mine_data"
+        "forge-engine.weapon.mine"
       ],
       "runtime": {
         "modifiable": false
@@ -7304,8 +7296,7 @@
       "helpEn": "One duration for both placing and picking up; the game holds a single value for the two.",
       "placement": "装备工坊 · 数值 · 工具数值 · 爆炸与放置",
       "ledgerRows": [
-        "etc.weapon.mine_deployer_data",
-        "xetc.parameter.mine_data"
+        "forge-engine.weapon.mine"
       ],
       "runtime": {
         "modifiable": false
@@ -7340,8 +7331,7 @@
       "helpEn": "Placement cooldown.",
       "placement": "装备工坊 · 数值 · 工具数值 · 爆炸与放置",
       "ledgerRows": [
-        "etc.weapon.mine_deployer_data",
-        "xetc.parameter.mine_data"
+        "forge-engine.weapon.mine"
       ],
       "runtime": {
         "modifiable": false
@@ -7376,7 +7366,7 @@
       "helpEn": "Detection length.",
       "placement": "装备工坊 · 数值 · 工具数值 · 激光",
       "ledgerRows": [
-        "etc.weapon.mine_beam_data"
+        "forge-engine.weapon.mine_beam"
       ],
       "runtime": {
         "modifiable": false
@@ -7410,7 +7400,7 @@
       "helpEn": "Laser color.",
       "placement": "装备工坊 · 数值 · 工具数值 · 激光",
       "ledgerRows": [
-        "etc.weapon.mine_beam_data"
+        "forge-engine.weapon.mine_beam"
       ],
       "runtime": {
         "modifiable": false
@@ -7446,7 +7436,7 @@
       "helpEn": "Sets both ends of the laser line to the same width without changing its detection length.",
       "placement": "装备工坊 · 数值 · 工具数值 · 激光",
       "ledgerRows": [
-        "etc.weapon.mine_beam_data"
+        "forge-engine.weapon.mine_beam"
       ],
       "runtime": {
         "modifiable": false
@@ -7480,7 +7470,7 @@
       "helpEn": "Light color.",
       "placement": "装备工坊 · 数值 · 工具数值 · 灯光",
       "ledgerRows": [
-        "etc.weapon.mine_light_data"
+        "forge-engine.weapon.mine_light"
       ],
       "runtime": {
         "modifiable": false
@@ -7516,7 +7506,7 @@
       "helpEn": "Light intensity of the small lamp on the mine.",
       "placement": "装备工坊 · 数值 · 工具数值 · 灯光",
       "ledgerRows": [
-        "etc.weapon.mine_light_data"
+        "forge-engine.weapon.mine_light"
       ],
       "runtime": {
         "modifiable": false
@@ -7551,7 +7541,7 @@
       "helpEn": "Time from triggering the glue mine to releasing the first batch of foam.",
       "placement": "装备工坊 · 数值 · 工具数值 · 泡沫（只对胶雷生效）",
       "ledgerRows": [
-        "etc.weapon.mine_foam_data"
+        "forge-engine.weapon.mine_foam"
       ],
       "runtime": {
         "modifiable": false
@@ -7586,7 +7576,7 @@
       "helpEn": "Total foam bubbles released by one detonation, emitted in groups over successive frames.",
       "placement": "装备工坊 · 数值 · 工具数值 · 泡沫（只对胶雷生效）",
       "ledgerRows": [
-        "etc.weapon.mine_foam_data"
+        "forge-engine.weapon.mine_foam"
       ],
       "runtime": {
         "modifiable": false
@@ -7621,7 +7611,7 @@
       "helpEn": "Angle at which the glue mine sprays foam.",
       "placement": "装备工坊 · 数值 · 工具数值 · 泡沫（只对胶雷生效）",
       "ledgerRows": [
-        "etc.weapon.mine_foam_data"
+        "forge-engine.weapon.mine_foam"
       ],
       "runtime": {
         "modifiable": false
@@ -7655,7 +7645,7 @@
       "helpEn": "Lowest launch speed of the foam bubbles.",
       "placement": "装备工坊 · 数值 · 工具数值 · 泡沫（只对胶雷生效）",
       "ledgerRows": [
-        "etc.weapon.mine_foam_data"
+        "forge-engine.weapon.mine_foam"
       ],
       "runtime": {
         "modifiable": false
@@ -7689,7 +7679,7 @@
       "helpEn": "Highest launch speed of the foam bubbles.",
       "placement": "装备工坊 · 数值 · 工具数值 · 泡沫（只对胶雷生效）",
       "ledgerRows": [
-        "etc.weapon.mine_foam_data"
+        "forge-engine.weapon.mine_foam"
       ],
       "runtime": {
         "modifiable": false
@@ -7724,7 +7714,7 @@
       "helpEn": "Additional wait between groups within one detonation; individual bubbles still launch over successive frames.",
       "placement": "装备工坊 · 数值 · 工具数值 · 泡沫（只对胶雷生效）",
       "ledgerRows": [
-        "etc.weapon.mine_foam_data"
+        "forge-engine.weapon.mine_foam"
       ],
       "runtime": {
         "modifiable": false
@@ -7759,8 +7749,7 @@
       "helpEn": "Time before the sentry starts its first scan.",
       "placement": "装备工坊 · 数值 · 工具数值 · 扫描与放置",
       "ledgerRows": [
-        "etc.weapon.sentry_data",
-        "xetc.parameter.sentry_data"
+        "forge-engine.weapon.sentry"
       ],
       "runtime": {
         "modifiable": false
@@ -7795,9 +7784,7 @@
       "helpEn": "One duration for both placing and picking up; the game holds a single value for the two.",
       "placement": "装备工坊 · 数值 · 工具数值 · 扫描与放置",
       "ledgerRows": [
-        "etc.weapon.sentry_data",
-        "xetc.parameter.sentry_data",
-        "xetc.parameter.deploy_pickup_timing"
+        "forge-engine.weapon.sentry"
       ],
       "runtime": {
         "modifiable": false
@@ -7831,7 +7818,7 @@
       "helpEn": "Scanning light color.",
       "placement": "装备工坊 · 数值 · 工具数值 · 扫描与放置",
       "ledgerRows": [
-        "etc.weapon.sentry_data"
+        "forge-engine.weapon.sentry"
       ],
       "runtime": {
         "modifiable": false
@@ -7866,7 +7853,7 @@
       "helpEn": "Target lock color.",
       "placement": "装备工坊 · 数值 · 工具数值 · 扫描与放置",
       "ledgerRows": [
-        "etc.weapon.sentry_data"
+        "forge-engine.weapon.sentry"
       ],
       "runtime": {
         "modifiable": false
@@ -8252,8 +8239,7 @@
       "helpEn": "Enemies within the outer radius are disturbed by this weapon's shot; beyond it they don't hear the shot. Leave it empty for the vanilla gunshot, which has no fixed radius.",
       "placement": "装备工坊 · 数值 · 射击 · 枪声噪声半径",
       "ledgerRows": [
-        "ewc.trait.silence",
-        "silenced.parameter.silencer_alert_radius"
+        "forge-engine.weapon.fire_noise"
       ],
       "runtime": {
         "modifiable": false
@@ -8287,7 +8273,7 @@
       "helpEn": "The inner radius is closer than the outer one, set the way the game sets a sentry gun's shot (which uses 0); leave it empty to count as 0, and it cannot exceed the outer radius.",
       "placement": "装备工坊 · 数值 · 射击 · 枪声噪声半径",
       "ledgerRows": [
-        "silenced.parameter.silencer_alert_radius"
+        "forge-engine.weapon.fire_noise"
       ],
       "runtime": {
         "modifiable": false
@@ -8321,7 +8307,7 @@
       "helpEn": "Parts added on top of this equipment, hung on the whole item or under one of its fitted parts at their own position, rotation and scale.",
       "placement": "装备工坊 · 外观 · 部件",
       "ledgerRows": [
-        "gear-part-customization.param.gear_part_block"
+        "forge-engine.weapon.gear_parts"
       ],
       "runtime": {
         "modifiable": false
@@ -8351,7 +8337,7 @@
       "helpEn": "The fitted part this added part follows, by its slot number; leave it out to hang the part on the whole item.",
       "placement": "装备工坊 · 外观 · 部件",
       "ledgerRows": [
-        "gear-part-customization.param.gear_part_block"
+        "forge-engine.weapon.gear_parts"
       ],
       "runtime": {
         "modifiable": false
@@ -8381,7 +8367,7 @@
       "helpEn": "Which catalog part model this added part copies.",
       "placement": "装备工坊 · 外观 · 部件",
       "ledgerRows": [
-        "gear-part-customization.param.gear_part_block"
+        "forge-engine.weapon.gear_parts"
       ],
       "runtime": {
         "modifiable": false
@@ -8411,7 +8397,7 @@
       "helpEn": "Part transform and visibility: Enabled.",
       "placement": "装备工坊 · 外观 · 位置与朝向",
       "ledgerRows": [
-        "gear-part-customization.param.part_transform"
+        "forge-engine.weapon.gear_part_transform"
       ],
       "runtime": {
         "modifiable": true,
@@ -8454,7 +8440,7 @@
       "helpEn": "Part transform and visibility: LocalPosition.",
       "placement": "装备工坊 · 外观 · 位置与朝向",
       "ledgerRows": [
-        "gear-part-customization.param.part_transform"
+        "forge-engine.weapon.gear_part_transform"
       ],
       "runtime": {
         "modifiable": true,
@@ -8503,7 +8489,7 @@
       "helpEn": "Part transform and visibility: Rotation.",
       "placement": "装备工坊 · 外观 · 位置与朝向",
       "ledgerRows": [
-        "gear-part-customization.param.part_transform"
+        "forge-engine.weapon.gear_part_transform"
       ],
       "runtime": {
         "modifiable": true,
@@ -8552,7 +8538,7 @@
       "helpEn": "Part transform and visibility: Scale.",
       "placement": "装备工坊 · 外观 · 位置与朝向",
       "ledgerRows": [
-        "gear-part-customization.param.part_transform"
+        "forge-engine.weapon.gear_part_transform"
       ],
       "runtime": {
         "modifiable": true,
@@ -9493,7 +9479,7 @@
       "helpEn": "Cloth rustle played as a swing starts; leave empty for none.",
       "placement": "装备工坊 · 数值 · 更多原版设置 · 近战音效",
       "ledgerRows": [
-        "meleeswing.parameter.archetype_data"
+        "forge-engine.weapon.melee_speed"
       ],
       "runtime": {
         "modifiable": false
@@ -9527,7 +9513,7 @@
       "helpEn": "Whoosh of a light swing to the left.",
       "placement": "装备工坊 · 数值 · 更多原版设置 · 近战音效",
       "ledgerRows": [
-        "meleeswing.parameter.archetype_data"
+        "forge-engine.weapon.melee_speed"
       ],
       "runtime": {
         "modifiable": false
@@ -9561,7 +9547,7 @@
       "helpEn": "Whoosh of a light swing to the right.",
       "placement": "装备工坊 · 数值 · 更多原版设置 · 近战音效",
       "ledgerRows": [
-        "meleeswing.parameter.archetype_data"
+        "forge-engine.weapon.melee_speed"
       ],
       "runtime": {
         "modifiable": false
@@ -9597,7 +9583,7 @@
       "helpEn": "Seconds after a light swing starts before the whoosh plays.",
       "placement": "装备工坊 · 数值 · 更多原版设置 · 近战音效",
       "ledgerRows": [
-        "meleeswing.parameter.archetype_data"
+        "forge-engine.weapon.melee_speed"
       ],
       "runtime": {
         "modifiable": false
@@ -9630,7 +9616,7 @@
       "helpEn": "Whoosh of a charged swing.",
       "placement": "装备工坊 · 数值 · 更多原版设置 · 近战音效",
       "ledgerRows": [
-        "meleeswing.parameter.archetype_data"
+        "forge-engine.weapon.melee_speed"
       ],
       "runtime": {
         "modifiable": false
@@ -9664,7 +9650,7 @@
       "helpEn": "Sound when a shove hits an enemy.",
       "placement": "装备工坊 · 数值 · 更多原版设置 · 近战音效",
       "ledgerRows": [
-        "meleeswing.parameter.archetype_data"
+        "forge-engine.weapon.melee_speed"
       ],
       "runtime": {
         "modifiable": false
@@ -9698,7 +9684,7 @@
       "helpEn": "Sound that plays while the attack key is held to charge.",
       "placement": "装备工坊 · 数值 · 更多原版设置 · 近战音效",
       "ledgerRows": [
-        "meleeswing.parameter.archetype_data"
+        "forge-engine.weapon.melee_speed"
       ],
       "runtime": {
         "modifiable": false
@@ -9732,7 +9718,7 @@
       "helpEn": "Cue played when the charge reaches its limit.",
       "placement": "装备工坊 · 数值 · 更多原版设置 · 近战音效",
       "ledgerRows": [
-        "meleeswing.parameter.archetype_data"
+        "forge-engine.weapon.melee_speed"
       ],
       "runtime": {
         "modifiable": false
@@ -9766,7 +9752,7 @@
       "helpEn": "Cue played when a full charge is about to cancel because it was held too long.",
       "placement": "装备工坊 · 数值 · 更多原版设置 · 近战音效",
       "ledgerRows": [
-        "meleeswing.parameter.archetype_data"
+        "forge-engine.weapon.melee_speed"
       ],
       "runtime": {
         "modifiable": false
@@ -9800,7 +9786,7 @@
       "helpEn": "Sound when the player cancels a charge.",
       "placement": "装备工坊 · 数值 · 更多原版设置 · 近战音效",
       "ledgerRows": [
-        "meleeswing.parameter.archetype_data"
+        "forge-engine.weapon.melee_speed"
       ],
       "runtime": {
         "modifiable": false
@@ -9836,7 +9822,7 @@
       "helpEn": "Number of the vanilla hit feedback (sound and impact effect) triggered by a light hit; each vanilla melee uses its own, enter another melee's number to borrow it.",
       "placement": "装备工坊 · 数值 · 更多原版设置 · 近战音效",
       "ledgerRows": [
-        "meleeswing.parameter.archetype_data"
+        "forge-engine.weapon.melee_speed"
       ],
       "runtime": {
         "modifiable": false
@@ -9871,7 +9857,7 @@
       "helpEn": "Number of the vanilla hit feedback triggered by a charged hit; used the same way as the light hit feedback.",
       "placement": "装备工坊 · 数值 · 更多原版设置 · 近战音效",
       "ledgerRows": [
-        "meleeswing.parameter.archetype_data"
+        "forge-engine.weapon.melee_speed"
       ],
       "runtime": {
         "modifiable": false
@@ -10499,7 +10485,7 @@
       "helpEn": "Add or remove relative paths in the part’s child object list.",
       "placement": "装备工坊 · 外观 · 位置与朝向 · 子物体",
       "ledgerRows": [
-        "gear-part-customization.system.child_override"
+        "forge-engine.weapon.gear_part_children"
       ],
       "runtime": {
         "modifiable": false
@@ -10529,7 +10515,7 @@
       "helpEn": "Add or remove relative paths in the part’s child object list.",
       "placement": "装备工坊 · 外观 · 位置与朝向 · 子物体",
       "ledgerRows": [
-        "gear-part-customization.system.child_override"
+        "forge-engine.weapon.gear_part_children"
       ],
       "runtime": {
         "modifiable": false

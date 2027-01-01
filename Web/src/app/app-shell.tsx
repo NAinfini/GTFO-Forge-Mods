@@ -2,7 +2,7 @@ import {rememberWorkLocation} from '../shared/storage/recent-work-location.ts';
 import {useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import type {ReactNode} from 'react';
 import {Link, Outlet, useRouter, useRouterState} from '@tanstack/react-router';
-import {Armchair, BookText, CircleHelp, CircleUserRound, House, Menu, PanelLeftClose, PanelLeftOpen, Scale, Settings, ShieldCheck, X} from 'lucide-react';
+import {Armchair, CircleHelp, CircleUserRound, House, Menu, PanelLeftClose, PanelLeftOpen, Scale, Settings, ShieldCheck, X} from 'lucide-react';
 import {contentLooks, type ContentKind} from '../shared/visual/kinds.ts';
 import {toneInk} from '../shared/visual/tone.ts';
 import {observeHeaderHeight} from './header-size.ts';
@@ -76,7 +76,7 @@ declare const __FORGE_MARK__: string;
 // 解析文档用的平表；satisfies readonly NavItem[] 让两张表一旦对不上就编译失败。
 //
 // 导航展开 248px；收起成 56px 时每项是含义色图标加下面一行短名，不用悬停也读得懂。桌面宽度（≥1280px）默认展开，
-// 更窄默认收起；读者按过折叠键（或编辑器状态栏的「收起导航」）就一直听读者的，记在 `forge.nav`，进出编辑器不改。
+// 更窄默认收起；编辑器开着时默认收起，宽度留给画布。读者按过折叠键就听读者的，站点页面与编辑器各记各的。
 // 顶栏 44px 只回答「现在在哪一页」：页图标（含义色）加页名（整站唯一的 h1）；右端是语言、外观、账号。
 // 编辑器开着时（shared/editor/editor-presence）顶栏不画：编辑器自己的顶栏是唯一一条，页名（h1）也由它给出。
 // ≤760px 没有导航列：顶栏左边是菜单键，点开是盖住整个窗口的一页菜单，选一项或按 Esc 关闭。
@@ -121,10 +121,7 @@ const consoleItems = [
     {id: 'admin', path: '/admin', icon: <ShieldCheck />}
 ] as const satisfies readonly NavItem[];
 const iconByPage = new Map<string, ReactNode>(
-    [...createItems, ...browseItems, ...consoleItems, {id: 'docs', icon: <BookText />}, {id: 'account', icon: <CircleUserRound />}].map(entry => [
-        entry.id,
-        entry.icon
-    ])
+    [...createItems, ...browseItems, ...consoleItems, {id: 'account', icon: <CircleUserRound />}].map(entry => [entry.id, entry.icon])
 );
 
 const pageTitle = (id: string) => t('site.' + id);
@@ -141,10 +138,10 @@ const mobileQuery = '(max-width:760px)';
 /** 第一次进站、站壳自己还在读这一页的数据时：画一个同形的站壳（导航列按读者的展开状态，44 顶栏），内容区是页面骨架。
  *  没有一行字；读得快就只看到站壳的底色。 */
 export function ShellLoading() {
-    const expanded = useSiteNavExpanded();
     const mobile = matchMedia(mobileQuery).matches;
     // 地址指向一份 Rundown 或一关时，页面最终是编辑器外壳：骨架也画成它的形状。
     const editor = useRouterState({select: state => state.location.pathname === '/map' && mapLocation(state.location.searchStr).screen !== 'projects'});
+    const expanded = useSiteNavExpanded(editor);
     return (
         <div data-slot="site-shell" data-loading="shell" className="flex h-dvh min-h-0 w-full overflow-hidden bg-page text-ui text-fg-1">
             {!mobile && (
@@ -164,6 +161,16 @@ export function AppShell() {
     const href = useRouterState({select: state => state.location.href});
     const pathname = useRouterState({select: state => state.matches.at(-1)?.pathname || state.location.pathname});
     useEffect(() => rememberWorkLocation(href), [href]);
+    // In the local workshop the menu and the update question open a section of the settings page.
+    const router = useRouter();
+    useEffect(
+        () =>
+            desktopHost()?.onOpenSettings(section => {
+                const hash = 'settings-' + section;
+                void router.navigate({to: '/settings', hash}).then(() => document.getElementById(hash)?.scrollIntoView());
+            }),
+        [router]
+    );
     // In the local workshop: what the game said about Forge after an export into a profile or a hot reload (contract §3.7); the workshop
     // passes each finding once per run.
     useEffect(
@@ -180,8 +187,8 @@ export function AppShell() {
             }),
         []
     );
-    const expanded = useSiteNavExpanded();
     const editorOpen = useEditorOpen();
+    const expanded = useSiteNavExpanded(editorOpen);
     const [mobile, setMobile] = useState(() => matchMedia(mobileQuery).matches);
     const [menuOpen, setMenuOpen] = useState(false);
     const session = useSession().data;
@@ -285,7 +292,7 @@ export function AppShell() {
             aria-expanded={expanded}
             className="shrink-0"
             tooltipSide="right"
-            onClick={() => setSiteNavExpanded(!expanded)}
+            onClick={() => setSiteNavExpanded(!expanded, editorOpen)}
         />
     );
     const footer = footerItems.map(row);

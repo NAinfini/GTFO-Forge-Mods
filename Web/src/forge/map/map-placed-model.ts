@@ -9,7 +9,7 @@ import type {PlacementRoom, PlacementRoomFacts} from './map-room-locators.ts';
 import {placementRoomLocatable} from './map-room-locators.ts';
 import {unityEulerDegrees, unityQuaternion} from '../rotation.ts';
 import {getLanguage, t} from '../../shared/i18n/i18n.ts';
-import {isImmutableForgeJson, canonicalResourceJson, errorMessage, isRecord, isFiniteNumber, jsonFileText} from '../json.ts';
+import {isImmutableForgeJson, canonicalResourceJson, errorMessage, isRecord, isFiniteNumber, jsonFileText, deepCopyForgeJson} from '../json.ts';
 import {placedModelKey} from '../map-object-address.ts';
 import {
     flattenComposedModel,
@@ -179,8 +179,8 @@ export function createPlacedModel(
                       center: [...defaultPlacedModelShotCollider.center],
                       size: [...defaultPlacedModelShotCollider.size]
                   },
-        ...(overrides.text ? {text: structuredClone(overrides.text)} : {}),
-        ...(overrides.textStyle ? {textStyle: structuredClone(overrides.textStyle)} : {})
+        ...(overrides.text ? {text: deepCopyForgeJson(overrides.text)} : {}),
+        ...(overrides.textStyle ? {textStyle: deepCopyForgeJson(overrides.textStyle)} : {})
     };
 }
 
@@ -517,7 +517,7 @@ export function createImageBoard(
 ): MapPlacedModel {
     return {
         ...blankPlacedModel(id, name, roomId, {position}),
-        image: structuredClone(image),
+        image: deepCopyForgeJson(image),
         collider: {center: [0, 0, 0], size: [image.size[0], image.size[1], 0.05]}
     };
 }
@@ -676,10 +676,10 @@ export function roomAttachmentPlacedModel(roomScope: string, roomName: string, r
     const {model: _model, source: _source, appearance: _appearance, image: _image, sign: _sign, ...fields} = model;
     return {
         ...fields,
-        source: structuredClone(attachment.source),
+        source: deepCopyForgeJson(attachment.source),
         rotation: unityEulerDegrees([qx, qy, qz, qw]),
         scale: [scale[0]!, scale[1]!, scale[2]!],
-        ...(attachment.appearance ? {appearance: structuredClone(attachment.appearance)} : {})
+        ...(attachment.appearance ? {appearance: deepCopyForgeJson(attachment.appearance)} : {})
     };
 }
 /** The decorations every map room gets from its room definition, as placements. Map 3D and the checks read this; export builds the same
@@ -737,7 +737,7 @@ export async function collectRoomFurnishingFiles(
             const text = JSON.stringify({schemaVersion: formatVersion, id: room.work.id, name: room.work.name, models}) + '\n',
                 sha256 = sha256Text(text);
             files[`${mapPluginFolder}/forge/resources/${sha256}${furnishingFileExtension}`] = text;
-            rows.push({id: roomModelId(level.reference, room.roomId), level: level.reference, room: structuredClone(placed.locator), sha256});
+            rows.push({id: roomModelId(level.reference, room.roomId), level: level.reference, room: deepCopyForgeJson(placed.locator), sha256});
         }
     if (rows.length) files[roomFurnishingDocumentPath] = JSON.stringify({schemaVersion: formatVersion, rooms: rows}) + '\n';
     return files;
@@ -799,12 +799,12 @@ export async function collectPlacedModelDocuments(
             const room = level.rooms.get(value.roomId);
             if (!room) throw Error(`Placed model room is unavailable: ${value.roomId}`);
             const text = value.text ? readTextResource(value.text) : undefined;
-            const head = {id: value.id, level: level.reference, room: structuredClone(room.locator)};
+            const head = {id: value.id, level: level.reference, room: deepCopyForgeJson(room.locator)};
             const shot = effectivePlacedModelShotCollider(value, shotModels);
             const pose = placedModelPose(value, shot);
             const tail = {
                 ...(text ? {text: textResourceLiteral(text)} : {}),
-                ...(value.textStyle ? {textStyle: structuredClone(value.textStyle)} : {}),
+                ...(value.textStyle ? {textStyle: deepCopyForgeJson(value.textStyle)} : {}),
                 ...(value.group ? {group: value.group} : {})
             };
             if (value.source) {
@@ -820,9 +820,9 @@ export async function collectPlacedModelDocuments(
             models.push({
                 ...head,
                 ...(value.sign
-                    ? {sign: structuredClone(value.sign)}
+                    ? {sign: deepCopyForgeJson(value.sign)}
                     : value.image
-                      ? {image: {reference: structuredClone(value.image.reference), size: [...value.image.size], pngSha256: pngSha256!}}
+                      ? {image: {reference: deepCopyForgeJson(value.image.reference), size: [...value.image.size], pngSha256: pngSha256!}}
                       : {model: {...value.model!}}),
                 ...pose,
                 ...tail
@@ -844,7 +844,7 @@ export async function collectPlacedModelDocuments(
                 seen.add(id);
                 // The slot's own pose is a placeholder (ForgeMap moves it to the spot it picks): the room centre.
                 const model = createSourcePlacedModel(id, rule.name, roomId, rule.source, [...room.center]);
-                if (rule.appearance) (model as PlacedSourceModel).appearance = structuredClone(rule.appearance);
+                if (rule.appearance) (model as PlacedSourceModel).appearance = deepCopyForgeJson(rule.appearance);
                 if (slot === 0) {
                     const partProblems = await placedModelPartProblems(model, parts);
                     if (partProblems.length) throw invalid(level, partProblems);
@@ -852,7 +852,7 @@ export async function collectPlacedModelDocuments(
                 composed.push({
                     id,
                     level: level.reference,
-                    room: structuredClone(room.locator),
+                    room: deepCopyForgeJson(room.locator),
                     ...placedModelPose(model, effectivePlacedModelShotCollider(model, new Set(shotModels.has(rule.id) ? [id] : []))),
                     content: await composedPlacedModelContent(model, parts)
                 });

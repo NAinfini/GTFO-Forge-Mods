@@ -93,7 +93,7 @@ internal sealed partial class GearPartTransformApplier
                 continue;
             }
             bool waiting = false, completed = false;
-            var refusal = _extras.Place(holder, parent, part, result => { completed = true; ExtraCompleted(blockId, part, result); }, out waiting);
+            var refusal = _extras.Place(holder, parent, part, result => { completed = true; ExtraCompleted(holder, blockId, part, result); }, out waiting);
             if (completed) continue; // A reentrant native completion already reported this request's terminal result.
             if (refusal != null) { ExtraRefused(blockId, part, refusal, "request"); continue; }
             if (waiting) pending++;
@@ -144,9 +144,11 @@ internal sealed partial class GearPartTransformApplier
         catch (Exception failure) { NativeCallFailure.Note("GearPartTransformApplier.ExtraRefused#3", failure); }
     }
 
-    private void ExtraCompleted(string blockId, GearPartAddedPart part, string? refusal)
+    private void ExtraCompleted(GearPartHolder holder, string blockId, GearPartAddedPart part, string? refusal)
     {
         if (refusal != null) { ExtraRefused(blockId, part, refusal, "callback"); return; }
+        WeaponNativeSession.Offer(WeaponFeature.Appearance)?.Guard(static (session, placed) => session.Models.ExtraPlaced(placed.Holder, placed.Name),
+            (Holder: holder, part.Name));
         if (!_log.Logs(RuntimeLogLevel.Info)) return;
         var adjusted = new List<string>();
         var values = new List<RuntimeLogValue> { DiagnosticText("block", blockId, adjusted),

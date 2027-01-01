@@ -125,6 +125,7 @@ internal static class GeneratorObservation
     private sealed record Placement(MapObjectReference Address, LG_PowerGeneratorCluster? Cluster, string? Group = null);
     private static readonly Dictionary<IntPtr, Placement> Placements = new();
     private static long _world = long.MinValue;
+    private static readonly IDisposable Followed = WorldFollow.Register(Follow);
     internal static long World => _world;
 
     /// <summary>One world's table. A new world epoch drops the native instances of the level that no longer

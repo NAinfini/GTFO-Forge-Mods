@@ -9,6 +9,7 @@ import {roomPlacementGround} from '../place/map-ground-picker.tsx';
 import {roomTitle} from '../../../forge/map/map-room-title.ts';
 import type {TerminalSettingsProps} from './map-terminal-presenter.tsx';
 import type {MapRoomPoint} from '../../../forge/map/map-room-point.ts';
+import {sameEdition} from '../state/edition.ts';
 
 const tx = (key: string) => t('mapPlacement.' + key);
 export function TerminalPrecisePlacement({store, zoneId, terminalIndex, terminal}: TerminalSettingsProps) {
@@ -37,7 +38,7 @@ export function TerminalPrecisePlacement({store, zoneId, terminalIndex, terminal
                 room = side ? side.room : nearDoor ? null : chosenRoom;
             if (!room) throw Error(tx('terminalNoRoom'));
             const ground = side ? await roomPlacementGround(store, room) : null;
-            if (store.doc.project !== current) return;
+            if (!sameEdition(store.doc.project, current)) return;
             const point: MapRoomPoint | null =
                 side && ground
                     ? terminalDoorPoint(room, side.doorwayId, store.doc.nativeTemplates, ground)

@@ -3,7 +3,7 @@ import type {JsonValue} from '../contracts.ts';
 
 /** 区域内位置偏好：原版 `ZonePlacementWeights` 的 Start / Middle / End，即区域靠入口的一段、中段和深处。
  *  终端、目标的候选区域和区域补给共用这一份。 */
-type ZonePosition = 'any' | 'start' | 'middle' | 'end';
+export type ZonePosition = 'any' | 'start' | 'middle' | 'end';
 export type ZoneWeights = {Start: number; Middle: number; End: number};
 
 const presets: Record<ZonePosition, ZoneWeights> = {

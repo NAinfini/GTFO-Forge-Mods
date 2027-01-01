@@ -135,7 +135,7 @@ internal sealed class NetNode
     // The waiting bodies, oldest first. A player's bodies leave in that order; the players take turns (<see cref="DrainBulk"/>).
     private readonly List<Bulk> _bulk = new();
     private int _bulkTurn;
-    private readonly List<(NetChannel.IPart Part, ulong To)> _resync = new(), _resyncing = new();
+    private readonly List<(NetChannel.IPart Part, ulong To, int Bytes)> _resync = new(), _resyncing = new();
     private int _memberCount, _addedCount, _removedCount;
     private long _queuedBytes;
     private ulong _host, _local, _unlisted;
@@ -317,6 +317,14 @@ internal sealed class NetNode
             ? new NetWorld(_world.Number, (ushort)(_world.Checkpoint + 1), reason)
             : new NetWorld(Math.Max(_highest, _world.Number) + 1, 0, reason);
 
+    /// <summary>This player started building the level the host is already in: no event of the host's is behind it, so the world the
+    /// handshake brought is the level's, whatever the host's last move was.</summary>
+    internal void NoteLevelJoined()
+    {
+        Settle();
+        if (_host != 0 && !IsHost && _world.Number != 0) _observed = true;
+    }
+
     private void SetWorld(NetWorld next, bool observed)
     {
         var old = _world;
@@ -325,18 +333,20 @@ internal sealed class NetNode
         _highest = Math.Max(_highest, next.Number);
         if (IsHost)
             for (var i = 0; i < _memberCount; i++)
-                if (_peers.TryGetValue(_members[i], out var peer) && peer.Answered) SendWorld(_members[i], next.Reason);
+                if (_peers.TryGetValue(_members[i], out var peer) && peer.Answered) SendWorld(_members[i], next.Reason, false);
         foreach (var channel in _channels) Guard(channel, c => c.OnWorld(old, next));
         _log.RaiseEach(WorldChanged, next, "core-world-handler-failed", "world-change");
     }
 
-    private void SendWorld(ulong to, NetWorldReason reason)
+    /// <summary>A world the host moves to travels in order with the state stamped with it; the one a greeting carries travels with the greeting.</summary>
+    private void SendWorld(ulong to, NetWorldReason reason, bool greeting)
     {
         var data = new byte[7];
         BitConverter.TryWriteBytes(data.AsSpan(0), _world.Number);
         BitConverter.TryWriteBytes(data.AsSpan(4), _world.Checkpoint);
         data[6] = (byte)reason;
-        Send(WorldEvent, data, to, NetDelivery.Reliable);
+        if (greeting) SendSession(WorldEvent, data, to);
+        else Send(WorldEvent, data, to, NetDelivery.Reliable);
     }
 
     private void ReceiveWorld(ulong sender, byte[] data)
@@ -344,7 +354,7 @@ internal sealed class NetNode
         if (data.Length != 7 || sender == 0 || sender == _local) { if (Net.FirstDrop(_log.ModId, Net.DropMalformed)) Net.NoteDrop(_log.ModId, Net.DropMalformed, "a world message of " + data.Length + " bytes"); return; }
         var reason = (NetWorldReason)data[6];
         // A client asks which world the host is in (its own guess was never confirmed).
-        if (reason == NetWorldReason.None) { if (IsHost && IsMember(sender)) SendWorld(sender, _world.Reason); return; }
+        if (reason == NetWorldReason.None) { if (IsHost && IsMember(sender)) SendWorld(sender, _world.Reason, false); return; }
         if (sender != _host || IsHost) { if (Net.FirstDrop(_log.ModId, Net.DropNotHost)) Net.NoteDrop(_log.ModId, Net.DropNotHost, "a world announced by player " + sender + ", who is not the host"); return; }
         var next = new NetWorld(BitConverter.ToUInt32(data, 0), BitConverter.ToUInt16(data, 4), reason);
         _predicted = false;
@@ -419,10 +429,11 @@ internal sealed class NetNode
 
     /// <summary>One message for every mod: the handshake version, whether it answers a greeting, the highest world number
     /// the sender has seen, then one cell per mod: its name, format fingerprint, content hash and flags. The host sends its world
-    /// first, so whoever judges it compatible already holds the world its state is stamped with.</summary>
+    /// first, so whoever judges it compatible already holds the world its state is stamped with. All of it is sent so that a player who
+    /// is still joining a level under way reads it at once.</summary>
     private void SendHello(ulong to, bool answer)
     {
-        if (IsHost) SendWorld(to, _world.Reason);
+        if (IsHost) SendWorld(to, _world.Reason, true);
         using var stream = new MemoryStream();
         using (var writer = new BinaryWriter(stream, Encoding.UTF8, true))
         {
@@ -438,7 +449,7 @@ internal sealed class NetNode
                 writer.Write(channel.Held);
             }
         }
-        Send(HelloEvent, stream.ToArray(), to, NetDelivery.Reliable);
+        SendSession(HelloEvent, stream.ToArray(), to);
     }
 
     private void ReceiveHello(ulong sender, byte[] data)
@@ -486,7 +497,7 @@ internal sealed class NetNode
             if (!listed.Contains(channel)) Guard(channel, c => c.Silent(sender));
     }
 
-    internal void SendFormats(ulong to, byte[] data) => Send(FormatsEvent, data, to, NetDelivery.Reliable);
+    internal void SendFormats(ulong to, byte[] data) => SendSession(FormatsEvent, data, to);
 
     private void ReceiveFormats(ulong sender, byte[] data)
     {
@@ -530,6 +541,13 @@ internal sealed class NetNode
         if (delivery == NetDelivery.Reliable) _tokens = Math.Max(-BurstBytes, _tokens - data.Length);
     }
 
+    private void SendSession(string name, byte[] data, ulong to)
+    {
+        Transport.SendSession(name, data, to);
+        Net.CountSent(data.Length, NetDelivery.Reliable);
+        _tokens = Math.Max(-BurstBytes, _tokens - data.Length);
+    }
+
     /// <summary>A body that waits for the budget: sent in parts after the other reliable messages, oldest first. When the bodies already
     /// waiting hold <see cref="QueueBytes"/> it is dropped and counted instead, and the route's state is owed to the player.</summary>
     internal void Enqueue(NetChannel.Route route, ulong to, byte[] head, byte[] body)
@@ -539,12 +557,20 @@ internal sealed class NetNode
             if (Net.FirstDrop(route.ModId, Net.DropBulkVoid))
                 Net.NoteDrop(route.ModId, Net.DropBulkVoid, "message '" + route.Name + "' of " + body.Length + " bytes to player " + to + " found the send queue full (" + _queuedBytes + " bytes waiting)"
                     + (route.Owner != null ? "; its state is sent again once the queue empties" : "; it is lost"));
-            if (route.Owner != null && !_resync.Contains((route.Owner, to))) _resync.Add((route.Owner, to));
+            if (route.Owner != null) Owe(route.Owner, to, body.Length);
             return;
         }
         route.Queued++;
         _queuedBytes += body.Length;
         _bulk.Add(new Bulk { Route = route, To = to, Head = head, Body = body, Stamp = _world });
+    }
+
+    // The state a player is owed after a dropped body, with that body's size: it is built again once the queue has room for it.
+    private void Owe(NetChannel.IPart part, ulong to, int bytes)
+    {
+        for (var i = 0; i < _resync.Count; i++)
+            if (ReferenceEquals(_resync[i].Part, part) && _resync[i].To == to) { _resync[i] = (part, to, bytes); return; }
+        _resync.Add((part, to, bytes));
     }
 
     /// <summary>Whether a body of <paramref name="route"/> is still waiting for <paramref name="to"/>. While one is, that player's
@@ -615,9 +641,11 @@ internal sealed class NetNode
         // State whose body was dropped on a full queue: each part sends that player what it is owed (the whole table, the value, the copy).
         _resyncing.AddRange(_resync);
         _resync.Clear();
-        foreach (var (part, to) in _resyncing)
+        foreach (var (part, to, bytes) in _resyncing)
         {
             if (!IsMember(to)) continue;
+            // A body the queue still has no room for would be built only to be dropped again, every frame until it drained.
+            if (_queuedBytes != 0 && _queuedBytes + bytes > QueueBytes) { Owe(part, to, bytes); continue; }
             try { part.Sync(to); }
             catch (Exception error) { _log.ErrorOnce("core-handshake-failed", "ForgeCore's network state failed to send again after a full send queue: " + error); }
         }

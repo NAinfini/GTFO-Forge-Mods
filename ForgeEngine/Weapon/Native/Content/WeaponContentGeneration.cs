@@ -22,6 +22,7 @@ internal sealed partial class WeaponNativeSession : IContentEntryDomain
         var (fields, parts, models, flashlights, noise, applier, owners) = (Fields, GearParts, Models, Flashlights, FireNoise, WeaponFieldHooks.Applier, _entryModelOwners);
         generation.OnUndo(() =>
         {
+            GearPartsIndex.Forget();
             Fields = fields; GearParts = parts; Models = models; Flashlights = flashlights; FireNoise = noise;
             if (applier != null) WeaponFieldHooks.Use(applier);
             _entryModelOwners = owners;
@@ -39,6 +40,7 @@ internal sealed partial class WeaponNativeSession : IContentEntryDomain
         _nextModelOwners = null;
         if (withdrawnOwners.Length != 0)
             generation.OnRelease(() => { foreach (var owner in withdrawnOwners) NativeModelRuntime.Remove(owner); });
+        GearPartsIndex.Forget(); // Withdrawn gear blocks.
         WeaponGearCatalogue.EndGeneration(generation, Log);
     }
 }

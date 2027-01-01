@@ -145,7 +145,9 @@ export async function openDesktopRundowns(works: WorkFiles): Promise<RundownLibr
         async restore(rundown) {
             await preloadDataResources(mapEditorFirstScreenDataResources);
             open();
-            checked(await works.write(KIND, 'rundown-' + crypto.randomUUID(), null, rundown.name, cardFields(rundown), serializeRundown(rundown)));
+            const id = 'rundown-' + crypto.randomUUID();
+            checked(await works.write(KIND, id, null, rundown.name, cardFields(rundown), serializeRundown(rundown)));
+            return id;
         },
         getUnreadableRecord: async id => (await rawRow(id)) ?? null,
         async removeUnreadableRecord(id, expected, signal) {

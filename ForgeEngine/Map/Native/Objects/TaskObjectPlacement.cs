@@ -21,6 +21,9 @@ namespace ForgeMap.Native;
 internal static class TaskObjectPlacement
 {
     private static (long Epoch, IntPtr Builder)? preparedWorld;
+    private static readonly IDisposable Followed = WorldFollow.Register(Follow);
+    // A client can hear its host's number between the placement and the end of the build that reads this receipt.
+    private static void Follow(long from, long to) { if (preparedWorld is { } done && done.Epoch == from) preparedWorld = (to, done.Builder); }
     private static int preparedCount;
 
     internal static int Place(long epoch, IReadOnlyList<FixedItem> rows, Action<string> report)
@@ -342,7 +345,10 @@ internal static class TaskObjectMoveObservations
 {
     private const int MaximumRows = 4096;
     private static readonly Dictionary<string, RuntimeMapTaskMove> Rows = new(StringComparer.Ordinal);
+    [WorldBound("a readback of one level build")]
     private static long _epoch = long.MinValue;
+    private static readonly IDisposable Reused = WorldNumbers.Register(Retire);
+    private static void Retire(long world) { lock (Rows) if (_epoch == world) _epoch = WorldNumbers.None; }
     private static int _dropped;
 
     internal static void Clear()

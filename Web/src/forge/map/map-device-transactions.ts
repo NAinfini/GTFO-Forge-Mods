@@ -68,7 +68,7 @@ export function changePlacedTaskDeviceRole(project: MapProject, itemId: string, 
             );
     }
     const choice = reuse ? old : taskChoice(project, picked);
-    Object.assign(entry, {role: structuredClone(choice.role)});
+    Object.assign(entry, {role: deepCopyForgeJson(choice.role)});
     if (removesRow && old.kind === 'generator' && old.role.scope === 'zone') {
         const role = old.role,
             zone = project.zones.find(row => row.id === role.zoneId);
@@ -91,7 +91,7 @@ export function createOrdinaryTerminal(project: MapProject, data: NativeGameData
     const room = project.rooms.find(row => row.id === roomId);
     if (!room) throw Error(t('map.changedProject'));
     const before = createNativeEditingView(project, data),
-        draft = structuredClone(before),
+        draft = deepCopyForgeJson(before),
         binding = draft.bindings.zones[room.zoneId];
     if (!binding) throw Error(t('map.changedProject'));
     const layoutId = draft.bindings.layouts[binding.layoutId]?.id;

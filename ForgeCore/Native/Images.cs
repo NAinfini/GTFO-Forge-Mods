@@ -16,7 +16,12 @@ public static class Images
     /// or compressing, one picture) cannot be split, so a frame takes at least the first one however long it runs.</summary>
     public const double FrameBudgetMs = 4;
 
+    // PNGs being decoded or waiting for their upload: each holds a whole picture in memory, so only the next few of the queue are started.
+    const int DecodeAhead = 4;
+
     static readonly Queue<ImageJob> Jobs = new();
+    static readonly Queue<ImageJob> Undecoded = new(); // the PNG jobs of Jobs whose worker has not started, in the same order
+    static int _decoding;
     static readonly Stopwatch Watch = new();
     static bool _pumping;
 
@@ -50,9 +55,33 @@ public static class Images
     {
         // A PNG decodes on a worker thread (Png.TryDecode, no Unity call), its mips and normal-map swizzle too, so the main thread only
         // uploads it; one the managed reader does not take (a JPEG, an interlaced PNG) is decoded by the game on the main thread as before.
-        if (!job.Raw && job.Step == null) job.Pixels = System.Threading.Tasks.Task.Run(() => Pixels(job));
+        if (!job.Raw && job.Step == null) Undecoded.Enqueue(job);
         Jobs.Enqueue(job);
+        StartDecodes();
         if (!_pumping) { _pumping = true; Frame.OnUpdate("NAinfini.ForgeCore", Pump); }
+        return job;
+    }
+
+    static void StartDecodes()
+    {
+        while (_decoding < DecodeAhead && Undecoded.TryDequeue(out var job))
+        {
+            if (job.Cancelled) continue;
+            _decoding++;
+            job.Decoding = true;
+            job.Pixels = System.Threading.Tasks.Task.Run(() => Pixels(job));
+        }
+    }
+
+    // The job at the head leaves the queue; a PNG that was started gives its place to the next one waiting.
+    static ImageJob Take()
+    {
+        var job = Jobs.Dequeue();
+        if (job.Decoding)
+        {
+            _decoding--;
+            StartDecodes();
+        }
         return job;
     }
 
@@ -65,20 +94,20 @@ public static class Images
             var job = Jobs.Peek();
             if (job.Cancelled)
             {
-                Jobs.Dequeue();
+                Take();
                 if (job.Texture != null) UnityEngine.Object.Destroy(job.Texture);
                 continue;
             }
             if (job.Raw)
             {
-                Jobs.Dequeue();
+                Take();
                 job.Texture = Upload(job, out var refused);
                 job.Finish(refused);
                 continue;
             }
             if (job.Step != null)
             {
-                Jobs.Dequeue();
+                Take();
                 var thrown = "";
                 try { job.Step(); }
                 catch (Exception error) { thrown = error.ToString(); }
@@ -92,10 +121,11 @@ public static class Images
                 job.Texture = job.Pixels.Result is { } pixels
                     ? Upload(pixels, job.PixelWidth, job.PixelHeight, job.Linear || job.NormalMap, job.MipChain, job.Compress)
                     : Read(job.Image, out failure, job.Linear, false, job.MipChain, job.MaxSide, 0, 0, job.NormalMap, job.Compress);
-                if (job.Texture == null) { Jobs.Dequeue(); job.Finish(failure); continue; }
+                job.Pixels = null; // uploaded (or refused): the decoded bytes go now, whoever keeps the job
+                if (job.Texture == null) { Take(); job.Finish(failure); continue; }
                 if (job.Compress) continue; // compressed on the next step
             }
-            Jobs.Dequeue();
+            Take();
             Finish(job.Texture, false, job.NormalMap, job.Compress);
             job.Finish("");
         } while (Jobs.Count > 0 && Watch.Elapsed.TotalMilliseconds < FrameBudgetMs);
@@ -248,7 +278,8 @@ public sealed class ImageJob
     internal Action? Step; // QueueStep: main-thread work, no picture
     internal int Offset, Width, Height;
     internal TextureFormat Format;
-    internal System.Threading.Tasks.Task<byte[]?>? Pixels; // the worker's decode (Images.Pixels), null for QueueRaw
+    internal System.Threading.Tasks.Task<byte[]?>? Pixels; // the worker's decode (Images.Pixels) from its start to its upload
+    internal bool Decoding; // holds one of the queue's decode places until it leaves the queue
     internal int PixelWidth, PixelHeight;
     readonly Action<Texture2D?, string> _done;
 
@@ -264,11 +295,17 @@ public sealed class ImageJob
     public bool Done { get; private set; }
 
     /// <summary>Drops the job if its callback has not run yet.</summary>
-    public void Cancel() { if (!Done) Cancelled = true; }
+    public void Cancel()
+    {
+        if (Done) return;
+        Cancelled = true;
+        Pixels = null;
+    }
 
     internal void Finish(string failure)
     {
         Done = true;
+        Pixels = null;
         var texture = Texture;
         Texture = null;
         _done(texture, failure);

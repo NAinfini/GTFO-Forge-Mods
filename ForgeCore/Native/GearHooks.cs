@@ -46,13 +46,24 @@ public static partial class GameHooks
 {
     // ---- Weapons and gear: the hit entry, wield and unwield, the empty-clip paths, gear assembly, the reload start, the deployed marker, the sentry spawn, the item unwield, the attached light, the C-foam burst and the throw.
     public static readonly Bracket<BulletHitCall> BulletHit = new("GameHooks.BulletHit", typeof(BulletHitHook));
+    /// <summary><c>BulletWeapon.OnWield</c>: the local player takes a gun into hands. A teammate's or bot's gun
+    /// (<c>BulletWeaponSynced</c>) has its own wield body that does not call this one; <see cref="ItemWielded"/> covers every item.</summary>
     public static readonly Bracket<BulletWeapon> BulletWeaponWielded = new("GameHooks.BulletWeaponWielded", typeof(BulletWeaponWieldedHook));
     public static readonly Bracket<BulletWeapon> BulletWeaponUnwielded = new("GameHooks.BulletWeaponUnwielded", typeof(BulletWeaponUnwieldedHook));
+    /// <summary><c>ItemEquippable.OnWield</c>, the base wield body: an item is taken into hands. Guns reach it through
+    /// <c>Weapon.OnWield</c>; the equip animation is started inside it (the game inlined <c>TriggerEquipAnimationSequence</c>
+    /// here, so that method is never called).</summary>
+    public static readonly Bracket<ItemEquippable> ItemWielded = new("GameHooks.ItemWielded", typeof(ItemWieldedHook));
+    /// <summary>A syringe starts being applied: the first resume of its <c>ApplySyringe</c> coroutine (the game inlined the
+    /// method that builds it into the syringe's update, so that method is never called).</summary>
+    public static readonly Bracket<SyringeFirstPerson> SyringeApplied = new("GameHooks.SyringeApplied", typeof(SyringeAppliedHook));
     /// <summary><c>BulletWeapon.SetMagazineVisibile</c>: the game's reload shows or hides the gun's magazine.</summary>
     public static readonly Bracket<(BulletWeapon Weapon, bool Visible)> MagazineVisibility = new("GameHooks.MagazineVisibility", typeof(MagazineVisibilityHook));
     public static readonly Bracket<BWA_Auto> AutoDryFired = new("GameHooks.AutoDryFired", typeof(AutoDryFiredHook));
     public static readonly Bracket<BWA_Semi> SemiDryFired = new("GameHooks.SemiDryFired", typeof(SemiDryFiredHook));
     public static readonly Bracket<GearPartHolder> GearPartsSpawned = new("GameHooks.GearPartsSpawned", typeof(GearPartsSpawnedHook));
+    /// <summary><c>ItemEquippable.OnGearSpawnComplete</c>, the base body. A gun's override calls it first and sets up its archetype
+    /// and effects after, so an <c>After</c> here runs before those.</summary>
     public static readonly Bracket<ItemEquippable> GearSpawnCompleted = new("GameHooks.GearSpawnCompleted", typeof(GearSpawnCompletedHook));
     public static readonly Bracket<ItemEquippable> ReloadTriggered = new("GameHooks.ReloadTriggered", typeof(ReloadTriggeredHook));
     /// <summary>The reload animation's completion callback, which clears the item's <c>IsReloading</c> flag: the compiler closure of
@@ -187,6 +198,33 @@ internal static class GearSpawnCompletedHook
     private static void After(ItemEquippable __instance, bool __runOriginal) => GameHooks.GearSpawnCompleted.RunAfter(__instance, __runOriginal);
     [HarmonyFinalizer, HarmonyPriority(Priority.Last)]
     private static Exception? Faulted(Exception? __exception, ItemEquippable __instance) { if (__exception != null) GameHooks.GearSpawnCompleted.RunFaulted(__instance, __exception); return __exception; }
+}
+
+[HarmonyPatch(typeof(ItemEquippable), nameof(ItemEquippable.OnWield))]
+internal static class ItemWieldedHook
+{
+    [HarmonyPrefix, HarmonyPriority(Priority.First)]
+    private static void Before(ItemEquippable __instance) => GameHooks.ItemWielded.RunBefore(__instance);
+    [HarmonyPostfix, HarmonyPriority(Priority.Last)]
+    private static void After(ItemEquippable __instance, bool __runOriginal) => GameHooks.ItemWielded.RunAfter(__instance, __runOriginal);
+    [HarmonyFinalizer, HarmonyPriority(Priority.Last)]
+    private static Exception? Faulted(Exception? __exception, ItemEquippable __instance) { if (__exception != null) GameHooks.ItemWielded.RunFaulted(__instance, __exception); return __exception; }
+}
+
+// State 0 is the coroutine's first resume; later resumes are not an application.
+[HarmonyPatch(typeof(SyringeFirstPerson._ApplySyringe_d__18), nameof(SyringeFirstPerson._ApplySyringe_d__18.MoveNext))]
+internal static class SyringeAppliedHook
+{
+    [HarmonyPrefix, HarmonyPriority(Priority.First)]
+    private static void Before(SyringeFirstPerson._ApplySyringe_d__18 __instance, out SyringeFirstPerson? __state)
+    {
+        __state = __instance.__1__state == 0 ? __instance.__4__this : null;
+        if (__state != null) GameHooks.SyringeApplied.RunBefore(__state);
+    }
+    [HarmonyPostfix, HarmonyPriority(Priority.Last)]
+    private static void After(SyringeFirstPerson? __state, bool __runOriginal) { if (__state != null) GameHooks.SyringeApplied.RunAfter(__state, __runOriginal); }
+    [HarmonyFinalizer, HarmonyPriority(Priority.Last)]
+    private static Exception? Faulted(Exception? __exception, SyringeFirstPerson? __state) { if (__exception != null && __state != null) GameHooks.SyringeApplied.RunFaulted(__state, __exception); return __exception; }
 }
 
 [HarmonyPatch(typeof(ResourcePackFirstPerson), nameof(ResourcePackFirstPerson.ApplyPack))]

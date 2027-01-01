@@ -168,7 +168,7 @@ export interface MapScanRoutePoint {
  *  `radius` 只在 `coverage=radius` 时出现且 >0，`route` 只对移动型预设开放。覆盖、大小与路线挂在块上，
  *  导出写 `forge/scan-coverage.forge`，运行时按 `Data.persistentID` 应用到每个实例。 */
 /** `preset` 保留扫描自己的判定与扫描圈，只带移动路线或团队倍率。`teamSpeeds` 是按在扫人数（1–4 人）乘在原版
- *  扫描速度上的四个倍率（EOS `scan.Speed`，原 TeamSize 已并入），写到这一个扫描组件的 `CP_PlayerScanner.m_scanSpeeds`。 */
+ *  扫描速度上的四个倍率，写到这一个扫描组件的 `CP_PlayerScanner.m_scanSpeeds`。 */
 /** `movement` 是移动型扫描的移动方式（原版 `ChainedPuzzles.MovementType`），写到这个组件的 `CP_BasicMovable.m_typeOfMovement`；
  *  不写就是预设自己的方式。只对移动型预设开放。 */
 export type MapScanPlayers = {rule: 'any' | 'team'} | {rule: 'range'; min: 1 | 2 | 3 | 4; max: 1 | 2 | 3 | 4};

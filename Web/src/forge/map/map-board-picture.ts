@@ -1,3 +1,4 @@
+import {deepCopyForgeJson} from '../json.ts';
 import {imageDataUrl, type CustomImage} from '../custom-image.ts';
 import type {PlacedModelImage} from './map-placed-model.ts';
 import {previewImageReference, previewImageSource, type PreviewImage} from './map-preview-image.ts';
@@ -13,6 +14,6 @@ export const boardPictureSource = (picture: BoardPicture) => (picture.kind === '
 /** The board's picture reference. An upload also needs its snapshot added to `project.images`; a preview carries itself. */
 export function boardPictureImage(picture: BoardPicture, size: [number, number]): PlacedModelImage {
     return picture.kind === 'upload'
-        ? {reference: structuredClone(picture.image.reference), size: [...size]}
-        : {reference: previewImageReference(picture.preview), size: [...size], preview: structuredClone(picture.preview)};
+        ? {reference: deepCopyForgeJson(picture.image.reference), size: [...size]}
+        : {reference: previewImageReference(picture.preview), size: [...size], preview: deepCopyForgeJson(picture.preview)};
 }

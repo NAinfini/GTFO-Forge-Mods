@@ -23,7 +23,7 @@ import type {WorkshopCatalog, WorkshopState, WorkshopTemplate} from './workshop-
 const FLASHLIGHT_COMPONENT = 25;
 
 /** 原版射击模板各自手电的光斑：光斑图 → 用它的那几把枪。 */
-function flashlightCookies(catalog: WorkshopCatalog): Map<string, string[]> {
+export function flashlightCookies(catalog: WorkshopCatalog): Map<string, string[]> {
     const rows = (catalog.exportBlocks as Record<string, {Blocks?: Record<string, unknown>[]} | undefined>).FlashlightSettings?.Blocks ?? [];
     const cookies = new Map<string, string[]>();
     for (const template of catalog.templates.filter(item => item.kind === 'weapon')) {
@@ -41,7 +41,7 @@ const cookieLabel = (names: readonly string[]) =>
         : names.join(t('workshop.export.listSeparator'));
 
 /** 这件装备此刻的手电光斑（改过的或原版的）与原版的；没有手电就是 null。 */
-function flashlightCookie(catalog: WorkshopCatalog, template: WorkshopTemplate, state: WorkshopState) {
+export function flashlightCookie(catalog: WorkshopCatalog, template: WorkshopTemplate, state: WorkshopState) {
     const table = weaponNativeTable('FlashlightSettings');
     const original = table && weaponNativeOriginal(catalog, template, state, table)?.cookie;
     if (typeof original !== 'string') return null;
@@ -49,8 +49,8 @@ function flashlightCookie(catalog: WorkshopCatalog, template: WorkshopTemplate, 
     return {original, current: typeof edited === 'string' ? edited : original};
 }
 
-function withCookie(state: WorkshopState, cookie: string | undefined): WorkshopState {
-    const tables = structuredClone(state.nativeTables ?? {}),
+export function withCookie(state: WorkshopState, cookie: string | undefined): WorkshopState {
+    const tables = {...state.nativeTables},
         fields = {...tables.FlashlightSettings};
     if (cookie === undefined) delete fields.cookie;
     else fields.cookie = cookie;
@@ -59,19 +59,15 @@ function withCookie(state: WorkshopState, cookie: string | undefined): WorkshopS
     return {...state, nativeTables: Object.keys(tables).length ? tables : undefined};
 }
 
-/** 借了什么、从哪把枪借的：预览下方的「已借用」与改动列表都读这一份。 */
-export function borrowedSummary(catalog: WorkshopCatalog, template: WorkshopTemplate, state: WorkshopState): {what: string; from: string}[] {
-    const list = borrowKinds.flatMap(({key}) => {
-        const donor = borrowDonor(catalog, state, key);
-        return donor ? [{what: t(`workshop.borrow.${key}`), from: donor.name}] : [];
-    });
+/** 光斑的可选项：自己的那张在最前，其余按用它的原版枪写名字；值是光斑图的资源路径。没有手电就是空表。 */
+export function flashlightCookieOptions(catalog: WorkshopCatalog, template: WorkshopTemplate, state: WorkshopState): {value: string; label: string}[] {
     const cookie = flashlightCookie(catalog, template, state);
-    if (cookie && cookie.current !== cookie.original)
-        list.push({
-            what: weaponFieldText(weaponField('weapon.FlashlightSettings.cookie')),
-            from: cookieLabel(flashlightCookies(catalog).get(cookie.current) ?? [])
-        });
-    return list;
+    return cookie
+        ? [
+              {value: cookie.original, label: t('workshop.borrow.own')},
+              ...[...flashlightCookies(catalog)].filter(([path]) => path !== cookie.original).map(([path, names]) => ({value: path, label: cookieLabel(names)}))
+          ]
+        : [];
 }
 /** 恢复一项借用。 */
 export function withoutBorrow(state: WorkshopState, kind: BorrowKind | 'flashlight'): WorkshopState {
@@ -123,8 +119,7 @@ export function BorrowRows({catalog, template, state, disabled, onChange, kinds}
             {kinds.map(key => {
                 if (key === 'flashlight') {
                     if (!cookie) return null;
-                    const cookies = flashlightCookies(catalog),
-                        cookieName = weaponFieldText(weaponField('weapon.FlashlightSettings.cookie'));
+                    const cookieName = weaponFieldText(weaponField('weapon.FlashlightSettings.cookie'));
                     return (
                         <PropertyRow
                             key={key}
@@ -141,15 +136,10 @@ export function BorrowRows({catalog, template, state, disabled, onChange, kinds}
                                 inline
                                 id="workshop-borrow-flashlight"
                                 label={cookieName}
-                                value={cookie.current === cookie.original ? '' : cookie.current}
+                                value={cookie.current}
                                 disabled={disabled}
-                                onValueChange={next => onChange(withCookie(state, next === '' || next === cookie.original ? undefined : next))}
-                                items={[
-                                    {value: '', label: own},
-                                    ...[...cookies]
-                                        .filter(([path]) => path !== cookie.original)
-                                        .map(([path, names]) => ({value: path, label: cookieLabel(names)}))
-                                ]}
+                                onValueChange={next => onChange(withCookie(state, next === cookie.original ? undefined : next))}
+                                items={flashlightCookieOptions(catalog, template, state)}
                             />
                         </PropertyRow>
                     );

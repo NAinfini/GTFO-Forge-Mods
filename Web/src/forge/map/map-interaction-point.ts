@@ -14,7 +14,7 @@ import {t} from '../../shared/i18n/i18n.ts';
 import {readTextResource, singleTextResource, textResourceLiteral, type TextResourceContract} from '../text-resource.ts';
 import type {MapPlacedModel} from './map-placed-model.ts';
 import {placedModelRuleSlotId, type MapPlacedModelRule} from './map-placed-model-rules.ts';
-import {isFiniteNumber, isRecord} from '../json.ts';
+import {isFiniteNumber, isRecord, deepCopyForgeJson} from '../json.ts';
 import {groundPoint, placementGround} from './map-placement-ground.ts';
 import type {MapRoom} from './map-types.ts';
 import {mapObjectGroupValid} from './map-object-groups.ts';
@@ -83,8 +83,8 @@ export function createInteractionPoint(id: string, name: string, roomId: string,
         position: tuple(overrides.position) ? [...overrides.position] : [0, 0, 0],
         rotation: tuple(overrides.rotation) ? [...overrides.rotation] : [0, 0, 0],
         duration: Number.isSafeInteger(overrides.duration) ? overrides.duration! : 60,
-        prompt: overrides.prompt ? structuredClone(overrides.prompt) : singleTextResource(name),
-        ...(overrides.appearance ? {appearance: structuredClone(overrides.appearance)} : {})
+        prompt: overrides.prompt ? deepCopyForgeJson(overrides.prompt) : singleTextResource(name),
+        ...(overrides.appearance ? {appearance: deepCopyForgeJson(overrides.appearance)} : {})
     };
 }
 
@@ -278,12 +278,12 @@ function interactionPointPackageRow(level: InteractionPointLevel, point: MapInte
     return {
         id: point.id,
         level: level.reference,
-        room: structuredClone(room.locator),
+        room: deepCopyForgeJson(room.locator),
         position: [...pose.position] as [number, number, number],
         rotation: unityQuaternion(pose.rotation),
         duration: point.duration,
         prompt: textResourceLiteral(point.prompt),
-        ...(point.appearance ? {appearance: structuredClone(point.appearance)} : {}),
+        ...(point.appearance ? {appearance: deepCopyForgeJson(point.appearance)} : {}),
         ...(point.enabled === false ? {enabled: false as const} : {}),
         ...(point.group ? {group: point.group} : {})
     };
@@ -322,7 +322,7 @@ export function interactionPointDocument(levels: readonly InteractionPointLevel[
                 points.push({
                     id,
                     level: level.reference,
-                    room: structuredClone(room.locator),
+                    room: deepCopyForgeJson(room.locator),
                     // 这条点只为钥匙存在，位置随模型走；写房间中心。
                     position: [...room.center],
                     rotation: [0, 0, 0, 1],

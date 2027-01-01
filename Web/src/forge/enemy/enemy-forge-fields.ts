@@ -1,6 +1,6 @@
 import {defineDataResource} from '../lib/data-resource.ts';
 import type {JsonValue} from '../contracts.ts';
-import {isRecord, isFiniteNumber, jsonEqual} from '../json.ts';
+import {deepCopyForgeJson, isRecord, isFiniteNumber, jsonEqual} from '../json.ts';
 import {
     enemyField,
     enemyFieldVisible,
@@ -218,7 +218,7 @@ export function withEnemyForgeValue(
     path: string,
     value: EnemyForgeValue | undefined
 ): EnemyForgeValues | undefined {
-    const next: EnemyForgeValues = structuredClone(values ?? {}),
+    const next: EnemyForgeValues = deepCopyForgeJson(values ?? {}),
         fields = {...next[block]};
     if (value === undefined) delete fields[path];
     else fields[path] = value;
@@ -251,7 +251,7 @@ function nested(blockId: string, fields: Record<string, EnemyForgeValue>): Recor
         const encode = (scalar: EnemyForgeScalar): JsonValue =>
             field?.type === 'timing' && Array.isArray(scalar)
                 ? [Object.fromEntries(ENEMY_TIMING_MEMBERS.map((member, index) => [member, scalar[index]]))]
-                : (structuredClone(scalar) as JsonValue);
+                : (deepCopyForgeJson(scalar) as JsonValue);
         node[segments.at(-1)!] =
             blockId === ENEMY_ANIM_HANDLE_BLOCK
                 ? (value as EnemyControllerOverride[]).map(entry => ({animationController: entry.animationController, value: encode(entry.value)}))

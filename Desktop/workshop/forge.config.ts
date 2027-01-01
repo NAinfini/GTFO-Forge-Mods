@@ -1,7 +1,7 @@
 import type { ForgeConfig } from '@electron-forge/shared-types';
 import { MakerSquirrel } from '@electron-forge/maker-squirrel';
 import { VitePlugin } from '@electron-forge/plugin-vite';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 // scripts/build-release.ps1 stages everything the package carries in one folder and sets FORGE_WORKSHOP_STAGE: site/ (the website build
@@ -31,6 +31,11 @@ const config: ForgeConfig = {
       if (!stage || staged.some((file) => !existsSync(join(stage, file))))
         throw new Error('Run Desktop/workshop/scripts/build-release.ps1: it stages the site, the backend and the bundled packages and sets FORGE_WORKSHOP_STAGE.');
     },
+    // Chromium's own texts (menus, dialogs) in the program's two languages; the other 50-odd make the installer 12 MB larger.
+    packageAfterExtract: async (_config, buildPath) => {
+      const locales = join(buildPath, 'locales');
+      for (const file of readdirSync(locales)) if (!['zh-CN.pak', 'en-US.pak'].includes(file)) rmSync(join(locales, file));
+    },
   },
   makers: [
     new MakerSquirrel({
@@ -49,8 +54,11 @@ const config: ForgeConfig = {
       build: [
         { entry: 'src/main/main.ts', config: 'vite.main.config.ts', target: 'main' },
         { entry: 'src/preload/preload.ts', config: 'vite.preload.config.ts', target: 'preload' },
+        // The command line's client: the main process writes it beside the launchers (Desktop/shell/cli).
+        { entry: '../shell/cli/client.ts', config: 'vite.main.config.ts', target: 'main' },
       ],
-      renderer: [{ name: 'settings_window', config: 'vite.renderer.config.ts' }],
+      // The window shows the website's own build (forge-app://site); the program has no page of its own.
+      renderer: [],
     }),
   ],
 };

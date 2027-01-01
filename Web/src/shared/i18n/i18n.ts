@@ -2,6 +2,7 @@ import {createInstance} from 'i18next';
 import {createListeners} from '../../forge/lib/listeners.ts';
 import {languages, defaultLanguage} from './languages.ts';
 import {localeNamespaces, commonNamespaces, laterNamespacesForPage, namespacesForPage} from './namespace-routes.ts';
+import {settingStorage} from '../lib/setting-storage.ts';
 export {languages} from './languages.ts';
 export type {LanguageDefinition} from './languages.ts';
 // Built-in copy is loaded once per language from the language catalog, through
@@ -159,7 +160,7 @@ if (hasBrowserDocument()) {
     window.addEventListener('pageshow', () => {
         let saved;
         try {
-            saved = localStorage.getItem(storageKey);
+            saved = settingStorage()?.getItem(storageKey);
         } catch {
             /* 浏览器存储不可用：跟随浏览器语言 */
         }
@@ -172,7 +173,7 @@ if (hasBrowserDocument()) {
 {
     let saved;
     try {
-        saved = localStorage.getItem(storageKey);
+        saved = settingStorage()?.getItem(storageKey);
     } catch {
         /* 浏览器存储不可用：跟随浏览器语言 */
     }
@@ -279,7 +280,7 @@ function commit(selected: string, root: Document | HTMLElement | null) {
 function apply(root: Document | HTMLElement | null) {
     if (root) {
         try {
-            localStorage.setItem(storageKey, language);
+            settingStorage()?.setItem(storageKey, language);
         } catch {
             /* 浏览器存储不可用：语言只对本次访问有效 */
         }

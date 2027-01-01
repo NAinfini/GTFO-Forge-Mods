@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using ForgeEngine.Framework;
@@ -25,6 +26,7 @@ namespace ForgeMap.Native;
 internal static class KeyPlacementAudit
 {
     private static long _auditedEpoch;
+    private static readonly IDisposable Followed = WorldFollow.Register(FollowWorld);
 
     /// <summary>A host migration keeps the level: the audit already made stands under the new world number.</summary>
     internal static void FollowWorld(long from, long to)

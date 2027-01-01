@@ -22,7 +22,6 @@
   "preparingRoom": "正在准备房间…",
   "confirmNeedsRoom": "先在列表里选一个房间",
   "doorwayBlocked": "接不上 · {reason}",
-  "chooseDoorway": "点选图上的入口",
   "backToRoom": "返回选房",
   "chooseDoorway.title": "从哪个门洞进这间房",
   "chooseDoorway.chosen": "从这里进",
@@ -425,5 +424,7 @@
   "variantRep": "仅同族代表 ({count})",
   "officialLevel": "官图出处",
   "allOfficialLevels": "全部官图",
-  "officialLevelTag": "官图 {code}"
+  "officialLevelTag": "官图 {code}",
+  "addAndContinue": "添加并继续接",
+  "noMoreExits": "这间房接上后没有别的出口"
 }

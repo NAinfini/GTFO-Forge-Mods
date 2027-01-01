@@ -59,6 +59,7 @@ internal sealed partial class TriggerZoneSession
         internal string Action, First, Second;
         internal double[]? Sizes;
         internal double Seconds;
+        [WorldBound("a request in flight is answered as stale and asked again")]
         internal long World;
         internal bool Authority;
     }

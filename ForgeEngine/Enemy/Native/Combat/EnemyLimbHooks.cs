@@ -18,15 +18,25 @@ namespace ForgeEnemy.Native;
 /// <summary>
 /// <c>Enemies.EnemyPrefabManager.BuildEnemyPrefab(EnemyDataBlock data)</c>, the same postfix the appearance
 /// assembler runs from: it is the one moment a type's limb array and model exist together, and it happens once per
-/// type rather than once per life. It resolves the parts and rebuilds the hit-time rule table; it writes nothing
-/// to the prefab, so a refusal keeps the vanilla limbs.
+/// type rather than once per life. It resolves the parts and rebuilds the hit-time rule table; for the limbs it writes
+/// nothing to the prefab, so a refusal keeps the vanilla limbs. The points an attack starts from that the body lacks
+/// are added first (<see cref="EnemyAttackPoints"/>).
 /// </summary>
 [HarmonyPatch(typeof(EnemyPrefabManager), nameof(EnemyPrefabManager.BuildEnemyPrefab))]
 internal static class EnemyPrefabLimbs
 {
     [HarmonyPostfix]
     private static void Postfix(EnemyDataBlock data, GameObject __result)
-        => EnemyHost.Offer(EnemyFeature.LimbProfile)?.Guard(module => module.AssembleLimbs(data, __result));
+    {
+        var gaps = AttackGap.None;
+        try { gaps = EnemyAttackPoints.Fill(__result); }
+        catch (Exception error) { NativeFault.Note("enemy.attack-points", error); }
+        EnemyHost.Offer(EnemyFeature.LimbProfile)?.Guard(module =>
+        {
+            if (gaps != AttackGap.None) module.ReportAttackGaps(data, gaps);
+            module.AssembleLimbs(data, __result);
+        });
+    }
 }
 
 /// <summary>

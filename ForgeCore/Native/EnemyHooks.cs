@@ -52,6 +52,8 @@ public static partial class GameHooks
 {
     // ---- Enemies: the agent's life (setup, death, despawn, destruction), its mode, the sync spawn and despawn, and every received hit.
     public static readonly Bracket<EnemyAgent> EnemySetup = new("GameHooks.EnemySetup", typeof(EnemySetupHook));
+    /// <summary><c>EnemyAgent.OnDead</c>: an enemy's death state begins, and also <c>OnDeSpawn</c> of an enemy that is removed without
+    /// dying (it calls <c>OnDead</c>).</summary>
     public static readonly Bracket<EnemyAgent> EnemyDead = new("GameHooks.EnemyDead", typeof(EnemyDeadHook));
     public static readonly Bracket<EnemyAgent> EnemyDespawned = new("GameHooks.EnemyDespawned", typeof(EnemyDespawnedHook));
     public static readonly Bracket<EnemyAgent> EnemyDestroyed = new("GameHooks.EnemyDestroyed", typeof(EnemyDestroyedHook));

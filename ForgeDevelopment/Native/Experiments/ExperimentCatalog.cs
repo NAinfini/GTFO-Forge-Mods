@@ -7,9 +7,9 @@ using System.Runtime.ExceptionServices;
 namespace ForgeDevelopment.Native;
 
 /// <summary>
-/// Command files live in the repository under <c>probes/commands</c> and are copied once into
-/// <c>BepInEx/ForgeDevelopment/commands</c>. After that the development directory is the source of truth,
-/// so a new experiment is a new file and never a rebuild.
+/// Command files ship under <c>probes/commands</c> and are mirrored into <c>BepInEx/ForgeDevelopment/commands</c>
+/// (<see cref="ShippedFiles"/>). The development directory is the source of truth, so a new experiment is a new file
+/// and never a rebuild.
 /// </summary>
 internal static class ExperimentCatalog
 {
@@ -113,29 +113,18 @@ internal static class ExperimentCatalog
             : "command '" + id + "' (" + same[0].Source + ") is invalid; a command file may hold many steps but every step is validated; not run: " + string.Join("; ", same[0].Problems);
     }
 
-    /// <summary>First-run seeding from the shipped <c>probes/commands</c> folder, if the config folder is empty.
-    /// Returns a sentence describing what happened, never null.</summary>
+    /// <summary>Brings the command directory up to date with the shipped <c>probes/commands</c> folder. Returns a sentence
+    /// describing what happened, never null.</summary>
     internal static string Seed(string sourceDirectory)
     {
-        if (!System.IO.Directory.Exists(sourceDirectory)) return "no shipped commands at " + sourceDirectory;
-        var directory = DirectoryPath;
-        var copied = 0;
         try
         {
-            System.IO.Directory.CreateDirectory(directory);
-            foreach (var file in System.IO.Directory.GetFiles(sourceDirectory, "*.forge", SearchOption.AllDirectories))
-            {
-                var name = Path.GetFileName(file);
-                var target = Path.Combine(directory, name);
-                if (File.Exists(target)) continue;
-                File.Copy(file, target);
-                copied++;
-            }
+            var changes = ShippedFiles.Mirror(sourceDirectory, DirectoryPath);
+            return changes.Length == 0 ? "command files are current" : "commands: " + changes;
         }
         catch (Exception e)
         {
             return "seeding commands failed: " + e.Message;
         }
-        return copied == 0 ? "no new command files to seed" : "seeded " + copied + " command files";
     }
 }

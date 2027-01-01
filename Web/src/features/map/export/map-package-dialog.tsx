@@ -13,13 +13,13 @@ import {drawPackageIcon} from '../../../shared/render/map-logo.ts';
 import type {NativeGameCatalog} from '../../../forge/map/map-native-types.ts';
 import type {NativeBlock, NativeRoomTemplate} from '../../../forge/map/map-types.ts';
 import type {MapRundown} from '../../../forge/map/map-document.ts';
-import {rundownPackageError, rundownPackageInfo} from '../../../forge/map/rundown-package.ts';
+import {rundownPackageError, rundownPackageInfo, trialPackageIdentity} from '../../../forge/map/rundown-package.ts';
 import {loadRundownEquipmentCatalog, loadRundownEquipment} from '../../../shared/storage/rundown-equipment.ts';
 import type {MapPackageResult} from '../map-package.ts';
 import type {MapExportStage, MapExportWorkerRequest} from './map-export-worker.ts';
 import {runMapExportWorker, restoreMapExportFailure} from './map-export-worker-client.ts';
 import {installForReload, shareHostWithWorker} from '../../../shared/desktop-ports.ts';
-import {desktopHost, inWorkshop} from '../../../shared/desktop-host.ts';
+import {inWorkshop} from '../../../shared/desktop-host.ts';
 
 declare global {
     interface Window {
@@ -38,18 +38,16 @@ export interface PackageExportFields {
     websiteUrl: string;
     readme: string | null;
 }
-/** `kind` is what the package carries: a whole Rundown, or one level ('map'); it picks the default icon. `saveAs` (website), `reload` and
- *  `ask` (local workshop) are the choices made inside the export dialog or by the page command. */
+/** `kind` is what the package carries: a whole Rundown, or one level ('map'); it picks the default icon. `saveAs` (website) and
+ *  `reload` (local workshop) are the choices made inside the export dialog. */
 export interface MapPackageDraft {
     kind: 'rundown' | 'map';
     fields: PackageExportFields;
     icon: Uint8Array<ArrayBuffer> | null;
     saveAs: boolean;
-    /** Direct reload in the local workshop: installed into this profile and handed to its game; not recorded as an export (the version
+    /** 「装进游戏」 in the local workshop: installed into this profile and handed to its game; not recorded as an export (the version
      *  stays where it was). */
-    reload?: {profile: string};
-    /** In the local workshop: false saves the package into the workshop's exports folder without the save dialog (a page command). */
-    ask: boolean;
+    reload?: true;
 }
 export interface PackageSubmission {
     archive: Uint8Array<ArrayBuffer>;
@@ -92,11 +90,11 @@ function coverBytes(cover: string): Uint8Array<ArrayBuffer> {
     if (!match) throw Error(t('mapExport.iconFailed'));
     return Uint8Array.from(atob(match[1]!), char => char.charCodeAt(0));
 }
-/** 每次导出时现读 Rundown 上的安装包信息，所以在概览里改了以后重新导出就是新的；导出窗口自己的选择在 `ui` 里。`reload`：
- *  直接热加载，身份用上次导出的版本（`reloadIdentity`），装进 `ui.profile`。 */
-export function createMapPackageDraft(rundown: MapRundown, kind: MapPackageDraft['kind'], ui: MapPackageUi, reload = false): MapPackageDraft {
+/** 每次导出时现读 Rundown 上的安装包信息，所以在概览里改了以后重新导出就是新的；导出窗口自己的选择在 `ui` 里。`trial`：
+ *  「装进游戏」给出作品 id，身份是试装用的那一个（`trialPackageIdentity`）。 */
+export function createMapPackageDraft(rundown: MapRundown, kind: MapPackageDraft['kind'], ui: MapPackageUi, trial?: string): MapPackageDraft {
     const info = rundownPackageInfo(rundown);
-    const identity = reload ? info.reloadIdentity : info.identity;
+    const identity = trial === undefined ? info.identity : trialPackageIdentity(rundown, trial);
     const problem = identity
         ? null
         : !info.author
@@ -109,8 +107,7 @@ export function createMapPackageDraft(rundown: MapRundown, kind: MapPackageDraft
         fields: {identity, problem, websiteUrl: info.websiteUrl, readme: info.readme},
         icon: info.icon ? coverBytes(info.icon) : null,
         saveAs: ui.saveAs,
-        ask: ui.ask,
-        ...(reload ? {reload: {profile: ui.profile ?? ''}} : {})
+        ...(trial !== undefined ? {reload: true as const} : {})
     };
 }
 
@@ -150,16 +147,9 @@ async function submitPackageExport({signal, ...options}: PackageSubmitOptions, o
     return {...submission, filename: contentPackZipFilename({pack: options.request.team + '-' + options.request.name, version: options.request.version})};
 }
 
-export async function savePackageSubmission(submission: PackageSubmission, saveAs: boolean, ask = true): Promise<void> {
-    // The local workshop saves the file itself: where the author picks, or (a page command) into its exports folder.
-    const host = desktopHost();
-    if (host) {
-        const path = await host.saveFile(submission.archive, submission.filename, ask);
-        if (path === null) throw Error(t('mapPackageUi.saveCancelled'));
-        noteExportFile(path);
-        return;
-    }
-    if (saveAs && window.showSaveFilePicker) {
+export async function savePackageSubmission(submission: PackageSubmission, saveAs: boolean): Promise<void> {
+    // The local workshop asks where to put the file itself (its export target).
+    if (saveAs && !inWorkshop() && window.showSaveFilePicker) {
         try {
             const handle = await window.showSaveFilePicker({
                 suggestedName: submission.filename,
@@ -179,12 +169,9 @@ export async function savePackageSubmission(submission: PackageSubmission, saveA
     }
 }
 
-/** 安装包信息在「方式」一步的摘要与 Rundown 概览里改；这里是导出自己的选项：另存为（网站）、直接热加载装进的档案，
- *  以及页面命令不弹保存框（`ask` false）。 */
+/** 安装包信息在「方式」一步的摘要与 Rundown 概览里改；这里是导出自己的选项：另存为（网站）。 */
 export interface MapPackageUi {
     saveAs: boolean;
-    profile: string | null;
-    ask: boolean;
 }
 export function MapPackageOptions({ui}: {ui: MapPackageUi}) {
     const [saving, setSaving] = useState(ui.saveAs);
@@ -227,7 +214,7 @@ export async function deliverMapPackage(
     noteExportDependencies(submission.report.package.dependencies);
     noteExportRemovedResources(submission.removedResources);
     noteExportPackageInstallation(submission.installation);
-    if (draft.reload) await installForReload(submission.archive, submission.filename, draft.reload.profile, submission.report.package.dependencies);
-    else await savePackageSubmission(submission, draft.saveAs, draft.ask);
+    if (draft.reload) await installForReload(submission.archive, submission.filename, submission.report.package.dependencies);
+    else await savePackageSubmission(submission, draft.saveAs);
     return submission.snapshot;
 }

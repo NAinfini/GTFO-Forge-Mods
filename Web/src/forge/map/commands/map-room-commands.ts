@@ -22,6 +22,8 @@ import {isStartRoom, prepareRoomPlacement, setRoomZone, type NewZoneOptions, typ
 import {
     attachCandidateProfile,
     attachDoorwayChoices,
+    defaultEntrance,
+    exitsLeftAfter,
     exitDoorHeight,
     attachSources,
     automaticExitFits,
@@ -166,7 +168,7 @@ export interface RoomAttachOptions {
     /** 接在哪个出口上；没有时按生成规则在区域里找第一个能接上的格。 */
     from: {roomId: string; doorwayId: string} | null;
     kind: DoorKind | null;
-    /** 新房间用哪个门洞接上这个出口；不给时取第一个接得上的，所以有多个时调用方先让作者选。 */
+    /** 新房间用哪个门洞接上这个出口；不给时取第一个接得上的；调用方先用 `defaultEntrance` 或作者点的那个定下来。 */
     doorway?: string;
     /** 进哪个区域；`newZone` 时为 null。 */
     zoneId: string | null;
@@ -250,7 +252,7 @@ const roomAdd: MapCommand = {
     id: 'room.add',
     workshop: 'map',
     summary:
-        "Add a vanilla room or one of the player's saved rooms. With from, it attaches to that free exit through the given door (none/weak stay in the zone, security/apex open a child zone, bulkhead builds the next objective layer, secondary then overload, as its first room with an objective of its own); without from it goes into zone at the first free cell. When several doorways of the new room fit and doorway is left out, nothing is added and the failure lists them: ask the player which one, or pick the one they asked for. A room with a marked entrance is entered only through it. Read fits/<room id>/<doorway id> first to see which rooms attach to an exit and through which doorways.",
+        "Add a vanilla room or one of the player's saved rooms. With from, it attaches to that free exit through the given door (none/weak stay in the zone, security/apex open a child zone, bulkhead builds the next objective layer, secondary then overload, as its first room with an objective of its own); without from it goes into zone at the first free cell. When doorway is left out the room is entered as the editor would: through its first doorway that fits and leaves it another exit. The result names the doorway used and otherDoorways, the ones that fit too. A room with a marked entrance is entered only through it. Read fits/<room id>/<doorway id> first to see which rooms attach to an exit and through which doorways.",
     params: z.strictObject({
         level: levelParam,
         template: z.string().describe('Room template id or saved room id (read catalog/rooms; saved rooms are listed there with source mine)'),
@@ -258,7 +260,7 @@ const roomAdd: MapCommand = {
             .strictObject({room: z.string().describe('Room id'), doorway: z.string().describe('Doorway id of that room (read exits/<room id>)')})
             .describe('Free exit to attach to')
             .optional(),
-        doorway: z.string().describe('Doorway id of the new room to attach through; needed when several fit').optional(),
+        doorway: z.string().describe('Doorway id of the new room to attach through; left out, the first that fits and leaves the room another exit').optional(),
         door: z.enum(doorKinds).describe('Door at the exit; required with from').optional(),
         zone: z.string().describe('Target zone without from; omitted = the zone of the first room').optional(),
         doorName: z.string().describe('Name of the new zone door (security/apex)').optional(),
@@ -298,6 +300,8 @@ const roomAdd: MapCommand = {
         if (kind === 'bulkhead') {
             // 隔离门不接在这一层的网格上：与房间选择器提交同一条建层事务。
             if (!from) throw new CommandFailure('BAD_ARGS', 'A bulkhead door needs from', 'from');
+            if (args.doorway)
+                throw new CommandFailure('BAD_ARGS', 'The first room of an objective layer takes its first doorway that fits; leave doorway out', 'doorway');
             placeMissingRooms(project, env.profileOf);
             const entry = attachObjectiveLayerRoom(project, prepared.source, env.profileOf, from, prepared.defaults).entryRoomId;
             draft.rundown.roomLibrary = commitRoomArchive(draft.rundown.roomLibrary, prepared.closure);
@@ -307,23 +311,26 @@ const roomAdd: MapCommand = {
         }
         const zoneId = origin ? origin.zoneId : (args.zone ?? project.rooms[0]?.zoneId ?? project.zones[0]!.id);
         zoneOf(project, zoneId);
-        // 新房间的门洞：作者说了算。只有一个能接就接它，多个又没说就不放，把候选列回去。
+        // 新房间的门洞：写了照写的，没写取选择器的默认（`defaultEntrance`），结果里带回用了哪个、还有哪些能用。
         const added = prepared.source.rooms.find(room => room.id === prepared.source.entryRoomId) ?? prepared.source.rooms[0]!;
-        const candidate = attachCandidateProfile(grid, from, env.profileOf(added), args.altitude ?? 0, env.profileOf);
+        const profile = env.profileOf(added),
+            candidate = attachCandidateProfile(grid, from, profile, args.altitude ?? 0, env.profileOf);
         const sources = from ? [] : (attachSources(grid, zoneId) ?? []);
         const choices = attachDoorwayChoices(grid, from && kind ? {...from, kind} : {zoneId, sources}, candidate, env.profileOf);
         let doorway = args.doorway;
         if (from || sources.length) {
             if (!choices.doorways.length) throw new CommandFailure('FAILED', t(layoutReasonKey(choices.reason ?? 'no-fitting-room') as never), 'template');
-            if (doorway ? !choices.doorways.includes(doorway) : choices.doorways.length > 1)
+            if (doorway && !choices.doorways.includes(doorway))
                 throw new CommandFailure(
                     'BAD_ARGS',
-                    (doorway ? 'Doorway ' + doorway + ' of the new room cannot attach here' : 'Several doorways of the new room fit; say which') +
-                        '. Doorways that fit: ' +
-                        choices.doorways.join(', '),
+                    'Doorway ' + doorway + ' of the new room cannot attach here. Doorways that fit: ' + choices.doorways.join(', '),
                     'doorway'
                 );
-            doorway ??= choices.doorways[0];
+            doorway ??= defaultEntrance({
+                profile,
+                fitDoorways: new Set(choices.doorways),
+                exitsLeft: id => exitsLeftAfter(grid, profile, candidate, choices.fits.find(row => row.fit.doorwayId === id)!, env.profileOf)
+            });
         }
         const newZone =
             origin && zoneBoundaryDoor(kind)
@@ -337,12 +344,17 @@ const roomAdd: MapCommand = {
         );
         const placed = placement.project.rooms.find(room => room.id === placement.roomId);
         if (!placed?.tile) throw new CommandFailure('FAILED', 'The room does not fit there', 'template');
-        Object.assign(project, structuredClone(placement.project));
+        Object.assign(project, deepCopyForgeJson(placement.project));
         draft.rundown.roomLibrary = commitRoomArchive(draft.rundown.roomLibrary, prepared.closure);
         // 开了新区域时带回它的区域门，后面的 door.* 命令在同一批里用 {"$result":n,"key":"doorId"} 引用。
         const doorId = newZone ? (project.zones.find(zone => zone.id === placement.zoneId)?.entryDoorId ?? null) : null;
         draft.focus?.(args.level, {type: 'room', id: placed.id});
-        return {roomId: placement.roomId, zoneId: placement.zoneId, doorId};
+        return {
+            roomId: placement.roomId,
+            zoneId: placement.zoneId,
+            doorId,
+            ...(doorway ? {doorway, otherDoorways: choices.doorways.filter(id => id !== doorway)} : {})
+        };
     }
 };
 
@@ -358,7 +370,7 @@ const roomDuplicate: MapCommand = {
             .strictObject({room: z.string().describe('Room id'), doorway: z.string().describe('Doorway id of that room (read exits/<room id>)')})
             .describe('Free exit to attach the copy to')
             .optional(),
-        doorway: z.string().describe('Doorway id of the copy to attach through; needed when several fit').optional(),
+        doorway: z.string().describe('Doorway id of the copy to attach through; left out, the first that fits and leaves the copy another exit').optional(),
         door: z.enum(doorKinds).describe('Door at the exit; required with from').optional(),
         zone: z.string().describe('Target zone without from').optional(),
         doorName: z.string().describe('Name of the new zone door (security/apex)').optional(),

@@ -25,7 +25,7 @@ internal sealed partial class EquipmentNativeAdapter
         foreach (var mount in _holderMounts.Values) mount.Bindings = Array.Empty<HolderBinding?>();
         _byInstance.Clear(); _byEntity.Clear(); _placements.Clear(); _placementsByEntity.Clear();
         _placedByLife.Clear();
-        _unresolvedReported.Clear(); _unmatchedReferences.Clear();
+        _unresolvedReported.Clear(); _unmatchedReferences.Clear(); _skippedOwnerMappings.Clear();
     }
 
     internal void ReconcileInventory(PlayerInventoryBase? inventory)
@@ -158,7 +158,7 @@ internal sealed partial class EquipmentNativeAdapter
     /// lives and the text the game itself put on that gear is the reference text letter for letter. Nothing is
     /// parsed or normalized here — a second spelling of one block id is a different string and matches nothing.
     /// The native record is re-read on every call rather than cached on the handle, so a slot whose item changed
-    /// no longer matches, and a gear the game did not build from an offline block reads no record at all (a
+    /// no longer matches, and a gear no offline block describes matches nothing (a
     /// consumable reads its own item id instead, see <see cref="MountBlock"/>). An open deployed world instance
     /// matches through the equipment life that placed it, by the block text recorded when that life started: the
     /// deploy facts name the instance, and the tool's own plans are mounted on the tool's block.</summary>
@@ -208,26 +208,27 @@ internal sealed partial class EquipmentNativeAdapter
         return IsPlainDecimalId(id) ? id : null;
     }
 
-    /// <summary>The offline gear block text the game itself put on a gear, read from the instance's own record:
-    /// `GearManager.LoadOfflineGearDatas` spells it `OfflineGear_ID_<persistentID>`, and the block id is that
-    /// suffix. Null for a gear with no such record — every gear that did not come from a
-    /// `PlayerOfflineGearDataBlock` — and for a record whose suffix is not a plain decimal id, which is a
-    /// spelling this build has no evidence for.</summary>
+    /// <summary>The offline gear block a backpack item is (<see cref="GearBlockId"/>); null for an item that is no gear.</summary>
     internal static string? GearBlock(BackpackItem? item)
         => GearBlockId(item == null ? null : item.GearIDRange);
 
-    /// <summary>The one block-id parser: the game's own offline record text, or null. The `gear-block` mount and
-    /// the gear-part pose loader both ask this, so a block id can never have a second spelling in this package.</summary>
     /// <summary>The `weapon` log value of a gear block: its readable game name (authored gear: `<author>_<work>_<number>`), the
     /// block number when the table has no such row. Log points are cold paths; the lookup runs only when a line is written.</summary>
     internal static RuntimeLogValue WeaponName(string blockId)
         => RuntimeLogValue.Of("weapon", uint.TryParse(blockId, NumberStyles.None, CultureInfo.InvariantCulture, out uint id)
             && GameData.PlayerOfflineGearDataBlock.GetBlock(id) is { } block ? block.name : blockId);
 
+    /// <summary>The one answer to which offline gear block a gear is; mounts, fields, models and loadout reads all ask it. A gear
+    /// this machine made carries the game's own record: `GearManager.LoadOfflineGearDatas` spells it
+    /// `OfflineGear_ID_<persistentID>`, and the block id is that suffix. A gear rebuilt from another player's replicated
+    /// parts carries no record and is known by its parts (<see cref="GearPartsIndex"/>). Null for a gear no block describes and
+    /// for a record of another spelling.</summary>
     internal static string? GearBlockId(GearIDRange? gear)
     {
-        var record = gear == null ? null : gear.PlayfabItemInstanceId;
-        if (record == null || !record.StartsWith(GearBlockPrefix, StringComparison.Ordinal)) return null;
+        if (gear == null) return null;
+        var record = gear.PlayfabItemInstanceId;
+        if (string.IsNullOrEmpty(record)) return GearPartsIndex.BlockOf(gear);
+        if (!record.StartsWith(GearBlockPrefix, StringComparison.Ordinal)) return null;
         var block = record.Substring(GearBlockPrefix.Length);
         return IsPlainDecimalId(block) ? block : null;
     }

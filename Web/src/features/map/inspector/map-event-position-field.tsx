@@ -162,7 +162,6 @@ export function EventPositionField({
                         />
                     </>
                 )}
-                <p className="map-help m-0">{t('mapNativeCommandUi.eventPositionHelp')}</p>
                 {selected && !preview && !error && <p role="status">{t('mapInspector.loadingEvents')}</p>}
                 {error && <p role="alert">{error}</p>}
             </>

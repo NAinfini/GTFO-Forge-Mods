@@ -98,6 +98,10 @@ static class SharedHooks
         On(GameHooks.GearSpawnCompleted, () => GameHooks.GearSpawnCompleted.After(static (item, _) => ItemReady(item)));
         On(GameHooks.SyncedGearSpawnCompleted, () => GameHooks.SyncedGearSpawnCompleted.Before(BeforeItemSetup));
         On(GameHooks.SyncedGearSpawnCompleted, () => GameHooks.SyncedGearSpawnCompleted.After(static (item, _) => ItemReady(item)));
+        // Taking an item into hands (every kind, guns included) and applying a syringe: ForgeCore's hooks on the bodies the game
+        // really runs (the equip animation and the coroutine's builder are inlined there, so those methods are never called).
+        On(GameHooks.ItemWielded, () => GameHooks.ItemWielded.After(static (item, _) => SkinnedGear.Event(item.Pointer, Trigger.Equip)));
+        On(GameHooks.SyringeApplied, () => GameHooks.SyringeApplied.Before(static syringe => SkinnedGear.Event(syringe.Pointer, Trigger.Fire)));
         // The local player goes down (ForgeCore GameEvents.LocalPlayerDown) and their revive completes (GameHooks.PlayerRevived,
         // filtered to them): states of the player, raised for the item in their hands only.
         GameEvents.LocalPlayerDown += static () => SkinnedGear.PlayerState(Trigger.Downed);
@@ -144,7 +148,7 @@ static class SharedHooks
     }
 }
 
-// dump.cs 565311 / 565314 / 565317: the item's own fire, equip and aim animation sequences.
+// dump.cs 565311 / 565317: the item's own fire and aim animation sequences.
 [HarmonyPatch(typeof(ItemEquippable), nameof(ItemEquippable.TriggerFireAnimationSequence))]
 static class FireHook
 {
@@ -216,26 +220,18 @@ static class SentryPlacedHook
     static void Postfix(SentryGunFirstPerson __instance) => SkinnedGear.Event(__instance.Pointer, Trigger.Fire);
 }
 
-// Fire for items with their own prefabs, the moment each is used (the pack and the throwable are SharedHooks): a lock
-// melter used (dump.cs 560783), a syringe applied (560904; the call starts the injection) and a carry item inserted,
-// e.g. a power cell into a generator (613847). Consumable mines are placed through MineDeployerFirstPerson.PlaceMine above.
+// Fire for items with their own prefabs, the moment each is used (the pack, the syringe and the throwable are SharedHooks):
+// a lock melter used (dump.cs 560783) and a carry item inserted, e.g. a power cell into a generator (613847). Consumable mines are placed through MineDeployerFirstPerson.PlaceMine above.
 [HarmonyPatch]
 static class ItemUsedHook
 {
     static IEnumerable<MethodBase> TargetMethods() => new MethodBase?[]
     {
         AccessTools.DeclaredMethod(typeof(LockMelterFirstPerson), nameof(LockMelterFirstPerson.UseLockMelter)),
-        AccessTools.DeclaredMethod(typeof(SyringeFirstPerson), nameof(SyringeFirstPerson.ApplySyringe)),
         AccessTools.DeclaredMethod(typeof(CarryItemEquippableFirstPerson), nameof(CarryItemEquippableFirstPerson.InsertItem)),
     }.Where(m => m != null && ForgeCore.Hooks.Unsupported(m) == null)!;
 
     static void Postfix(ItemEquippable __instance) => SkinnedGear.Event(__instance.Pointer, Trigger.Fire);
-}
-
-[HarmonyPatch(typeof(ItemEquippable), nameof(ItemEquippable.TriggerEquipAnimationSequence))]
-static class EquipHook
-{
-    static void Postfix(ItemEquippable __instance) => SkinnedGear.Event(__instance.Pointer, Trigger.Equip);
 }
 
 [HarmonyPatch(typeof(ItemEquippable), nameof(ItemEquippable.TriggerAimAnimationSequence))]

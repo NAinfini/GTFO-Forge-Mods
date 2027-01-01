@@ -1,4 +1,4 @@
-/** 地图工坊的系统对象（合同 §4.5 C1 / C2 / C5）：原版预制件与主流模组的系统功能，在地图工坊里是“对象 + 字段”，
+/** 地图工坊的系统对象（合同 §4.5 C1 / C2 / C5）：原版预制件与 Forge 自己加的系统功能，在地图工坊里是“对象 + 字段”，
  *  运行时只用通用的触发与动作，不为它们新增卡。
  *
  *  三种作用域：
@@ -32,7 +32,7 @@ import type {PlacementRoom} from './map-room-locators.ts';
 import type {RuntimeRoomLocator} from './map-balance-report.ts';
 import type {NativeBindings} from './map-native-codec.ts';
 import {nativeSingleMax} from '../native-single.ts';
-import {isRecord, isFiniteNumber, jsonEqual} from '../json.ts';
+import {isRecord, isFiniteNumber, jsonEqual, deepCopyForgeJson} from '../json.ts';
 import {sentryToolLockValid, type SentryToolLock} from './map-sentry-equipment.ts';
 import {defineDataResource} from '../lib/data-resource.ts';
 import type {MapProject, NativeBlock} from './map-types.ts';
@@ -544,7 +544,7 @@ function systemObjectEntries(level: SystemObjectLevel, object: MapSystemObject, 
     if (scope === 'room') {
         const room = level.rooms.get(object.roomId!);
         if (!room) throw Error(t('mapShell.systemObjects.exportRoom', {name: object.name}));
-        target.room = structuredClone(room.locator);
+        target.room = deepCopyForgeJson(room.locator);
         const block = mapSystemObjectFields()[object.kind][0].block;
         field(block, 'Position', object.position!.map(round));
         field(block, 'Rotation', [0, unityYawDegrees(object.yaw ?? 0), 0]);
@@ -559,7 +559,7 @@ function systemObjectEntries(level: SystemObjectLevel, object: MapSystemObject, 
             spec.block === 'forge.itemSpawn.ForceSpawn' && spec.path === 'ItemID' ? String(value) : Array.isArray(value) ? ([...value] as SystemValue) : value
         );
     }
-    return [...blocks].map(([block, fields]) => ({block, target: structuredClone(target), fields}));
+    return [...blocks].map(([block, fields]) => ({block, target: deepCopyForgeJson(target), fields}));
 }
 
 /** 整份 Rundown 的系统对象文档行：逐关逐对象，同一个 id 在包里出现两次就停下。 */

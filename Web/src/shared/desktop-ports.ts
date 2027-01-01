@@ -1,12 +1,15 @@
 // 在本地地图工坊里换上工坊的宿主端口（FORGE-FRAMEWORK §3.7），网站入口在读任何端口之前调用一次；网站里没有 window.forgeHost，什么都不做。
 // 作品库：全部作品存成工坊数据目录里的文件。Rundown 一件一个文件（desktop-rundowns.ts）；房间、行为、敌人与各记录库的库代码和网站同一份，
 // 底下的表换成作品文件（desktop-tables.ts）。工作线程没有宿主桥：页面把作品文件的读写经一个消息口借给它（shareHostWithWorker）。
-// 导出：「下载安装包」存成作者选的文件；「直接热加载」把包装进所选档案，开着的游戏随即换代（I-RELOAD）。模型资源照旧取：工坊的页面协议把 /assets 与 /data
+// 导出：「下载安装包」存成作者选的文件；「装进游戏」把包装进所选档案，开着的游戏随即换上（I-RELOAD）。模型资源照旧取：工坊的页面协议把 /assets 与 /data
 // 转发到线上并在本机缓存。
 import {t} from './i18n/i18n.ts';
 import {noteExportFile, noteExportReload} from './editor/export-receipt.ts';
+import {saveForCommand} from './lib/command-saves.ts';
 import {desktopHost, type ForgeHost, type WorkFiles} from './desktop-host.ts';
 import {installHostPorts, worksOver, type WorkStorage, type WorkTables} from './host-ports.ts';
+import {installRecycleBin} from '../forge/storage/recycle-bin.ts';
+import {desktopIdentities} from './storage/desktop-identities.ts';
 import {isRecord} from '../forge/json.ts';
 import type {DesktopLayout} from './storage/desktop-tables.ts';
 
@@ -57,23 +60,32 @@ function desktopWorks(works: WorkFiles, log: (detail: string) => void): WorkStor
 export function installDesktopHostPorts(): void {
     const host = desktopHost();
     if (!host) return;
+    const log = (detail: string) => host.appLog('works', detail);
+    const recycle = () => import('./storage/desktop-recycle.ts');
+    installRecycleBin(async () => (await recycle()).desktopRecycleBin(host.recycle));
+    void recycle()
+        .then(module => module.moveBrowserRecycleBin(host.recycle))
+        .catch(error => log(`the old recycle bin was not moved: ${error instanceof Error ? error.message : String(error)}`));
     installHostPorts({
-        works: desktopWorks(host.works, detail => host.appLog('works', detail)),
-        // 「下载安装包」：存成作者选的文件，可以发给别人；装进档案只走「直接热加载」（installForReload）。
+        works: desktopWorks(host.works, log),
+        identities: desktopIdentities(host.identities, localStorage, log),
+        // 「下载安装包」：存成作者选的文件（页面命令不问，存到它给的路径或导出文件夹），可以发给别人；装进档案只走「装进游戏」（installForReload）。
         exportTarget: async (archive, filename) => {
-            const path = await host.saveFile(archive, filename, true);
+            const path = await (saveForCommand(archive, filename) ?? host.saveFile(archive, filename, true));
             if (path === null) throw Error(t('mapPackageUi.saveCancelled'));
             noteExportFile(path);
         }
     });
 }
 
-export async function installForReload(archive: Uint8Array<ArrayBuffer>, filename: string, profile: string, dependencies?: readonly string[]): Promise<void> {
+export async function installForReload(archive: Uint8Array<ArrayBuffer>, filename: string, dependencies?: readonly string[]): Promise<void> {
     const host = desktopHost();
     if (!host) throw Error(t('mapPackageUi.reloadWorkshopOnly'));
-    if (!profile) throw Error(t('mapPackageUi.reloadNoProfile'));
-    const result = await host.install(archive, filename, profile, dependencies);
-    if (!result.ok) throw Error(result.message);
+    const result = await host.install(archive, filename, dependencies);
+    if (!result.ok)
+        throw Error(
+            result.code === 'mtfo-root-conflict' ? t('mapPackageUi.mtfoRootConflict', {folder: result.detail ?? '', saved: result.saved ?? ''}) : result.message
+        );
     noteExportFile(t('mapPackageUi.installedInProfile', {file: filename, profile: result.profile}));
     if (!result.nativeOnly) {
         if (result.forge === 'installed') noteExportFile(t('mapPackageUi.forgePackagesInstalled'));

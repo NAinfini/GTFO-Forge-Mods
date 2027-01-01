@@ -32,7 +32,8 @@ internal static class EnemyHost
             timing.Mark("session");
             // The Runtime is the only installer: the declaration is one call, and a refusal of a callback class withdraws
             // only the function that owns it (its bindings are not registered and its hook bodies are inert).
-            created = EnemyPluginSession.Start(kernel, logLevel, () => ForgeEngine.Plugin.CanExecuteGameplay, null,
+            created = EnemyPluginSession.Start(kernel, logLevel, () => ForgeEngine.Plugin.CanExecuteGameplay,
+                () => GameRuntimeBridge.LocalReady, null,
                 () => { timing.Mark("native-declarations"); return EnemyNativeHooks.Declare(() => EnemyDamageKindEntries.Probe(kernel)); },
                 () => { try { work?.Dispose(); } finally { damageKinds?.Dispose(); } });
             Session = created;

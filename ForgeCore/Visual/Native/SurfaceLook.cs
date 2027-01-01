@@ -13,16 +13,18 @@ public static partial class SurfaceLook
 {
     private const string ColorName = "_Color";
     private static readonly int ColorId = Shader.PropertyToID(ColorName), BumpMap = Shader.PropertyToID("_BumpMap"),
-        MetallicGlossMap = Shader.PropertyToID("_MetallicGlossMap");
+        MetallicGlossMap = Shader.PropertyToID("_MetallicGlossMap"), MainTex = Shader.PropertyToID("_MainTex");
 
     /// <summary>
     /// A new material showing <paramref name="look"/> over <paramref name="source"/> (never written). A tint draws with the game's flat
     /// surface shader (<see cref="Glow.SurfaceShader"/>): source colour textures and layer weights cannot multiply the author's colour back,
-    /// while the source normal, metal/gloss and active emission stay.
+    /// while the source normal, metal/gloss and active emission stay. A glow over a source that cannot glow (the game's layered building
+    /// materials declare no emission) draws with the same shader, holding the source's own colour texture and colour.
     /// </summary>
     public static Material Paint(Material source, SurfaceAppearance look)
     {
-        var material = look.Tint is { } tint ? Recolour(source, tint) : new Material(source) { name = source.name + " (Forge look)" };
+        var material = look.Tint != null || look.GlowColor != null && !Glow.CanGlow(source)
+            ? OnSurfaceShader(source, look.Tint) : new Material(source) { name = source.name + " (Forge look)" };
         try
         {
             if (look.GlowColor is { } glow)
@@ -51,9 +53,9 @@ public static partial class SurfaceLook
         return true;
     }
 
-    /// <summary>Replaces the source's colour-producing shader inputs with the game's flat surface shader. Only relief maps and an already
-    /// active emission cross over; no albedo, vertex-layer or procedural colour does.</summary>
-    private static Material Recolour(Material source, float[] tint)
+    /// <summary>The source on the game's flat surface shader. Relief maps and an already active emission cross over; the colour is
+    /// <paramref name="tint"/> alone (no albedo, vertex-layer or procedural colour), or without one the source's own texture and colour.</summary>
+    private static Material OnSurfaceShader(Material source, float[]? tint)
     {
         var shader = Shaders.Find(Glow.SurfaceShader);
         if (shader == null) throw new InvalidOperationException("model-surface-shader-unavailable");
@@ -63,8 +65,18 @@ public static partial class SurfaceLook
             if (!material.HasProperty(ColorId)) throw new InvalidOperationException("model-surface-colour-unavailable");
             CopyTexture(source, material, BumpMap);
             CopyTexture(source, material, MetallicGlossMap);
-            float alpha = source.HasProperty(ColorId) ? source.GetColor(ColorId).a : 1f;
-            material.SetColor(ColorId, Glow.Value(material, ColorName, new Color(tint[0], tint[1], tint[2], alpha), 1f));
+            var own = source.HasProperty(ColorId) ? source.GetColor(ColorId) : Color.white;
+            if (tint != null) material.SetColor(ColorId, Glow.Value(material, ColorName, new Color(tint[0], tint[1], tint[2], own.a), 1f));
+            else
+            {
+                material.SetColor(ColorId, own);
+                CopyTexture(source, material, MainTex);
+                if (source.HasProperty(MainTex) && material.HasProperty(MainTex))
+                {
+                    material.SetTextureScale(MainTex, source.GetTextureScale(MainTex));
+                    material.SetTextureOffset(MainTex, source.GetTextureOffset(MainTex));
+                }
+            }
             Glow.Preserve(source, material);
             return material;
         }

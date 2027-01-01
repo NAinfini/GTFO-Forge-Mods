@@ -158,8 +158,8 @@ export function exactRowTiming(base: NativeBlock, row: MapWaveRosterRow): {group
     return {group, interval, actual: interval > spawnSeconds ? interval : spawnSeconds + exactGroupMargin, spawnSeconds};
 }
 export function exactMemberFields(base: NativeBlock, row: MapWaveRosterRow, spawnLocked = false): NativeBlock {
-    const {persistentID: _id, authorId: _author, name: _name, ...fields} = structuredClone(base);
-    const merged: NativeBlock = {...fields, ...structuredClone(row.settings ?? {})},
+    const {persistentID: _id, authorId: _author, name: _name, ...fields} = deepCopyForgeJson(base);
+    const merged: NativeBlock = {...fields, ...deepCopyForgeJson(row.settings ?? {})},
         {group, actual} = exactRowTiming(base, row);
     return {
         ...merged,
@@ -309,7 +309,7 @@ export function createWave(project: MapProject, game: NativeGameDocument, data: 
     const preset = options.preset ?? defaultWavePresetId,
         source = blockFor(game, data, 'SurvivalWaveSettings', preset);
     if (!source) throw Error(t('mapProject.wave_source_missing', {id: preset}));
-    const {persistentID: _id, authorId: _author, ...fields} = structuredClone(source);
+    const {persistentID: _id, authorId: _author, ...fields} = deepCopyForgeJson(source);
     const wave: MapWave =
         options.mode === 'exact'
             ? {
@@ -691,11 +691,12 @@ export function appendReactorRound(project: MapProject, game: NativeGameDocument
     project.waveHosts = [...storedWaveAssignments(project), ...next];
 }
 
-/** After reactor round `round` was removed from the draft: its list goes with it, and every later round's list follows
+/** Removes reactor round `round` (from 0): its list goes with it, and every later round's list follows
  *  its round to the new position — the assignment and the identity of the rows it expanded. */
-export function removeReactorRoundWaves(project: MapProject, game: NativeGameDocument, objectiveId: number, round: number): void {
+export function removeReactorRound(project: MapProject, game: NativeGameDocument, objectiveId: number, round: number): void {
     const block = game.blocks.WardenObjective?.find(row => row.persistentID === objectiveId),
         next: MapWaveAssignment[] = [];
+    if (block) block.ReactorWaves = nativeObjects(block.ReactorWaves).filter((_, index) => index !== round);
     const startsOf = new Map((project.waveStarts ?? []).map(row => [waveHostKey(row.host), row]));
     for (const assignment of project.waveHosts ?? []) {
         let host: MapWaveHost;
@@ -758,7 +759,7 @@ function ownWaveHostBlock(game: NativeGameDocument, data: NativeGameData, host: 
     if (host.kind !== 'scout' && !game.blocks[host.type]?.some(block => block.persistentID === host.id)) {
         const source = blockFor(game, data, host.type, host.id);
         if (!source) throw Error(t('mapProject.wave_host_missing'));
-        (game.blocks[host.type] ??= []).push(structuredClone(source));
+        (game.blocks[host.type] ??= []).push(deepCopyForgeJson(source));
         if (game.bindings && host.type !== 'LevelLayout') game.bindings.blocks[`native:${host.type}:${host.id}`] = {type: host.type, id: host.id};
     }
 }
@@ -852,7 +853,7 @@ function writeWaveHost(
                 )
             )
                 return old.map((row, index) => ({
-                    ...structuredClone(row),
+                    ...deepCopyForgeJson(row),
                     Type: chained[ordinal] ? 0 : 9,
                     authorId: `fx/${effectId}/reinforcements/${ordinal}/${index}`
                 }));
@@ -861,9 +862,13 @@ function writeWaveHost(
             return native.map((row, index) => {
                 const original = old?.[index] ?? first;
                 return {
-                    ...structuredClone(original),
+                    ...deepCopyForgeJson(original),
                     Type: chained[ordinal] ? 0 : 9,
-                    EnemyWaveData: {...structuredClone(nativeObject(original.EnemyWaveData) ?? {}), WaveSettings: row.settings, WavePopulation: row.population},
+                    EnemyWaveData: {
+                        ...deepCopyForgeJson(nativeObject(original.EnemyWaveData) ?? {}),
+                        WaveSettings: row.settings,
+                        WavePopulation: row.population
+                    },
                     Delay: delay + row.delay,
                     WardenIntel: index === 0 ? ((old ? first.WardenIntel : ordinal === 0 ? template.WardenIntel : 0) ?? 0) : 0,
                     authorId: `fx/${effectId}/reinforcements/${ordinal}/${index}`
@@ -904,7 +909,7 @@ function writeWaveHost(
         let ordinal = 0;
         const emitted = waves.flatMap(wave =>
             waveNativeRows(game, data, wave).map(row => ({
-                ...structuredClone(template),
+                ...deepCopyForgeJson(template),
                 WaveSettings: row.settings,
                 WavePopulation: row.population,
                 ...(host.kind !== 'reactor' ? {SpawnDelay: (host.delay ?? nativeNumber(template.SpawnDelay) ?? 0) + row.delay} : {}),
@@ -916,7 +921,7 @@ function writeWaveHost(
         // An emptied phase or reactor list leaves no row behind; a starting group keeps one row so the schedule stays addressable.
         if (!emitted.length && host.kind === 'starting')
             emitted.push({
-                ...structuredClone(template),
+                ...deepCopyForgeJson(template),
                 WaveSettings: 0,
                 WavePopulation: 0,
                 SpawnDelay: host.delay ?? nativeNumber(template.SpawnDelay) ?? 0,
@@ -972,13 +977,14 @@ export function editWave(project: MapProject, game: NativeGameDocument, data: Na
     const users = waveAssignments(project, game, data)
         .filter(row => row.waves.includes(waveId))
         .map(row => {
-            const host = restoreWaveHost(game, row.host);
+            // A saved list whose owner is gone stays for the check to report; it does not block editing the wave.
+            const host = referenceWaveHost(game, row.host);
             return {host, waves: row.waves, stored: host.kind === 'event' || !!waveAssignment(project, game, host)};
         });
     if (patch.name !== undefined) wave.name = finiteName(patch.name);
     if (patch.spawn !== undefined) {
         if (patch.spawn.kind === 'named' && !validNamedWaveSpawn(patch.spawn)) throw Error(t('mapShell.waveSpawn.namedRequired'));
-        Object.assign(wave, {spawn: structuredClone(patch.spawn)});
+        Object.assign(wave, {spawn: deepCopyForgeJson(patch.spawn)});
     }
     const detached: number[] = [],
         retired: string[] = [];
@@ -1019,8 +1025,8 @@ export function editWave(project: MapProject, game: NativeGameDocument, data: Na
             const owner = `block:${crypto.randomUUID()}`,
                 used = new Set(Object.entries(game.blocks).flatMap(([type, rows]) => rows.map(row => `${type}:${row.persistentID}`)));
             const id = nativeBlockIdentity('SurvivalWavePopulation', owner, data, used),
-                {persistentID: _id, authorId: _author, ...fields} = structuredClone(source);
-            (game.blocks.SurvivalWavePopulation ??= []).push({...fields, ...structuredClone(patch.populationFields), persistentID: id});
+                {persistentID: _id, authorId: _author, ...fields} = deepCopyForgeJson(source);
+            (game.blocks.SurvivalWavePopulation ??= []).push({...fields, ...deepCopyForgeJson(patch.populationFields), persistentID: id});
             if (!game.bindings) throw Error(t('authoringMessages.englisherrors.mapDataMissing'));
             game.bindings.blocks[owner] = {type: 'SurvivalWavePopulation', id};
             wave.population = id;
@@ -1032,7 +1038,7 @@ export function editWave(project: MapProject, game: NativeGameDocument, data: Na
         const id = waveSettingsBlockId(game, wave.settings),
             block = game.blocks.SurvivalWaveSettings?.find(row => row.persistentID === id);
         if (!block) throw Error(t('mapProject.wave_settings_missing', {id: wave.settings}));
-        Object.assign(block, structuredClone(patch.settingsFields));
+        Object.assign(block, deepCopyForgeJson(patch.settingsFields));
     }
     // 选了出怪点的波次不能让刷怪设置自己规定出怪位置（它会盖掉锚点）：设置块是这条波次独占的，直接关掉。
     if (patch.spawn !== undefined && wave.spawn.kind !== 'default') {
@@ -1066,7 +1072,7 @@ export function editWave(project: MapProject, game: NativeGameDocument, data: Na
 export function wavePresetFields(game: NativeGameDocument, data: NativeGameData, preset: number): NativeBlock {
     const source = blockFor(game, data, 'SurvivalWaveSettings', preset);
     if (!source) throw Error(t('mapProject.wave_source_missing', {id: preset}));
-    const {persistentID: _id, authorId: _author, name: _name, ...fields} = structuredClone(source);
+    const {persistentID: _id, authorId: _author, name: _name, ...fields} = deepCopyForgeJson(source);
     return fields;
 }
 

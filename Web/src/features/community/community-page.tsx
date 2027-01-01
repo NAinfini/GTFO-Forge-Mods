@@ -238,7 +238,7 @@ function MineView({session}: {session: SessionResponse}) {
                                         <Upload />
                                         {tr('create')}
                                     </LinkButton>
-                                    <LinkButton href="/">{tr('localWorks')}</LinkButton>
+                                    {editorsHere() && <LinkButton href="/">{tr('localWorks')}</LinkButton>}
                                 </>
                             )
                         }

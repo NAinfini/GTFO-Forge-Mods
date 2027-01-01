@@ -11,18 +11,22 @@ export interface AmmoSupply {
 export type AmmoSupplies = Partial<Record<'GearStandard' | 'GearSpecial' | 'GearClass', AmmoSupply>>;
 const ammoNames = {GearStandard: 'Standard', GearSpecial: 'Special', GearClass: 'Class'} as const;
 
+export async function loadVanillaAmmo(signal: AbortSignal): Promise<AmmoSupplies> {
+    const block = await loadVanillaPlayerBlock(signal),
+        result: AmmoSupplies = {};
+    for (const [slot, name] of Object.entries(ammoNames) as [keyof AmmoSupplies, string][]) {
+        const max = vanillaPlayerValue(block, `Ammo${name}MaxCap`),
+            pack = vanillaPlayerValue(block, `Ammo${name}ResourcePackMaxCap`);
+        if (typeof max === 'number' && typeof pack === 'number') result[slot] = {max, pack};
+    }
+    return result;
+}
 /** 读原版玩家块；读不到时是 null，界面就不显示发数换算，不猜数。 */
 export function useVanillaAmmo(signal: AbortSignal): AmmoSupplies | null {
     const [supplies, setSupplies] = React.useState<AmmoSupplies | null>(null);
     React.useEffect(() => {
-        void loadVanillaPlayerBlock(signal)
-            .then(block => {
-                const result: AmmoSupplies = {};
-                for (const [slot, name] of Object.entries(ammoNames) as [keyof AmmoSupplies, string][]) {
-                    const max = vanillaPlayerValue(block, `Ammo${name}MaxCap`),
-                        pack = vanillaPlayerValue(block, `Ammo${name}ResourcePackMaxCap`);
-                    if (typeof max === 'number' && typeof pack === 'number') result[slot] = {max, pack};
-                }
+        void loadVanillaAmmo(signal)
+            .then(result => {
                 if (!signal.aborted) setSupplies(result);
             })
             .catch(error => {

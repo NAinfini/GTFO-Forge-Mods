@@ -12,8 +12,6 @@ export interface BehaviorTutorialStep {
 export interface BehaviorTutorial {
     id: string;
     category: TutorialCategory;
-    /** Source provenance for recipe coverage, never displayed as the lesson title. */
-    sourceFamily?: string;
     title: TutorialText;
     summary: TutorialText;
     steps: readonly BehaviorTutorialStep[];

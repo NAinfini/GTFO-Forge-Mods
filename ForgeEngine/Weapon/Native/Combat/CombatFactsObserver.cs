@@ -53,7 +53,7 @@ internal sealed class CombatFactsObserver
     private readonly Dictionary<IntPtr, MeleeCharge> _melee = new();
     private readonly HashSet<IntPtr> _aiming = new();
     private readonly RuntimeSubscriptionGate _chargeGate, _aimGate, _shotResolvedGate;
-    private long _world = -1, _sequence;
+    private long _world = -1, _begun, _sequence;
     private bool _disposed, _chargeAsked, _aimAsked, _aimSeedPending;
 
     // WHY: P5 — a value in the table, so tracking a charge's edges allocates nothing per swing when no plan listens.
@@ -424,7 +424,7 @@ internal sealed class CombatFactsObserver
         if (_disposed) return false;
         var kernel = _kernel;
         if (kernel.StartupState != RuntimeStartupState.Ready) return false;
-        if (kernel.WorldEpoch != _world) { _world = kernel.WorldEpoch; Clear(); }
+        if (kernel.WorldEpoch != _world || _begun != WorldNumbers.Begun) { _world = kernel.WorldEpoch; _begun = WorldNumbers.Begun; Clear(); }
         // A client keeps the same state tables: its edges leave through the report at the publishing line.
         return _adapter.Authoritative() || ClientWeaponReport.Reporting;
     }

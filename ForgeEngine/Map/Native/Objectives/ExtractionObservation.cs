@@ -16,6 +16,7 @@ internal static class ExtractionObservation
     private static readonly Dictionary<string, Component> Items = new(StringComparer.Ordinal);
     private static readonly HashSet<string> Ambiguous = new(StringComparer.Ordinal);
     private static long _world = long.MinValue;
+    private static readonly IDisposable Followed = WorldFollow.Register(Follow);
     internal static void Clear() { Items.Clear(); Ambiguous.Clear(); _world = long.MinValue; }
     /// <summary>A host migration keeps the level: the exits already seen stay under the new world number.</summary>
     internal static void Follow(long from, long to) { if (_world == from) _world = to; }

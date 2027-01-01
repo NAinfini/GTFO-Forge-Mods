@@ -1,5 +1,14 @@
 import type {BehaviorInputDefinition, BehaviorInputTarget, GraphDocument} from './graph-document.ts';
-import {forgeGraphIssueCodes, type ForgeGraphIssue} from './graph.ts';
+import {forgeGraphEffectInputRequiredCode, forgeGraphIssueCodes, forgeGraphTeleportDestinationCode, type ForgeGraphIssue} from './graph.ts';
+
+/** The refusals that say an input is still empty; a teleport is satisfied by any one of its three. */
+const emptyInputCodes: ReadonlySet<string> = new Set([
+    forgeGraphIssueCodes.parameterMissing,
+    forgeGraphIssueCodes.inputRequired,
+    forgeGraphEffectInputRequiredCode,
+    forgeGraphTeleportDestinationCode
+]);
+const teleportTargets = ['destination', 'area', 'dimension'];
 
 /** An exposed behavior input that is still empty. The author picks it where the behavior is used (a level's wave, area or door),
  *  so it is a choice still to make, not a mistake. One rule for every behavior, template or hand-made: the problem list reads it
@@ -38,13 +47,15 @@ export function pendingIssue(
     edgeIndex: number | undefined = issue.edge
 ): {kind: 'field'; choice: PendingChoice} | {kind: 'wait'; choice: PendingChoice; edge: number} | null {
     if (!choices.length || !issue.node) return null;
-    if (issue.code === forgeGraphIssueCodes.parameterMissing || issue.code === forgeGraphIssueCodes.inputRequired) {
+    if (emptyInputCodes.has(issue.code)) {
         const choice = choices.find(
             row =>
                 row.node === issue.node &&
                 (issue.parameter
                     ? row.kind === 'parameter' && row.name === issue.parameter
-                    : issue.port?.side === 'inputs' && row.kind === 'input' && row.name === issue.port.id)
+                    : issue.port?.side === 'inputs' &&
+                      row.kind === 'input' &&
+                      (row.name === issue.port.id || (issue.code === forgeGraphTeleportDestinationCode && teleportTargets.includes(row.name))))
         );
         return choice ? {kind: 'field', choice} : null;
     }

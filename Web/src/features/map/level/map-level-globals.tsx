@@ -33,6 +33,7 @@ import {MapPanelSection as Section} from '../map-info.tsx';
 
 import {ListDetail, ListDetailDialog, ListDetailEmpty, ListDetailPane, listDetailDialogClass, type ListDetailGroup} from '../inspector/map-list-detail.tsx';
 import type {MapState} from '../state/map-state.ts';
+import {sameEdition} from '../state/edition.ts';
 
 const ts = (key: string, params?: Record<string, unknown>) => t('mapShell.' + key, params as never);
 const typeName = (type: VariableValueType | null) =>
@@ -123,7 +124,7 @@ function LevelGlobalsDialog({store, initialId, close}: {store: MapState; initial
         return true;
     };
     const save = () => {
-        if (store.doc.project !== original) {
+        if (!sameEdition(store.doc.project, original)) {
             setError(t('mapGameUi.theProjectChangedReopenThisView'));
             return;
         }

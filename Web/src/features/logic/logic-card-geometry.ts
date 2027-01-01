@@ -21,6 +21,11 @@ export const readableZoom = 0.65;
 export const openZoom = 0.85;
 /** Where a port's row crosses the card edge, from the card's top: border, title, body padding, then one pitch per row. */
 export const portRowCentre = (row: number) => 1 + 32 + 6 + row * rowPitch + 13;
+/** A place on the canvas as the document keeps it: whole numbers inside its bounds. */
+export const clampPoint = (point: GraphPosition): GraphPosition => ({
+    x: Math.round(Math.max(-99000, Math.min(99000, point.x))),
+    y: Math.round(Math.max(-99000, Math.min(99000, point.y)))
+});
 export const graphNodePosition = (document: GraphDocument, id: string, index: number): GraphPosition =>
     document.layout.nodes[id] ?? {x: 40 + (index % 3) * 304, y: 40 + Math.floor(index / 3) * 200};
 export type PortKind = 'exec' | 'target' | 'number' | 'bool' | 'pos' | 'text' | 'other';

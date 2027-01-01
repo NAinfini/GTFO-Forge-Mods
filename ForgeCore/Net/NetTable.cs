@@ -18,6 +18,7 @@ public sealed class NetByteTable<TKey> : NetChannel.IPart where TKey : unmanaged
 {
     private const byte Delta = 0, Snapshot = 1, Resync = 2;
     private const double AskSeconds = 2;
+    private const int HeadBytes = 9; // the kind, the revision and the row count
     private static readonly int KeyBytes = Unsafe.SizeOf<TKey>();
 
     private readonly NetChannel _channel;
@@ -27,6 +28,8 @@ public sealed class NetByteTable<TKey> : NetChannel.IPart where TKey : unmanaged
     private readonly HashSet<TKey> _dirty = new();
     private readonly HashSet<ulong> _owed = new();
     private readonly List<TKey> _keys = new(), _sending = new();
+    // What the whole table takes as one message; kept up to date so a write past the message limit is refused where it is made.
+    private int _size = HeadBytes;
     private uint _revision;
     private bool _have;
     private double _askedAt;
@@ -49,7 +52,9 @@ public sealed class NetByteTable<TKey> : NetChannel.IPart where TKey : unmanaged
 
     public bool TryGet(TKey key, out byte[] row) => _rows.TryGetValue(key, out row!);
 
-    /// <summary>The host sets a row; the same bytes again change nothing.</summary>
+    /// <summary>The host sets a row; the same bytes again change nothing. A row that would make the whole table larger than one
+    /// message takes is refused: nothing changes, one <c>core-net-table-full</c> error is logged and an <see cref="ArgumentException"/>
+    /// is thrown.</summary>
     public void Set(TKey key, ReadOnlySpan<byte> row)
     {
         RequireHost();
@@ -59,9 +64,9 @@ public sealed class NetByteTable<TKey> : NetChannel.IPart where TKey : unmanaged
         {
             if (row.SequenceEqual(old)) return;
             if (old.Length == row.Length) { row.CopyTo(old); copy = old; }
-            else copy = row.ToArray();
+            else { Grow(row.Length, old); copy = row.ToArray(); }
         }
-        else copy = row.ToArray();
+        else { Grow(row.Length, null); copy = row.ToArray(); }
         _rows[key] = copy;
         _dirty.Add(key);
         Raise(key, copy);
@@ -76,7 +81,7 @@ public sealed class NetByteTable<TKey> : NetChannel.IPart where TKey : unmanaged
         if (_rowBytes >= 0 && row.Length != _rowBytes) throw new ArgumentException("A row of " + _channel.ModId + "'s table " + _route.Name + " is " + _rowBytes + " bytes, not " + row.Length + ".", nameof(row));
         if (!_rows.TryGetValue(key, out var old)) return false;
         if (old.Length == row.Length) row.CopyTo(old);
-        else _rows[key] = row.ToArray();
+        else { Grow(row.Length, old); _rows[key] = row.ToArray(); }
         return true;
     }
 
@@ -84,7 +89,7 @@ public sealed class NetByteTable<TKey> : NetChannel.IPart where TKey : unmanaged
     public bool Remove(TKey key)
     {
         RequireHost();
-        if (!_rows.Remove(key)) return false;
+        if (!Drop(key)) return false;
         _dirty.Add(key);
         Raise(key, null);
         return true;
@@ -95,6 +100,43 @@ public sealed class NetByteTable<TKey> : NetChannel.IPart where TKey : unmanaged
     {
         RequireHost();
         foreach (var key in new List<TKey>(_rows.Keys)) Remove(key);
+    }
+
+    private int RowBytes(int length) => KeyBytes + (_rowBytes < 0 ? 4 : 0) + length;
+
+    // Counts a row of <paramref name="length"/> bytes taking the place of <paramref name="old"/>, or refuses it.
+    private void Grow(int length, byte[]? old)
+    {
+        var size = _size + (long)RowBytes(length) - (old == null ? 0 : RowBytes(old.Length));
+        if (size > _route.MaxBytes)
+        {
+            var detail = _channel.ModId + "'s table " + _route.Name + " would take " + size + " bytes as one message, more than its " + _route.MaxBytes + "; the row was not written.";
+            if (_channel.Logger.FirstReport("core-net-table-full:" + _route.Name)) _channel.Logger.Error("core-net-table-full", detail);
+            throw new ArgumentException("core-net-table-full: " + detail);
+        }
+        _size = (int)size;
+    }
+
+    // A row a client takes from the host is counted as it comes: this player may become the host.
+    private void Keep(TKey key, byte[] row)
+    {
+        _size += RowBytes(row.Length) - (_rows.TryGetValue(key, out var old) ? RowBytes(old.Length) : 0);
+        _rows[key] = row;
+    }
+
+    private bool Drop(TKey key)
+    {
+        if (!_rows.Remove(key, out var old)) return false;
+        _size -= RowBytes(old.Length);
+        return true;
+    }
+
+    // The size of the changes as one message.
+    private long ChangeBytes()
+    {
+        long size = HeadBytes;
+        foreach (var key in _dirty) size += 1 + (_rows.TryGetValue(key, out var row) ? RowBytes(row.Length) : KeyBytes);
+        return size;
     }
 
     private void RequireHost()
@@ -113,14 +155,14 @@ public sealed class NetByteTable<TKey> : NetChannel.IPart where TKey : unmanaged
         keys.AddRange(source);
         var count = keys.Count;
         var delta = kind == Delta;
-        var size = 9 + count * ((delta ? 1 : 0) + KeyBytes + (_rowBytes < 0 ? 4 : 0));
+        var size = HeadBytes + count * ((delta ? 1 : 0) + KeyBytes + (_rowBytes < 0 ? 4 : 0));
         for (var i = 0; i < count; i++)
             if (_rows.TryGetValue(keys[i], out var held)) size += held.Length;
         var data = new byte[size];
         data[0] = kind;
         BitConverter.TryWriteBytes(data.AsSpan(1), _revision);
         BitConverter.TryWriteBytes(data.AsSpan(5), count);
-        var at = 9;
+        var at = HeadBytes;
         for (var i = 0; i < count; i++)
         {
             var key = keys[i];
@@ -174,10 +216,10 @@ public sealed class NetByteTable<TKey> : NetChannel.IPart where TKey : unmanaged
             return;
         }
         if (!_channel.FromHost(sender)) { if (Net.FirstDrop(_channel.ModId, Net.DropNotHost)) Net.NoteDrop(_channel.ModId, Net.DropNotHost, "table '" + _route.Name + "' rows from player " + sender + ", who is not the host"); return; }
-        if (body.Length < 9 || body[0] > Snapshot) { _channel.Malformed(_route, sender, data.Length); return; }
+        if (body.Length < HeadBytes || body[0] > Snapshot) { _channel.Malformed(_route, sender, data.Length); return; }
         var revision = BitConverter.ToUInt32(body.Slice(1));
         var count = BitConverter.ToInt32(body.Slice(5));
-        body = body.Slice(9);
+        body = body.Slice(HeadBytes);
         if (count < 0) { _channel.Malformed(_route, sender, data.Length); return; }
         if (data[at] == Snapshot)
         {
@@ -189,14 +231,14 @@ public sealed class NetByteTable<TKey> : NetChannel.IPart where TKey : unmanaged
             }
             if (body.Length != 0) { _channel.Malformed(_route, sender, data.Length); return; }
             foreach (var key in _rows.Keys) if (!rows.ContainsKey(key)) _keys.Add(key);
-            foreach (var key in _keys) { _rows.Remove(key); Raise(key, null); }
+            foreach (var key in _keys) { Drop(key); Raise(key, null); }
             _keys.Clear();
             _have = true;
             _revision = revision;
             foreach (var pair in rows)
             {
                 if (_rows.TryGetValue(pair.Key, out var old) && pair.Value.AsSpan().SequenceEqual(old)) continue;
-                _rows[pair.Key] = pair.Value;
+                Keep(pair.Key, pair.Value);
                 Raise(pair.Key, pair.Value);
             }
             return;
@@ -212,8 +254,8 @@ public sealed class NetByteTable<TKey> : NetChannel.IPart where TKey : unmanaged
         for (var i = 0; i < count; i++)
         {
             if (!Read(ref body, true, out var key, out var row)) { _channel.Malformed(_route, sender, data.Length); _have = false; _askedAt = double.NegativeInfinity; return; }
-            if (row == null) { if (_rows.Remove(key)) Raise(key, null); continue; }
-            _rows[key] = row;
+            if (row == null) { if (Drop(key)) Raise(key, null); continue; }
+            Keep(key, row);
             Raise(key, row);
         }
     }
@@ -225,6 +267,7 @@ public sealed class NetByteTable<TKey> : NetChannel.IPart where TKey : unmanaged
         if (_rows.Count == 0) return;
         _keys.AddRange(_rows.Keys);
         _rows.Clear();
+        _size = HeadBytes;
         foreach (var key in _keys) Raise(key, null);
         _keys.Clear();
     }
@@ -268,13 +311,22 @@ public sealed class NetByteTable<TKey> : NetChannel.IPart where TKey : unmanaged
         if (_dirty.Count != 0)
         {
             _revision++;
-            var delta = Encode(Delta, _dirty);
-            _dirty.Clear();
-            // One message for every member: the channel keeps one copy of it, however many wait for the budget.
-            if (_owed.Count == 0) _channel.SendOwned(_route, delta, 0);
+            // Removed rows and the change marks can make the changes larger than the table they lead to: everyone gets the table then.
+            if (ChangeBytes() > _route.MaxBytes)
+            {
+                _dirty.Clear();
+                for (var i = 0; i < node.MemberCount; i++) _owed.Add(node.Member(i));
+            }
             else
-                for (var i = 0; i < node.MemberCount; i++)
-                    if (!_owed.Contains(node.Member(i))) _channel.SendOwned(_route, delta, node.Member(i));
+            {
+                var delta = Encode(Delta, _dirty);
+                _dirty.Clear();
+                // One message for every member: the channel keeps one copy of it, however many wait for the budget.
+                if (_owed.Count == 0) _channel.SendOwned(_route, delta, 0);
+                else
+                    for (var i = 0; i < node.MemberCount; i++)
+                        if (!_owed.Contains(node.Member(i))) _channel.SendOwned(_route, delta, node.Member(i));
+            }
         }
         if (_owed.Count == 0) return;
         var snapshot = Encode(Snapshot, _rows.Keys);

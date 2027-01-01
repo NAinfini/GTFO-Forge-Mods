@@ -18,6 +18,7 @@ import {ChoiceField} from './map-fields.tsx';
 import {MapObjectBehaviors} from './map-behavior-mounts.tsx';
 import {mapDeviceTriggerOptions} from './map-device-triggers.ts';
 import {withObjectQuickEffect} from './map-object-triggers.tsx';
+import {sameEdition} from '../state/edition.ts';
 
 /** 触发区基本页顶部的快捷效果面板：用 1 步按钮拼装标准行为图并挂到「玩家进圈时」。 */
 export function TriggerZoneQuickActions({store, zone}: {store: MapState; zone: MapTriggerZone}) {
@@ -54,7 +55,7 @@ export function TriggerZoneQuickActions({store, zone}: {store: MapState; zone: M
             const {hostedDocument} = await import('../../logic/logic-host.ts');
             const base = hostedDocument({...hostRequest(spec, address), event}, crypto.randomUUID(), name);
             const built = await build(base);
-            if (!active.current || store.doc.project !== project) return;
+            if (!active.current || !sameEdition(store.doc.project, project)) return;
             store.attachBehaviorTo(spec, built, 'join');
         } catch (error) {
             if (active.current) store.report(error);
@@ -76,7 +77,7 @@ export function TriggerZoneQuickActions({store, zone}: {store: MapState; zone: M
     const pickAndOpenDoor = async () => {
         if (!address || busy) return;
         const picked = await pickMechanismObject(store, t('mapInspector.triggerZoneQuickPickDoor'), ['door']);
-        if (!picked || !active.current || store.doc.project !== project) return;
+        if (!picked || !active.current || !sameEdition(store.doc.project, project)) return;
         const target = objectAddress(project, picked);
         if (!('address' in target)) {
             store.report(Error(target.reason));

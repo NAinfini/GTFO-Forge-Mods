@@ -4,7 +4,7 @@ import {t} from '../../shared/i18n/i18n.ts';
 import {readJson} from '../../forge/lib/page-commands.ts';
 import {useAssistantPage} from '../../shared/editor/assistant/assistant-host.ts';
 import {toolDone, toolRefused} from '../../shared/editor/assistant/assistant-workshop.ts';
-import {guideIndexQuery, guideLevelQuery, guideMapUrl} from '../../shared/level-guide/guide-data.ts';
+import {guideIndexQuery, guideMechanicsQuery, guideLevelQuery, guideMapUrl} from '../../shared/level-guide/guide-data.ts';
 import {errorMessage} from '../../forge/json.ts';
 
 const listLimit = 60;
@@ -56,8 +56,13 @@ export function useGuideAssistant(level: string | null) {
                     return toolDone({shown: 'home'}, line);
                 }
                 if (name === 'guide_read') {
-                    if (!level) return toolRefused('NO_DOCUMENT', 'No level is open; show one with guide_open', line);
-                    const read = readJson(await client.fetchQuery(guideLevelQuery(level)), typeof input.path === 'string' ? input.path : '', {
+                    const module = typeof input.module === 'string' ? input.module : null;
+                    if (!module && !level) return toolRefused('NO_DOCUMENT', 'No level is open; show one with guide_open, or name a mechanics page', line);
+                    const guide = module
+                        ? (await client.fetchQuery(guideMechanicsQuery)).entries.filter(row => row.module === module)
+                        : await client.fetchQuery(guideLevelQuery(level!));
+                    if (Array.isArray(guide) && !guide.length) return toolRefused('NOT_FOUND', 'No such mechanics page; list them with guide_list', line);
+                    const read = readJson(guide, typeof input.path === 'string' ? input.path : '', {
                         depth: number(input.depth),
                         offset: number(input.offset),
                         limit: number(input.limit)

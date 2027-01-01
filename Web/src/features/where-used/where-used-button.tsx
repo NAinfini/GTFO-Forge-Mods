@@ -11,7 +11,6 @@ import {Popover, PopoverContent, PopoverTitle, PopoverTrigger} from '../../share
 import {t} from '../../shared/i18n/i18n.ts';
 import type {RemovalImpact} from '../../shared/ui/recycle-bin.tsx';
 import {DialogShellBody, openDialogShell} from '../../shared/editor/dialog-shell.tsx';
-import {usePlaceInLevelHost} from '../../shared/editor/use-in-level.tsx';
 import type {UseHit, UseTarget} from './where-used.ts';
 import {errorMessage} from '../../forge/json.ts';
 
@@ -137,9 +136,8 @@ export async function usesImpact(target: UseTarget): Promise<RemovalImpact[]> {
 }
 
 /**
- * 顶栏的「用在哪 N」：按钮上是数量，浮层列出每一处，最底下是「放进关卡…」。`target` 为 null 表示还没有可被引用的身份
- * （没保存过的草稿），按钮照样在，数量写「–」，浮层说明为什么。同一处顶栏工具条里的 `UseInLevelButton` 会自己放进
- * 浮层最底下（use-in-level.tsx 的 PlaceInLevelSlot）。
+ * 顶栏的「用在哪 N」：按钮上是数量，浮层列出每一处。`target` 为 null 表示还没有可被引用的身份
+ * （没保存过的草稿），按钮照样在，数量写「–」，浮层说明为什么。
  */
 export function WhereUsed({target}: {target: UseTarget | null}) {
     const router = useRouter();
@@ -149,7 +147,6 @@ export function WhereUsed({target}: {target: UseTarget | null}) {
         enabled: !!target,
         staleTime: 15_000
     });
-    const placeHost = usePlaceInLevelHost();
     const hits = query.data?.hits ?? [],
         unreadable = query.data?.unreadable ?? [],
         incompleteEquipment = query.data?.incompleteEquipment ?? false;
@@ -202,10 +199,7 @@ export function WhereUsed({target}: {target: UseTarget | null}) {
                 {unreadable.length > 0 && (
                     <p className="m-0 text-ui-sm text-warn">{t('glance.uses.unreadable', {names: unreadable.join(t('glance.listSeparator'))})}</p>
                 )}
-                {placeHost && <div ref={placeHost} data-slot="where-used-place" className={placeClass} />}
             </PopoverContent>
         </Popover>
     );
 }
-/** 浮层底部「放进关卡…」：分隔线下一整行。 */
-const placeClass = '-mx-1 border-t border-line px-0 pt-2 [&>span]:flex [&_[data-use-in-level]]:w-full [&_[data-use-in-level]]:justify-start';

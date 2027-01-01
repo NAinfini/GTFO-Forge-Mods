@@ -212,14 +212,15 @@ public sealed partial class RuntimeKernel
     }
 
     /// <summary>
-    /// A client's world takes the number its host counts it under. The client built the level before it heard that number, so
-    /// the level, its objects and what the kernel holds of them stay and only the epoch moves: the kernel restores its own image
+    /// The level stays and the kernel's world takes another number: a client that built the level before it heard its host's number,
+    /// or a host change whose image this machine does not hold (<paramref name="isHost"/> is then the role it has now). What the
+    /// kernel holds stays and only the epoch moves: the kernel restores its own image
     /// under the new epoch, and every provider follows as it does after a host migration (<c>IsMigration</c>). After
     /// <see cref="RestartWorldCount"/> the number may be a lower one. A kernel whose state has no portable image refuses by the
     /// capture's or the restore's own code and stays in its world.
     /// </summary>
     /// <returns>The simulation tick the world continues from.</returns>
-    internal long FollowWorld(long newWorldEpoch) => RestoreHostMigration(CaptureHostMigration(), newWorldEpoch, false);
+    internal long FollowWorld(long newWorldEpoch, bool isHost = false) => RestoreHostMigration(CaptureHostMigration(), newWorldEpoch, isHost);
 
     private void ReadMigrationImage(JsonElement snapshot, MigrationOwners owners, DeferredImage deferred,
         PreparedProviderState handover, long sourceEpoch, long newWorldEpoch, bool isHost)
@@ -409,7 +410,7 @@ public sealed partial class RuntimeKernel
         var owner = document["owner"]!;
         foreach (var lease in owner["leases"]!.AsArray()) Rewrite(lease!["local"]!);
         foreach (var flight in owner["flights"]!.AsArray())
-        { Rewrite(flight!["frames"]!); Rewrite(flight["rows"]!); Rewrite(flight["walk"]!); }
+            foreach (var part in new[] { "inputs", "frames", "storedValues", "rows", "walk" }) Rewrite(flight![part]!);
         document["providers"] = JsonNode.Parse(RuntimeJson.From(providers.OrderBy(pair => pair.Value)
             .Select(pair => new { provider = pair.Key, index = pair.Value })).GetRawText());
         document["handleGeneration"] = Math.Max(kernelEffects.handleGeneration, snapshot.GetProperty("handleGeneration").GetInt32());
@@ -883,7 +884,7 @@ public sealed partial class RuntimeKernel
         var flightIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var row in RuntimeJson.Rows(state, "flights", Limits.MaxLiveHandles))
         {
-            RuntimeJson.Shape(row, "request cause work step inputs cancelSent result effect costHeld costs frames storedValues rows walk play");
+            RuntimeJson.Shape(row, "request cause work step inputs parameters cancelSent result effect costHeld costs frames storedValues rows walk play");
             RestoreMigrationPlay(row);
             var request = ReadMigrationOwnerRequest(row.GetProperty("request"), sourceEpoch);
             RuntimeJson.Require(flightIds.Add(request.CommandId) && issued.TryGet(request.CommandId, out var application)
@@ -897,7 +898,8 @@ public sealed partial class RuntimeKernel
                 RuntimeJson.Require(step.Frames.Index == request.StepIndex && step.BindingId == request.BindingId
                     && step.ProviderId == request.Provider && step.NodeId == request.NodeId && work.Plan.Plan.Id == request.PlanId,
                     "migration-owner", "Flight no longer names the loaded step.");
-                executor.ResolveBoundaryStepInputs(step, row.GetProperty("inputs"), out _, validateEntityLifetimes: false);
+                executor.ResolveBoundaryStepInputs(step, row.GetProperty("inputs"), out _, wireParameters: row.GetProperty("parameters"),
+                    validateEntityLifetimes: false);
                 ValidateMigrationCosts(row, step);
                 RestoreMigrationOwnerFrames(row, work, out _, out _, out _, out _);
                 RestoreMigrationStoredValues(row, work);
@@ -1044,7 +1046,7 @@ public sealed partial class RuntimeKernel
                 step = FindEffectStep(effect)!; flight.Pulse = new OwnerPulse(effect, step);
             }
             flight.Inputs = executor.ResolveBoundaryStepInputs(step, row.GetProperty("inputs"), out flight.Parameters,
-                validateEntityLifetimes: false);
+                wireParameters: row.GetProperty("parameters"), validateEntityLifetimes: false);
             var costs = RuntimeJson.Rows(row, "costs", CostOptions.MaximumItems);
             if (costs.Length != 0)
             {

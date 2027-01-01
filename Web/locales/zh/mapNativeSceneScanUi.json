@@ -4,7 +4,7 @@
   "placeAtPoint": "在地面放置扫描",
   "placedScan": "定点扫描",
   "position": "地面位置（米）：{point}",
-  "floorRequired": "在 3D 视图点击真实地面。取不到地面时不会放置扫描。",
+  "floorRequired": "扫描要放在房间的地面上，没有地面的位置放不下。",
   "invalidPlacement": "扫描的房间、位置或类型无法确定，请在它所属区域的有效地面重新选点。",
   "createIndependentSceneScan": "装上扫描",
   "noUnusedUniquelyMatchedHostChooseA": "这个区域的房间里没有空闲的扫描点。",

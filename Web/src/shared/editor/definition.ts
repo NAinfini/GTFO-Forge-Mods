@@ -102,6 +102,8 @@ export interface EditorDefinition<D> {
     /** 中央的画布或视口。里面要接视口输入时用 `useEditorViewport`。 */
     viewport: (context: EditorContext<D>) => React.ReactNode;
     canvasTool?: EditorCanvasTool | null;
+    /** 正在画布上点位置放东西：底部栏先收起，放完恢复原样。 */
+    placing?: boolean;
     /** 这个编辑器自己的命令；外壳已经有撤销、重做、保存、检查、导出、快捷键表与面板开合。 */
     commands?: (context: EditorContext<D>) => readonly EditorCommand[];
     /** 行为宿主：对象的「触发」页打开覆盖层时用。 */
@@ -119,16 +121,12 @@ export interface EditorDefinition<D> {
     assistant?: (context: EditorContext<D>) => React.ReactNode;
     /** 面包屑最后一段；不给就是作品名。放得下下拉（地图在这里换关、新建、打开别的作品）。 */
     breadcrumb?: (context: EditorContext<D>) => React.ReactNode;
-    /** 顶栏导出前的工坊动作，最多两个次要按钮（「已改 N」「用在哪 N」；地图是维度切换）。这里的 `UseInLevelButton`
-     *  自动放进同一处 `WhereUsed` 的浮层底部，不单独占一个按钮。手机只读时不画。 */
+    /** 顶栏导出前的工坊动作，最多两个次要按钮（「已改 N」「用在哪 N」「放进关卡…」；地图是维度切换）。手机只读时不画。 */
     toolbar?: (context: EditorContext<D>) => React.ReactNode;
     /** 底部栏「问题」页的完整内容；不给时是默认问题列表。 */
     checkTools?: (context: EditorContext<D>) => React.ReactNode;
     /** 底部栏「问题」页自己的列表（地图带敌人版本更新等）；不给时用 `checkTools` 或默认问题列表。 */
     problemsPage?: (context: EditorContext<D>) => React.ReactNode;
-    /** 一笔撤销记多少字节；不给就按整件作品的 JSON 长度。作品很大、每笔只改一小块时（地图的一关）给出只算
-     *  改动那一块的量法，撤销深度才不被没改的部分挤掉。 */
-    historyMeasure?: (document: D) => number;
     /** 这一页（左侧栏页 id）是顶栏「检查」打开的右侧大面板：它不进模式栏，打开时暂代检查器，关闭回到原选中。 */
     checkPanel?: string;
     /** 左栏面板区最上方的一条全局搜索（跨各页找，命中后切到那一页）；不给就没有。 */

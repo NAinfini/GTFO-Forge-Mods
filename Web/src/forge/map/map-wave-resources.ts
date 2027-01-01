@@ -40,7 +40,7 @@ import type {ForgeBehaviorSource} from './map-forge-plans.ts';
 import {selectWaveExportResources} from './map-wave-export.ts';
 import {validateProject} from './map-project.ts';
 import {formatIssue} from './map-issues.ts';
-import {errorMessage, jsonEqual} from '../json.ts';
+import {errorMessage, jsonEqual, deepCopyForgeJson} from '../json.ts';
 
 export const mapWaveResourceDocumentPath = mapPluginFolder + '/forge/wave-resources.forge';
 export interface MapWaveResource {
@@ -341,8 +341,8 @@ export async function mapWaveResources(
                 settingsId,
                 populationId: members[0]?.populationId ?? wave.population ?? 0,
                 settingsOwner: waveCarrierOwners(wave)[0],
-                composition: structuredClone(wave),
-                assignment: structuredClone(assignment),
+                composition: deepCopyForgeJson(wave),
+                assignment: deepCopyForgeJson(assignment),
                 members,
                 ...(after ? {after} : {}),
                 ...(unreadable ? {unreadable} : {})
@@ -380,7 +380,7 @@ export async function mapWaveResources(
             settingsId,
             populationId,
             settingsOwner: waveCarrierOwners(wave)[0],
-            composition: structuredClone(wave),
+            composition: deepCopyForgeJson(wave),
             members: []
         });
     }
@@ -463,7 +463,7 @@ export async function prepareWaveResourceExport(
     const unreadable = resources.filter(row => row.unreadable);
     if (unreadable.length) throw Error(unreadable.map(row => `${localized({zh: row.nameZh, en: row.name}, language)}: ${row.unreadable}`).join('\n'));
     if (!resources.length) return {project, resources};
-    const draft = structuredClone(game),
+    const draft = deepCopyForgeJson(game),
         allocateWaveId = createWaveBlockIdAllocator(draft, data);
     for (const row of resources) {
         if (row.composition && row.members?.length && row.members.length === waveCarrierOwners(row.composition).length) {
@@ -510,7 +510,7 @@ export async function prepareWaveResourceExport(
             const blocks = (draft.blocks[row.ownerType] ??= []);
             root =
                 blocks.find(block => block.persistentID === row.ownerId) ??
-                (structuredClone(blockFor(game, data, row.ownerType, row.ownerId)!) as NativeDataBlock);
+                (deepCopyForgeJson(blockFor(game, data, row.ownerType, row.ownerId)!) as NativeDataBlock);
             if (!blocks.includes(root as NativeDataBlock)) blocks.push(root as NativeDataBlock);
         }
         if (row.puzzleId) {
@@ -538,7 +538,7 @@ export async function prepareWaveResourceExport(
         if (host.kind !== 'scout' && !draft.blocks[host.type]?.some(block => block.persistentID === host.id)) {
             const source = blockFor(game, data, host.type, host.id);
             if (!source) throw Error(t('mapProject.wave_host_missing'));
-            (draft.blocks[host.type] ??= []).push(structuredClone(source));
+            (draft.blocks[host.type] ??= []).push(deepCopyForgeJson(source));
         }
         for (const {node} of waveHostNativeRows(host, draft, data, project)) {
             if (host.kind === 'event') node.Type = 0;

@@ -5,7 +5,7 @@ using System.Numerics;
 namespace ForgeEnemy.Profile;
 
 /// <summary>Which vanilla limb damage type a `Limbs.LimbType` names. `WeakspotCustom` and `ArmorCustom` are
-/// EEC's own two extra values: the vanilla enum has no member for them, so they make the limb a native Weakspot /
+/// two extra values: the vanilla enum has no member for them, so they make the limb a native Weakspot /
 /// Armor limb and carry the author's own multiplier on that type's multiplier field.</summary>
 internal enum EnemyFieldLimbType
 {
@@ -64,7 +64,7 @@ internal sealed class EnemyFieldBone
 
 /// <summary>One region entry of the region assembly: a `ModelRefs` entry whose `Type` names a body region (the
 /// part swap, model from `CreateFromPath`) or a `MaterialSets` entry whose `From` names one (the reskin, model
-/// from `To`). The resolver only routes the entry here; the reader checks it. `Extra` names the first EEC
+/// from `To`). The resolver only routes the entry here; the reader checks it. `Extra` names the first
 /// attach-point member the entry also set (`CopyFrom`, `Offset`, `RotateOffset`), which a region swap has no
 /// meaning for and the reader refuses.</summary>
 internal sealed class EnemyAppearanceRegionValue

@@ -228,6 +228,8 @@ internal static partial class AuthoringGameDrive
         // A team wipe puts the game on its failure screen, where vanilla offers the reload; only a restore may start there.
         var failScreen = restore && ForgeCore.Session.IsHost && GameStateManager.CurrentStateName == eGameStateName.ExpeditionFail;
         if (!failScreen) RequireHostLevel();
+        // A team wipe takes a few seconds to reach the failure screen: a restore issued right after it waits for the screen.
+        if (restore && !failScreen && !AnyPlayerAlive()) return ExperimentCallResult.Await(() => BeginCheckpoint(true));
         // Vanilla reloads a checkpoint only from that screen; inside a running level the session refuses the ReloadCheckpoint command.
         if (restore && !failScreen) throw new InvalidOperationException("drive.checkpoint-restore-needs-wipe");
         if (CheckpointManager.Current?.m_stateReplicator == null) throw new InvalidOperationException("drive.checkpoint-context-unavailable");
@@ -286,6 +288,13 @@ internal static partial class AuthoringGameDrive
         return ExperimentCallResult.Done(issued, issued);
     }
 
+    private static bool AnyPlayerAlive()
+    {
+        var alive = false;
+        ForgeCore.Players.Each(info => alive |= info.Agent.Alive);
+        return alive;
+    }
+
     private static void DisarmCheckpoint()
     {
         EventAPI.OnCheckpointReached -= CheckpointSaved;
@@ -294,7 +303,9 @@ internal static partial class AuthoringGameDrive
         _checkpointWorld = long.MinValue;
     }
 
-    // The pack test's team wipe through the game's own synchronized no-air damage entry: each alive player takes exactly its live health.
+    // The pack test's team wipe through the game's own synchronized no-air damage entry. Each alive player takes its whole maximum: the
+    // packet carries the amount as a 16-bit fraction of the maximum rounded down, so a smaller live health would leave a sliver that
+    // keeps a hurt player standing.
     private static string WipePlayers()
     {
         RequireHostLevel();
@@ -303,7 +314,7 @@ internal static partial class AuthoringGameDrive
         {
             var damage = info.Agent.Alive ? info.Agent.Damage : null;
             if (damage == null || !float.IsFinite(damage.Health) || damage.Health <= 0f) return;
-            damage.NoAirDamage(damage.Health);
+            damage.NoAirDamage(damage.HealthMax);
             hit++;
         });
         if (hit == 0) throw new InvalidOperationException("drive.checkpoint-wipe-no-alive-targets");
@@ -458,9 +469,10 @@ internal static partial class AuthoringGameDrive
         });
     }
 
-    private static string Lifecycle() => "state=" + GameStateManager.CurrentStateName + ";world=" + RecTime.WorldEpoch
-        + ";floorPresent=" + (Builder.Current?.m_currentFloor != null) + ";host=" + SNet.IsMaster
-        + ";checkpointEvents=" + _checkpointEvents + ";expedition=" + _expedition;
+    // Separated as the console splits a reading into name=value pairs, so a script can expect each one.
+    private static string Lifecycle() => "state=" + GameStateManager.CurrentStateName + "; world=" + RecTime.WorldEpoch
+        + "; floorPresent=" + (Builder.Current?.m_currentFloor != null) + "; host=" + SNet.IsMaster
+        + "; checkpointEvents=" + _checkpointEvents + "; expedition=" + _expedition;
 
     internal static void Cleanup()
     {

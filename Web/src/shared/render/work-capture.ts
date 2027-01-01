@@ -48,18 +48,14 @@ export function orbitDirection(angle: number, elevation: number): THREE.Vector3 
     return new THREE.Vector3(Math.sin(angle) * Math.cos(elevation), Math.sin(elevation), Math.cos(angle) * Math.cos(elevation)).negate();
 }
 
-/** 截一张作品预览图。主体为空（台上没东西可截）时返回 null；画不出、截出空白或编码不成是失败，抛出原因。 */
-export async function captureWorkShot(shot: WorkShot): Promise<Blob | null> {
-    const {renderer, scene, subject} = shot;
-    if (subject.isEmpty()) return null;
-    const live = shot.camera,
-        width = WORK_CAPTURE_WIDTH * OVERSAMPLE,
-        height = WORK_CAPTURE_HEIGHT * OVERSAMPLE;
+/** 把 `subject` 整个框进画面的临时相机：沿 `direction` 看，视场取屏幕相机的。 */
+export function framingCamera(live: THREE.Camera, subject: THREE.Box3, direction: THREE.Vector3, aspect: number): THREE.PerspectiveCamera {
     const fov = live instanceof THREE.PerspectiveCamera ? live.fov : 40;
-    const camera = new THREE.PerspectiveCamera(fov, WORK_CAPTURE_WIDTH / WORK_CAPTURE_HEIGHT, 0.01, 1000);
-    const direction = (shot.direction?.clone() ?? live.getWorldDirection(new THREE.Vector3())).normalize();
+    const camera = new THREE.PerspectiveCamera(fov, aspect, 0.01, 1000);
     const center = subject.getCenter(new THREE.Vector3());
     camera.position.copy(center).addScaledVector(direction, -1);
+    // Straight down has no level horizon: north (-Z) goes up, as on a map.
+    if (Math.abs(direction.y) > 0.999) camera.up.set(0, 0, -1);
     camera.lookAt(center);
     camera.updateMatrixWorld();
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion),
@@ -80,11 +76,32 @@ export async function captureWorkShot(shot: WorkShot): Promise<Blob | null> {
     const radius = subject.getSize(new THREE.Vector3()).length() / 2;
     camera.position.copy(center).addScaledVector(direction, -distance);
     camera.lookAt(center);
-    camera.near = Math.max(0.01, distance - radius * 1.5);
+    // Just in front of the subject: a wall or a pipe between the camera and it is left out of the picture.
+    camera.near = Math.max(0.01, distance - radius * 1.02);
     camera.far = distance + radius * 1.5 + 1;
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
+    return camera;
+}
 
+/** 截一张作品预览图。主体为空（台上没东西可截）时返回 null；画不出、截出空白或编码不成是失败，抛出原因。 */
+export async function captureWorkShot(shot: WorkShot): Promise<Blob | null> {
+    if (shot.subject.isEmpty()) return null;
+    const direction = (shot.direction?.clone() ?? shot.camera.getWorldDirection(new THREE.Vector3())).normalize(),
+        camera = framingCamera(shot.camera, shot.subject, direction, WORK_CAPTURE_WIDTH / WORK_CAPTURE_HEIGHT);
+    const frame = await renderShot(shot, camera, WORK_CAPTURE_WIDTH * OVERSAMPLE, WORK_CAPTURE_HEIGHT * OVERSAMPLE);
+    return encode(frame, frame.getContext('2d')!);
+}
+
+/** 用给定相机把场景画进离屏目标并读成一张 canvas；屏幕上的画面、相机和尺寸都不动。`overlays`：连同选中框、名牌等辅助物一起画。 */
+export async function renderShot(
+    shot: Omit<WorkShot, 'subject' | 'direction'>,
+    camera: THREE.Camera,
+    width: number,
+    height: number,
+    overlays = false
+): Promise<HTMLCanvasElement> {
+    const {renderer, scene} = shot;
     const frame = document.createElement('canvas');
     frame.width = width;
     frame.height = height;
@@ -99,11 +116,12 @@ export async function captureWorkShot(shot: WorkShot): Promise<Blob | null> {
         target.scissorTest = false;
         target.texture.colorSpace = renderer.outputColorSpace;
     }
-    const overlays: THREE.Object3D[] = [];
-    scene.traverse(object => {
-        if (object.userData.authoringOverlay) overlays.push(object);
-    });
-    const hidden = [...(shot.hide ?? []), ...overlays].filter(object => object.visible);
+    const helpers: THREE.Object3D[] = overlays ? [] : [...(shot.hide ?? [])];
+    if (!overlays)
+        scene.traverse(object => {
+            if (object.userData.authoringOverlay) helpers.push(object);
+        });
+    const hidden = helpers.filter(object => object.visible);
     for (const object of hidden) object.visible = false;
     if (shot.clippingPlanes) renderer.clippingPlanes = shot.clippingPlanes;
     try {
@@ -135,7 +153,7 @@ export async function captureWorkShot(shot: WorkShot): Promise<Blob | null> {
         stride = width * 4;
     for (let y = 0; y < height; y++) image.data.set(pixels.subarray((height - y - 1) * stride, (height - y) * stride), y * stride);
     frameContext.putImageData(image, 0, 0);
-    return encode(frame, frameContext);
+    return frame;
 }
 
 /** Crops the frame to what differs from its background (a box framing can leave a clipped room or a thin

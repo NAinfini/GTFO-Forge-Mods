@@ -120,6 +120,21 @@ internal static partial class CompiledMapGenerator
             CreateBootstrapDimension(run, floor, definition, data, position, dimensions.NextSubSeed());
             y += data.VerticalExtentsUp;
         }
+        // The fixed scenes the plan holds no room of come after the planned ones, so the seeds and heights of those do not move.
+        var scenes = NativeScenes(run);
+        foreach (var (address, data) in scenes)
+        {
+            if (floor.m_createdDimensionSet.Contains(address) || floor.m_indexToDimensionMap.ContainsKey(address))
+                throw new GenerationRefusal("gen-dimension-mismatch", run.Level + "/" + address + "/duplicate-native-address");
+            y += data.VerticalExtentsDown; var position = new Vector3(0, 1, 0) * y;
+            // The grid the vanilla floor setup gives every dimension.
+            floor.CreateDimension(dimensions.NextSubSeed(), address, false, data, position, 10, 64f);
+            if (!floor.m_indexToDimensionMap.ContainsKey(address))
+                throw new GenerationRefusal("gen-dimension-mismatch", run.Level + "/" + address + "/fixed-scene");
+            floor.m_createdDimensionSet.Add(address);
+            y += data.VerticalExtentsUp;
+            run.Record("dimension-scene", address.ToString(), new { nativeAddress = (int)address, prefab = data.DimensionGeomorph, y = position.y });
+        }
 
         NativeDimension.CalculateAllDimensionBounds();
         foreach (int dimensionIndex in run.LevelProgram.Dimensions)
@@ -127,7 +142,26 @@ internal static partial class CompiledMapGenerator
             var definition = run.Program.Dimensions[dimensionIndex];
             if (definition.Enabled) floor.InjectJobs((eDimensionIndex)definition.NativeAddress);
         }
+        foreach (var (address, _) in scenes) floor.InjectJobs(address);
         LG_Factory.InjectJob(new LG_BuildFloorJob(floor), (LG_Factory.BatchName)7);
+    }
+
+    /// <summary>The enabled fixed scenes of the level (one prefab, no zones). The authoring plan holds only dimensions with zones, so these are
+    /// built by the game's own dimension entry; without them a warp event has nowhere to go.</summary>
+    private static List<(eDimensionIndex Address, DimensionData Data)> NativeScenes(Run run)
+    {
+        var scenes = new List<(eDimensionIndex, DimensionData)>();
+        if (Builder.LevelGenExpedition?.DimensionDatas is not { } rows) return scenes;
+        foreach (var row in rows)
+        {
+            if (row == null || !row.Enabled || (int)row.DimensionIndex is 0 or 22
+                || run.Program.DimensionAt(run.LevelProgram, (int)row.DimensionIndex) != null) continue;
+            if (!row.TryGetDimensionData(out var block) || block?.DimensionData is not { } data)
+                throw new GenerationRefusal("gen-reference-missing", run.Level + "/" + row.DimensionIndex + "/dimensionBlock");
+            if (data.IsStaticDimension) scenes.Add((row.DimensionIndex, data));
+            else run.Record("dimension-empty", row.DimensionIndex.ToString(), new { nativeAddress = (int)row.DimensionIndex, reason = "no-zones" });
+        }
+        return scenes;
     }
 
     private static void CreateBootstrapDimension(Run run, LG_Floor floor, DimensionProgram definition,

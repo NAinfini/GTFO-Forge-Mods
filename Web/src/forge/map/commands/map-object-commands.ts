@@ -4,7 +4,17 @@ import {authorText, authorTextParam, type AuthorText} from '../../text-resource.
 import type {JsonValue} from '../../contracts.ts';
 import type {MapProject} from '../map-types.ts';
 import type {NativeGameData} from '../map-native-types.ts';
-import {fixedEnemyIntents, setFixedEnemy, setFixedItem, type FixedEnemyIntent, type FixedItemPatch} from '../map-fixed-placement.ts';
+import {fixedTaskObjective} from '../map-fixed-task-objects.ts';
+import {
+    fixedEnemyIntents,
+    fixedEnemyIsScout,
+    placeFixedObjectiveBattery,
+    setFixedContainerLock,
+    setFixedEnemy,
+    setFixedItem,
+    type FixedEnemyIntent,
+    type FixedItemPatch
+} from '../map-fixed-placement.ts';
 import {bindMapFixedItemReference} from '../map-consumables.ts';
 import {duplicateMapObject, type MapObjectCopyType} from '../map-object-copy.ts';
 import {zoneForDoor} from '../map-zone-tree.ts';
@@ -20,6 +30,7 @@ import {
     levelParam,
     nativeEdit,
     notFound,
+    waveOrNone,
     zoneOf,
     type MapCommand,
     type MapEquipmentWork
@@ -32,30 +43,45 @@ const enemySet: MapCommand = {
     id: 'enemy.set',
     workshop: 'map',
     summary:
-        'Change a fixed enemy as its inspector does: type (a native enemy type of its family, or work:<block id> of an enemy work already in this level, read level/native/blocks) and how it starts (hibernate, aggressive, patrolling, or scout for scouts). A new type recomputes the start state first. Several ids change together, as a multiple selection does.',
+        'Change a fixed enemy as its inspector does: type (a native enemy type of its family, or work:<block id> of an enemy work already in this level, read level/native/blocks) how it starts (hibernate, aggressive, patrolling, or scout for scouts) and, for a scout, the wave it calls (scoutWave). A new type recomputes the start state first. Several ids change together, as a multiple selection does.',
     params: z.strictObject({
         level: levelParam,
         ids: z.array(z.string().describe('Fixed enemy id')).min(1).describe('The fixed enemies to change'),
         type: z.string().describe('Native enemy type id, or work:<enemy block id>').optional(),
-        intent: z.enum(fixedEnemyIntents).describe('How it starts').optional()
+        intent: z.enum(fixedEnemyIntents).describe('How it starts').optional(),
+        scoutWave: z
+            .string()
+            .nullable()
+            .describe('Scouts only: the wave it calls (map_read "level/waves"); null = the wave of its zone, type or level')
+            .optional()
     }),
     example: {ids: ['<enemy id>'], intent: 'patrolling'},
-    run: (draft, args: {level?: string; ids: string[]; type?: string; intent?: FixedEnemyIntent}) => {
+    run: (draft, args: {level?: string; ids: string[]; type?: string; intent?: FixedEnemyIntent; scoutWave?: string | null}) => {
         const project = levelOf(draft, args.level);
-        if (args.type === undefined && args.intent === undefined) throw new CommandFailure('BAD_ARGS', 'Give type, intent or both', 'type');
+        if (args.type === undefined && args.intent === undefined && args.scoutWave === undefined)
+            throw new CommandFailure('BAD_ARGS', 'Give type, intent or scoutWave', 'type');
+        if (args.scoutWave !== undefined) waveOrNone(project, args.scoutWave, 'scoutWave');
         const typeId = args.type === undefined ? undefined : args.type.startsWith('work:') ? {$ref: 'block' as const, id: args.type.slice(5)} : args.type;
-        args.ids.forEach((id, index) => attempt('ids[' + index + ']', () => setFixedEnemy(project, id, {typeId, intent: args.intent})));
+        args.ids.forEach((id, index) => {
+            attempt('ids[' + index + ']', () => setFixedEnemy(project, id, {typeId, intent: args.intent}));
+            if (args.scoutWave === undefined) return;
+            const enemy = project.rooms.flatMap(room => room.enemySpawns).find(row => row.id === id)!;
+            if (args.scoutWave && enemy.intent !== 'scout' && !fixedEnemyIsScout(enemy.typeId, project))
+                throw new CommandFailure('BAD_ARGS', 'Enemy ' + id + ' is not a scout, so it calls no wave', 'scoutWave');
+            setFixedEnemy(project, id, {scoutWave: args.scoutWave});
+        });
         focusObject(draft, args.level, {category: 'enemy', target: args.ids.at(-1)!});
         const enemies = project.rooms.flatMap(room => room.enemySpawns);
         return {enemies: args.ids.map(id => enemies.find(enemy => enemy.id === id))};
     }
 };
 
+const containerLocks = {none: 'None', melee: 'Melee', hack: 'Hackable'} as const;
 const itemSet: MapCommand = {
     id: 'item.set',
     workshop: 'map',
     summary:
-        'Change a fixed item, container or task device as its inspector does; only the given fields change. amount: resource packs a share of a full pack (0 to 1), consumables their uses. startsOff: a fog repeller placed switched off. containerType box or locker and taskItemsOnly for a container. container: put an item or a key card into a container of the same zone (null = on the floor). hideBody hides the vanilla look. accepts (the carry item ids its slot takes, from catalog/items) and group (generators counted together) for objects with an insert slot.',
+        'Change a fixed item, container or task device as its inspector does; only the given fields change. amount: resource packs a share of a full pack (0 to 1), consumables their uses. startsOff: a fog repeller placed switched off. containerType box or locker, taskItemsOnly and lock (none, melee = smash it, hack) for a container. container: put an item or a key card into a container of the same zone (null = on the floor). hideBody hides the vanilla look. accepts (the carry item ids its slot takes, from catalog/items) and group (generators counted together) for objects with an insert slot.',
     params: z.strictObject({
         level: levelParam,
         id: z.string().describe('Fixed item id'),
@@ -63,18 +89,55 @@ const itemSet: MapCommand = {
         startsOff: z.boolean().optional(),
         containerType: z.enum(['box', 'locker']).optional(),
         taskItemsOnly: z.boolean().optional(),
+        lock: z.enum(['none', 'melee', 'hack']).describe('Lock on a container').optional(),
         container: z.string().nullable().describe('Container item id; null = on the floor').optional(),
         hideBody: z.boolean().optional(),
         accepts: z.array(z.number().int().describe('Item id')).describe('Every item id the slot takes; empty = the vanilla rule').optional(),
         group: z.string().nullable().describe('Group name; null or empty = none').optional()
     }),
     example: {id: '<item id>', amount: 0.6},
-    run: (draft, args: {level?: string; id: string; container?: string | null} & Omit<FixedItemPatch, 'containerId'>) => {
+    run: (draft, args: {level?: string; id: string; container?: string | null; lock?: keyof typeof containerLocks} & Omit<FixedItemPatch, 'containerId'>) => {
         const project = levelOf(draft, args.level),
-            {level: _level, id, container, ...patch} = args;
+            {level: _level, id, container, lock, ...patch} = args;
         attempt('id', () => setFixedItem(project, id, {...patch, ...(container !== undefined ? {containerId: container} : {})}));
+        if (lock) attempt('lock', () => setFixedContainerLock(project, id, {lockedFromStart: lock !== 'none', weakLockType: containerLocks[lock]}));
         focusObject(draft, args.level, {category: 'item', target: id});
         return {item: project.rooms.flatMap(room => room.fixedItems ?? []).find(row => row.id === id)};
+    }
+};
+
+const containerSetPowerCell: MapCommand = {
+    id: 'container.setPowerCell',
+    workshop: 'map',
+    summary:
+        "Put one of the power cells a power cell objective (type 7) hands out into a container of that objective's layer, as the container's inspector does; a cell already placed moves there. Returns the cell's item id (item_remove takes it out again).",
+    params: z.strictObject({
+        level: levelParam,
+        container: z.string().describe('Container item id'),
+        cell: z.number().int().min(0).describe('Which cell, counted from 0; the objective hands out PowerCellsToDistribute of them'),
+        layer: z.literal([0, 1, 2]).describe('Objective layer'),
+        chain: z.string().describe('Chained objective id; omitted = the layer objective').optional()
+    }),
+    example: {container: '<container id>', cell: 0, layer: 0},
+    run: (draft, args: {level?: string; container: string; cell: number; layer: 0 | 1 | 2; chain?: string}) => {
+        const project = levelOf(draft, args.level),
+            room = project.rooms.find(row => row.fixedItems?.some(item => item.id === args.container && item.kind === 'container')),
+            holder = room?.fixedItems!.find(item => item.id === args.container);
+        if (!room || !holder) throw notFound('Container ' + args.container, 'container');
+        const count = Number(
+            fixedTaskObjective(project, {layer: args.layer, ...(args.chain ? {chainId: args.chain} : {})})?.fields.PowerCellsToDistribute ?? 0
+        );
+        if (args.cell >= count) throw notFound(`Power cell ${args.cell} (this objective hands out ${count})`, 'cell');
+        const id = attempt('container', () =>
+            placeFixedObjectiveBattery(
+                project,
+                room.id,
+                {layer: args.layer, ...(args.chain ? {chainId: args.chain} : {}), index: args.cell, containerId: holder.id},
+                holder.position
+            )
+        );
+        focusObject(draft, args.level, {category: 'item', target: id});
+        return {id};
     }
 };
 
@@ -195,13 +258,13 @@ const objectDuplicate: MapCommand = {
     id: 'object.duplicate',
     workshop: 'map',
     summary:
-        'Duplicate objects in place (same room, same spot), as the duplicate button does: fixed enemies, items and containers (with their contents), placed models, interaction devices, and zone enemy rows (enemy-budget, with zone). Their behaviors come along. Objective-only items cannot be copied. Returns the copies.',
+        'Duplicate objects in place (same room, same spot), as the duplicate button does: fixed enemies, items and containers (with their contents), placed models, interaction devices, trigger zones, and zone enemy rows (enemy-budget, with zone). Their behaviors come along. Objective-only items cannot be copied. Returns the copies.',
     params: z.strictObject({
         level: levelParam,
         objects: z
             .array(
                 z.strictObject({
-                    type: z.enum(['enemy', 'fixed-item', 'model', 'interaction-point', 'enemy-budget']),
+                    type: z.enum(['enemy', 'fixed-item', 'model', 'interaction-point', 'trigger-zone', 'enemy-budget']),
                     id: z.string(),
                     zone: z.string().describe('Zone id, with enemy-budget').optional()
                 })
@@ -222,4 +285,4 @@ const objectDuplicate: MapCommand = {
     }
 };
 
-export const objectCommands: readonly MapCommand[] = [enemySet, itemSet, itemSetSource, doorSet, zoneSetWeakLock, objectDuplicate];
+export const objectCommands: readonly MapCommand[] = [enemySet, itemSet, containerSetPowerCell, itemSetSource, doorSet, zoneSetWeakLock, objectDuplicate];

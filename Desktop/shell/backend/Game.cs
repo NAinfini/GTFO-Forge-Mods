@@ -14,8 +14,14 @@ public sealed record DependencyStatus(string Name, string Package, string? Versi
 
 public static class Game
 {
-    static string? _chosen = ReadSetting();
     static string? _searched;
+    static string? _unreadable;
+
+    // The game folder and the added profiles are one per user: the two installed programs share this file. A portable copy
+    // (its folder travels whole) and a checkout keep them in their own data folder, and SharedSettings is null there.
+    public static string? SharedSettings { get; set; } = Environment.GetEnvironmentVariable("FORGE_EDITION") == "installed"
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ForgeDesktop", "game.json")
+        : null;
 
     public static Func<bool> RunningProbe { get; set; } = () => Process.GetProcessesByName("GTFO").Length > 0;
     public static Func<string, bool>? ProfileRunningProbe { get; set; }
@@ -39,7 +45,9 @@ public static class Game
 
     public static GameInfo Locate(string? profile = null)
     {
-        var dir = Valid(_chosen) ? _chosen : Valid(_searched) ? _searched : _searched = Candidates().FirstOrDefault(Valid);
+        // Read each time: the other program may have changed it.
+        var chosen = ReadSetting();
+        var dir = Valid(chosen) ? chosen : Valid(_searched) ? _searched : _searched = Candidates().FirstOrDefault(Valid);
         return new GameInfo(dir, dir == null ? null : Path.Combine(dir, "GTFO_Data"), dir != null, profile == null ? Running : RunsFrom(profile));
     }
 
@@ -48,10 +56,7 @@ public static class Game
         dir = Path.GetFullPath(dir);
         if (Path.GetFileName(dir).Equals("GTFO_Data", StringComparison.OrdinalIgnoreCase)) dir = Path.GetDirectoryName(dir)!;
         if (!Valid(dir)) throw new BackendException("game-not-found", $"{dir} is not a GTFO install (GTFO.exe and GTFO_Data expected)");
-        _chosen = dir;
-        var settings = ReadSettings();
-        settings["gameDir"] = dir;
-        WriteSettings(settings);
+        UpdateSettings(settings => settings["gameDir"] = dir);
         return Locate();
     }
 
@@ -63,23 +68,73 @@ public static class Game
     static string? ReadSetting()
     {
         try { return (string?)ReadSettings()["gameDir"]; }
-        catch (BackendException e) { Log.Write(e.Message); return null; }
-    }
-
-    static JsonObject ReadSettings()
-    {
-        if (!File.Exists(Paths.Settings)) return new();
-        try { return JsonNode.Parse(File.ReadAllText(Paths.Settings)) as JsonObject ?? throw new JsonException("not a JSON object"); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        catch (BackendException e)
         {
-            throw new BackendException("settings-unreadable", $"{Paths.Settings} could not be read and was left unchanged: {e.Message}");
+            if (_unreadable != e.Message) Log.Write(_unreadable = e.Message);
+            return null;
         }
     }
 
-    static void WriteSettings(JsonObject settings)
+    static string SettingsFile => SharedSettings ?? Paths.Settings;
+
+    static JsonObject ReadSettings() => Locked(() => Read(SettingsFile));
+
+    static void UpdateSettings(Action<JsonObject> change) => Locked(() =>
     {
-        Directory.CreateDirectory(Paths.Data);
-        AtomicFile.WriteText(Paths.Settings, settings.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        var settings = Read(SettingsFile);
+        change(settings);
+        Write(SettingsFile, settings);
+        return settings;
+    });
+
+    // Both programs write the shared file: one read-change-write at a time, across processes.
+    static T Locked<T>(Func<T> run)
+    {
+        using var gate = new Mutex(false, @"Local\ForgeDesktop.GameSettings");
+        try { gate.WaitOne(); }
+        catch (AbandonedMutexException) { }
+        try
+        {
+            MergeOwnSettings();
+            return run();
+        }
+        finally { gate.ReleaseMutex(); }
+    }
+
+    // Versions before the shared file kept settings.json in each program's data folder: the first use moves it over.
+    static void MergeOwnSettings()
+    {
+        if (SharedSettings == null || !File.Exists(Paths.Settings) || Path.GetFullPath(SharedSettings) == Path.GetFullPath(Paths.Settings)) return;
+        var own = Read(Paths.Settings);
+        var shared = Read(SharedSettings);
+        var profiles = Strings(shared["profiles"]).Concat(Strings(own["profiles"])).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var (mine, theirs) = ((string?)own["gameDir"], (string?)shared["gameDir"]);
+        if (mine != null && !Valid(theirs)) shared["gameDir"] = mine;
+        foreach (var (key, value) in own)
+            if (!shared.ContainsKey(key)) shared[key] = value?.DeepClone();
+        shared["profiles"] = new JsonArray(profiles.Select(p => (JsonNode)p).ToArray());
+        Write(SharedSettings, shared);
+        File.Delete(Paths.Settings);
+        Log.Write($"settings: moved {Paths.Settings} into {SharedSettings}; game folder {(string?)shared["gameDir"] ?? "not chosen"}"
+            + (mine != null && theirs != null && !mine.Equals((string?)shared["gameDir"], StringComparison.OrdinalIgnoreCase) ? $" (this program had {mine})" : ""));
+    }
+
+    static IEnumerable<string> Strings(JsonNode? list) => list is JsonArray a ? a.Select(n => (string)n!) : [];
+
+    static JsonObject Read(string file)
+    {
+        if (!File.Exists(file)) return new();
+        try { return JsonNode.Parse(File.ReadAllText(file)) as JsonObject ?? throw new JsonException("not a JSON object"); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+            throw new BackendException("settings-unreadable", $"{file} could not be read and was left unchanged: {e.Message}");
+        }
+    }
+
+    static void Write(string file, JsonObject settings)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        AtomicFile.WriteText(file, settings.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
     }
 
     static IEnumerable<string> Candidates()
@@ -153,7 +208,7 @@ public static class Game
         return Profile(dir, CustomProfiles().Contains(dir, StringComparer.OrdinalIgnoreCase));
     }
 
-    static List<string> CustomProfiles() => ReadSettings()["profiles"] is JsonArray a ? a.Select(n => (string)n!).ToList() : new();
+    static List<string> CustomProfiles() => Strings(ReadSettings()["profiles"]).ToList();
 
     static string? NotProfile(string dir)
     {
@@ -186,23 +241,25 @@ public static class Game
         if (Path.GetFileName(dir).Equals("BepInEx", StringComparison.OrdinalIgnoreCase)) dir = Path.GetDirectoryName(dir)!;
         if (!Directory.Exists(dir)) throw new BackendException("not-a-profile", $"{dir} does not exist");
         if (NotProfile(dir) is { } reason) throw new BackendException("not-a-profile", $"{dir}: {reason}");
-        var settings = ReadSettings();
-        var list = CustomProfiles();
-        if (!list.Contains(dir, StringComparer.OrdinalIgnoreCase)) list.Add(dir);
-        settings["profiles"] = new JsonArray(list.Select(p => (JsonNode)p).ToArray());
-        WriteSettings(settings);
+        UpdateSettings(settings =>
+        {
+            var list = Strings(settings["profiles"]).ToList();
+            if (!list.Contains(dir, StringComparer.OrdinalIgnoreCase)) list.Add(dir);
+            settings["profiles"] = new JsonArray(list.Select(p => (JsonNode)p).ToArray());
+        });
         return Profile(dir, true);
     }
 
     public static object RemoveProfile(string path)
     {
         var dir = Path.GetFullPath(path).TrimEnd('\\', '/');
-        var list = CustomProfiles();
-        if (list.RemoveAll(p => p.Equals(dir, StringComparison.OrdinalIgnoreCase)) == 0)
-            throw new BackendException("not-found", $"{dir} is not an added profile");
-        var settings = ReadSettings();
-        settings["profiles"] = new JsonArray(list.Select(p => (JsonNode)p).ToArray());
-        WriteSettings(settings);
+        UpdateSettings(settings =>
+        {
+            var list = Strings(settings["profiles"]).ToList();
+            if (list.RemoveAll(p => p.Equals(dir, StringComparison.OrdinalIgnoreCase)) == 0)
+                throw new BackendException("not-found", $"{dir} is not an added profile");
+            settings["profiles"] = new JsonArray(list.Select(p => (JsonNode)p).ToArray());
+        });
         return new { removed = dir };
     }
 

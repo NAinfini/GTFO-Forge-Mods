@@ -26,6 +26,10 @@ internal static class FixedItemIdentity
 
     private static readonly Dictionary<int, string> Keys = new();
     private static long _epoch = long.MinValue;
+    private static readonly IDisposable Followed = WorldFollow.Register(Follow);
+
+    /// <summary>A host migration keeps the level and its placed items: their keys answer under the new world number.</summary>
+    internal static void Follow(long from, long to) { lock (Keys) if (_epoch == from) _epoch = to; }
 
     /// <summary>The address token of one authored id: the id without its prefix, when what remains is a token an
     /// address can carry (ASCII letters, digits and `-`, as a UUID is). Anything else has no token and no key.</summary>

@@ -1,3 +1,4 @@
+import {deepCopyForgeJson} from '../json.ts';
 import type {EnemyModelAttachment, EnemyModelHost, ModelAttachmentSource} from '../model-assembly.ts';
 import type {ModelHitMesh} from '../model-hit-mesh.ts';
 import type {ResourceTransform} from '../resource-contracts.ts';
@@ -11,12 +12,12 @@ export function withoutDeform(row: EnemyModelAttachment): EnemyModelAttachment {
     return rest;
 }
 /** 打开随骨骼变形：部件改挂整只（摆放仍是静止姿势下相对整只的位置）。 */
-export const withDeform = (row: EnemyModelAttachment, whole: EnemyModelHost): EnemyModelAttachment => ({...row, host: structuredClone(whole), deform: true});
+export const withDeform = (row: EnemyModelAttachment, whole: EnemyModelHost): EnemyModelAttachment => ({...row, host: deepCopyForgeJson(whole), deform: true});
 
 /** 复制出的部件：同一个模型与设置，挨着原件沿 x 挪开 5 厘米，以便看出是两个。 */
 export function duplicatedAttachment(row: EnemyModelAttachment, id: string): EnemyModelAttachment {
     const [x, y, z] = row.transform.position;
-    return {...structuredClone(row), id, transform: {...structuredClone(row.transform), position: [x + 0.05, y, z]}};
+    return {...deepCopyForgeJson(row), id, transform: {...deepCopyForgeJson(row.transform), position: [x + 0.05, y, z]}};
 }
 
 /** 新挂上的部件。带骨架的模型（skin）套在整只上、不缩放；其余按挂点与来源的真实几何（fit）摆，受击形状用模型自己的网格。 */

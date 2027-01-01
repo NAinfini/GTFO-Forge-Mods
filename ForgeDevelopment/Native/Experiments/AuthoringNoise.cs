@@ -76,4 +76,42 @@ internal static class AuthoringNoise
             root.GetProperty("neighbours").GetBoolean(), root.GetProperty("raycast").GetBoolean());
         return JsonSerializer.Serialize(new { schemaVersion = "1.0.0", made, node = node.NodeID });
     }
+
+    /// <summary>What the nearest sleeping enemy hears of the local player's walk from <paramref name="reach"/> times its own walking distance, by the
+    /// game's own noise check: once as the player is, once with his movement noise carried <paramref name="multiplier"/> times as far
+    /// (<c>PlayerNoise.Scale</c>). 0 is not heard. The enemy is not told of either check, so it stays asleep.</summary>
+    internal static string Walk(float reach, float multiplier)
+    {
+        var player = PlayerActions.Local;
+        Enemies.EnemyAgent? enemy = null;
+        foreach (var near in ForgeCore.Enemies.Nearest(player.Position, 60f, 16))
+            if (enemy == null && near?.AI?.Mode == Agents.AgentMode.Hibernate) enemy = near;
+        if (enemy == null) throw new InvalidOperationException("noise.no-sleeping-enemy within 60 m");
+        var detection = enemy.AI.m_detection;
+        var walking = enemy.EnemyDetectionData.movementDetectionDistance;
+        var before = player.Noise;
+        float Heard()
+        {
+            var target = new Agents.AgentTarget
+            {
+                m_agent = player,
+                m_globalID = player.GlobalID,
+                m_position = player.Position,
+                m_aimTargetPosition = player.AimTarget.position,
+                m_distance = walking * reach,
+                m_hasLineOfSight = true
+            };
+            detection.DetectOnNoiseDistance_Conditional_AnimatedWindow(target, walking, 0f, Time.deltaTime, out var heard);
+            return heard;
+        }
+        try
+        {
+            player.Noise = Agents.Agent.NoiseType.Walk;
+            var plain = Heard();
+            float scaled;
+            using (ForgeCore.PlayerNoise.Scale(player, multiplier, "ForgeDevelopment")) scaled = Heard();
+            return "walking=" + walking + "; reach=" + reach + "; multiplier=" + multiplier + "; plain=" + plain + "; scaled=" + scaled + "; after=" + Heard();
+        }
+        finally { player.Noise = before; }
+    }
 }

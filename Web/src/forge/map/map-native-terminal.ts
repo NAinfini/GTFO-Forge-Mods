@@ -1,3 +1,4 @@
+import {deepCopyForgeJson} from '../json.ts';
 import {t} from '../../shared/i18n/i18n.ts';
 import {nativeObject, requiredNativeObjects} from './map-native-values.ts';
 import type {NativeGameData} from './map-native-types.ts';
@@ -15,7 +16,7 @@ export function createTerminalPlacement(data: NativeGameData): NativeBlock {
         requiredNativeObjects(zone.TerminalPlacements, 'terminal placements')
     )[0];
     if (!sample) throw Error(t('authoringMessages.mapNativeTerminal.missing_native_terminal_template_d00840'));
-    const terminal = structuredClone(sample);
+    const terminal = deepCopyForgeJson(sample);
     const startingState = nativeObject(terminal.StartingStateData);
     if (!startingState) throw Error(t('authoringMessages.mapNativeTerminal.native_terminal_template_is_missing_60134b'));
     terminal.UniqueCommands = [];

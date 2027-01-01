@@ -4,7 +4,7 @@ import type {MapProject} from '../map-types.ts';
 import type {NativeEditingDocument, NativeGameData} from '../map-native-types.ts';
 import {editNativeBlock} from '../map-native-document.ts';
 import {nativeNumber} from '../map-native-values.ts';
-import {resolveObjectiveContext, type ObjectiveContext} from '../map-native-objective-context.ts';
+import {type ObjectiveContext} from '../map-native-objective-context.ts';
 import {
     editActivateHsuObjective,
     editGatherObjective,
@@ -22,8 +22,15 @@ import type {NativeGameDocument} from '../map-native-types.ts';
 import {setStartupLight, startupLightStates, type StartupLightState} from '../map-startup-light.ts';
 import {setStartFogPreset} from '../map-native-fog.ts';
 import {deleteStartingWaveSchedule, mainObjective, startingWaveSchedules, switchStartingWaves} from '../map-starting-waves.ts';
-import {assignWaves, startingWaveAuthorPrefix, writeHostWaves} from '../map-waves.ts';
-import {assignObjectiveWaves, resolveWavePickerIds, wavePickerRows} from '../map-wave-picker.ts';
+import {assignWaves, setScoutTypeWave, setZoneScoutWave, startingWaveAuthorPrefix, writeHostWaves} from '../map-waves.ts';
+import {scoutEnemyTypeCatalog} from '../map-scout-waves.ts';
+import {localized} from '../../../shared/i18n/i18n.ts';
+import {objectiveWaveList, resolveWavePickerIds, wavePickerRows} from '../map-wave-picker.ts';
+import {createNativeEditingView} from '../map-native-authoring.ts';
+import {mapAuthoringLanguage} from '../map-authoring-language.ts';
+import {authorText, authorTextBlank, authorTextParam, type AuthorText} from '../../text-resource.ts';
+import type {JsonValue} from '../../contracts.ts';
+import {objectiveAt, objectivePlaceParams, setWaveList, waveListParams, type ObjectivePlaceArgs} from './map-objective-round-commands.ts';
 import type {MapWaveHost} from '../map-wave-data.ts';
 import {botLoadoutSlots, nativeBotSlotIndices, removeMapBotSlot, setMapBotSlot, type MapBotSlot} from '../map-bot-slots.ts';
 import {carryOnBackDefaults, removeMapCarryOnBack, setMapCarryOnBack} from '../map-carry-on-back.ts';
@@ -32,7 +39,19 @@ import {appendChainedObjective, editChainedObjective, moveChainedObjective, chai
 import type {ChainedObjectiveType} from '../map-objective-zones.ts';
 import {graphEnumSets} from '../../generated/wire.ts';
 import {nativeSingleMax} from '../../native-single.ts';
-import {attempt, focusObjective, gameData, levelOf, levelParam, nativeEdit, nativeProject, notFound, type MapCommand} from './map-command-context.ts';
+import {
+    attempt,
+    focusObjective,
+    gameData,
+    levelOf,
+    levelParam,
+    nativeEdit,
+    nativeProject,
+    notFound,
+    waveOrNone,
+    zoneOf,
+    type MapCommand
+} from './map-command-context.ts';
 
 /** 关卡层面的设置：开局灯光与雾、侦察兵增援、开局增援、目标阶段的波次、机器人槽位、背到背上的大件、关卡全局值。
  *  每条调关卡设置与增援面板同一个函数（`map-startup-light.ts`、`map-native-fog.ts`、`map-starting-waves.ts`、`map-wave-picker.ts`、
@@ -74,22 +93,57 @@ const scoutHost: MapWaveHost = {kind: 'scout', type: 'Rundown', id: 0};
 const levelSetScoutWaves: MapCommand = {
     id: 'level.setScoutWaves',
     workshop: 'map',
-    summary: 'Choose the waves a scout calls when it sees the team, as the reinforcements panel does; an empty list goes back to the vanilla scout waves.',
-    params: z.strictObject({level: levelParam, waves: waveIdsParam}),
+    summary:
+        'Choose the waves a scout calls when it sees the team, as the reinforcements panel does. waves: every scout of the level (an empty list goes back to the vanilla scout waves). types: one wave for a kind of scout, zones: one wave for the scouts of a zone. The nearest rule wins: a single placed scout (enemy_set scoutWave), then its zone, then its type, then the level.',
+    params: z.strictObject({
+        level: levelParam,
+        waves: waveIdsParam.optional(),
+        types: z
+            .array(
+                z.strictObject({
+                    type: z.string().describe('Scout type key; a wrong one is refused with the list'),
+                    wave: z.string().nullable().describe('Wave id (map_read "level/waves"); null = no own wave')
+                })
+            )
+            .optional(),
+        zones: z.array(z.strictObject({zone: z.string().describe('Zone id'), wave: z.string().nullable().describe('Wave id; null = no own wave')})).optional()
+    }),
     example: {waves: ['<wave id>']},
     prepare: gameData,
-    run: (draft, args: {level?: string; waves: string[]}, _env, data: NativeGameData) => {
-        const project = levelOf(draft, args.level);
-        return nativeEdit(project, data, 'waves', game => {
-            writeHostWaves(
-                project,
-                game,
-                data,
-                scoutHost,
-                resolveWavePickerIds(project, game, data, wavePickerRows(project, game, data, scoutHost), args.waves)
-            );
-            return {waves: args.waves};
+    run: (
+        draft,
+        args: {level?: string; waves?: string[]; types?: {type: string; wave: string | null}[]; zones?: {zone: string; wave: string | null}[]},
+        _env,
+        data: NativeGameData
+    ) => {
+        const project = levelOf(draft, args.level),
+            {waves} = args;
+        if (!waves && !args.types && !args.zones) throw new CommandFailure('BAD_ARGS', 'Give waves, types or zones', 'args.waves');
+        const kinds = scoutEnemyTypeCatalog(project);
+        args.types?.forEach((row, index) => {
+            if (!kinds.some(kind => kind.key === row.type))
+                throw new CommandFailure(
+                    'BAD_ARGS',
+                    'type must be one of: ' + kinds.map(kind => kind.key + ' (' + localized(kind.name) + ')').join(', '),
+                    `args.types[${index}].type`
+                );
+            waveOrNone(project, row.wave, `args.types[${index}].wave`);
+            setScoutTypeWave(project, row.type, row.wave);
         });
+        args.zones?.forEach((row, index) => {
+            zoneOf(project, row.zone, `args.zones[${index}].zone`);
+            waveOrNone(project, row.wave, `args.zones[${index}].wave`);
+            setZoneScoutWave(project, row.zone, row.wave);
+        });
+        if (waves)
+            nativeEdit(project, data, 'waves', game =>
+                writeHostWaves(project, game, data, scoutHost, resolveWavePickerIds(project, game, data, wavePickerRows(project, game, data, scoutHost), waves))
+            );
+        return {
+            ...(waves ? {waves} : {}),
+            types: project.scoutTypeWaves ?? {},
+            zones: Object.fromEntries(project.zones.flatMap(zone => (zone.scoutWave ? [[zone.id, zone.scoutWave]] : [])))
+        };
     }
 };
 
@@ -156,37 +210,49 @@ const levelSetStartingWaves: MapCommand = {
     }
 };
 
+interface ObjectiveWavesArgs extends ObjectivePlaceArgs {
+    phase: 'activate' | 'exit';
+    waves?: string[];
+    delay?: number;
+    distance?: number;
+    alarm?: boolean;
+    message?: AuthorText;
+}
 const objectiveSetWaves: MapCommand = {
     id: 'objective.setWaves',
     workshop: 'map',
     summary:
-        'Choose the waves of an objective phase, as the objective panel does: activate (when the objective starts) or exit (while the team heads to the exit). Wave ids from level/waves; delay is the seconds before the first wave.',
+        'Set the enemies of an objective phase, as the objective panel does: activate (when the objective starts) or exit (when it is done and the team heads out; the setting WardenObjective.WaveOnGotoWinTrigger decides whether they come at once or with the exit scan). Only the given fields change. The waves of a reactor startup are reactorWave_set.',
     params: z.strictObject({
-        level: levelParam,
-        layer: z.number().int().min(0).max(2).describe('Objective layer: 0 main, 1 secondary, 2 overload'),
-        chain: z.string().describe('Chained objective entry id; omitted = the layer objective').optional(),
+        ...objectivePlaceParams,
         phase: z.enum(['activate', 'exit']),
-        waves: waveIdsParam,
-        delay: z.number().min(0).max(nativeSingleMax).describe('Seconds before the waves come').optional()
+        ...waveListParams,
+        delay: z.number().min(0).max(nativeSingleMax).describe('Seconds before the waves come').optional(),
+        alarm: z.boolean().describe('Whether the alarm sounds while they come').optional(),
+        message: authorTextParam('A line shown on screen when they come; "" removes it').optional()
     }),
     example: {layer: 0, phase: 'activate', waves: ['<wave id>']},
     prepare: gameData,
-    run: (
-        draft,
-        args: {level?: string; layer: number; chain?: string; phase: 'activate' | 'exit'; waves: string[]; delay?: number},
-        _env,
-        data: NativeGameData
-    ) => {
-        const project = levelOf(draft, args.level);
-        return nativeEdit(project, data, 'waves', game => {
-            const objectiveId = nativeNumber(resolveObjectiveContext(game, data, {layer: args.layer as 0 | 1 | 2, chainId: args.chain}).reference?.DataBlockId);
-            if (objectiveId === undefined) throw new CommandFailure('NOT_FOUND', 'That layer has no objective', 'layer');
-            assignObjectiveWaves(project, game, data, objectiveId, args.phase === 'activate' ? 'WavesOnActivate' : 'WavesOnGotoWin', args.waves, {
-                delay: args.delay
-            });
-            focusObjective(draft, args.level, args.layer as 0 | 1 | 2, args.chain);
-            return {objective: objectiveId};
+    run: (draft, args: ObjectiveWavesArgs, _env, data: NativeGameData) => {
+        const project = levelOf(draft, args.level),
+            objectiveId = objectiveAt(createNativeEditingView(project, data), data, args).persistentID,
+            place = args.phase === 'activate' ? 'WavesOnActivate' : 'WavesOnGotoWin';
+        setWaveList(project, data, objectiveId, place, args.waves, args.delay, {
+            AreaDistance: args.distance,
+            TriggerAlarm: args.alarm,
+            IntelMessage:
+                args.message === undefined
+                    ? undefined
+                    : authorTextBlank(args.message)
+                      ? 0
+                      : (authorText(args.message, mapAuthoringLanguage()) as unknown as JsonValue)
         });
+        focusObjective(draft, args.level, args.layer, args.chain);
+        const {waves, first, host} = objectiveWaveList(project, createNativeEditingView(project, data), data, objectiveId, place);
+        return {
+            waves: waves.map(wave => wave.id),
+            ...(first ? {delay: host.delay ?? first.SpawnDelay ?? 0, distance: first.AreaDistance ?? null, alarm: first.TriggerAlarm === true} : {})
+        };
     }
 };
 

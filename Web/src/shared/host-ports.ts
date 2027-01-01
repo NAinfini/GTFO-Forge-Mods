@@ -39,7 +39,8 @@ export interface RundownLibrary extends LocalDocuments {
     /** 全部存着的行，读得出与否都在（整库备份用）。 */
     snapshotRows(): Promise<unknown[]>;
     /** 把一份恢复出来的 Rundown 加成一件新作品。 */
-    restore(rundown: MapRundown): Promise<void>;
+    /** Returns the new work's id. */
+    restore(rundown: MapRundown): Promise<string>;
     getUnreadableRecord(id: string): Promise<unknown>;
     removeUnreadableRecord(id: string, expected: unknown, signal?: AbortSignal): Promise<void>;
     restoreUnreadableRecord(value: unknown, options?: {mode?: 'strict-original'}): Promise<string>;
@@ -122,8 +123,37 @@ export type ExportTarget = (archive: Uint8Array<ArrayBuffer>, filename: string) 
 /** 模型资源从哪取（`model-cache.ts` 取网络字节的唯一出口）。`retry` 为真时按网络抖动重试。 */
 export type ResourceFetch = (url: string, init: RequestInit, options: {retry: boolean}) => Promise<Response>;
 
+/** 内容包身份的存放处（键是 `forge-content-pack-identity:` 加种类与作品键）。同步读写：编辑器在渲染时就要身份。 */
+export interface IdentityStorage {
+    getItem(name: string): string | null;
+    setItem(name: string, value: string): void;
+    removeItem(name: string): void;
+    /** 现存的全部键名与内容：查包名占用时一次读完。 */
+    entries(): [name: string, value: string][];
+}
+
+const pageStorage = (): Storage => {
+    const storage = globalThis.localStorage;
+    if (!storage) throw Error('Local storage unavailable');
+    return storage;
+};
+const browserIdentities: IdentityStorage = {
+    getItem: name => pageStorage().getItem(name),
+    setItem: (name, value) => pageStorage().setItem(name, value),
+    removeItem: name => pageStorage().removeItem(name),
+    entries: () => {
+        const storage = pageStorage(),
+            count = storage.length;
+        if (!Number.isSafeInteger(count) || count < 0) throw Error('Local storage unavailable');
+        return Array.from({length: count}, (_, index) => storage.key(index))
+            .filter(name => name !== null)
+            .map(name => [name, storage.getItem(name) ?? '']);
+    }
+};
+
 export interface HostPorts {
     works: WorkStorage;
+    identities: IdentityStorage;
     exportTarget: ExportTarget;
     fetchResource: ResourceFetch;
 }
@@ -140,6 +170,7 @@ const browserWorks: WorkStorage = {
 
 const browserPorts: HostPorts = {
     works: browserWorks,
+    identities: browserIdentities,
     // 只读作品的页面（首页、作品库）也引这个文件：ZIP 编码与下载只在真导出时加载。
     exportTarget: async (archive, filename) => {
         const [{downloadBlob}, {zipBlob}] = await Promise.all([import('./lib/download-blob.ts'), import('../forge/lib/zip.ts')]);
@@ -159,6 +190,8 @@ const current = (): HostPorts => (ports ??= Object.freeze(browserPorts));
 
 /** 已保存作品的作品库。 */
 export const workStorage = (): WorkStorage => current().works;
+/** 内容包身份。浏览器里在页面存储；本地工坊里跟着作品文件走。 */
+export const identityStorage = (): IdentityStorage => current().identities;
 /** 交出一个导出包。 */
 export const exportTarget = (archive: Uint8Array<ArrayBuffer>, filename: string): Promise<void> => current().exportTarget(archive, filename);
 /** 取一份模型资源的网络字节。 */

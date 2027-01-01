@@ -283,9 +283,11 @@ internal static class Assets
             (r.MixClips[r.MixProfile] ??= new ClipLease[r.MixVariants])[r.MixVariant] = lease;
             if (++r.MixVariant == r.MixVariants) { r.MixVariant = 0; r.MixProfile++; }
         }
-        catch (Exception e) when (e is InvalidDataException or KeyNotFoundException or ArgumentException)
+        // Whatever was thrown (Unity refusing an upload included): the cue is given up, or the same step would be tried again every
+        // frame and no library after this one would ever load.
+        catch (Exception e) when (cue != null)
         {
-            Report(library, cue!, new AudioFailure(AudioError.DecodeFailed, library.Identity + ": cue '" + cue!.Name + "' cannot be mixed: " + e));
+            Report(library, cue, new AudioFailure(AudioError.DecodeFailed, library.Identity + ": cue '" + cue!.Name + "' cannot be mixed: " + e));
             DropMixed(r);
             EndMix(r);
         }

@@ -3,14 +3,14 @@ import {FileUp} from 'lucide-react';
 import {DialogShellBody, openDialogShell, type DialogAction} from '../../shared/editor/dialog-shell.tsx';
 import {t} from '../../shared/i18n/i18n.ts';
 import {useLanguage} from '../../shared/i18n/use-language.ts';
-import {saveToAnimationLibrary} from '../../shared/storage/animation-library.ts';
 import {Button} from '../../shared/ui/button.tsx';
 import {InlineNotice} from '../../shared/ui/inline-notice.tsx';
 import {Input} from '../../shared/ui/input.tsx';
 import {SelectField} from '../../shared/ui/select.tsx';
-import {CustomAnimationError, createCustomAnimation, type CustomAnimation} from '../../forge/custom-animation.ts';
+import {CustomAnimationError, type CustomAnimation} from '../../forge/custom-animation.ts';
 import {StepBar} from '../audio/sound-upload-dialog.tsx';
-import {AnimationSourceError, convertAnimation, readAnimationSource, type AnimationSource} from './animation-source.ts';
+import {keepAnimation} from './animation-files.ts';
+import {AnimationSourceError, readAnimationSource, type AnimationSource} from './animation-source.ts';
 
 const text = (key: string, params?: Record<string, unknown>) => t('enemy.actionUpload.' + key, params);
 const steps = ['stepFile', 'stepName'] as const;
@@ -61,9 +61,7 @@ function AnimationUpload({finish}: {finish: (animation: CustomAnimation | null) 
         setBusy(true);
         setFailure(null);
         try {
-            const made = await createCustomAnimation({name: trimmed, clip: convertAnimation(file.source, file.source.clips[clip]!)});
-            await saveToAnimationLibrary(made);
-            finish(made);
+            finish(await keepAnimation(file.source, clip, trimmed));
         } catch (error) {
             setFailure(refusal(error));
         } finally {

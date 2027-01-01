@@ -47,8 +47,9 @@ public static partial class GameHooks
     public static readonly Bracket<ES_ScoutDetection> ScoutDetectionEntered = new("GameHooks.ScoutDetectionEntered", typeof(ScoutDetectionEnteredHook));
     public static readonly Bracket<(Dam_EnemyDamageBase Receiver, pExplosionDamageData Data)> EnemyExplosionReceived = new("GameHooks.EnemyExplosionReceived", typeof(EnemyExplosionReceivedHook));
     public static readonly Bracket<SurvivalWave> WaveStopped = new("GameHooks.WaveStopped", typeof(WaveStoppedHook));
-    /// <summary><c>ES_EnemyAttackBase.DoStartAttack</c> (strikers, tanks, shooters; the base body, no attack state overrides it): the attack state, where it
-    /// aims and the animation it plays. Run on the host and, from the network, on a client.</summary>
+    /// <summary><c>ES_EnemyAttackBase.DoStartAttack</c> (strikers, tanks, shooters) and the tank's multi-tongue attack, which starts
+    /// through its own method: the attack state, where it aims (the first of the multi attack's targets) and the animation it
+    /// plays. Run on the host and, from the network, on a client.</summary>
     public static readonly Bracket<(ES_EnemyAttackBase State, Vector3 Target, int AnimIndex)> EnemyAttackStarted = new("GameHooks.EnemyAttackStarted", typeof(EnemyAttackStartedHook));
     /// <summary><c>ES_Hitreact.DoHitReact</c>: an enemy plays a hit reaction; the state's <c>m_data</c> holds its type, the side it was hit from and the animation index.</summary>
     public static readonly Bracket<ES_Hitreact> EnemyHitreacted = new("GameHooks.EnemyHitreacted", typeof(EnemyHitreactedHook));
@@ -64,6 +65,10 @@ public static partial class GameHooks
     public static readonly Bracket<ES_Hibernate> HibernateDetectionStarted = new("GameHooks.HibernateDetectionStarted", typeof(HibernateDetectionStartedHook));
     /// <summary><c>ES_Hibernate.DoEndDetection</c>: a sleeper stops sensing, back to its heartbeat.</summary>
     public static readonly Bracket<ES_Hibernate> HibernateDetectionEnded = new("GameHooks.HibernateDetectionEnded", typeof(HibernateDetectionEndedHook));
+    /// <summary><c>EnemyDetection.DetectOnNoiseDistance_Conditional_AnimatedWindow</c> (host): how one target of a sleeping or patrolling
+    /// enemy is heard. After holds the game's answer in <see cref="NoiseCheckCall.Answer"/>, which a subscriber may replace. For a player
+    /// under <c>PlayerNoise.Scale</c> the target's <c>m_distance</c> reads divided for the whole call.</summary>
+    public static readonly Bracket<NoiseCheckCall> HibernationNoiseCheck = new("GameHooks.HibernationNoiseCheck", typeof(HibernationNoiseCheckHook));
     /// <summary><c>EB_Hibernating.OnNoiseDetected(ref NM_NoiseData, float distance01)</c>: a sleeping enemy hears a noise; the body may wake it
     /// (<see cref="HibernateWakeActivated"/> runs inside it). The native only reads the noise, so the call carries a copy and a change to it reaches nothing.</summary>
     public static readonly Bracket<(EB_Hibernating State, NM_NoiseData Noise, float Distance01)> HibernatingNoiseHeard = new("GameHooks.HibernatingNoiseHeard", typeof(HibernatingNoiseHeardHook));
@@ -278,6 +283,22 @@ internal static class WeakDoorStateHook
     private static Exception? Faulted(Exception? __exception, LG_WeakDoor __instance, pDoorState state) { if (__exception != null) GameHooks.WeakDoorState.RunFaulted((__instance, state), __exception); return __exception; }
 }
 
+/// <summary>One call of <see cref="GameHooks.HibernationNoiseCheck"/>. The same object is reused for every call, so this per-target hook
+/// allocates nothing; a handler reads it during the call and does not keep it.</summary>
+public sealed class NoiseCheckCall
+{
+    public EnemyDetection Detection { get; internal set; } = null!;
+    public AgentTarget? Target { get; internal set; }
+    /// <summary>The game's answer (0 before its body ran); what a subscriber writes in After is what the game gets.</summary>
+    public float Answer { get; set; }
+
+    internal NoiseCheckCall Fill(EnemyDetection detection, AgentTarget? target, float answer)
+    {
+        Detection = detection; Target = target; Answer = answer;
+        return this;
+    }
+}
+
 /// <summary>One call of the reactor's text. The same object is reused for every call, so this per-frame hook allocates nothing;
 /// a handler reads it during the call and does not keep it.</summary>
 public sealed class ReactorMessageCall
@@ -434,6 +455,20 @@ internal static class EnemyAttackStartedHook
     private static Exception? Faulted(Exception? __exception, ES_EnemyAttackBase __instance, Vector3 attackTargetPosition, int animIndex) { if (__exception != null) GameHooks.EnemyAttackStarted.RunFaulted((__instance, attackTargetPosition, animIndex), __exception); return __exception; }
 }
 
+[HarmonyPatch(typeof(ES_TankMultiTargetAttack), "DoStartAttack")]
+internal static class TankMultiAttackStartedHook
+{
+    private static (ES_EnemyAttackBase, Vector3, int) Call(ES_TankMultiTargetAttack state, Vector3 pos, Agent first, int animIndex)
+        => (state, first != null ? first.Position : pos, animIndex);
+
+    [HarmonyPrefix, HarmonyPriority(Priority.First)]
+    private static void Before(ES_TankMultiTargetAttack __instance, Vector3 __0, Agent __1, int __4) => GameHooks.EnemyAttackStarted.RunBefore(Call(__instance, __0, __1, __4));
+    [HarmonyPostfix, HarmonyPriority(Priority.Last)]
+    private static void After(ES_TankMultiTargetAttack __instance, Vector3 __0, Agent __1, int __4, bool __runOriginal) => GameHooks.EnemyAttackStarted.RunAfter(Call(__instance, __0, __1, __4), __runOriginal);
+    [HarmonyFinalizer, HarmonyPriority(Priority.Last)]
+    private static Exception? Faulted(Exception? __exception, ES_TankMultiTargetAttack __instance, Vector3 __0, Agent __1, int __4) { if (__exception != null) GameHooks.EnemyAttackStarted.RunFaulted(Call(__instance, __0, __1, __4), __exception); return __exception; }
+}
+
 [HarmonyPatch(typeof(ES_Hitreact), nameof(ES_Hitreact.DoHitReact))]
 internal static class EnemyHitreactedHook
 {
@@ -517,7 +552,8 @@ internal static class WaveStoppedHook
 }
 
 /// <summary>The six receive entries share one class: one bracket, six targets on the base class and the same six on the local
-/// player's overrides (which never call the base bodies, so one hit runs the bracket once).</summary>
+/// player's overrides. One hit runs the bracket once: of the overrides only the melee one calls its base body, whose patch
+/// therefore stands aside for the local player.</summary>
 internal static class PlayerReceiveHooks
 {
     /// <summary>Opens the call and answers whether the body runs: false when a <c>Skip</c> subscriber keeps it out.</summary>
@@ -604,13 +640,20 @@ internal static class PlayerReceiveHooks
 
     [HarmonyPatch(typeof(Dam_PlayerDamageBase), nameof(Dam_PlayerDamageBase.ReceiveMeleeDamage))]
     [HarmonyPrefix, HarmonyPriority(Priority.First)]
-    private static bool MeleeBefore(Dam_PlayerDamageBase __instance, pFullDamageData data, out PlayerReceive __state) => Open(PlayerReceiveKind.Melee, __instance, data.damage, data.source, out __state);
+    private static bool MeleeBefore(Dam_PlayerDamageBase __instance, pFullDamageData data, out PlayerReceive __state)
+    {
+        __state = default;
+        return __instance.TryCast<Dam_PlayerDamageLocal>() != null || Open(PlayerReceiveKind.Melee, __instance, data.damage, data.source, out __state);
+    }
     [HarmonyPatch(typeof(Dam_PlayerDamageBase), nameof(Dam_PlayerDamageBase.ReceiveMeleeDamage))]
     [HarmonyPostfix, HarmonyPriority(Priority.Last)]
-    private static void MeleeAfter(PlayerReceive __state, bool __runOriginal) => GameHooks.PlayerReceived.RunAfter(__state, __runOriginal);
+    private static void MeleeAfter(PlayerReceive __state, bool __runOriginal)
+    {
+        if (__state.Receiver != null) GameHooks.PlayerReceived.RunAfter(__state, __runOriginal);
+    }
     [HarmonyPatch(typeof(Dam_PlayerDamageBase), nameof(Dam_PlayerDamageBase.ReceiveMeleeDamage))]
     [HarmonyFinalizer, HarmonyPriority(Priority.Last)]
-    private static Exception? MeleeFaulted(Exception? __exception, PlayerReceive __state) => Faulted(__exception, __state);
+    private static Exception? MeleeFaulted(Exception? __exception, PlayerReceive __state) => __state.Receiver != null ? Faulted(__exception, __state) : __exception;
 
     [HarmonyPatch(typeof(Dam_PlayerDamageBase), nameof(Dam_PlayerDamageBase.ReceiveExplosionDamage))]
     [HarmonyPrefix, HarmonyPriority(Priority.First)]
@@ -659,8 +702,8 @@ internal static class PlayerReceiveHooks
     }
 }
 
-// Both damage bases override the receive (vtable slot 41), so the base method alone never runs for a live sync: the player
-// and the enemy overrides are patched, and both run the one bracket.
+// The player and the enemy damage bases each override the receive (vtable slot 41), and the local player overrides it again
+// without calling the base, so all three are patched and run the one bracket.
 internal static class HealthSetReceivedHook
 {
     [HarmonyPatch(typeof(Dam_PlayerDamageBase), nameof(Dam_PlayerDamageBase.ReceiveSetHealth))]
@@ -672,6 +715,16 @@ internal static class HealthSetReceivedHook
     [HarmonyPatch(typeof(Dam_PlayerDamageBase), nameof(Dam_PlayerDamageBase.ReceiveSetHealth))]
     [HarmonyFinalizer, HarmonyPriority(Priority.Last)]
     private static Exception? PlayerFaulted(Exception? __exception, Dam_PlayerDamageBase __instance) => Faulted(__exception, __instance);
+
+    [HarmonyPatch(typeof(Dam_PlayerDamageLocal), nameof(Dam_PlayerDamageLocal.ReceiveSetHealth))]
+    [HarmonyPrefix, HarmonyPriority(Priority.First)]
+    private static void LocalBefore(Dam_PlayerDamageLocal __instance) => GameHooks.HealthSetReceived.RunBefore(__instance);
+    [HarmonyPatch(typeof(Dam_PlayerDamageLocal), nameof(Dam_PlayerDamageLocal.ReceiveSetHealth))]
+    [HarmonyPostfix, HarmonyPriority(Priority.Last)]
+    private static void LocalAfter(Dam_PlayerDamageLocal __instance, bool __runOriginal) => GameHooks.HealthSetReceived.RunAfter(__instance, __runOriginal);
+    [HarmonyPatch(typeof(Dam_PlayerDamageLocal), nameof(Dam_PlayerDamageLocal.ReceiveSetHealth))]
+    [HarmonyFinalizer, HarmonyPriority(Priority.Last)]
+    private static Exception? LocalFaulted(Exception? __exception, Dam_PlayerDamageLocal __instance) => Faulted(__exception, __instance);
 
     [HarmonyPatch(typeof(Dam_EnemyDamageBase), nameof(Dam_EnemyDamageBase.ReceiveSetHealth))]
     [HarmonyPrefix, HarmonyPriority(Priority.First)]
@@ -1029,6 +1082,35 @@ internal static class HibernatingNoiseHeardHook
     private static void After(EB_Hibernating __instance, ref NM_NoiseData noiseData, float distance01, bool __runOriginal) => GameHooks.HibernatingNoiseHeard.RunAfter((__instance, noiseData, distance01), __runOriginal);
     [HarmonyFinalizer, HarmonyPriority(Priority.Last)]
     private static Exception? Faulted(Exception? __exception, EB_Hibernating __instance, ref NM_NoiseData noiseData, float distance01) { if (__exception != null) GameHooks.HibernatingNoiseHeard.RunFaulted((__instance, noiseData, distance01), __exception); return __exception; }
+}
+
+[HarmonyPatch(typeof(EnemyDetection), "DetectOnNoiseDistance_Conditional_AnimatedWindow")]
+internal static class HibernationNoiseCheckHook
+{
+    private static readonly NoiseCheckCall Call = new();
+
+    // PlayerNoise divides the distance before the first subscriber and puts it back after the last one, so all of them read what the game reads.
+    [HarmonyPrefix, HarmonyPriority(Priority.First)]
+    private static void Before(EnemyDetection __instance, AgentTarget agentTarget, float movementDetectionDistance, out float __state)
+    {
+        __state = PlayerNoise.Divide(__instance, agentTarget, movementDetectionDistance);
+        GameHooks.HibernationNoiseCheck.RunBefore(Call.Fill(__instance, agentTarget, 0f));
+    }
+    [HarmonyPostfix, HarmonyPriority(Priority.Last)]
+    private static void After(EnemyDetection __instance, AgentTarget agentTarget, ref float output, float __state, bool __runOriginal)
+    {
+        GameHooks.HibernationNoiseCheck.RunAfter(Call.Fill(__instance, agentTarget, output), __runOriginal);
+        output = Call.Answer;
+        PlayerNoise.Restore(agentTarget, __state);
+    }
+    [HarmonyFinalizer, HarmonyPriority(Priority.Last)]
+    private static Exception? Faulted(Exception? __exception, EnemyDetection __instance, AgentTarget agentTarget, float __state)
+    {
+        if (__exception == null) return null;
+        GameHooks.HibernationNoiseCheck.RunFaulted(Call.Fill(__instance, agentTarget, 0f), __exception);
+        PlayerNoise.Restore(agentTarget, __state);
+        return __exception;
+    }
 }
 
 [HarmonyPatch(typeof(EnemyAI), nameof(EnemyAI.InjectPropagatedTarget))]

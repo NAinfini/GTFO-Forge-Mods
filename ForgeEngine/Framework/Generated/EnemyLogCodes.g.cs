@@ -14,6 +14,10 @@ partial class EnemyLogCodes
     public const string AppearanceApplied = "enemy.appearance-applied";
     /// <summary>[error] 外观、材质或造型写入被拒绝或失败（values.enemyType、values.file、values.reason）；每个类型、原因各一次；世界 tick 率未知时写一次 values.reason = pulse-clock-unknown；detail 写缺的是什么。部件造型（forge.enemyAppearance.Looks）写不进时 reason 为 part-look-target-missing、part-look-mesh-unreadable、part-look-mesh-unsupported、part-look-shader-unavailable 或 part-look-unsupported，标记图标为 marker-icon-renderer-missing 或 marker-icon-sprite-missing；默认发光（forge.eec.Model.Glow）写不进时 reason 为 glow-surface-missing（模型没有材质处理器或发光材质组），外观其余部分照常</summary>
     public const string AppearanceFailed = "enemy.appearance-failed";
+    /// <summary>[info] 某个敌人的攻击照常出手，但它的一项画面效果没有身体部位可以显示，已略去（values.enemyType、values.reason）；每个类型、原因各一次。reason 为 no-kraken-head 时是克拉肯的射击与炮击：这个身体没有克拉肯的头，出手前没有头部蓄力效果</summary>
+    public const string AttackEffectSkipped = "enemy.attack-effect-skipped";
+    /// <summary>[error] 某个敌人带着它的身体做不了的攻击，这条攻击不会发生（values.enemyType、values.reason）；每个类型、原因各一次。reason 为 pounce-needs-snatcher 时是扑击放在了扑击者以外的身体上，为 snatcher-only-pounces 时是给扑击者加了别的攻击。编辑器不给出这两种组合，旧作品里可能还有</summary>
+    public const string AttackUnusable = "enemy.attack-unusable";
     /// <summary>[error] 骨骼条目指名的骨骼预制体没有（values.enemyType、values.file、values.reason = bone-missing；detail 是骨骼名）</summary>
     public const string BonesFailed = "enemy.bones-failed";
     /// <summary>[trace] 一条生命的同屏上限占用份额被替换后的完整记账（entity；values.enemyType、values.dimension、values.vanilla、values.authored、values.total 为替换后该维度的计数总和、values.allowed 为 EnemyCostManager.AllowedTotalCost）</summary>
@@ -36,6 +40,10 @@ partial class EnemyLogCodes
     public const string ExceptionContained = "enemy.exception-contained";
     /// <summary>[error] 接受的块字段这版没有写入器，或条目什么也没设而被跳过（reason 为 writes-nothing；values.enemyType、values.file、values.reason、values.field）</summary>
     public const string FieldUnapplied = "enemy.field-unapplied";
+    /// <summary>[error] 敌人该放的一团雾球在本机没有出现（values.enemy 为敌人的原版编号、values.reason）。reason 为 enemy-absent（等了 10 秒本机仍没有这只敌人）、fog-ability-absent（等了 10 秒敌人身上仍没有雾球能力）、fog-lights-full（游戏的雾光源名额 32 个已满）、host-changed（还在等敌人就绪时换了房主）或 native-failed（原版放雾抛异常，异常另记）；每次没放出写一条</summary>
+    public const string FogSphereMissing = "enemy.fog-sphere-missing";
+    /// <summary>[info] 敌人的一团雾球在本机出现了（values.enemy 为敌人的原版编号；values.side 为 host：房主放出并通知了客机，为 client：客机放出）；每团写一条，两台机器的条数应当相同</summary>
+    public const string FogSphereShown = "enemy.fog-sphere-shown";
     /// <summary>[info] 包把原生声明交给了 Runtime（values.classes = 声明的回调类数，values.pending = 暂缓、没有任何东西安装的类数，values.withdrawnFeatures = Runtime 证明不了而被撤回的功能数）；钩子只由 Runtime 安装，包自己不装补丁</summary>
     public const string HooksInstalled = "enemy.hooks-installed";
     /// <summary>[error] 配置的肢体解析或写入失败（values.enemyType、values.file、values.reason；detail 写是哪些部位）</summary>

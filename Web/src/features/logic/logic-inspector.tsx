@@ -25,12 +25,12 @@ import {
     Undo2,
     X
 } from 'lucide-react';
-import {behaviorHostMisfit, resolvedDocumentContracts, type BehaviorMountHost} from '../../forge/graph-document.ts';
-import {doorAmountTiers} from '../../forge/damage-receivers.ts';
+import {resolvedDocumentContracts} from '../../forge/graph-document.ts';
+import {doorAmountTiers, instigatorRequired} from '../../forge/damage-receivers.ts';
 import {wiredReceiverKinds} from '../../forge/binding-selection.ts';
 import {authoringLibrary, cardSummary} from './logic-library.ts';
 import {nodeHeight, nodeWidth} from './logic-card-geometry.ts';
-import {behaviorTargetMisfit} from './behavior-fit.ts';
+import {behaviorFitRows} from './behavior-fit.ts';
 import {ModuleChanges} from './logic-module-changes.tsx';
 import {VanillaWorldObjectField} from './logic-vanilla-world-object-field.tsx';
 import {vanillaWorldObjectFieldKind, vanillaTriggerKind, vanillaTriggerSelection, selectVanillaTrigger} from './logic-vanilla-world-objects.ts';
@@ -127,9 +127,10 @@ import {isTerminalSlotField, TerminalSlotField} from './logic-terminal-slot-fiel
 import {audioFieldIndexQuery, isPlayCardSound, logicSoundSource, selectLogicGameSound, type LogicSoundSource} from './logic-sound-source.ts';
 import {ToggleGroup, ToggleGroupItem} from '../../shared/ui/toggle-group.tsx';
 import {literalField} from './logic-card-field.tsx';
+import {namedChoices} from './logic-field-choices.ts';
 import {forgeGraphOptionUnavailable, forgeModelTransformCapabilityIds, hudColorPattern} from '../../forge/graph.ts';
 import {InspectorCardOptions} from './logic-card-options.tsx';
-import {HostLevelContext, MapObjectAddressField} from './logic-address-field.tsx';
+import {alarmSoundCategories, HostLevelContext, MapObjectAddressField} from './logic-address-field.tsx';
 import {isMessageParameter, MessageField} from './logic-message-field.tsx';
 import {LevelVariableField, useLevelVariableBinder} from './logic-variable-field.tsx';
 import {
@@ -386,7 +387,6 @@ function AudioParameterField({
 
 /** 一个资源引用在它的候选表（原版表、地图波次、本关传送区域、这把武器的档案）里的名字；表里没有就是空字符串。
  *  `changed` 是表里还有同一项、但它在宿主里改过（版本不同），要重新选一次。 */
-const alarmSoundCategories: readonly MapObjectCategory[] = ['door'];
 function useResourceRow(
     kind: GraphResourceKind,
     chosen: ResourceReference | null,
@@ -597,35 +597,6 @@ interface ParameterFieldProps {
     /** 标签单独占一行、控件在下面（挂载处「要填的空」的作者标签常常很长，左右并排会把字拆成几行）。 */
     stacked?: boolean;
 }
-/** The events a wait can name: every trigger binding its provider declared waitable, shown by the trigger card's name. */
-function waitableEvents(document: GraphDocument): {value: string; label: string}[] {
-    const registry = graphDocumentRegistry(document);
-    return registry
-        .listCapabilities()
-        .flatMap(capability => registry.listBindings(capability.id).flatMap(row => (row.waitable ? [{value: row.id, label: nodeCopy(capability).name}] : [])));
-}
-/** The values a candidate really carries on each split field (`ObservedSpaceNodes.PartitionField` in ForgeEngine). */
-const partitionValues: Readonly<Record<string, readonly string[]>> = {
-    kind: ['gtfo.player', 'gtfo.enemy', 'gtfo.map_object', 'gtfo.level_object', 'gtfo.equipment'],
-    life_state: graphEnumSets.recipient_life_state,
-    faction: ['player', 'enemy', 'map-object', 'level-object'],
-    tag: ['player.bot', 'player.host', 'deployable']
-};
-/** 按所选的那一项列出取值；那一项还没选时列出全部，已填的值照样显示玩家语言的名字，不退回原始值的文本框。 */
-function partitionKeys(field: string): {value: string; label: string}[] {
-    return Object.entries(partitionValues)
-        .filter(([name]) => !partitionValues[field] || name === field)
-        .flatMap(([name, values]) =>
-            values.map(value => ({
-                value,
-                label:
-                    name === 'life_state'
-                        ? enumMemberName('recipient_life_state', value)
-                        : nodeOptionLabel({id: 'key'}, value, 'forge.selector.target.partition')
-            }))
-        );
-}
-
 function ParameterField({
     parameter,
     value,
@@ -906,12 +877,7 @@ function ParameterField({
             </>
         );
     // 「等什么」只列游戏声明可以等的事件，按触发卡的名字显示；「分成两堆」的匹配值按所选的那一项给出游戏里真有的取值。
-    const choices =
-        capabilityId === 'forge.control.flow.wait_event' && parameter.id === 'target' && levelCard
-            ? waitableEvents(levelCard.document)
-            : capabilityId === 'forge.selector.target.partition' && parameter.id === 'key'
-              ? partitionKeys(String(parameters?.field ?? ''))
-              : undefined;
+    const choices = namedChoices(capabilityId, parameter.id, levelCard?.document, parameters);
     if (choices)
         return (
             <FieldRow label={shownLabel} {...extras}>
@@ -1476,32 +1442,6 @@ export function BehaviorCheck({ws, problems}: {ws: LogicWorkspaceState; problems
     );
 }
 
-/** 「挂在哪」逐行判的宿主：整关、地图上常挂行为的几类对象、三类装备、敌人和全体玩家。 */
-const fitHosts: readonly {host: BehaviorMountHost; key: string}[] = [
-    {host: {kind: 'level'}, key: 'level'},
-    ...(['door', 'terminal', 'generator', 'trigger_zone', 'item', 'shuttlebox', 'zone'] as const).map(category => ({
-        host: {kind: 'map', category} as BehaviorMountHost,
-        key: category
-    })),
-    ...(['weapon', 'tool', 'consumable', 'enemy', 'player'] as const).map(kind => ({host: {kind} as BehaviorMountHost, key: kind}))
-];
-const fitHostName = (key: string) => (key === 'level' ? shell('fitLevel') : t('logicShell.hostKind.' + key));
-
-/** 每一类宿主能不能挂、为什么不能、挡住的是哪张卡。 */
-function useBehaviorFit(document: GraphDocument) {
-    return useMemo(
-        () =>
-            fitHosts.map(({host, key}) => {
-                const name = fitHostName(key),
-                    misfit = behaviorTargetMisfit(document, {host, name, lock: null});
-                const raw = misfit ? behaviorHostMisfit(document, host) : null,
-                    node = raw && (raw.code === 'trigger' || raw.code === 'no-action') ? raw.node : undefined;
-                return {key, name, misfit, node};
-            }),
-        [document]
-    );
-}
-
 /** 整份行为（§4.7「整件」）：名字、挂在哪、要填的空、备注、会改动的内容和模块本体的版本、接口、改动、用到它的行为。
  *  行为工坊里在左栏「整件」页；覆盖层没有左栏，什么都没选时在右栏（`rename`、`fit` 不给：名字在抬头，宿主已经定了）。 */
 export function BehaviorWhole({
@@ -1525,7 +1465,7 @@ export function BehaviorWhole({
         body = ws.moduleBody;
     const ports = body ? ws.modulePorts() : [],
         changes = module?.changes.length ?? 0;
-    const fits = useBehaviorFit(document),
+    const fits = useMemo(() => behaviorFitRows(document), [document]),
         fitting = fits.filter(row => !row.misfit);
     return (
         <PanelBody data-logic-whole="">
@@ -1858,7 +1798,13 @@ function InputPortRow({
             </div>
         );
     }
-    const missing = ws.missingFields.has(node.id + ':input:' + port.id);
+    // The instigator is optional on the card, but some receivers and damage types refuse the card without one.
+    const owed =
+        !edge &&
+        node.capabilityId === 'forge.action.combat.damage' &&
+        port.id === 'instigator' &&
+        instigatorRequired(wiredReceiverKinds(document.graph.edges, resolvedDocumentContracts(document), meta?.graph, node.id), node.inputs?.damage_kind);
+    const missing = owed || ws.missingFields.has(node.id + ':input:' + port.id);
     const state = edge ? 'connected' : missing ? 'required' : 'optional';
     const demote: MenuAction[] = promoted
         ? [
@@ -1874,7 +1820,7 @@ function InputPortRow({
         : [];
     const recipient = !edge && port.type === 'entity' && meta?.graph?.recipients?.input === port.id;
     // An optional instigator left empty is a statement, not a gap: nobody caused this, the level did.
-    const noInstigator = !edge && port.id === 'instigator' && port.optional === true;
+    const noInstigator = !edge && !owed && port.id === 'instigator' && port.optional === true;
     return (
         <div {...editorField('port:inputs:' + port.id)} data-inspector-port={port.id}>
             <FieldRow label={<PortLabel port={port} connected={!!edge} label={label} />} help={help} menu={demote}>

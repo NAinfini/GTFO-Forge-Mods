@@ -169,7 +169,6 @@ export type CommandScope =
     | 'tools'
     | 'audio'
     | 'settings'
-    | 'docs'
     | 'install'
     | 'lounge';
 /**

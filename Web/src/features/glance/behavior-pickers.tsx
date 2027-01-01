@@ -32,6 +32,7 @@ import {
 import {documentSentence} from '../../forge/behavior-summary.ts';
 import {errorMessage} from '../../forge/json.ts';
 
+import {savedBehaviors, type SavedRow} from '../logic/behavior-source.ts';
 export {showTemplatePicker} from '../logic/template-picker.tsx';
 
 const report = (error: unknown) => notify(errorMessage(error), {id: 'behavior-picker-error'});
@@ -55,35 +56,6 @@ interface PickerOptions {
     attached: ReadonlySet<string>;
     project?: {rows: readonly ProjectBehaviorRow[]; remove: (id: string) => void};
 }
-export interface SavedRow {
-    key: string;
-    name: string;
-    document: GraphDocument | null;
-}
-/** 行为库读出的文档已按行为文档校验过（`openGraphDocumentStore`），这里不再校验，也不强制重读（重读会丢掉没存完的草稿）。 */
-export async function savedBehaviors(signal: AbortSignal): Promise<SavedRow[]> {
-    const {openGraphDocumentStore} = await import('../logic/logic-store.ts');
-    const documents = await openGraphDocumentStore();
-    try {
-        const rows = await Promise.all(
-            (await documents.list()).map(async (row): Promise<SavedRow | null> => {
-                let document: GraphDocument | null = null;
-                try {
-                    document = await documents.get(row.key);
-                    if (!document) return null;
-                } catch {
-                    /* 读不出的照样列出，标「读不出」 */
-                }
-                return {key: row.key, name: document?.name ?? row.name, document};
-            })
-        );
-        signal.throwIfAborted();
-        return rows.filter(row => row !== null);
-    } finally {
-        documents.close();
-    }
-}
-
 /** 给一个对象挑一份已有的行为：选中就返回，由调用方写进自己的行为库并挂上（一步撤销）。 */
 export function showBehaviorPicker(options: PickerOptions): Promise<BehaviorPick | null> {
     // 高度随内容：空的时候只有一块空状态，列表长了才长到 lg 的上限；社区那层自己撑开高度。

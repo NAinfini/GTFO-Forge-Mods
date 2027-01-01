@@ -14,12 +14,12 @@ const DATABASE_NAME = 'gtfo-forge-recycle-bin';
 const DATABASE_VERSION = 1;
 const STORE_NAME = 'entries';
 export const RECYCLE_DAYS = 30;
-const RECYCLE_MS = RECYCLE_DAYS * 86400000;
+export const RECYCLE_MS = RECYCLE_DAYS * 86400000;
 type BinObjectStore<M extends 'readonly' | 'readwrite'> = IDBPObjectStore<unknown, [typeof STORE_NAME], typeof STORE_NAME, M>;
 
 /** 回收区一行：`kind` 区分五类作品各自的命名空间，`workId` 是它在原本储存里的身份（恢复时尽量用
  *  回这个 id），`payload` 是删除那一刻的落盘形状，原样放回即可，不再重新编码。 */
-interface RecycleEntry {
+export interface RecycleEntry {
     trashId: string;
     kind: string;
     workId: string;
@@ -48,8 +48,10 @@ export interface RecycleBin {
     get(trashId: string): Promise<RecycleEntry | undefined>;
     /** 写入一行，`trashId` 不传就新生成一个；返回实际写入的 `trashId`。 */
     put(entry: {trashId?: string; kind: string; workId: string; name: string; payload: unknown}): Promise<string>;
-    /** 永久清除这一行；不存在就当已经清除过，不报错。 */
+    /** 这一行不再需要：内容已经放回去了，或删除没做成撤回。不存在不报错。 */
     remove(trashId: string): Promise<void>;
+    /** 用户永久清除这一行。本地工坊里送进系统回收站，网站直接删。 */
+    purge(trashId: string): Promise<void>;
     clear?(): Promise<void>;
     close(): void;
 }
@@ -79,7 +81,15 @@ export function discardKept(bin: RecycleBin, trashId: string): Promise<void> {
     return settled(bin.remove(trashId));
 }
 
-export async function openRecycleBin(): Promise<RecycleBin> {
+let replacement: (() => Promise<RecycleBin>) | null = null;
+/** 本地工坊在启动入口换上它自己的回收区（数据目录里的文件）；网站不换。 */
+export function installRecycleBin(open: () => Promise<RecycleBin>): void {
+    replacement = open;
+}
+export const openRecycleBin = (): Promise<RecycleBin> => (replacement ?? openBrowserRecycleBin)();
+
+/** 浏览器里的回收区。工坊只在搬走旧内容时用它。 */
+export async function openBrowserRecycleBin(): Promise<RecycleBin> {
     let closed = false;
     const database = await openDatabase(DATABASE_NAME, DATABASE_VERSION, {
         upgrade: next => {
@@ -147,6 +157,10 @@ export async function openRecycleBin(): Promise<RecycleBin> {
             return row.trashId;
         },
         remove: trashId =>
+            run('readwrite', async store => {
+                await store.delete(trashId);
+            }),
+        purge: trashId =>
             run('readwrite', async store => {
                 await store.delete(trashId);
             }),

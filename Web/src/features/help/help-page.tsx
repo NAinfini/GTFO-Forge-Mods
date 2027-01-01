@@ -1,6 +1,6 @@
-import {useSyncExternalStore, type ReactNode} from 'react';
+import {Fragment, useSyncExternalStore, type ReactNode} from 'react';
 import {Link} from '@tanstack/react-router';
-import {ArrowRight, FileText, Gamepad2, HardDrive, LayoutGrid, LifeBuoy, TriangleAlert, type LucideIcon} from 'lucide-react';
+import {ArrowRight, Download, Gamepad2, HardDrive, LayoutGrid, LifeBuoy, TriangleAlert, type LucideIcon} from 'lucide-react';
 import {getLanguage, onLanguageChange, t} from '../../shared/i18n/i18n.ts';
 import {editorsHere} from '../../shared/desktop-host.ts';
 import {Button} from '../../shared/ui/button.tsx';
@@ -16,14 +16,22 @@ import {toneInk, toneSoft, type Tone} from '../../shared/visual/tone.ts';
 import {cn} from '../../shared/lib/utils.ts';
 import type {PagePath} from '../../forge/page-routes.ts';
 
-const sections = ['start', 'workshops', 'play', 'share', 'save', 'messages', 'contact'] as const;
-type SectionId = (typeof sections)[number];
+/** 工坊里讲怎么做图、装进游戏和发布；网站上讲怎么看模型、听音频、查攻略和下载。 */
+const workshopSections = ['start', 'workshops', 'play', 'share', 'save', 'messages', 'contact'] as const;
+const siteSections = ['models', 'audio', 'guides', 'download', 'community', 'account', 'messages', 'contact'] as const;
+type SectionId = (typeof workshopSections)[number] | (typeof siteSections)[number];
 const sectionLooks: Record<SectionId, {icon: LucideIcon; tone: Tone}> = {
     start: contentLooks.map,
     workshops: {icon: LayoutGrid, tone: 'mechanism'},
     play: {icon: Gamepad2, tone: 'ok'},
     share: contentLooks.community,
     save: {icon: HardDrive, tone: 'info'},
+    models: contentLooks.model,
+    audio: contentLooks.audio,
+    guides: contentLooks.guide,
+    download: {icon: Download, tone: 'info'},
+    community: contentLooks.community,
+    account: contentLooks.account,
     messages: {icon: TriangleAlert, tone: 'warn'},
     contact: {icon: LifeBuoy, tone: 'accent'}
 };
@@ -35,7 +43,17 @@ const workshopLook: Record<WorkshopKind, {page: string; path: PagePath; look: {i
     behavior: {page: 'logic', path: '/logic', look: contentLooks.behavior},
     model: {page: 'model-workshop', path: '/model-workshop', look: contentLooks.model}
 };
-const problems = ['notInGame', 'noEffect', 'repair', 'localOnly', 'tooLarge', 'downloadLimit', 'missing'] as const;
+const workshopProblems = ['notInGame', 'noEffect', 'repair', 'localOnly', 'tooLarge', 'downloadLimit', 'missing'] as const;
+const siteProblems = ['blank', 'slow', 'downloadLimit', 'repair', 'make'] as const;
+/** 网站上六段各讲几句，最后一个按钮去那一页。 */
+const sitePlaces = [
+    {id: 'models', lines: 3, to: '/models'},
+    {id: 'audio', lines: 3, to: '/audio'},
+    {id: 'guides', lines: 4, to: '/level-guides'},
+    {id: 'download', lines: 3, to: '/settings'},
+    {id: 'community', lines: 3, to: '/community'},
+    {id: 'account', lines: 3, to: '/account'}
+] as const satisfies readonly {id: SectionId; lines: number; to: PagePath}[];
 const prefix = 'help-';
 
 /** Numbered steps: the number sits in the section's colour, the text is one action per line. */
@@ -78,6 +96,9 @@ function Go({to, hash, children, variant = 'outline'}: {to: PagePath; hash?: str
 
 export default function HelpPage() {
     useSyncExternalStore(onLanguageChange, getLanguage, getLanguage);
+    const making = editorsHere(),
+        sections: readonly SectionId[] = making ? workshopSections : siteSections,
+        problems = making ? workshopProblems : siteProblems;
     const {twoColumn, pane, current, reveal} = useReadingPage(sections, prefix);
 
     const title = (id: SectionId) => t('help.section.' + id);
@@ -91,13 +112,6 @@ export default function HelpPage() {
                     return <ListRow key={id} title={title(id)} icon={<Icon className={toneInk[tone]} />} selected={current === id} render={tocLink(id)} />;
                 })}
             </div>
-            <Link
-                to="/docs"
-                className="mt-6 flex min-h-control items-center gap-2 border-t border-line px-2 pt-4 text-ui text-fg-2 no-underline hover:text-accent-ink pointer-coarse:min-h-touch"
-            >
-                <FileText aria-hidden="true" className="size-4" />
-                {t('help.docs')}
-            </Link>
         </nav>
     );
     // Narrow screens: the contents become one scrolling row of chips above the text, never a fold-out.
@@ -121,13 +135,6 @@ export default function HelpPage() {
                             </Link>
                         );
                     })}
-                    <Link
-                        to="/docs"
-                        className="flex h-8 items-center gap-1.5 rounded-full border border-dashed border-line px-3 text-ui-sm whitespace-nowrap text-fg-2 no-underline pointer-coarse:h-touch"
-                    >
-                        <FileText aria-hidden="true" className="size-3.5" />
-                        {t('help.docs')}
-                    </Link>
                 </div>
             </ScrollArea>
         </nav>
@@ -158,69 +165,94 @@ export default function HelpPage() {
             {twoColumn ? rail : strip}
             <ScrollArea viewportRef={pane} className="min-h-0 min-w-0 flex-1" viewportClassName="[scrollbar-gutter:stable]">
                 <article className="mx-auto grid w-full max-w-[84ch] gap-8 py-8 wrap-anywhere max-[1050px]:px-5 max-[1050px]:pt-6 max-[600px]:px-4">
-                    {section(
-                        'start',
+                    {!making &&
+                        sitePlaces.map(({id, lines, to}) => (
+                            <Fragment key={id}>
+                                {section(
+                                    id,
+                                    <>
+                                        <Facts lines={Array.from({length: lines}, (_, index) => t('help.' + id + '.' + (index + 1)))} />
+                                        <Go to={to}>{t('help.' + id + '.action')}</Go>
+                                    </>
+                                )}
+                            </Fragment>
+                        ))}
+                    {making && (
                         <>
-                            <Steps lines={[t('help.start.1'), t('help.start.2'), t('help.start.3'), t('help.start.4'), t('help.start.5')]} tone="map" />
-                            <Go to={editorsHere() ? '/map' : '/install'} variant="default">
-                                {t('help.start.action')}
-                            </Go>
-                        </>
-                    )}
+                            {section(
+                                'start',
+                                <>
+                                    <Steps lines={[t('help.start.1'), t('help.start.2'), t('help.start.3'), t('help.start.4'), t('help.start.5')]} tone="map" />
+                                    <Go to="/map" variant="default">
+                                        {t('help.start.action')}
+                                    </Go>
+                                </>
+                            )}
 
-                    {section(
-                        'workshops',
-                        <div className="grid grid-cols-2 gap-3 max-[700px]:grid-cols-1">
-                            {workshopKinds.map(kind => {
-                                const {page, path, look} = workshopLook[kind];
-                                return (
-                                    <Link
-                                        key={kind}
-                                        to={editorsHere() ? path : '/install'}
-                                        className="group flex items-start gap-3 rounded-control border border-line bg-panel p-4 text-fg-1 no-underline transition-colors duration-(--ui-dur-fast) ease-standard hover:border-line-strong hover:bg-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-accent"
-                                    >
-                                        <IconTile icon={look.icon} tone={look.tone} size="lg" />
-                                        <span className="grid min-w-0 gap-1">
-                                            <strong className="flex items-center gap-1.5 text-section text-fg-1">
-                                                {t('site.' + page)}
-                                                <ArrowRight
-                                                    aria-hidden="true"
-                                                    className="size-4 text-fg-3 transition-transform duration-(--ui-dur-fast) group-hover:translate-x-0.5"
-                                                />
-                                            </strong>
-                                            <span className="text-ui leading-[1.6] text-fg-2">{t('help.workshop.' + kind)}</span>
-                                        </span>
-                                    </Link>
-                                );
-                            })}
-                        </div>
-                    )}
+                            {section(
+                                'workshops',
+                                <div className="grid grid-cols-2 gap-3 max-[700px]:grid-cols-1">
+                                    {workshopKinds.map(kind => {
+                                        const {page, path, look} = workshopLook[kind];
+                                        return (
+                                            <Link
+                                                key={kind}
+                                                to={path}
+                                                className="group flex items-start gap-3 rounded-control border border-line bg-panel p-4 text-fg-1 no-underline transition-colors duration-(--ui-dur-fast) ease-standard hover:border-line-strong hover:bg-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-accent"
+                                            >
+                                                <IconTile icon={look.icon} tone={look.tone} size="lg" />
+                                                <span className="grid min-w-0 gap-1">
+                                                    <strong className="flex items-center gap-1.5 text-section text-fg-1">
+                                                        {t('site.' + page)}
+                                                        <ArrowRight
+                                                            aria-hidden="true"
+                                                            className="size-4 text-fg-3 transition-transform duration-(--ui-dur-fast) group-hover:translate-x-0.5"
+                                                        />
+                                                    </strong>
+                                                    <span className="text-ui leading-[1.6] text-fg-2">{t('help.workshop.' + kind)}</span>
+                                                </span>
+                                            </Link>
+                                        );
+                                    })}
+                                </div>
+                            )}
 
-                    {section(
-                        'play',
-                        <>
-                            <Steps lines={[t('help.play.1'), t('help.play.2'), t('help.play.3'), t('help.play.4'), t('help.play.5')]} tone="ok" />
-                            <InlineNotice tone="info" title={t('help.play.note')} />
-                            <Go to="/install">{t('help.play.action')}</Go>
-                        </>
-                    )}
+                            {section(
+                                'play',
+                                <>
+                                    <Steps lines={[t('help.play.1'), t('help.play.2'), t('help.play.3'), t('help.play.4'), t('help.play.5')]} tone="ok" />
+                                    <InlineNotice tone="info" title={t('help.play.note')} />
+                                    <Go to="/settings" hash="settings-profile">
+                                        {t('help.play.action')}
+                                    </Go>
+                                </>
+                            )}
 
-                    {section(
-                        'share',
-                        <>
-                            <Steps
-                                lines={[t('help.share.1'), t('help.share.2'), t('help.share.3'), t('help.share.4'), t('help.share.5'), t('help.share.6')]}
-                                tone="community"
-                            />
-                            <Go to="/community">{t('help.share.action')}</Go>
-                        </>
-                    )}
+                            {section(
+                                'share',
+                                <>
+                                    <Steps
+                                        lines={[
+                                            t('help.share.1'),
+                                            t('help.share.2'),
+                                            t('help.share.3'),
+                                            t('help.share.4'),
+                                            t('help.share.5'),
+                                            t('help.share.6')
+                                        ]}
+                                        tone="community"
+                                    />
+                                    <Go to="/community">{t('help.share.action')}</Go>
+                                </>
+                            )}
 
-                    {section(
-                        'save',
-                        <>
-                            <Facts lines={[t('help.save.1'), t('help.save.2'), t('help.save.3')]} />
-                            <Go to="/">{t('help.save.action')}</Go>
+                            {section(
+                                'save',
+                                <>
+                                    <Facts lines={[t('help.save.1'), t('help.save.2'), t('help.save.3')]} />
+                                    <Go to="/">{t('help.save.action')}</Go>
+                                </>
+                            )}
                         </>
                     )}
 

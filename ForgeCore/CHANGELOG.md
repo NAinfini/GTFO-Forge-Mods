@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.2.3
+
+Everyone in a lobby needs this version.
+
+- Fixed: after the host left a game with bots, crashing or losing the connection, no one took over and the level stood still for good. A remaining player now becomes the host.
+- Fixed: after a host change, Forge mods were not told who the new host was.
+- Fixed: a player who joined or rejoined a level under way was told after half a minute that the host did not have the Forge mods.
+- Fixed: a glow on most building pieces was refused. The piece keeps its own texture and colour, and now glows.
+- Changed: making a player louder or quieter now changes only how far sleeping enemies hear them. Light and flashlight detection use the real distance.
+- Fixed: a player whose special weapon is put away behind a borrowed gun can be given ammunition by teammates.
+- Fixed: one sound that failed to load left every later sound loading forever.
+- Fixed: one mod sharing too much data between players could stop other mods from syncing. The extra data is now refused and logged.
+- Fixed: one failing slow zone, or one failing part of the interface, no longer stops the others.
+- Fixed: a player whose installed content differed from the host's a second time is refused and reported again.
+- Fixed: a key binding file that could not be read at startup is no longer overwritten with the defaults.
+- Changed: loading large skins and content uses far less memory and no longer stalls the game.
+- For mod authors: there is a new way to be told when players join or leave, which the game cannot overwrite.
+- For mod authors: a change to a player's speed, damage and the like now applies only on the machine that makes it. To affect everyone, make it on every player's machine.
+
 ## 1.2.2
 
 - An error in one mod's world-change, table, lobby value, content list, player motion, player look or HUD reading handler no longer stops the other mods' handlers.
@@ -160,8 +179,6 @@ In multiplayer the host and every client should run this version: with an older 
 - Added: `Combat.OwnHitPredicted`, `Combat.OwnHitSettled` and `Combat.OwnHitCorrected`, the local player's hits on enemies the same on host and client: shown at once, the host's result, and the difference between the two.
 - Added: `GameHooks.EnemyHitSent`, the local player's hit request to an enemy with its damage.
 - Logs: a missing toon shader, a library shader unloaded after loading and a person with no ghost material are each written once.
-
-
 ## 1.0.1
 
 Everything since 1.0.0. This version stays at 1.0.x although it removes and changes public interfaces; each one is listed below under "Breaking" and "Interface", and mods that use them need to be recompiled. From this version on, 1.x only adds to the interface and removes nothing.

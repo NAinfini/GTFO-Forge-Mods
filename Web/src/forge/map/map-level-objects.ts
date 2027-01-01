@@ -1,3 +1,4 @@
+import {deepCopyForgeJson} from '../json.ts';
 import {t} from '../../shared/i18n/i18n.ts';
 import type {MapProject} from './map-types.ts';
 import {nativeObjects, nativeString} from './map-native-values.ts';
@@ -127,7 +128,7 @@ export function ensureLevelObject(project: {levelObjects?: MapLevelObject[]}, sp
         name,
         category: spec.category,
         target: spec.target,
-        ...(spec.locator ? {locator: structuredClone(spec.locator)} : {})
+        ...(spec.locator ? {locator: deepCopyForgeJson(spec.locator)} : {})
     };
     rows.push(created);
     return created;

@@ -55,6 +55,7 @@ internal sealed class DeviceActions : IDisposable
     // The holds this machine took from the stream rather than from the row, and those of them the host has since let go.
     private readonly Dictionary<(string Category, string Target), EntityReference> _taken = new();
     private readonly List<(string Category, EntityReference Target)> _released = new();
+    private readonly IDisposable _reused;
     private int _retryIn;
 
     internal DeviceActions(IForgeEngine kernel, Func<bool> ready, Func<ForgePlayer.DeviceSwitchboard?> board, Action<string> report)
@@ -65,9 +66,18 @@ internal sealed class DeviceActions : IDisposable
         _report = report ?? throw new ArgumentNullException(nameof(report));
         Lights = new ZoneLights();
         _state = DomainStateChannel.RegisterNativeState(kernel, StateKey, Capture, Restore);
+        _reused = WorldNumbers.Register(Retire);
     }
 
-    public void Dispose() => _state.Dispose();
+    public void Dispose() { _state.Dispose(); _reused.Dispose(); }
+
+    // A hold of an earlier level under the number that begins would darken this level's zone; the board restores what it holds itself.
+    private void Retire(long world)
+    {
+        _received.RemoveAll(hold => hold.Target.WorldEpoch == world);
+        _released.RemoveAll(hold => hold.Target.WorldEpoch == world);
+        foreach (var (key, target) in _taken) if (target.WorldEpoch == world) _taken.Remove(key);
+    }
 
     /// <summary>What this machine's board holds in the current world, with the seconds each hold has left.</summary>
     private JsonElement Capture()

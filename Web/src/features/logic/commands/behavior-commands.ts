@@ -1,9 +1,10 @@
 import {z} from 'zod';
 import {CommandFailure, createCommandRegistry, type AnyPageCommand, type ParamSchema} from '../../../forge/lib/page-commands.ts';
-import type {ForgeGraphEdge, GraphCost, GraphCostItem, GraphPort, JsonValue} from '../../../forge/contracts.ts';
+import type {ForgeGraphEdge, GraphCost, GraphCostItem, GraphParameter, GraphPort, JsonValue} from '../../../forge/contracts.ts';
 import type {ResourceReference} from '../../../forge/resource-contracts.ts';
 import {
     behaviorNameLimit,
+    blankGraphDocument,
     connectGraphNodes,
     copyGraphNodes,
     exposeBehaviorInput,
@@ -11,6 +12,7 @@ import {
     graphBindingRefusal,
     graphDocumentRegistry,
     graphEdgeKey,
+    graphRerouteBudget,
     groupGraphNodes,
     parseGraphDocument,
     pasteGraphNodes,
@@ -43,6 +45,7 @@ import {
 import {getLanguage, t as getText} from '../../../shared/i18n/i18n.ts';
 import {editorTickRate, isTickUnit, tickBelowMinimum} from '../../../forge/tick-time.ts';
 import {costMaximumItems} from '../../../forge/card-options.ts';
+import {graphEffectFields, graphGateFields} from '../../../forge/contracts.ts';
 import {parseMapObjectReference} from '../../../forge/map-object-address.ts';
 import type {MapProject} from '../../../forge/map/map-types.ts';
 import type {CustomSound} from '../../../forge/custom-sound.ts';
@@ -59,7 +62,7 @@ import {
 } from '../../../forge/behavior-module.ts';
 import {compactGraphLayout} from '../logic-arrange.ts';
 import {cardEffectRestored, cardOptionBlock} from '../logic-card-option-rows.ts';
-import {nodeHeight, nodeWidth, graphNodePosition, placeRepairCards} from '../logic-card-geometry.ts';
+import {clampPoint, nodeHeight, nodeWidth, graphNodePosition, placeRepairCards} from '../logic-card-geometry.ts';
 import {authoringLibrary} from '../logic-library.ts';
 import {
     candidateWire,
@@ -84,8 +87,9 @@ import {saveBehaviorModule} from '../behavior-module-store.ts';
 import {behaviorChanges, revertBehaviorChange} from '../logic-diff.ts';
 import {behaviorProblems} from '../logic-problems.tsx';
 import type {BehaviorDraft, BehaviorEnv} from './behavior-command-context.ts';
-import {errorMessage} from '../../../forge/json.ts';
-import {portCardinality} from '../../../forge/graph-schema.ts';
+import {optionBounds, optionBoundText} from './behavior-fields.ts';
+import {deepCopyForgeJson, errorMessage} from '../../../forge/json.ts';
+import {enumMembersOf, portCardinality, portLiteralMembers} from '../../../forge/graph-schema.ts';
 import {enemyFamilyMisfit} from '../../../forge/map/map-native-resource-references.ts';
 
 // The behavior workshop's page commands (contract X6): the one definition of every edit the canvas, the inspector and the page commands make
@@ -223,6 +227,12 @@ function tickBound(port: {unit?: string; minimum?: number}, value: JsonValue | u
     if (reason) throw new CommandFailure('INVALID', reason + '. Nothing was changed.', path);
 }
 
+/** A value outside the listed members is refused with the members. */
+function memberOf(field: GraphPort | GraphParameter, members: readonly string[], value: JsonValue | undefined) {
+    if (typeof value === 'string' && members.length && !members.includes(value))
+        throw new CommandFailure('BAD_ARGS', `${field.id} takes one of ${members.join(', ')}`, 'value');
+}
+
 const addCard = behaviorCommand<{capability: string; after?: Ref; feeds?: Ref; name?: string}>({
     id: 'behavior.addCard',
     summary:
@@ -316,7 +326,11 @@ const connect = behaviorCommand<{from: Ref & {port: string}; to: Ref & {port: st
             draft.document = occupied ? replaceGraphNodeInput(document, occupied, edge) : connectGraphNodes(document, edge);
         } catch (error) {
             env.raised = error;
-            throw new CommandFailure('INVALID', `${from.node}.${from.port} cannot feed ${to.node}.${to.port}: ${errorMessage(error)}`, 'to');
+            throw new CommandFailure(
+                'INVALID',
+                `${from.node}.${from.port} cannot feed ${to.node}.${to.port}: ${errorMessage(error)}. behavior_repairs with the same from and to lists the cards that can go between.`,
+                'to'
+            );
         }
         return {from: edge.from, to: edge.to, replaced: occupied ? occupied.from : null};
     }
@@ -348,15 +362,15 @@ const disconnect = behaviorCommand<{from: Ref & {port: string}; to: Ref & {port:
 
 const setInput = behaviorCommand<{node: string; input: string; value?: string; language?: TextLanguage}>({
     id: 'behavior.setInput',
-    summary: `Type a value into a free input of a card. The value is JSON text: 5, true, "words", [1,0,0]; words may be given bare. An input whose unit is tick counts ticks, ${ticksPerSecond} per second; a time below the input's minimum is refused with the minimum. Leave value out to clear it. An input that has a wire cannot take a value. Words shown to players are kept per language: with language, the words go into that language and the other languages already written stay; without it they replace the text in the editor's language.`,
+    summary: `Type a value into a free input of a card. The value is JSON text: 5, true, "words", [1,0,0]; words and enum members may be given bare; behavior_card says for each input how its value is written (write), what it can be (members, choices, min, max) and which read lists the values (valuesFrom). A resource is {"id":"…","revision":"…"} from behavior_resources; a list input takes an array of such values. An input exposed as a value of the behavior writes every field of that value. An input whose unit is tick counts ticks, ${ticksPerSecond} per second; a time below the input's minimum is refused with the minimum. Leave value out to clear it. An input that has a wire cannot take a value. Words shown to players are kept per language: with language, the words go into that language and the other languages already written stay; without it they replace the text in the editor's language.`,
     params: z.strictObject({
         node: z.string().describe('Card id'),
         input: z.string().describe('Input port id'),
-        value: z.string().describe('JSON text of the value; leave out to clear').optional(),
+        value: z.string().describe('JSON text of the value, written as behavior_card says for this input; leave out to clear').optional(),
         language: z.enum(textLanguages).describe('For words shown to players: the language these words are in').optional()
     }),
     example: {node: 'Node_a', input: 'amount', value: '25'},
-    run(draft, {node, input, value, language}) {
+    run(draft, {node, input, value, language}, env) {
         const document = draft.document,
             contracts = resolvedDocumentContracts(document);
         const port = portOf(document, contracts, {node, port: input}, 'inputs', 'input'),
@@ -374,17 +388,23 @@ const setInput = behaviorCommand<{node: string; input: string; value?: string; l
                 : singleTextResource(parsed, language ?? textLanguageOf(getLanguage()))) as unknown as JsonValue;
         }
         tickBound(port, parsed, 'value');
+        memberOf(port, port.type === 'enum' && port.schema ? portLiteralMembers(port) : [], parsed);
         // The export's own rule: a whole kind of enemy only goes into a field that holds a list.
         const misfit = port.resourceKind === 'enemy' ? enemyFamilyMisfit(parsed, portCardinality(port) === 'many') : null;
         if (misfit) throw new CommandFailure('INVALID', misfit, 'value');
-        draft.document = setGraphNodeInput(document, node, input, parsed);
+        try {
+            draft.document = setGraphNodeInput(document, node, input, parsed);
+        } catch (error) {
+            env.raised = error;
+            throw new CommandFailure('BAD_ARGS', `${errorMessage(error)}. behavior_card says how ${input} is written.`, 'value');
+        }
         return {node, input, value: parsed === undefined ? null : parsed};
     }
 });
 
 const setParameter = behaviorCommand<{node: string; parameter: string; value?: string}>({
     id: 'behavior.setParameter',
-    summary: `Set a setting of a card (a parameter listed by behavior_card). The value is JSON text: 5, true, "words", [1,0,0]; words and option names may be given bare. A setting whose unit is tick counts ticks, ${ticksPerSecond} per second. Leave value out to clear it. A setting that changes the card\'s ports also removes the wires that no longer fit and the values typed into inputs it took away; both are listed in the result.`,
+    summary: `Set a setting of a card (a parameter listed by behavior_card). The value is JSON text: 5, true, "words", [1,0,0]; words, enum members and ids may be given bare; behavior_card says for each setting what it takes and which read lists the values (a resource setting takes the id alone). A setting whose unit is tick counts ticks, ${ticksPerSecond} per second. Leave value out to clear it. A setting that changes the card\'s ports also removes the wires that no longer fit and the values typed into inputs it took away; both are listed in the result.`,
     params: z.strictObject({
         node: z.string().describe('Card id'),
         parameter: z.string().describe('Parameter id'),
@@ -398,8 +418,13 @@ const setParameter = behaviorCommand<{node: string; parameter: string; value?: s
             .getCapability(card.capabilityId)
             ?.graph?.parameters.find(row => row.id === parameter);
         if (!field) throw new CommandFailure('NOT_FOUND', `Card ${node} has no setting ${parameter}.`, 'parameter');
-        const parsed = value === undefined ? undefined : literalValue(value, textualType(field.type), field.type === 'vector3');
+        // A resource and a map object are named by text, also when the id is a number.
+        const parsed =
+            value === undefined
+                ? undefined
+                : literalValue(value, textualType(field.type) || ['resource', 'object-address'].includes(field.type), field.type === 'vector3');
         tickBound(field, parsed, 'value');
+        memberOf(field, field.type === 'enum' ? enumMembersOf(field) : [], parsed);
         const result = setGraphNodeParameter(document, node, parameter, parsed);
         draft.document = result.document;
         return {node, parameter, value: parsed === undefined ? null : parsed, removedWires: result.removed, removedValues: result.dropped};
@@ -408,10 +433,10 @@ const setParameter = behaviorCommand<{node: string; parameter: string; value?: s
 
 const setOption = behaviorCommand<{node: string; option: string; value?: string}>({
     id: 'behavior.setOption',
-    summary: `Set an option of a trigger card (how often it fires: probability, once, cooldown, debounce, max_count, skip_count, …) or of an action card that keeps running (how long and how often it acts: duration, interval, cancel, …); behavior_card lists the options a card has. cooldown, debounce, reset_delay, duration and interval count ticks, ${ticksPerSecond} per second. The value is JSON text. Leave value out to clear it.`,
+    summary: `Set an option of a trigger card (how often it fires: probability, once, cooldown, debounce, max_count, skip_count, …) or of an action card that keeps running (how long and how often it acts: duration, interval, cancel, …); behavior_card lists the options of a card with their type, range, members and what each needs. probability is a share above 0 up to 1, not percent; skip_count 2 means from the 3rd time on; source is a JSON array of map objects from behavior_objects (field source) or "group:<name>"; end_on is a JSON array of trigger card ids. cooldown, debounce, reset_delay, duration and interval count ticks, ${ticksPerSecond} per second. The value is JSON text. Leave value out to clear it.`,
     params: z.strictObject({
         node: z.string().describe('Card id'),
-        option: z.string().describe('Option name'),
+        option: z.string().describe('Option id from behavior_card'),
         value: z.string().describe('JSON text of the value; leave out to clear').optional()
     }),
     example: {node: 'Node_a', option: 'max_count', value: '3'},
@@ -421,7 +446,16 @@ const setOption = behaviorCommand<{node: string; option: string; value?: string}
         // The inspector's own rule for which options a card shows: a trigger's gate, or the effect of an action that makes a lasting effect.
         const block = cardOptionBlock(graphDocumentRegistry(document).getCapability(card.capabilityId), card, cardEffectRestored(document, card));
         if (!block) throw new CommandFailure('INVALID', `Card ${node} has no options; only trigger cards and actions with a lasting effect do.`, 'node');
-        const parsed = value === undefined ? undefined : literalValue(value, false);
+        if (!(block === 'gate' ? graphGateFields : graphEffectFields).some(field => field === option))
+            throw new CommandFailure('NOT_FOUND', `Card ${node} has no option ${option}. behavior_card lists them.`, 'option');
+        const parsed = value === undefined ? undefined : literalValue(value, false),
+            bound = optionBounds[option];
+        if (
+            typeof parsed === 'number' &&
+            bound &&
+            (parsed < (bound.min ?? -Infinity) || parsed <= (bound.above ?? -Infinity) || parsed > (bound.max ?? Infinity))
+        )
+            throw new CommandFailure('BAD_ARGS', `${option} must be ${optionBoundText(bound)}`, 'value');
         draft.document = setGraphNodeOption(document, node, block, option, parsed);
         return {node, option, value: parsed === undefined ? null : parsed};
     }
@@ -429,16 +463,24 @@ const setOption = behaviorCommand<{node: string; option: string; value?: string}
 
 const removeCards = behaviorCommand<{cards: string[]}>({
     id: 'behavior.removeCards',
-    summary: 'Delete cards. Their wires go with them, and are listed in the result. The trigger a behavior is attached to cannot be deleted.',
+    summary:
+        'Delete cards. Their wires go with them, and are listed in the result. The trigger an attached behavior starts on (attached in behavior_read names it) cannot be deleted: leave it out of cards, and change its event with behavior_swapHost.',
     params: z.strictObject({cards: z.array(z.string().describe('Card id')).min(1).describe('Card ids')}),
     example: {cards: ['Node_a']},
     run(draft, {cards}) {
         const document = draft.document,
             ids = [...new Set(cards)];
         for (const id of ids) cardOf(document, id, 'cards');
+        const step = document.nativeHook;
+        if (step && ids.includes(step.node))
+            throw new CommandFailure('INVALID', `Card ${step.node} is the step of the item's own flow and cannot be deleted. Leave it out of cards.`, 'cards');
         const host = document.layout.host;
         if (host && ids.includes(host.trigger))
-            throw new CommandFailure('INVALID', `Card ${host.trigger} is the trigger this behavior is attached to and cannot be deleted.`, 'cards');
+            throw new CommandFailure(
+                'INVALID',
+                `Card ${host.trigger} is the trigger this behavior is attached to and cannot be deleted. Leave it out of cards; behavior_swapHost changes its event.`,
+                'cards'
+            );
         const result = removeGraphNodesAndDanglingEdges(document, ids);
         draft.document = result.document;
         return {removed: ids, removedWires: result.removed};
@@ -465,7 +507,7 @@ const arrange = behaviorCommand<Record<string, never>>({
     run(draft, _args, _env, layout: Record<string, GraphPosition>) {
         const document = draft.document;
         if (!document.graph.nodes.length) throw new CommandFailure('INVALID', 'There are no cards to arrange.');
-        const next = structuredClone(document);
+        const next = deepCopyForgeJson(document);
         next.layout.nodes = {...next.layout.nodes, ...layout};
         delete next.layout.reroutes;
         draft.document = removeDanglingGraphEdges(next).document;
@@ -505,7 +547,7 @@ const setNotes = behaviorCommand<{notes: string}>({
     params: z.strictObject({notes: z.string().describe('The notes')}),
     example: {notes: 'Opens when both terminals are hacked.'},
     run(draft, {notes}) {
-        const next = structuredClone(draft.document);
+        const next = deepCopyForgeJson(draft.document);
         next.layout.notes = notes;
         draft.document = next;
         return {length: notes.length};
@@ -538,8 +580,9 @@ const groupCards = behaviorCommand<{cards: string[]; name: string}>({
         const document = draft.document,
             ids = [...new Set(cards)];
         for (const id of ids) cardOf(document, id, 'cards');
-        draft.document = groupGraphNodes(document, ids, env.newId(), name);
-        return {cards: ids.length};
+        const group = env.newId();
+        draft.document = groupGraphNodes(document, ids, group, name);
+        return {group, cards: ids.length};
     }
 });
 
@@ -549,19 +592,30 @@ const fieldParams = {
     kind: z.enum(fieldKinds).describe('input = a free input port, parameter = a setting, gate = an option of a trigger'),
     name: z.string().describe('The port, setting or option id')
 };
-const exposeInput = behaviorCommand<{node: string; kind: (typeof fieldKinds)[number]; name: string; label?: string}>({
+const exposeInput = behaviorCommand<{node: string; kind: (typeof fieldKinds)[number]; name: string; label?: string; input?: string}>({
     id: 'behavior.exposeInput',
     summary:
-        "Make a field of a card (a free input, a setting or a trigger option) a value the behavior asks for where it is used, so each place that uses the behavior can set it. label names it for the person who uses the behavior; when the field is already exposed, label renames it. The field's current value becomes the default.",
-    params: z.strictObject({...fieldParams, label: z.string().describe('The name shown where the behavior is used').optional()}),
+        "Make a field of a card (a free input, a setting or a trigger option) a value the behavior asks for where it is used, so each place that uses the behavior can set it. label names it for the person who uses the behavior; when the field is already exposed, label renames it. The field's current value becomes the default. With input, the field joins that exposed value instead of making a new one, so one value fills both; the types must match and the field takes the value's present setting.",
+    params: z.strictObject({
+        ...fieldParams,
+        label: z.string().describe('The name shown where the behavior is used').optional(),
+        input: z.string().describe('Id of an exposed value (inputs in behavior_read) this field joins').optional()
+    }),
     example: {node: 'Node_a', kind: 'input', name: 'amount', label: 'Damage'},
-    run(draft, {node, kind, name, label}) {
+    run(draft, {node, kind, name, label, input}) {
         const document = draft.document;
         cardOf(document, node, 'node');
         const target = {node, kind, name},
             same = (item: {node: string; kind: string; name: string}) => item.node === node && item.kind === kind && item.name === name;
         const existing = document.inputs?.find(row => row.targets.some(same));
+        if (input !== undefined) {
+            const joined = document.inputs?.find(row => row.id === input);
+            if (!joined) throw new CommandFailure('NOT_FOUND', `There is no exposed value ${input}. inputs in behavior_read lists them.`, 'input');
+            if (label !== undefined)
+                throw new CommandFailure('BAD_ARGS', 'Give input or label, not both: the field takes the name of the value it joins', 'label');
+        }
         if (existing) {
+            if (input !== undefined) throw new CommandFailure('INVALID', 'That field is already exposed; behavior_unexposeInput takes it out first', 'name');
             if (label === undefined) throw new CommandFailure('INVALID', 'That field is already exposed; give label to rename it', 'label');
             const text = label.trim();
             if (!text) throw new CommandFailure('BAD_ARGS', 'label is empty', 'label');
@@ -569,7 +623,7 @@ const exposeInput = behaviorCommand<{node: string; kind: (typeof fieldKinds)[num
             return {input: existing.id};
         }
         try {
-            draft.document = exposeBehaviorInput(document, target, undefined, label?.trim() || undefined);
+            draft.document = exposeBehaviorInput(document, target, input, label?.trim() || undefined);
         } catch (error) {
             throw new CommandFailure('INVALID', errorMessage(error), 'name');
         }
@@ -631,7 +685,7 @@ const ungroup = behaviorCommand<{group: string}>({
     example: {group: 'Group_a'},
     run(draft, {group}) {
         groupOf(draft.document, group);
-        const next = structuredClone(draft.document);
+        const next = deepCopyForgeJson(draft.document);
         next.layout.groups = next.layout.groups!.filter(row => row.id !== group);
         draft.document = next;
         return {group};
@@ -646,7 +700,7 @@ const renameGroup = behaviorCommand<{group: string; name: string}>({
         groupOf(draft.document, group);
         const label = name.trim();
         if (!label) throw new CommandFailure('BAD_ARGS', 'name is empty', 'name');
-        const next = structuredClone(draft.document);
+        const next = deepCopyForgeJson(draft.document);
         next.layout.groups = next.layout.groups!.map(row => (row.id === group ? {...row, label} : row));
         draft.document = next;
         return {group, name: label};
@@ -767,8 +821,52 @@ const swapHost = behaviorCommand<{capability: string; port: string}>({
     }
 });
 
-/** The repairs the canvas offers, laid out where the canvas puts them; the chosen one, or the only one that does not narrow. */
-function chosenRepair(document: GraphDocument, choices: WireRepair[], id: string, beside: string, choice: number | undefined, what: string) {
+type RepairPlace = {from: Ref & {port: string}; to: Ref & {port: string}} | {node: string};
+/** The repairs the canvas offers for a wire that cannot be made, or for an action whose recipients are not narrowed to one kind. */
+function repairOffers(document: GraphDocument, place: RepairPlace, id: string): {choices: WireRepair[]; beside: string; what: string} {
+    const contracts = resolvedDocumentContracts(document);
+    if ('from' in place) {
+        const {from, to} = place;
+        portOf(document, contracts, from, 'outputs', 'from');
+        portOf(document, contracts, to, 'inputs', 'to');
+        const edge: ForgeGraphEdge = {from: {node: from.node, port: from.port}, to: {node: to.node, port: to.port}},
+            search = wireRepairSearch(document);
+        return {
+            choices: search.prove(edge, search.candidates(edge), id, {x: 0, y: 0}),
+            beside: to.node,
+            what: `bridge ${from.node}.${from.port} to ${to.node}.${to.port}`
+        };
+    }
+    const {node} = place,
+        card = cardOf(document, node, 'node'),
+        port = contracts.get(node)?.recipients?.input,
+        edge = port && document.graph.edges.find(row => row.to.node === node && row.to.port === port);
+    if (!edge) throw new CommandFailure('INVALID', `Card ${node} has no wired recipients to narrow.`, 'node');
+    return {
+        choices: wireRepairSearch(document)
+            .forBinding(edge, id, {x: 0, y: 0})
+            .filter(row => !graphBindingRefusal(row.document, card.id)),
+        beside: node,
+        what: `narrow the recipients of ${node} to one kind`
+    };
+}
+const offerName = (row: WireRepair) =>
+    nodeCopy(row.capability).name + (row.narrow ? ' keeping only what ' + nodeCopy(row.narrow.capability).name + ' lists' : '');
+/** The numbered offers behavior_bridgeWire and behavior_narrowRecipients choose from. */
+export const repairRows = (document: GraphDocument, place: RepairPlace) => {
+    const {choices} = repairOffers(document, place, 'Node_candidate');
+    return {
+        choices: choices.map((row, choice) => ({
+            choice,
+            card: row.capability.id,
+            name: offerName(row),
+            ...(row.narrow ? {narrows: true} : {})
+        }))
+    };
+};
+/** The chosen offer, or the only one that does not narrow, laid out where the canvas puts it. */
+function chosenRepair(document: GraphDocument, place: RepairPlace, id: string, choice: number | undefined) {
+    const {choices, beside, what} = repairOffers(document, place, id);
     if (!choices.length) throw new CommandFailure('INVALID', `No card can ${what}.`);
     const registry = graphDocumentRegistry(document),
         cards = document.graph.nodes.map((node, index) => ({
@@ -780,9 +878,7 @@ function chosenRepair(document: GraphDocument, choices: WireRepair[], id: string
         beside,
         document.graph.nodes.findIndex(node => node.id === beside)
     );
-    const named = choices.map(
-        (row, index) => `${index}: ${nodeCopy(row.capability).name}${row.narrow ? ' keeping only what ' + nodeCopy(row.narrow.capability).name + ' lists' : ''}`
-    );
+    const named = choices.map((row, index) => `${index}: ${offerName(row)}`);
     const picked = choice ?? (choices.length === 1 && !choices[0].narrow ? 0 : undefined);
     if (picked === undefined)
         throw new CommandFailure(
@@ -798,79 +894,63 @@ function chosenRepair(document: GraphDocument, choices: WireRepair[], id: string
 const bridgeWire = behaviorCommand<{from: Ref & {port: string}; to: Ref & {port: string}; choice?: number}>({
     id: 'behavior.bridgeWire',
     summary:
-        'Wire an output to an input that cannot take it directly, through a card in between that converts the value, checks it is there, or keeps only the kind of object the input takes (the same offers the canvas makes when a wire is refused). Without choice the only offer that does not narrow is used; otherwise the refusal lists the offers by number.',
-    params: z.strictObject({...wireParams, choice: z.number().int().min(0).describe('Number of an offer from an earlier refusal').optional()}),
+        'Wire an output to an input that cannot take it directly, through a card in between that converts the value, checks it is there, or keeps only the kind of object the input takes (the same offers the canvas makes when a wire is refused). behavior_repairs lists the offers by number; without choice the only offer is used when it does not narrow.',
+    params: z.strictObject({...wireParams, choice: z.number().int().min(0).describe('Number of an offer from behavior_repairs').optional()}),
     example: {from: {node: 'Node_a', port: 'value'}, to: {node: 'Node_b', port: 'amount'}},
     run(draft, {from, to, choice}, env) {
-        const document = draft.document,
-            contracts = resolvedDocumentContracts(document);
-        portOf(document, contracts, from, 'outputs', 'from');
-        portOf(document, contracts, to, 'inputs', 'to');
-        const edge: ForgeGraphEdge = {from: {node: from.node, port: from.port}, to: {node: to.node, port: to.port}},
-            search = wireRepairSearch(document),
-            id = env.newId();
-        const picked = chosenRepair(
-            document,
-            search.prove(edge, search.candidates(edge), id, {x: 0, y: 0}),
-            id,
-            to.node,
-            choice,
-            `bridge ${from.node}.${from.port} to ${to.node}.${to.port}`
-        );
+        const id = env.newId(),
+            picked = chosenRepair(draft.document, {from, to}, id, choice);
         draft.document = picked.document;
         return {node: id, card: picked.card, ...(picked.source ? {source: picked.source} : {})};
     }
 });
-const narrowRecipients = behaviorCommand<{node: string; choice?: number}>({
+const narrowRecipients = behaviorCommand<{node: string; choice: number}>({
     id: 'behavior.narrowRecipients',
     summary:
-        "Put a filter in front of an action whose wired recipients do not say which kind of object it acts on (players or enemies), so the editor can pick the action's module: the same offers the canvas makes for that problem. The refusal lists the offers by number; give one as choice.",
+        "Put a filter in front of an action whose wired recipients do not say which kind of object it acts on (players or enemies), so the editor can pick the action's module: the same offers the canvas makes for that problem. behavior_repairs lists the offers by number; give one as choice.",
     params: z.strictObject({
         node: z.string().describe('Card id of the action'),
-        choice: z.number().int().min(0).describe('Number of an offer from an earlier refusal').optional()
+        choice: z.number().int().min(0).describe('Number of an offer from behavior_repairs')
     }),
     example: {node: 'Node_a', choice: 0},
     run(draft, {node, choice}, env) {
-        const document = draft.document,
-            card = cardOf(document, node, 'node'),
-            port = resolvedDocumentContracts(document).get(node)?.recipients?.input,
-            edge = port && document.graph.edges.find(row => row.to.node === node && row.to.port === port);
-        if (!edge) throw new CommandFailure('INVALID', `Card ${node} has no wired recipients to narrow.`, 'node');
         const id = env.newId(),
-            choices = wireRepairSearch(document)
-                .forBinding(edge, id, {x: 0, y: 0})
-                .filter(row => !graphBindingRefusal(row.document, card.id));
-        const picked = chosenRepair(document, choices, id, node, choice, `narrow the recipients of ${node} to one kind`);
+            picked = chosenRepair(draft.document, {node}, id, choice);
         draft.document = picked.document;
         return {node: id, card: picked.card, ...(picked.source ? {source: picked.source} : {})};
     }
 });
 
-const setSound = behaviorCommand<{node: string; game?: number; custom?: string}>({
+const setSound = behaviorCommand<{node: string; game?: number; custom?: string; community?: string}>({
     id: 'behavior.setSound',
     summary:
-        'Choose the sound of a play-sound card: game = a game sound id (site_catalog sounds lists them), custom = the id of one of the player’s own saved sounds (behavior_sounds lists them; the behavior carries a copy). One source holds at a time; leaving both out clears the sound.',
+        'Choose the sound of a play-sound card: game = a game sound id, custom = the id of one of the player’s own saved sounds (the behavior carries a copy), community = the id of a sound another player published. behavior_sounds lists all three (from). One source holds at a time; leaving all out clears the sound.',
     params: z.strictObject({
         node: z.string().describe('Card id of a play-sound card'),
-        game: z.number().int().describe('Game sound id').optional(),
-        custom: z.string().describe('Id of a saved sound from behavior_sounds').optional()
+        game: z.number().int().describe('Id from behavior_sounds with from game').optional(),
+        custom: z.string().describe('Id from behavior_sounds with from mine').optional(),
+        community: z.string().describe('Id from behavior_sounds with from community').optional()
     }),
     example: {node: 'Node_a', game: 1234},
-    async prepare(draft, {custom}) {
+    async prepare(draft, {custom, community}) {
+        if (community !== undefined) return (await import('../../audio/sound-files.ts')).communitySound(community);
         if (custom === undefined) return undefined;
         const carried = draft.document.audio?.find(row => row.reference.id === custom);
         return carried ?? (await (await import('../../../shared/storage/audio-library.ts')).getAudioClip(custom));
     },
-    run(draft, {node, game, custom}, _env, sound: CustomSound | undefined) {
+    run(draft, {node, game, custom, community}, _env, sound: CustomSound | undefined) {
         cardOf(draft.document, node, 'node');
-        if (game !== undefined && custom !== undefined) throw new CommandFailure('BAD_ARGS', 'Give game or custom, not both', 'custom');
+        if ([game, custom, community].filter(row => row !== undefined).length > 1)
+            throw new CommandFailure('BAD_ARGS', 'Give one of game, custom and community');
         if (custom !== undefined && !sound) throw new CommandFailure('NOT_FOUND', `There is no saved sound ${custom}. behavior_sounds lists them.`, 'custom');
         try {
-            draft.document = sound ? selectLogicCustomSound(draft.document, node, sound, 'mine') : selectLogicGameSound(draft.document, node, game);
+            draft.document = sound
+                ? selectLogicCustomSound(draft.document, node, sound, community === undefined ? 'mine' : 'community')
+                : selectLogicGameSound(draft.document, node, game);
         } catch (error) {
             throw new CommandFailure('INVALID', errorMessage(error), 'node');
         }
-        return {node, ...(sound ? {custom: sound.reference.id, name: sound.name} : {game: game ?? null})};
+        return {node, ...(sound ? {[community === undefined ? 'custom' : 'community']: sound.reference.id, name: sound.name} : {game: game ?? null})};
     }
 });
 
@@ -882,7 +962,7 @@ const setVanillaTrigger = behaviorCommand<{node: string; object?: string}>({
         node: z.string().describe('Card id of the trigger'),
         object: z.string().describe('Object address from behavior_vanillaObjects').optional()
     }),
-    example: {node: 'Node_a', object: '<address>'},
+    example: {node: 'Node_a'},
     async prepare(draft, {object}, env) {
         const host = env.level?.() ?? null;
         if (object === undefined || host) return host;
@@ -920,7 +1000,7 @@ const useGlobalTarget = behaviorCommand<{node: string}>({
             target = objectiveExtraTimeTarget(draft.document, card);
         if (!target.repairable) throw new CommandFailure('INVALID', `Card ${node} is not an extra-time card whose target can be set here.`, 'node');
         if (!target.recipientConnected && !reference) throw new CommandFailure('NOT_FOUND', getText('logic.objectiveChoice.mainObjectiveUnavailable'), 'node');
-        const next = structuredClone(draft.document);
+        const next = deepCopyForgeJson(draft.document);
         if (!applyGlobalObjectiveTarget(next, node, reference)) throw new CommandFailure('INVALID', getText('logic.objectiveChoice.targetChanged'), 'node');
         draft.document = next;
         return {node};
@@ -989,7 +1069,7 @@ const renameModulePort = behaviorCommand<{port: string; name: string; label?: st
         name: z.string().describe('The new name'),
         label: z.string().describe('The new description; leave out to keep it').optional()
     }),
-    example: {port: '<key>', name: 'Door'},
+    example: {port: 'Node_a.next', name: 'Door'},
     run(draft, {port, name, label}) {
         if (!isBehaviorModule(draft.document)) throw new CommandFailure('INVALID', 'The open behavior is not a module.');
         const row = behaviorModulePorts(draft.document).find(item => modulePortId(item) === port);
@@ -1015,7 +1095,7 @@ const revertModuleChange = behaviorCommand<{change?: number}>({
         if (!isBehaviorModule(draft.document) || !baseline)
             throw new CommandFailure('INVALID', 'Only a module opened in the behavior workshop counts its changes.');
         if (change === undefined) {
-            draft.document = structuredClone(baseline);
+            draft.document = deepCopyForgeJson(baseline);
             return {reverted: 'all'};
         }
         const row = behaviorChanges(baseline, draft.document)[change];
@@ -1038,7 +1118,7 @@ const removeStale = behaviorCommand<{problem?: string}>({
         if (problem !== undefined && !first.some(row => row.id === problem))
             throw new CommandFailure('NOT_FOUND', `There is no stale item ${problem}. behavior_read marks them.`, 'problem');
         if (!first.length) throw new CommandFailure('INVALID', 'There is nothing stale to remove.');
-        let next = structuredClone(draft.document),
+        let next = deepCopyForgeJson(draft.document),
             rows = problem === undefined ? first : first.filter(row => row.id === problem),
             removed = 0;
         // One removal at a time: removing an item renumbers the paths of the ones after it, so the check is read again after each.
@@ -1054,22 +1134,95 @@ const removeStale = behaviorCommand<{problem?: string}>({
     }
 });
 
-const pasteCards = behaviorCommand<{fragment: string}>({
+/** How far pasted cards move so their top-left corner lands on a point; undefined puts them beside where they were copied. */
+export function pasteOffset(fragment: GraphDocument, at: GraphPosition | undefined): GraphPosition | undefined {
+    const corners = Object.values(fragment.layout.nodes);
+    return at && corners.length
+        ? {x: Math.round(at.x - Math.min(...corners.map(row => row.x))), y: Math.round(at.y - Math.min(...corners.map(row => row.y)))}
+        : undefined;
+}
+const pointParams = {x: z.number().describe('Right, in canvas units; a card is ' + nodeWidth + ' wide'), y: z.number().describe('Down, in canvas units')};
+const pasteCards = behaviorCommand<{fragment: string; at?: GraphPosition}>({
     id: 'behavior.paste',
     summary:
         'Paste cards copied from a behavior (the text behavior_copyCards returns, or a copied selection or behavior file): they land beside the cards here with their wires and keep their arrangement; modules they use come with them. The result lists the new card ids.',
-    params: z.strictObject({fragment: z.string().describe('The copied cards as JSON text')}),
-    example: {fragment: '{"format":"gtfo-forge-behavior", …}'},
-    run(draft, {fragment}, env) {
+    params: z.strictObject({
+        fragment: z.string().describe('The copied cards as JSON text, from behavior_copyCards or forge.export'),
+        at: z.strictObject(pointParams).describe('Where the top left card lands; beside the originals when left out').optional()
+    }),
+    example: {fragment: JSON.stringify(blankGraphDocument('Copied_cards'))},
+    run(draft, {fragment, at}, env) {
         let parsed: GraphDocument;
         try {
             parsed = parseGraphDocument(fragment);
         } catch (error) {
             throw new CommandFailure('BAD_ARGS', 'fragment is not copied cards: ' + errorMessage(error), 'fragment');
         }
-        const result = pasteGraphNodes(withClipboardModules(draft.document, parsed), parsed, env.newId);
+        const result = pasteGraphNodes(withClipboardModules(draft.document, parsed), parsed, env.newId, pasteOffset(parsed, at));
         draft.document = result.document;
         return {cards: result.nodes};
+    }
+});
+
+const moveCards = behaviorCommand<{cards: ({node: string} & GraphPosition)[]}>({
+    id: 'behavior.moveCards',
+    summary:
+        'Put cards at places on the canvas. behavior_read with path layout gives where every card is and how high it is. behavior_arrange lays all of them out by itself.',
+    params: z.strictObject({
+        cards: z
+            .array(z.strictObject({node: z.string().describe('Card id'), ...pointParams}).describe('One card and its new top left corner'))
+            .min(1)
+            .describe('The cards to move')
+    }),
+    example: {cards: [{node: 'Node_a', x: 40, y: 40}]},
+    run(draft, {cards}) {
+        for (const {node} of cards) cardOf(draft.document, node, 'cards');
+        const next = deepCopyForgeJson(draft.document);
+        for (const {node, x, y} of cards) next.layout.nodes[node] = clampPoint({x, y});
+        draft.document = next;
+        return {moved: cards.length};
+    }
+});
+const setBends = behaviorCommand<{from: Ref & {port: string}; to: Ref & {port: string}; points: GraphPosition[]}>({
+    id: 'behavior.setBends',
+    summary: `Set the points a wire bends through on the canvas, in order from its output (at most ${graphRerouteBudget}); no points draws it straight again. Only how it is drawn changes.`,
+    params: z.strictObject({...wireParams, points: z.array(z.strictObject(pointParams).describe('One bend')).max(graphRerouteBudget).describe('The bends')}),
+    example: {from: {node: 'Node_a', port: 'next'}, to: {node: 'Node_b', port: 'in'}, points: [{x: 400, y: 120}]},
+    run(draft, {from, to, points}) {
+        const key = graphEdgeKey({from, to});
+        if (!draft.document.graph.edges.some(row => graphEdgeKey(row) === key))
+            throw new CommandFailure('NOT_FOUND', `There is no wire from ${from.node}.${from.port} to ${to.node}.${to.port}.`, 'from');
+        const next = deepCopyForgeJson(draft.document),
+            reroutes = {...next.layout.reroutes};
+        if (points.length) reroutes[key] = points.map(clampPoint);
+        else delete reroutes[key];
+        next.layout.reroutes = reroutes;
+        draft.document = next;
+        return {bends: points.length};
+    }
+});
+const useTemplate = behaviorCommand<{template: string; values?: Record<string, string>}>({
+    id: 'behavior.useTemplate',
+    summary:
+        'Replace all cards of this behavior with an official template’s, filled with values, as the template button of an empty canvas does; it stays attached where it is. behavior_templates lists the templates and the values each asks for. To add a template beside the cards here, open it as its own work, copy its cards with behavior_copyCards and use behavior_paste.',
+    params: z.strictObject({
+        template: z.string().describe('Template id from behavior_templates'),
+        values: z
+            .record(z.string(), z.string())
+            .describe('Value id to JSON text, for the values behavior_templates lists; those marked needed must be given')
+            .optional()
+    }),
+    example: {template: 't-ammo-station'},
+    async prepare(draft, {template, values = {}}, env) {
+        const document = draft.document;
+        if (isBehaviorModule(document) || document.nativeHook)
+            throw new CommandFailure('INVALID', 'Only an ordinary behavior can start over from a template; copy the cards of the template here instead.');
+        const {templateCopyFor} = await import('../behavior-sources.ts');
+        return templateCopyFor(document, !!env.level?.(), template, values);
+    },
+    run(draft, _args, _env, next: GraphDocument) {
+        draft.document = readGraphDocument({...next, id: draft.document.id});
+        return {cards: draft.document.graph.nodes.map(node => node.id)};
     }
 });
 
@@ -1105,5 +1258,8 @@ export const behaviorCommands = createCommandRegistry<BehaviorDraft, BehaviorEnv
     renameModulePort,
     revertModuleChange,
     removeStale,
-    pasteCards
+    pasteCards,
+    moveCards,
+    setBends,
+    useTemplate
 ]);

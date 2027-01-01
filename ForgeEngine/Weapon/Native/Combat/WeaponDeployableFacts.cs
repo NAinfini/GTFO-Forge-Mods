@@ -51,7 +51,7 @@ internal sealed class WeaponDeployableFacts : IDisposable
     private readonly Dictionary<IntPtr, long> _glueFrame = new();
     // The devices whose missing identity was already reported in this world.
     private readonly HashSet<IntPtr> _unidentified = new();
-    private long _world = -1, _sequence;
+    private long _world = -1, _begun, _sequence;
     private bool _disposed;
 
     internal WeaponDeployableFacts(IForgeEngine kernel, Func<bool> canExecute, Func<IntPtr, EntityReference?> deployedOf,
@@ -244,7 +244,7 @@ internal sealed class WeaponDeployableFacts : IDisposable
     private void SyncWorld()
     {
         var world = _kernel.WorldEpoch;
-        if (world != _world) { _world = world; _glueFrame.Clear(); _unidentified.Clear(); _sequence = 0; }
+        if (world != _world || _begun != WorldNumbers.Begun) { _world = world; _begun = WorldNumbers.Begun; _glueFrame.Clear(); _unidentified.Clear(); _sequence = 0; }
     }
 
     private static string Number(long value) => value.ToString(CultureInfo.InvariantCulture);

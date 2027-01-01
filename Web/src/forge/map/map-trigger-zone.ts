@@ -44,7 +44,7 @@ import type {RuntimeRoomLocator} from './map-balance-report.ts';
 import {t} from '../../shared/i18n/i18n.ts';
 import {placementRoomLocatable} from './map-room-locators.ts';
 import type {PlacementRoom, PlacementRoomFacts} from './map-room-locators.ts';
-import {isFiniteNumber, isRecord} from '../json.ts';
+import {isFiniteNumber, isRecord, deepCopyForgeJson} from '../json.ts';
 
 /** 形状、盯谁与挂载类别都是封闭集合：模组侧按名字读，网站侧按名字写，两边不各自造一套拼写。 */
 export const mapTriggerZoneShapes = ['box', 'sphere', 'capsule', 'cylinder'] as const;
@@ -207,9 +207,9 @@ export function createTriggerZone(id: string, name: string, roomId: string, over
         enabled: overrides.enabled ?? true,
         visible: overrides.visible ?? true,
         ...(overrides.appearance ? {appearance: {...overrides.appearance}} : {}),
-        ...(overrides.label ? {label: {text: structuredClone(overrides.label.text), offset: overrides.label.offset}} : {}),
+        ...(overrides.label ? {label: {text: deepCopyForgeJson(overrides.label.text), offset: overrides.label.offset}} : {}),
         ...(overrides.group !== undefined ? {group: overrides.group} : {}),
-        ...(overrides.route ? {route: structuredClone(overrides.route)} : {}),
+        ...(overrides.route ? {route: deepCopyForgeJson(overrides.route)} : {}),
         ...(overrides.bodyHit ? {bodyHit: true} : {})
     };
     if (zone.route?.points.length) zone.position = [...zone.route.points[0]];
@@ -377,7 +377,7 @@ export function triggerZonePackageRow(level: TriggerZoneLevel, zone: MapTriggerZ
     return {
         id: zone.id,
         level: level.reference,
-        room: structuredClone(room.locator),
+        room: deepCopyForgeJson(room.locator),
         shape: zone.shape,
         size: [...extents],
         position: [...(zone.route?.points[0] ?? tuple(zone.position, [0, 0, 0]))] as [number, number, number],

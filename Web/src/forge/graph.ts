@@ -1,7 +1,8 @@
 import {resourceDomains, type GraphEntityKind} from './generated/wire.ts';
 import {graphIssueCodes} from './diagnostic-codes.data.ts';
 import type {CapabilityDefinition, CapabilityGraphContract, ForgeGraph, ForgeGraphNode, ForgeGraphEdge, GraphPort} from './contracts.ts';
-import {damageReceiverProblem} from './damage-receivers.ts';
+import {damageReceiverProblems, type DamageProblem} from './damage-receivers.ts';
+import {directedEffects, effectSizeLimits, expeditionLightingRefused, lineEffects} from './card-setting-inputs.ts';
 import {capabilityAcceptsBindingRole, graphCostFields, graphEffectFields, graphGateFields, isEvaluatedTier} from './contracts.ts';
 import {costIssues, effectIssues, gateIssues} from './card-options.ts';
 import {ForgeRegistry} from './registry.ts';
@@ -306,6 +307,38 @@ const hudFormsAt: Readonly<Record<string, readonly string[]>> = {
     interaction: ['bar'],
     screen: ['number', 'number_of_max', 'percent', 'time', 'bar', 'text', 'segments']
 };
+/** Setting combinations a handler always refuses: `EnvironmentActions.Lighting` (the level-wide events have no flip) and
+ *  `AlarmActions.Execute` (the game has no level-wide start). */
+const forgeGraphRefusedOptions: Readonly<Record<string, {field: string; value: string; scope: string; rule: string}>> = {
+    'forge.action.presentation.lighting': {field: 'mode', value: 'toggle', scope: 'expedition', rule: 'lightingToggle'},
+    'forge.action.map.alarm': {field: 'mode', value: 'start', scope: 'level', rule: 'alarmLevelStart'}
+};
+export const forgeGraphSettingCombinationCode = 'forge.graph.setting-combination';
+/** A card whose settings, or a setting and an input, the handler refuses together. */
+function forgeGraphSettingCombinationIssues(
+    capabilityId: string,
+    node: Pick<ForgeGraphNode, 'id' | 'inputs' | 'parameters'>,
+    wired: (port: string) => boolean
+): ForgeGraphIssue[] {
+    const issues: ForgeGraphIssue[] = [],
+        refuse = (rule: string, at: {parameter: string} | {port: string}) => {
+            const [side, id] = 'port' in at ? ['inputs', at.port] : ['parameters', at.parameter];
+            issues.push({
+                code: forgeGraphSettingCombinationCode,
+                path: `graph.nodes.${node.id}.${side}.${id}`,
+                node: node.id,
+                ...('port' in at ? {port: {side: 'inputs' as const, id: at.port}} : {parameter: at.parameter}),
+                params: {rule},
+                diagnostic: `${forgeGraphSettingCombinationCode}: The game refuses these settings together: ${node.id}.${id}`
+            });
+        },
+        refused = forgeGraphRefusedOptions[capabilityId];
+    if (refused && node.parameters?.[refused.field] === refused.value && node.parameters?.scope === refused.scope)
+        refuse(refused.rule, {parameter: refused.field});
+    if (capabilityId === 'forge.action.presentation.lighting' && node.parameters?.scope === 'expedition')
+        for (const port of expeditionLightingRefused) if (forgeGraphGiven(node, wired, port)) refuse('lightingInput', {port});
+    return issues;
+}
 /** A card option the game refuses under the card's other settings. The inspector offers it greyed out and the graph check
  *  refuses a card that still holds it (`forgeGraphHudCombinationCode`), so the two never disagree. */
 export function forgeGraphOptionUnavailable(
@@ -314,6 +347,8 @@ export function forgeGraphOptionUnavailable(
     field: string,
     value: string
 ): boolean {
+    const refused = forgeGraphRefusedOptions[capabilityId];
+    if (refused) return field === refused.field && value === refused.value && parameters?.scope === refused.scope;
     if (capabilityId !== hudValueCapability) return false;
     const placement = typeof parameters?.placement === 'string' ? parameters.placement : undefined;
     if (field === 'form') return placement !== undefined && hudFormsAt[placement]?.includes(value) === false;
@@ -356,27 +391,100 @@ function forgeGraphHudCombinationIssues(capabilityId: string, node: Pick<ForgeGr
 /** A wire out of an action's effect handle (`recipients.handle`) while the card's effect is not cancellable: the
  *  runtime publishes that handle only for an effect with `cancel` on, so the wired input would read nothing. */
 export const forgeGraphEffectHandleUncancellableCode = 'forge.graph.edge.effect-handle-uncancellable';
-/** A damage card's literal damage type, or a door's amount, that the receivers wired to it do not take (`damage-receivers.ts`). */
+/** Damage card inputs the receivers wired to it do not take (`damage-receivers.ts`): the damage type, a door's amount, a
+ *  missing instigator, an input the entry has no argument for and a number outside what it takes. The handlers refuse each at
+ *  run time; the editor and the compiler say so first. */
 export const forgeGraphDamageReceiverKindCode = 'forge.graph.damage.receiver-kind';
 export const forgeGraphDamageDoorAmountCode = 'forge.graph.damage.door-amount';
+export const forgeGraphDamageInstigatorCode = 'forge.graph.damage.instigator-required';
+export const forgeGraphDamageInputUnsupportedCode = 'forge.graph.damage.input-unsupported';
+export const forgeGraphDamageInputRangeCode = 'forge.graph.damage.input-range';
+const forgeGraphDamageProblemRows: Readonly<Record<DamageProblem['problem'], readonly [code: string, message: string]>> = {
+    kind: [forgeGraphDamageReceiverKindCode, 'The receivers do not take this damage type'],
+    'door-amount': [forgeGraphDamageDoorAmountCode, 'A door does not take this amount'],
+    instigator: [forgeGraphDamageInstigatorCode, 'This damage needs an instigator wired'],
+    refused: [forgeGraphDamageInputUnsupportedCode, 'The receivers do not take this input'],
+    origin: [forgeGraphDamageInputUnsupportedCode, 'This damage type takes no hit origin'],
+    multiplier: [forgeGraphDamageInputUnsupportedCode, 'This damage type takes no multiplier'],
+    range: [forgeGraphDamageInputRangeCode, 'The receivers do not take this number']
+};
+/** A card with a wire or a typed value on one input. */
+const forgeGraphGiven = (node: Pick<ForgeGraphNode, 'inputs'>, wired: (port: string) => boolean, port: string) =>
+    wired(port) || (node.inputs?.[port] ?? null) !== null;
 function forgeGraphDamageReceiverIssues(
     capabilityId: string,
     node: Pick<ForgeGraphNode, 'id' | 'inputs'>,
+    wired: (port: string) => boolean,
     receivers: readonly GraphEntityKind[] | undefined
 ): ForgeGraphIssue[] {
     if (capabilityId !== 'forge.action.combat.damage') return [];
-    const damage = node.inputs?.damage_kind,
-        found = damageReceiverProblem(receivers, damage, node.inputs?.amount);
-    if (!found) return [];
-    const kind = found.problem === 'kind';
+    return damageReceiverProblems(
+        receivers,
+        port => forgeGraphGiven(node, wired, port),
+        port => (wired(port) ? undefined : node.inputs?.[port])
+    ).map(found => {
+        const [code, message] = forgeGraphDamageProblemRows[found.problem],
+            params: Record<string, string> = {problem: found.problem, receiver: found.receiver};
+        if (typeof node.inputs?.damage_kind === 'string') params.damage = node.inputs.damage_kind;
+        if ('allowed' in found) params.allowed = found.allowed.join(',');
+        if (found.problem === 'door-amount') params.amounts = found.amounts.join(',');
+        if (found.problem === 'range')
+            for (const bound of ['above', 'min', 'max'] as const) if (found[bound] !== undefined) params[bound] = String(found[bound]);
+        return {
+            code,
+            path: `graph.nodes.${node.id}.inputs.${found.port}`,
+            node: node.id,
+            port: {side: 'inputs', id: found.port},
+            params,
+            diagnostic: `${code}: ${message}: ${node.id}.${found.port}`
+        };
+    });
+}
+/** An effect card's end point, direction and size against what its preset takes (`effect-presets.ts`); the handler refuses
+ *  the card otherwise (`EffectActions`). */
+export const forgeGraphEffectInputRequiredCode = 'forge.graph.effect.input-required';
+export const forgeGraphEffectInputUnsupportedCode = 'forge.graph.effect.input-unsupported';
+export const forgeGraphEffectSizeCode = 'forge.graph.effect.size-range';
+function forgeGraphEffectPresetIssues(
+    capabilityId: string,
+    node: Pick<ForgeGraphNode, 'id' | 'inputs' | 'parameters'>,
+    wired: (port: string) => boolean
+): ForgeGraphIssue[] {
+    const preset = node.parameters?.preset;
+    if (capabilityId !== 'forge.action.presentation.effect_play' || typeof preset !== 'string') return [];
+    const issues: ForgeGraphIssue[] = [],
+        given = (port: string) => forgeGraphGiven(node, wired, port),
+        add = (code: string, port: string, message: string, params: Record<string, string> = {}) =>
+            issues.push({
+                code,
+                path: `graph.nodes.${node.id}.inputs.${port}`,
+                node: node.id,
+                port: {side: 'inputs', id: port},
+                params: {preset, ...params},
+                diagnostic: `${code}: ${message}: ${node.id}.${port}`
+            });
+    const limit = effectSizeLimits.get(preset),
+        size = wired('size') ? undefined : node.inputs?.size;
+    if (lineEffects.has(preset) && !given('end')) add(forgeGraphEffectInputRequiredCode, 'end', 'A line effect needs an end point');
+    if (!lineEffects.has(preset) && given('end')) add(forgeGraphEffectInputUnsupportedCode, 'end', 'This effect takes no end point');
+    if (directedEffects.has(preset) && !given('direction')) add(forgeGraphEffectInputRequiredCode, 'direction', 'This effect needs a direction');
+    if (limit === undefined && given('size')) add(forgeGraphEffectInputUnsupportedCode, 'size', 'This effect takes no size');
+    if (limit !== undefined && typeof size === 'number' && !(size > 0 && size <= limit))
+        add(forgeGraphEffectSizeCode, 'size', 'The effect does not take this size', {max: String(limit)});
+    return issues;
+}
+/** A teleport needs somewhere to go: a destination, an area or a dimension (`PlayerActions.Teleport`). */
+export const forgeGraphTeleportDestinationCode = 'forge.graph.teleport.destination-required';
+function forgeGraphTeleportIssues(capabilityId: string, node: Pick<ForgeGraphNode, 'id' | 'inputs'>, wired: (port: string) => boolean): ForgeGraphIssue[] {
+    if (capabilityId !== 'forge.action.player.teleport' || ['destination', 'area', 'dimension'].some(port => forgeGraphGiven(node, wired, port))) return [];
     return [
         {
-            code: kind ? forgeGraphDamageReceiverKindCode : forgeGraphDamageDoorAmountCode,
-            path: `graph.nodes.${node.id}.inputs.${kind ? 'damage_kind' : 'amount'}`,
+            code: forgeGraphTeleportDestinationCode,
+            path: `graph.nodes.${node.id}.inputs.destination`,
             node: node.id,
-            port: {side: 'inputs', id: kind ? 'damage_kind' : 'amount'},
-            params: {damage: String(damage), ...(kind ? {receiver: found.receiver, allowed: found.allowed.join(',')} : {amounts: found.amounts.join(',')})},
-            diagnostic: `${kind ? forgeGraphDamageReceiverKindCode : forgeGraphDamageDoorAmountCode}: ${kind ? `The receivers do not take this damage type` : `A door does not take this amount`}: ${node.id}`
+            port: {side: 'inputs', id: 'destination'},
+            params: {},
+            diagnostic: `${forgeGraphTeleportDestinationCode}: A teleport needs a destination, an area or a dimension: ${node.id}`
         }
     ];
 }
@@ -1210,7 +1318,10 @@ function inspectGraph(
             ...forgeGraphModelTransformAxisIssues(definition.id, nodes.get(id)!, wired),
             ...forgeGraphMessageEmptyIssues(definition.id, nodes.get(id)!),
             ...forgeGraphHudCombinationIssues(definition.id, nodes.get(id)!),
-            ...forgeGraphDamageReceiverIssues(definition.id, nodes.get(id)!, receiverKinds(id))
+            ...forgeGraphDamageReceiverIssues(definition.id, nodes.get(id)!, wired, receiverKinds(id)),
+            ...forgeGraphEffectPresetIssues(definition.id, nodes.get(id)!, wired),
+            ...forgeGraphTeleportIssues(definition.id, nodes.get(id)!, wired),
+            ...forgeGraphSettingCombinationIssues(definition.id, nodes.get(id)!, wired)
         );
     }
     issues.push(...forgeGraphVariableSubjectIssues(graph, definitions, executionPortIds, (node, port) => drivers.has(JSON.stringify([node, port]))));

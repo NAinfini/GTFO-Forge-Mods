@@ -66,6 +66,17 @@ internal sealed class NoiseScaleBook
         return factor == 0f ? 1f : factor;
     }
 
+    /// <summary>What one noise check is given about a target measured <paramref name="measured"/> metres away, for a player with
+    /// <paramref name="factor"/>: null leaves the check as the game set it up (factor 1); else the distance it reads, and whether the
+    /// line of sight has to be asked for, which the game only does for a target inside <paramref name="walking"/>, the enemy's movement
+    /// detection distance.</summary>
+    public static (float Heard, bool NeedsSight)? Plan(float measured, float walking, float factor)
+    {
+        if (factor == 1f) return null;
+        var heard = measured / factor;
+        return (heard, measured >= walking && heard < walking);
+    }
+
     private static float Largest(List<(int Id, float Multiplier)> list)
     {
         var largest = 0f;

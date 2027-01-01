@@ -24,7 +24,7 @@ import {loadPublishedProject} from '../../shared/api/published-projects.ts';
 import {PublishedStart} from '../../shared/ui/published-project-picker.tsx';
 import {editedCount, prototypeById, prototypeChoices} from '../../forge/enemy/enemy-editor-model.ts';
 import {variantVersionLabel, prototypeName} from './enemy-choice-labels.ts';
-import {EnemyWorkspace, enemySourcesQuery, type EnemyWorkRow} from './enemy-workspace.ts';
+import {EnemyWorkspace, enemySourcesQuery, type EnemyStorageProblem, type EnemyWorkRow} from './enemy-workspace.ts';
 import {preloadDataResources} from '../../forge/lib/data-resource.ts';
 import {enemyHomeDataResources, enemyEditorDataResources} from '../../forge/lib/data-resource-paths.ts';
 import './enemy-editor.css';
@@ -194,12 +194,23 @@ function ThumbnailBackdrop({children}: {children: React.ReactNode}) {
 }
 
 /** 读不出来的作品：说清楚发生了什么，并给一个真的能把它清掉的动作（永久删除，先确认）。 */
+const brokenRemoval = (workspace: EnemyWorkspace, {key, name, detail}: EnemyStorageProblem): WorkRemoval => ({
+    impact: async () => [{code: 'unreadable', text: detail}],
+    run: async () => {
+        const removed = await deleteWork({
+            name,
+            remove: () => workspace.store.remove(key),
+            source: workspace.store,
+            onRestored: () => void workspace.refresh()
+        });
+        if (removed) await workspace.refresh();
+        return removed;
+    }
+});
 function StorageProblems({workspace}: {workspace: EnemyWorkspace}) {
     if (!workspace.problems.length) return null;
-    const remove = async (key: string, name: string) => {
-        if (!(await confirmDeleteUnreadable(name, t('common.action.delete')))) return;
-        if (await deleteWork({name, remove: () => workspace.store.remove(key), source: workspace.store, onRestored: () => void workspace.refresh()}))
-            await workspace.refresh().catch(report);
+    const remove = async (problem: EnemyStorageProblem) => {
+        if (await confirmDeleteUnreadable(problem.name, t('common.action.delete'))) await brokenRemoval(workspace, problem).run();
     };
     return (
         <InlineNotice
@@ -219,7 +230,7 @@ function StorageProblems({workspace}: {workspace: EnemyWorkspace}) {
                                     variant="destructive"
                                     className="justify-self-start"
                                     data-action="delete-unreadable"
-                                    onClick={() => void remove(problem.key, problem.name)}
+                                    onClick={() => void remove(problem).catch(report)}
                                 >
                                     <Trash2 />
                                     {t('enemy.deleteUnreadable')}
@@ -340,6 +351,7 @@ function EnemyStart({
                 onCreate(key, undefined, name?.trim() || undefined);
                 return true;
             }}
+            broken={workspace.problems.map(problem => ({key: problem.key, name: problem.name, removal: brokenRemoval(workspace, problem)}))}
             onImport={() => file.current?.click()}
             onDropFile={importFile}
             community={

@@ -101,13 +101,9 @@ function addNestedWork(context: Context, ui: Pick<Ui, 'env' | 'setTool'>, work: 
 }
 /** Alt+方向键：选中的零件整体移一步（一步是吸附步长，Shift 十步），一次撤销。 */
 function nudgeParts(context: Context, ui: Pick<Ui, 'env' | 'snapStep'>, delta: readonly number[]) {
-    const steps = context.selection.flatMap(id => {
-        const part = context.latest().parts.find(row => row.id === id);
-        return part
-            ? [{command: 'model.movePart', args: {part: id, position: part.transform.position.map((value, axis) => value + delta[axis]! * ui.snapStep)}}]
-            : [];
-    });
-    if (steps.length && runModelSteps(context, ui.env, steps)?.ok) context.seal();
+    if (!context.selection.length) return;
+    const offset = delta.map(value => value * ui.snapStep);
+    if (runModelCommand(context, ui.env, 'model.moveParts', {parts: [...context.selection], offset})?.ok) context.seal();
 }
 /** 选中的零件编成一组（位姿不变）。 */
 function groupParts(context: Context, env: ModelCommandEnv) {
@@ -236,7 +232,7 @@ export function ModelEditor({id, back}: {id: string; back: {label: string; run: 
         return {
             entry: id => entries.get(id),
             placement: () => stage.current?.placement() ?? null,
-            box: id => stage.current?.box(id) ?? null,
+            box: part => stage.current?.box(part.id, part.transform) ?? null,
             loadWork: loadComposedModel
         };
     }, [library]);
@@ -385,7 +381,8 @@ export function ModelEditor({id, back}: {id: string; back: {label: string; run: 
                     signal={lifetime.signal}
                     library={library}
                     names={labelsFor}
-                    frame={() => stage.current?.frame(true)}
+                    stage={() => stage.current}
+                    failed={failed}
                 />
             ),
             librarySearch: context =>
@@ -421,7 +418,7 @@ export function ModelEditor({id, back}: {id: string; back: {label: string; run: 
                 return [
                     {
                         id: 'model.duplicate',
-                        label: t('modelWorkshop.duplicate'),
+                        label: t('editorShell.viewportRow.duplicate'),
                         group,
                         shortcuts: ['Ctrl+D'],
                         disabledReason: none,

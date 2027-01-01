@@ -57,6 +57,7 @@ import {
     candidateRows,
     loadRoomChoice,
     defaultDoorKind,
+    defaultEntrance,
     doorwayCounts,
     environmentOptions,
     evidenceDetail,
@@ -127,6 +128,12 @@ export interface RoomPickerOptions {
     entry?: boolean;
     expansion?: RoomPickerExpansion | null;
     creation?: RoomPickerCreation | null;
+    /** 能不能「添加并继续接」：宿主加完这一间会从它的空出口再开一次选房。 */
+    canContinue?: boolean;
+    /** 接着上一间继续时沿用的门型；这个出口用不了它时照常取默认。 */
+    initialDoorKind?: MapRoomConnection['kind'] | null;
+    /** 接着上一间继续、还用 `selectedId` 那个模板时，先从上一间用的门洞进。 */
+    initialDoorway?: string | null;
 }
 
 export async function chooseNativeRoom(
@@ -276,6 +283,9 @@ function RoomPickerDialog({
     entry = false,
     expansion = null,
     creation = null,
+    canContinue = false,
+    initialDoorKind = null,
+    initialDoorway = null,
     browsePublished,
     prepareTemplate = async () => undefined,
     attachVerdict
@@ -294,9 +304,8 @@ function RoomPickerDialog({
     // 记下这个意图，准备好了替作者提交。改选房间或改区域都会撤销它。
     const [confirmWanted, setConfirmWanted] = useState(false);
     const [reloadToken, setReloadToken] = useState(0);
-    // 新房间用哪个门洞接：能接的只有一个就是它，多个时作者点；换房间清掉。
-    const [doorway, setDoorway] = useState<string | null>(null),
-        [, setPreparedTick] = useState(0);
+    // 作者点选的入口门洞；没点时按 `defaultEntrance` 取。换房间清掉。
+    const [doorway, setDoorway] = useState<string | null>(null);
     const browser = useRef<RoomBrowserHandles | null>(null),
         placementRequest = useRef(0),
         preparedChoice = useRef<NativeRoomPreparation | null>(null);
@@ -308,7 +317,9 @@ function RoomPickerDialog({
     const [doorKind, setDoorKind] = useState(() =>
         doorOptions?.length === 1 && doorOptions[0]!.available
             ? doorOptions[0]!.kind
-            : defaultDoorKind(newZone ? doorOptions?.filter(option => zoneBoundaryDoor(option.kind)) : (doorOptions ?? undefined))
+            : doorOptions?.some(option => option.kind === initialDoorKind && option.available)
+              ? initialDoorKind
+              : defaultDoorKind(newZone ? doorOptions?.filter(option => zoneBoundaryDoor(option.kind)) : (doorOptions ?? undefined))
     );
     useLayoutEffect(() => {
         if (canvas && workspace && !signal.aborted) workspace.setRoomPreview(placementReady && doorKind !== 'bulkhead' ? placement : null);
@@ -345,14 +356,12 @@ function RoomPickerDialog({
     const ruleZone = targetZone || parentZone;
     const vetoOf = (template: RoomPickerTemplate | null) =>
         placementVeto(template, {expansion, zones, targetZoneId: ruleZone, templates, verdict: template ? verdictOf(template) : null}) || doorVeto(template);
-    /** 这次接房用的门洞；null 是还要作者点（能接的多于一个），undefined 是这间房不用选。 */
-    const doorwayOf = (template: RoomPickerTemplate): string | null | undefined => {
-        const fit = verdictOf(template)?.fitDoorways;
-        if (!fit?.size) return undefined;
-        return fit.size === 1 ? fit.keys().next().value : doorway && fit.has(doorway) ? doorway : null;
+    /** 这次接房用的门洞；undefined 是这间房接不上，或者不接在别的房间后面。 */
+    const doorwayOf = (template: RoomPickerTemplate): string | undefined => {
+        const verdict = verdictOf(template);
+        if (!verdict) return undefined;
+        return doorway && verdict.fitDoorways.has(doorway) ? doorway : defaultEntrance(verdict, template.id === selectedId ? initialDoorway : null);
     };
-    const doorwayVeto = (template: RoomPickerTemplate | null) =>
-        template && !vetoOf(template) && doorwayOf(template) === null ? t('mapNativeLibrary.chooseDoorway') : '';
     const plan = selectionPlan({
         expansion: !!expansion,
         busy,
@@ -362,7 +371,7 @@ function RoomPickerDialog({
         target: targetZone,
         parent: parentZone,
         doorName,
-        veto: previewError ? error : vetoOf(selected) || doorwayVeto(selected)
+        veto: previewError ? error : vetoOf(selected)
     });
     // 一次放置只有一个释放路径：新的候选、区域或关闭都会连同它的请求令牌一起退掉这份落点，
     // 慢一步的准备既不能复活上一轮，也不能点亮确认按钮。
@@ -380,7 +389,7 @@ function RoomPickerDialog({
         setReloadToken(value => value + 1);
     };
     /** 候选文档的预览源。区域规则否决的房间只显示证据；其余按当前区域规则准备成严格引用，
-     *  候选文档就是提交文档（`base` 保持为当前工程）。 */
+     *  候选文档就是提交文档。 */
     async function getPreview(template: RoomPickerTemplate): Promise<RoomPreviewSource> {
         const request = placementRequest.current;
         if (!expansion) return template;
@@ -390,12 +399,7 @@ function RoomPickerDialog({
         const veto = vetoOf(template);
         if (veto) throw Error(veto);
         if (!prepared?.source) throw Error('This room template has no prepared reference source, so it cannot be placed.');
-        // 还没选门洞：只看这间房本身，选了再算落点。
         const entering = doorwayOf(template);
-        if (entering === null) {
-            setPreparedTick(value => value + 1);
-            return {name: templateTitle(template), project: prepared.source};
-        }
         const zone = newZoneRequest({expansion: true, target: targetZone, parent: parentZone, doorName: doorName.trim() || defaultDoorName});
         // 与 `room.add` 同一个落位函数、同一顺序。
         const next = placeRoomTemplate(
@@ -429,7 +433,7 @@ function RoomPickerDialog({
             if (!signal.aborted) setBusy(false);
         }
     }
-    async function submit() {
+    async function submit(continueFrom = false) {
         if (busy || !selected || !browser.current?.isSelected(selected)) return;
         if (plan.addDisabled) {
             setConfirmWanted(plan.preparing);
@@ -443,7 +447,7 @@ function RoomPickerDialog({
         try {
             const loaded = expansion && preparedChoice.current ? value : await loadRoomChoice(value, prepareTemplate);
             if (signal.aborted || request !== placementRequest.current || !browser.current?.isSelected(value)) return;
-            await onChoose(loaded, {placement, prepared: preparedChoice.current, name: name.trim(), doorKind: doorOptions ? doorKind : null});
+            await onChoose(loaded, {placement, prepared: preparedChoice.current, name: name.trim(), doorKind: doorOptions ? doorKind : null, continueFrom});
             finish(undefined);
             if (!expansion && !creation) notify(t('mapNativeLibrary.roomAdded'), {type: 'success', id: 'map-room-add-success'});
             // 调用方可能拒绝这次提交（例如工程已被改过）：对话框留着，作者能改完再提交一次。
@@ -458,7 +462,7 @@ function RoomPickerDialog({
         if (confirmWanted && !plan.addDisabled) void submit();
     });
     const targetItems = () => targetZoneItems(zones, !!expansion);
-    const rejection = vetoOf(selected) || doorwayVeto(selected);
+    const rejection = vetoOf(selected);
     const selectedVerdict = selected ? verdictOf(selected) : null;
     // 隔离门开的是一个新目标层：新房间是那一层第一个区域的第 1 间，不是当前区域里的下一间（B5）。
     const selectionDestination =
@@ -469,7 +473,9 @@ function RoomPickerDialog({
               : expansion
                 ? t('mapNativeLibrary.placementTargetZone', {zone: zones.find(zone => zone.id === targetZone)?.name ?? t('mapNativeLibrary.newZoneTitle')})
                 : '';
-    const pickedDoor = selected ? doorwayOf(selected) : null;
+    const pickedDoor = selected ? doorwayOf(selected) : undefined;
+    // 「添加并继续接」从刚接上的房间再接一间：它至少还要剩一个出口。
+    const noMoreExits = !pickedDoor || !selectedVerdict?.exitsLeft(pickedDoor);
     const selectionLine = [selectionDestination, pickedDoor && selectedVerdict ? doorwayLabel(selectedVerdict.profile, pickedDoor) : '']
         .filter(Boolean)
         .join(' · ');
@@ -681,6 +687,63 @@ function RoomPickerDialog({
             ) : null}
         </div>
     ) : null;
+    const note = (
+        <span className="map-room-selection grid min-w-0 gap-1" aria-busy={plan.preparing}>
+            {selectionLine && !error && !selectionStatus ? (
+                <SimpleTooltip label={selectionLine}>
+                    <span className="truncate text-fg-2" data-room-destination="">
+                        {selectionLine}
+                    </span>
+                </SimpleTooltip>
+            ) : null}
+            {error ? (
+                <span className="text-danger-ink" role="alert">
+                    {error}
+                </span>
+            ) : null}
+            {previewError === 'load' ? (
+                <Button size="sm" variant="secondary" className="justify-self-start" onClick={reload}>
+                    {t('mapNativeLibrary.retry')}
+                </Button>
+            ) : null}
+            {selectionStatus ? (
+                <span role={rejection ? 'alert' : 'status'} className={rejection ? 'text-warn' : 'text-fg-3'}>
+                    {selectionStatus}
+                </span>
+            ) : null}
+        </span>
+    );
+    const confirm = {
+        label: plan.preparing
+            ? t('mapNativeLibrary.preparingRoom')
+            : creation?.confirmLabel || (entry ? t('mapNativeLibrary.useStartingRoom') : t('mapNativeLibrary.addRoom')),
+        disabled: plan.addDisabled,
+        disabledReason: plan.addDisabled ? disabledReason : undefined,
+        onClick: () => void submit(),
+        data: {'data-room-add': ''}
+    };
+    // 门型、高差和确认挨在一起：接一间房的最后几步不用在窗口四角来回跑。
+    const actionRow = canvas ? (
+        <div className="map-room-actions" data-room-actions="">
+            <div className="min-w-0 flex-1 text-ui-sm" aria-live="polite">
+                {note}
+            </div>
+            {canContinue && doorKind !== 'bulkhead' ? (
+                <Button
+                    variant="secondary"
+                    disabled={plan.addDisabled || noMoreExits}
+                    disabledReason={plan.addDisabled ? disabledReason : noMoreExits ? t('mapNativeLibrary.noMoreExits') : undefined}
+                    onClick={() => void submit(true)}
+                    data-room-add-continue=""
+                >
+                    {t('mapNativeLibrary.addAndContinue')}
+                </Button>
+            ) : null}
+            <Button onClick={confirm.onClick} disabled={confirm.disabled} disabledReason={confirm.disabledReason} {...confirm.data}>
+                {confirm.label}
+            </Button>
+        </div>
+    ) : null;
     return (
         <PickerFrame
             toolStatus={toolStatus}
@@ -699,47 +762,21 @@ function RoomPickerDialog({
                     />
                 ) : null
             }
-            note={
-                <span className="map-room-selection grid min-w-0 gap-1" aria-busy={plan.preparing}>
-                    {selectionLine && !error && !selectionStatus ? (
-                        <SimpleTooltip label={selectionLine}>
-                            <span className="truncate text-fg-2" data-room-destination="">
-                                {selectionLine}
-                            </span>
-                        </SimpleTooltip>
-                    ) : null}
-                    {error ? (
-                        <span className="text-danger-ink" role="alert">
-                            {error}
-                        </span>
-                    ) : null}
-                    {previewError === 'load' ? (
-                        <Button size="sm" variant="secondary" className="justify-self-start" onClick={reload}>
-                            {t('mapNativeLibrary.retry')}
-                        </Button>
-                    ) : null}
-                    {selectionStatus ? (
-                        <span role={rejection ? 'alert' : 'status'} className={rejection ? 'text-warn' : 'text-fg-3'}>
-                            {selectionStatus}
-                        </span>
-                    ) : null}
-                </span>
-            }
-            primary={{
-                label: plan.preparing
-                    ? t('mapNativeLibrary.preparingRoom')
-                    : creation?.confirmLabel || (entry ? t('mapNativeLibrary.useStartingRoom') : t('mapNativeLibrary.addRoom')),
-                disabled: plan.addDisabled,
-                disabledReason: plan.addDisabled ? disabledReason : undefined,
-                onClick: () => void submit(),
-                data: {'data-room-add': ''}
-            }}
+            note={canvas ? null : note}
+            primary={canvas ? undefined : confirm}
         >
             {creation ? settings : null}
             <RoomBrowser
                 canvas={canvas}
-                settings={creation ? null : settings}
-                doorwayId={pickedDoor ?? undefined}
+                settings={
+                    creation ? null : (
+                        <>
+                            {settings}
+                            {actionRow}
+                        </>
+                    )
+                }
+                doorwayId={pickedDoor}
                 media={
                     selected && selectedVerdict?.fitDoorways.size ? (
                         <DoorwayChooser
@@ -747,7 +784,7 @@ function RoomPickerDialog({
                             planPath={selected.layoutPreview}
                             profile={selectedVerdict.profile}
                             usable={[...selectedVerdict.fitDoorways.keys()]}
-                            chosen={doorwayOf(selected) ?? null}
+                            chosen={pickedDoor ?? null}
                             disabled={busy}
                             onChoose={id => {
                                 setDoorway(id);
@@ -758,6 +795,7 @@ function RoomPickerDialog({
                 }
                 controller={browser}
                 templates={candidates}
+                terrain={expansionRoom ? templates.find(row => expansionRoom.reference?.id === 'forge.native.room:' + row.id)?.environment : undefined}
                 selectedId={selectedId}
                 roles={!entry}
                 initialRole={role}
@@ -812,6 +850,8 @@ export interface RoomBrowserProps {
     onSelect?: (template: RoomPickerTemplate | null) => void;
     onPrepared?: () => void;
     reference?: RoomPickerTemplate;
+    /** 出口所在那间房的地形（`environment`）：同一套地形的排在前面。 */
+    terrain?: string;
     summary?: ReactNode;
     onPrepareError?: (reason: string, stage: 'load' | 'placement') => void;
     media?: ReactNode;
@@ -900,6 +940,7 @@ function RoomBrowserContent({
     controller,
     media,
     reference,
+    terrain: near = reference?.environment,
     summary,
     doorwayId,
     settings,
@@ -965,7 +1006,7 @@ function RoomBrowserContent({
     const [filters, setFilters] = useState<RoomFilterState>({role: initialRole, query: '', environment: '', footprint: '', generation: ''});
     const {role, query, environment, footprint, generation} = filters;
     const fields = useMemo(() => filterFields(all), [all, reloadToken]);
-    const rows = waitingForLevel || levelFailed ? [] : candidateRows(all, filters, getVerdict, levelPrefabs);
+    const rows = waitingForLevel || levelFailed ? [] : candidateRows(all, filters, getVerdict, levelPrefabs, near);
     const ready: RoomPickerTemplate[] = [],
         blocked: RoomPickerTemplate[] = [];
     const reasons = new Map<RoomPickerTemplate, string>();

@@ -494,8 +494,8 @@ internal static class EnemyBlockReader
         return false;
     }
 
-    /// <summary>`MaterialSets`: `From` is required and unique (EEC keeps the first of a duplicate silently; here it
-    /// is refused) and every property names itself. A set without `To` and without
+    /// <summary>`MaterialSets`: `From` is required and unique (a duplicate is
+    /// refused) and every property names itself. A set without `To` and without
     /// a property would write nothing and is refused; a non-region set naming `To` is reported unapplied by the
     /// resolver and is not part of the look. The `full` region set's properties go on every material that has
     /// them; the other region sets are reskins only (<see cref="ReadRegionMaterials"/>).</summary>
@@ -531,9 +531,8 @@ internal static class EnemyBlockReader
         return false;
     }
 
-    /// <summary>`PulseEffects`: every entry needs a pattern the EEC grammar reads, a positive cycle length, a mode
-    /// target and a colour. EEC would default a missing colour to transparent black and a missing target to no mode,
-    /// which plays nothing; both are refused by name here instead.</summary>
+    /// <summary>`PulseEffects`: every entry needs a readable pattern (<see cref="EnemyGlowPattern"/>), a positive cycle length, a mode
+    /// target (<see cref="EnemyPulseModes"/>) and a colour. A fault refuses the enemy and names the entry, so no pulse is dropped quietly.</summary>
     private static bool ReadPulses(EnemyFieldResolution fields, EnemyProfileEnemy enemy, EnemyLookProfile look,
         out EnemyProfileRejection failure)
     {
@@ -544,15 +543,17 @@ internal static class EnemyBlockReader
         {
             var value = fields.Pulses[index];
             string label = "`PulseEffects` entry " + (index + 1).ToString(CultureInfo.InvariantCulture);
-            if (!EnemyGlowPattern.TryParse(value.Pattern, out var steps, out string error))
+            if (!EnemyGlowPattern.TryParse(value.Pattern, out var pattern, out _, out string error))
             { failure = Refuse(enemy, label + " glow pattern: " + error + "."); return true; }
             if (value.Duration is not float duration || !(duration > 0f) || !float.IsFinite(duration))
             { failure = Refuse(enemy, label + " needs a finite `Duration` greater than zero."); return true; }
-            if (value.Target is not { } rawTarget || !EnemyModeTargets.TryParse(rawTarget.Text, rawTarget.Integer, out var target, out error))
-            { failure = Refuse(enemy, label + " target: " + (value.Target == null ? "no mode is named" : error) + "."); return true; }
+            if (value.Target is not { } target)
+            { failure = Refuse(enemy, label + " needs a `Target`."); return true; }
+            if (!EnemyPulseModes.TryParse(target.Text, out var modes, out error))
+            { failure = Refuse(enemy, label + " `Target`: " + error + "."); return true; }
             if (value.Color is not { } color)
             { failure = Refuse(enemy, label + " needs a `GlowColor`."); return true; }
-            pulses.Add(new EnemyPulseProfile(steps, duration, color, target)
+            pulses.Add(new EnemyPulseProfile(pattern, duration, color, modes)
             {
                 AlwaysPulse = value.AlwaysPulse ?? false,
                 KeepOnDead = value.KeepOnDead ?? false,
@@ -563,10 +564,10 @@ internal static class EnemyBlockReader
         return false;
     }
 
-    /// <summary>`forge.eec.Model.Marker`. Where EEC ignores a member silently this reader refuses it by name: a
+    /// <summary>`forge.eec.Model.Marker`. A member that would do nothing is refused by name: a
     /// blink member without `Blink`, a non-positive or non-finite size or duration, an `Icon` that is none of
     /// vanilla, triangle, circle, square or diamond, and delays outside `0 &lt;= BlinkMinDelay &lt; BlinkMaxDelay`
-    /// (EEC then schedules no blink). EEC's defaults fill whatever the author left out of an enabled blink.
+    /// (which would schedule no blink). Defaults fill whatever the author left out of an enabled blink.
     /// `AllowMarkingOnHibernate` is a spawn write and needs no marker. `MarkerColor`, `SpriteScale` and `Icon` stand
     /// on their own; the size is a multiple of the vanilla one, so it must be finite and greater than zero.</summary>
     private static bool ReadMarker(EnemyFieldResolution fields, EnemyProfileEnemy enemy, EnemyLookProfile look,
@@ -691,7 +692,7 @@ internal static class EnemyBlockReader
             if (value.Extra != null)
             {
                 failure = new EnemyProfileRejection(EnemyProfileCodes.Value, enemy.Source,
-                    "`" + key + "` region `" + value.Region + "` sets `" + value.Extra + "`, which only an EEC attach point takes.");
+                    "`" + key + "` region `" + value.Region + "` sets `" + value.Extra + "`, which only an attach point takes.");
                 return true;
             }
             if (value.Model == null || value.Model.Length > EnemyProfileSchema.MaximumAssetPathLength)

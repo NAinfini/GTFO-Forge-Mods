@@ -442,13 +442,13 @@ internal sealed class NetworkHandshake
         return changed;
     }
 
-    /// <summary>The text the channel fingerprints: everything two sides must share to play together. Only a major version is in it,
-    /// the compatibility promise: the minor a plan needs is checked by each side when it loads that plan, and both hold the same plans.
+    /// <summary>The text the channel fingerprints: everything two sides must share to play together. Major and minor of the version are in it;
+    /// a patch release plays with the one before it.
     /// The message layouts are not in it: the channel compares those itself.</summary>
     internal string ContentText()
     {
-        var text = new StringBuilder(Identity.Id).Append('|').Append(ForgeVersion.Major(Identity.Version))
-            .Append('|').Append(ForgeVersion.Major(Identity.ApiVersion)).Append('|').Append(Identity.GameBuild).Append('|').Append(Plans.Count).Append('|').Append(Convert.ToHexString(_digest));
+        var text = new StringBuilder(Identity.Id).Append('|').Append(ForgeVersion.PlayPart(Identity.Version))
+            .Append('|').Append(ForgeVersion.PlayPart(Identity.ApiVersion)).Append('|').Append(Identity.GameBuild).Append('|').Append(Plans.Count).Append('|').Append(Convert.ToHexString(_digest));
         foreach (var word in Content.Words) text.Append('|').Append(word.ToString("x16", System.Globalization.CultureInfo.InvariantCulture));
         return text.ToString();
     }
@@ -461,9 +461,11 @@ internal sealed class NetworkHandshake
     {
         var peer = PeerIdentity.Read(detail);
         if (peer != null) _peerPackages[session] = peer.Packages;
-        var evaluation = formatDiffers ? new HandshakeEvaluation(false, NetworkCodes.ProtocolMismatch, reason)
-            : peer == null ? new HandshakeEvaluation(false, NetworkCodes.FormatInvalid, reason)
-            : Compare(peer, role);
+        HandshakeEvaluation? compared = peer == null ? null : Compare(peer, role);
+        // Another version usually brings other layouts with it, and the version is what the player can act on.
+        var evaluation = compared is { Code: NetworkCodes.RuntimeMismatch } version ? version
+            : formatDiffers ? new HandshakeEvaluation(false, NetworkCodes.ProtocolMismatch, reason)
+            : compared ?? new HandshakeEvaluation(false, NetworkCodes.FormatInvalid, reason);
         // The fingerprints differ, so a comparison that finds nothing has only a hash to go on.
         return evaluation.Accepted ? new HandshakeEvaluation(false, NetworkCodes.HostUnmatched, reason) : evaluation;
     }
@@ -481,11 +483,11 @@ internal sealed class NetworkHandshake
     internal HandshakeEvaluation Compare(PeerIdentity peer, SessionRole role)
     {
         var identity = peer.Runtime;
-        // Compatibility promise: only the leading major is breaking.
-        if (identity.Id != Identity.Id || !ForgeVersion.SameMajor(identity.Version, Identity.Version))
-            return new HandshakeEvaluation(false, NetworkCodes.RuntimeMismatch, "Peer runtime " + identity.Id + " " + identity.Version + " is not the same runtime and major version as " + Identity.Id + " " + Identity.Version + ".");
-        if (!ForgeVersion.SameMajor(identity.ApiVersion, Identity.ApiVersion))
-            return new HandshakeEvaluation(false, NetworkCodes.RuntimeMismatch, "Peer runtime API " + identity.ApiVersion + " is not the same major version as " + Identity.ApiVersion + ".");
+        // Two players need the same major and minor; patches of one minor play together.
+        if (identity.Id != Identity.Id || !ForgeVersion.SamePlay(identity.Version, Identity.Version))
+            return new HandshakeEvaluation(false, NetworkCodes.RuntimeMismatch, "Peer runtime " + identity.Id + " " + identity.Version + " is not the same runtime and version (major.minor) as " + Identity.Id + " " + Identity.Version + ".");
+        if (!ForgeVersion.SamePlay(identity.ApiVersion, Identity.ApiVersion))
+            return new HandshakeEvaluation(false, NetworkCodes.RuntimeMismatch, "Peer runtime API " + identity.ApiVersion + " is not the same version (major.minor) as " + Identity.ApiVersion + ".");
         if (identity.GameBuild != Identity.GameBuild)
             return new HandshakeEvaluation(false, NetworkCodes.RuntimeMismatch, "Peer game build " + identity.GameBuild + " is not " + Identity.GameBuild + ".");
         var content = Content.Compare(peer.Content, role, peer.Packages);

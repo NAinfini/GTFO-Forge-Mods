@@ -5,19 +5,20 @@ import {attachBehavior, emptyBehaviorLibrary, removeBehavior, replaceBehaviorDoc
 import {writeBehaviorInputValue} from '../../graph-document.ts';
 import {enemyReference, sourceEnemyId} from '../enemy-authoring-fields.ts';
 import type {NativeEnemyAbility} from '../enemy-authoring-reference.ts';
-import {attackCardOf, attackSlotValues, attackStartingRow} from '../enemy-attack-forms.ts';
-import {draftAttacks, writeAttacks} from '../enemy-attack-list.ts';
+import {attackCardOf, attackFitsBody, attackSlotValues, attackStartingRow} from '../enemy-attack-forms.ts';
+import {draftAttacks, fillAttackReach, unreachableAttacks, writeAttacks, type AttackReach} from '../enemy-attack-list.ts';
 import {ENEMY_ATTACK_EFFECTS, ENEMY_DAMAGED_REGENERATION_TEMPLATE, mountedEffects} from '../enemy-attack-effects.ts';
 import type {EnemyDraft} from '../enemy-editor-model.ts';
 import {notFound, replaceDraft, type EnemyCommand, type EnemyCommandDraft, type EnemyCommandEnv} from './enemy-command-context.ts';
-import {errorMessage} from '../../json.ts';
+import {editorTickRate} from '../../tick-time.ts';
+import {deepCopyForgeJson, errorMessage} from '../../json.ts';
 
 // 攻击页的命令：攻击方式列表（加、删、挪、启用、冷却、槽位、使用条件）与攻击附带效果（开关与数值）。
 
 const indexParam = z.number().int().min(0).describe("Number of the attack in the enemy's attack list, counted from 0, as enemy_attacks lists them");
 
 function rowsOf(draft: EnemyCommandDraft, env: EnemyCommandEnv): NativeEnemyAbility[] {
-    return draftAttacks(draft, env.prototype).map(row => structuredClone(row));
+    return draftAttacks(draft, env.prototype).map(row => deepCopyForgeJson(row));
 }
 function attackAt(rows: readonly NativeEnemyAbility[], index: number): NativeEnemyAbility {
     const row = rows[index];
@@ -25,23 +26,32 @@ function attackAt(rows: readonly NativeEnemyAbility[], index: number): NativeEne
     return row;
 }
 function writeRows(draft: EnemyCommandDraft, env: EnemyCommandEnv, rows: readonly NativeEnemyAbility[]) {
-    replaceDraft(draft, writeAttacks(draft, env.prototype, rows as unknown as JsonValue, env.now()).draft);
+    const written = writeAttacks(draft, env.prototype, rows as unknown as JsonValue, env.now());
+    replaceDraft(draft, written.draft);
+    return reachResult(written.reach);
 }
+/** What a command says about the attack distances it filled in; nothing when it filled none. */
+const reachResult = (reach: readonly AttackReach[]) => (reach.length ? {reach: reach.map(({field, value}) => ({field, value: value!}))} : {});
 
 const addAttack: EnemyCommand = {
     id: 'enemy.addAttack',
     workshop: 'enemy',
     summary:
-        'Give the enemy another attack, copied from how the game uses it (cooldown, slot and conditions as in the original). The new attack is last in the list. Attack ids come from enemy_attacks.',
+        'Give the enemy another attack, copied from how the game uses it (cooldown, slot and conditions as in the original). The new attack is last in the list. If the attack distance of this enemy for that slot is 0, which means it would never use the attack, that distance is set to the one of the original enemy that has it (reach in the result). Attack ids come from enemy_attacks.',
     params: z.strictObject({attack: z.string().describe('Id of an attack, exactly as enemy_attacks lists it under addable')}),
     example: {attack: 'StrikerMelee'},
     run: (draft, args: {attack: string}, env) => {
         const card = attackCardOf(args.attack),
             ownId = sourceEnemyId(env.prototype, draft.sourceVariant);
         if (!card) throw notFound('Attack ' + args.attack + ' (look attacks up with enemy_attacks)', 'attack');
+        if (!attackFitsBody(ownId, card))
+            throw new CommandFailure(
+                'INVALID',
+                'Attack ' + args.attack + ' would never happen on this enemy: only a snatcher can pounce, and a snatcher never uses any other attack.',
+                'attack'
+            );
         const rows = rowsOf(draft, env);
-        writeRows(draft, env, [...rows, attackStartingRow(card, ownId)]);
-        return {index: rows.length};
+        return {index: rows.length, ...writeRows(draft, env, [...rows, attackStartingRow(card, ownId)])};
     }
 };
 const removeAttack: EnemyCommand = {
@@ -82,7 +92,7 @@ const setAttack: EnemyCommand = {
     id: 'enemy.setAttack',
     workshop: 'enemy',
     summary:
-        'Change one attack: switch it on or off (enabled), set its cooldown in seconds, or move it to another slot (any slot enemy_attacks lists; a slot the game never used for this attack needs testing in game). Give at least one.',
+        'Change one attack: switch it on or off (enabled), set its cooldown in seconds, or move it to another slot (any slot enemy_attacks lists). Give at least one.',
     params: z.strictObject({
         index: indexParam,
         enabled: z.boolean().describe('false switches the attack off without removing it').optional(),
@@ -107,8 +117,25 @@ const setAttack: EnemyCommand = {
         }
         if (args.enabled !== undefined) row.Enabled = args.enabled;
         if (args.cooldown !== undefined) row.Cooldown = args.cooldown;
-        writeRows(draft, env, rows);
-        return {index: args.index};
+        return {index: args.index, ...writeRows(draft, env, rows)};
+    }
+};
+const fillReach: EnemyCommand = {
+    id: 'enemy.fillAttackReach',
+    workshop: 'enemy',
+    summary:
+        "Make an attack usable whose distance on this enemy is 0 (the enemy never uses it): set the enemy's attack distance for that slot to the one of the original enemy that has this attack.",
+    params: z.strictObject({index: indexParam}),
+    example: {index: 1},
+    run: (draft, args: {index: number}, env) => {
+        attackAt(rowsOf(draft, env), args.index);
+        const row = unreachableAttacks(draft, env.prototype).find(entry => entry.index === args.index);
+        if (!row) throw new CommandFailure('INVALID', 'Attack ' + args.index + ' already has an attack distance, or is off', 'index');
+        const reached = fillAttackReach(draft, env.prototype, env.now(), index => index === args.index);
+        if (!reached.filled.length)
+            throw new CommandFailure('INVALID', 'No original enemy gives a distance for this attack; set ' + row.field + ' with enemy_setRange', 'index');
+        replaceDraft(draft, reached.draft);
+        return {index: args.index, ...reachResult(reached.filled)};
     }
 };
 const setAttackConditions: EnemyCommand = {
@@ -200,11 +227,13 @@ const setAttackEffectValue: EnemyCommand = {
     id: 'enemy.setAttackEffectValue',
     workshop: 'enemy',
     summary:
-        'Set a number of an attack effect that is on. input names the number: bleed has bleed_chance, bleed_damage, bleed_interval, bleed_ticks; infection infection_amount; knockback push_strength, push_vertical; explosion blast_damage, blast_radius; stamina drain_amount, drain_amount_in_combat; doorBreaker door_damage (1 = light hit, 2 = heavy hit); regeneration heal_amount, heal_interval.',
+        'Set a number of an attack effect that is on. input names the number: ' +
+        ENEMY_ATTACK_EFFECTS.map(effect => effect.key + ' has ' + effect.basic.join(', ')).join('; ') +
+        `. enemy_attacks shows the unit, limits and current value of each number of an effect that is on; a number in ticks counts ${editorTickRate} to the second. door_damage is 1 (light hit) or 2 (heavy hit).`,
     params: z.strictObject({
         effect: z.enum(effectKeys).describe('Which effect'),
         input: z.enum(effectInputs).describe('Which number of that effect'),
-        value: z.number().describe('The new value')
+        value: z.number().describe('The new value, in the unit enemy_attacks shows for this number')
     }),
     example: {effect: 'bleed', input: 'bleed_damage', value: 2},
     run: (draft, args: {effect: string; input: string; value: number}, env) => {
@@ -215,7 +244,7 @@ const setAttackEffectValue: EnemyCommand = {
         const steps = effect.steps?.[args.input];
         if (steps && !steps.some(([step]) => step === args.value))
             throw new CommandFailure('BAD_ARGS', 'value must be ' + steps.map(([step]) => step).join(' or '), 'value');
-        const next = structuredClone(mounted.document),
+        const next = deepCopyForgeJson(mounted.document),
             input = next.inputs?.find(row => row.id === args.input);
         if (!input) throw new CommandFailure('INVALID', 'This effect has no number ' + args.input, 'input');
         try {
@@ -233,6 +262,7 @@ export const enemyAttackCommands: readonly EnemyCommand[] = [
     removeAttack,
     moveAttack,
     setAttack,
+    fillReach,
     setAttackConditions,
     setAttackEffect,
     setAttackEffectValue

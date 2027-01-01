@@ -239,6 +239,8 @@ internal sealed class EnemyWaveFacts
         }
     }
 
+    internal void Retire(long world) { if (_waveEpoch == world) _waveEpoch = WorldNumbers.None; }
+
     private void CheckThread()
     {
         if (Environment.CurrentManagedThreadId != _threadId)

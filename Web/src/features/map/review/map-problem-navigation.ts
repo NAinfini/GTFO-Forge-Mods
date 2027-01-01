@@ -2,6 +2,7 @@ import type {MapRundown} from '../../../forge/map/map-document.ts';
 import type {MapProject} from '../../../forge/map/map-types.ts';
 import type {ProblemField} from '../../../shared/editor/problems.tsx';
 import type {MapState} from '../state/map-state.ts';
+import {sameEdition} from '../state/edition.ts';
 
 const prefix = 'rundown-problem:';
 interface LevelProblemTarget {
@@ -46,7 +47,7 @@ function targetOf(value: string): LevelProblemTarget | undefined {
 export function openRundownProblem(state: NavigationState, rundown: MapRundown, field: string): boolean {
     const target = targetOf(field),
         key = state.doc.documentId;
-    if (!target || !key || state.closed || state.doc.rundown !== rundown) return false;
+    if (!target || !key || state.closed || !sameEdition(state.doc.rundown, rundown)) return false;
     const project = rundown.expeditions.find(level => level.id === target.expeditionId)?.project;
     if (!project) return false;
     cancelRundownProblem(state);
@@ -85,7 +86,7 @@ export function takeRundownProblem(state: NavigationState, documentKey: string, 
         state.doc.documentId !== documentKey ||
         target.expeditionId !== expeditionId ||
         state.doc.expeditionId !== expeditionId ||
-        state.doc.project !== target.project
+        !sameEdition(state.doc.project, target.project)
     )
         return;
     return target.field;

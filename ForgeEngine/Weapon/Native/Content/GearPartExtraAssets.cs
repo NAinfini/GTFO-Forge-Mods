@@ -25,10 +25,11 @@ internal sealed partial class WeaponNativeSession
         var session = Current;
         if (session == null) return null;
         var world = session._kernel.WorldEpoch;
+        var begun = WorldNumbers.Begun;
         var generation = session._contentGeneration + (contentDetach ? 1 : 0);
         return () => ReferenceEquals(Current, session) && !session._disposed && !session.Down
             && session._kernel.StartupState is not (RuntimeStartupState.Failed or RuntimeStartupState.Stopped)
-            && session._kernel.WorldEpoch == world && session._contentGeneration == generation;
+            && session._kernel.WorldEpoch == world && WorldNumbers.Begun == begun && session._contentGeneration == generation;
     }
 
     internal static WeaponLog? CaptureExtraLog() => Current?.Log;
@@ -39,10 +40,11 @@ internal sealed partial class WeaponNativeSession
         var session = Current;
         if (session == null) return null;
         var world = session._kernel.WorldEpoch;
+        var begun = WorldNumbers.Begun;
         var generation = session._contentGeneration;
         return () => ReferenceEquals(Current, session) && !session._disposed && !session.Down
             && session._kernel.StartupState is not (RuntimeStartupState.Failed or RuntimeStartupState.Stopped)
-            && session._kernel.WorldEpoch == world && session._contentGeneration == generation;
+            && session._kernel.WorldEpoch == world && WorldNumbers.Begun == begun && session._contentGeneration == generation;
     }
 }
 
@@ -898,6 +900,15 @@ internal sealed class GearPartExtraAssets : IDisposable
         }
         catch { lifetime.LifetimeUnknown = _cloneLifetimeUnknown = true; throw; }
         finally { _constructing--; lifetime.Constructing--; }
+    }
+
+    /// <summary>The added parts that now hang on one holder, by their authored name.</summary>
+    internal IEnumerable<(string Name, GameObject Copy)> PlacedOn(GearPartHolder holder)
+    {
+        if (!_holders.TryGetValue(holder.Pointer, out var lifetime) || !_placed.TryGetValue(lifetime, out var parents)) yield break;
+        foreach (var owned in parents.Values)
+            foreach (var (name, copy) in owned)
+                if (copy != null) yield return (name, copy);
     }
 
     private void DestroyCopy(GameObject clone, HolderLifetime? lifetime = null)

@@ -65,9 +65,12 @@ internal static partial class CompiledMapGenerator
     /// (an instance lookup picked another one and failed gate-mismatch on mining-01), so the instance is not searched.</summary>
     internal static LG_Gate? ConnectorGate(LG_Plug plug)
     {
-        var gate = plug.m_gate ?? plug.m_pariedWith?.m_gate;
+        var gate = LinkedGate(plug);
         return gate != null && gate.Type == LG_GateType.FreePassage ? null : gate; // the game links a free-passage gate at its own time (tech-04); only a door gate is an identity
     }
+
+    /// <summary>The gate linked to a plug or its partner, of any type; null for a plug with neither, where the native LG_Plug.GetGate throws.</summary>
+    private static LG_Gate? LinkedGate(LG_Plug plug) => plug.m_gate ?? plug.m_pariedWith?.m_gate;
 
     private static PlugBinding? FindPlugBinding(Run run, long pointer)
     {

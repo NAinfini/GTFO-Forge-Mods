@@ -59,7 +59,7 @@ internal sealed class ReloadObserver
     private readonly RuntimeSubscriptionGate _startedGate, _transferredGate, _completedGate;
     private readonly WeaponLog _log;
     private readonly Dictionary<string, Life> _open = new(StringComparer.Ordinal);
-    private long _epoch = -1, _sequence;
+    private long _epoch = -1, _begun, _sequence;
 
     /// <summary>`isCurrent` is the equipment namespace's own resolver, the one the runtime and every plan already
     /// ask before it acts on a reference, so a life that is no longer current is refused a transfer here for the
@@ -203,10 +203,11 @@ internal sealed class ReloadObserver
     internal void SyncWorld()
     {
         var world = _authoritative() ? _world() : -1;
-        if (world == _epoch) return;
+        if (world == _epoch && _begun == WorldNumbers.Begun) return;
         if (_epoch != -1 && _open.Count != 0) Cleared(world == -1 ? "not-authoritative" : "world-changed");
         _open.Clear();
         _epoch = world;
+        _begun = WorldNumbers.Begun;
     }
 
     /// <summary>Drops every open life for a disposal. Nothing is published: the machine is going away.</summary>

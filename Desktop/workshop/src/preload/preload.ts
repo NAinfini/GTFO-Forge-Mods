@@ -1,10 +1,9 @@
 import { ipcRenderer } from 'electron';
-import { exposeHostBridge, mountWindowChrome, shellBridge, subscribe } from '../../../shell/preload';
-import type { ForgeHost, GameLogView, GameNotes, InstallResult, ReloadProfile, ReportMaterials, WorkFiles, WorkshopAccount } from '../../../../Web/src/shared/desktop-host';
+import { exposeHostBridge, mountWindowChrome, subscribe } from '../../../shell/preload';
+import type { DesktopEvent, ForgeHost, GameNotes, PageSettings, SettingsSection, WorkFiles, WorkIdentities, WorkRecycle } from '../../../../Web/src/shared/desktop-host';
 
-// window.forgeHost: the shell's methods (backend calls, data folder, dialogs, updates, log) plus the workshop's own. The website's pages
-// read the part typed in Web/src/shared/desktop-host.ts (ForgeHost); the settings window uses the rest. window.forge stays the page
-// commands' (the shell refuses that name).
+// window.forgeHost for the workshop's page (forge-app://site) alone: exactly the ForgeHost contract of Web/src/shared/desktop-host.ts. Any
+// other origin (a sign-in provider) gets no bridge. window.forge stays the website's page commands (the shell refuses that name).
 const works: WorkFiles = {
   list: (kind) => ipcRenderer.invoke('works:list', kind),
   readAll: (kind) => ipcRenderer.invoke('works:readAll', kind),
@@ -16,59 +15,105 @@ const works: WorkFiles = {
   restoreRaw: (kind, raw, name) => ipcRenderer.invoke('works:restoreRaw', kind, raw, name),
 };
 
-export type LastReload = {
-  request: string;
-  status: 'committed' | 'refused' | 'failed' | 'leaving';
-  code: string;
-  detail: string;
-  generation?: number;
-  written?: string;
-  rejoin: { state: string; level: string; detail: string };
+// Synchronous: the editors read an identity while rendering. The main process answers a refusal as data, thrown here.
+const identity = <T>(op: string, ...args: unknown[]): T => {
+  const reply = ipcRenderer.sendSync('identity', op, ...args) as { ok: true; value: T } | { ok: false; message: string };
+  if (!reply.ok) throw new Error(reply.message);
+  return reply.value;
 };
-export interface WorkshopSettingsView {
-  site: string;
-  profile: string | null;
-  dataDir: string;
-  cacheDir: string;
-  /** Who the page is signed in as (its site session). */
-  account: WorkshopAccount;
-  edition: 'dev' | 'installed' | 'portable';
-  /** The theme of the website's page in the main window. */
-  theme: 'dark' | 'light';
-  /** The settings switch for the local AI port (takes effect at the next start), the port in use (or the one it will use) and whether it is open now. */
-  aiControl: boolean;
-  aiPort: number;
-  aiRunning: boolean;
-  /** The first-run guide is done. */
-  onboarded: boolean;
-}
+const identities: WorkIdentities = {
+  get: (owner, key) => identity('get', owner, key),
+  set: (owner, key, value) => identity('set', owner, key, value),
+  remove: (owner, key) => identity('remove', owner, key),
+  entries: () => identity('entries'),
+};
+const recycle: WorkRecycle = {
+  list: () => ipcRenderer.invoke('recycle:list'),
+  put: (row) => ipcRenderer.invoke('recycle:put', row),
+  remove: (trashId) => ipcRenderer.invoke('recycle:remove', trashId),
+  purge: (trashId) => ipcRenderer.invoke('recycle:purge', trashId),
+};
 
-const api = {
-  ...shellBridge(),
+// The page's settings are read once for this document and kept here; the page is the only one that changes them.
+const pageSettings = (): PageSettings => {
+  const held = ipcRenderer.sendSync('settings:page') as Record<string, string>;
+  const setItem = (name: string, value: string) => {
+    const reply = ipcRenderer.sendSync('settings:setPage', name, value) as { ok: true } | { ok: false; message: string };
+    if (!reply.ok) throw new Error(reply.message);
+    held[name] = value;
+  };
+  // Versions up to 1.0.x kept them in the page's own storage: they move into the file once.
+  for (const name of ['infini-gtfo-theme', 'infini-gtfo-language', 'gtfo-forge-preferences']) {
+    const old = localStorage.getItem(name);
+    if (old === null) continue;
+    try {
+      if (!(name in held)) setItem(name, old);
+      localStorage.removeItem(name);
+    } catch (e) {
+      ipcRenderer.send('app:log', 'settings', `${name} stays in the page's storage: ${(e as Error).message}`);
+    }
+  }
+  return { getItem: (name) => held[name] ?? null, setItem };
+};
+
+// Electron puts the channel's name in front of what the main process said; the page shows the message as it is.
+const ask = <T>(channel: string, ...args: unknown[]): Promise<T> =>
+  ipcRenderer.invoke(channel, ...args).catch((e: unknown) => {
+    throw new Error(((e as { message?: string })?.message ?? String(e)).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''));
+  });
+
+let wantedSection: SettingsSection | null = null;
+let openSettings: ((section: SettingsSection) => void) | null = null;
+ipcRenderer.on('settings:open', (_e, section: SettingsSection) => {
+  if (openSettings) openSettings(section);
+  else wantedSection = section;
+});
+
+const host = (): ForgeHost => ({
   works,
-  install: (archive: Uint8Array, filename: string, profile: string, dependencies?: readonly string[]): Promise<InstallResult> =>
-    ipcRenderer.invoke('host:install', archive, filename, profile, dependencies),
-  saveFile: (archive: Uint8Array, filename: string, ask: boolean): Promise<string | null> => ipcRenderer.invoke('host:saveFile', archive, filename, ask),
-  reloadProfiles: (): Promise<{ profile: string | null; profiles: ReloadProfile[] }> => ipcRenderer.invoke('host:reloadProfiles'),
-  settings: (): Promise<WorkshopSettingsView> => ipcRenderer.invoke('settings:get'),
-  setSettings: (change: { site?: string; profile?: string | null; aiControl?: boolean; onboarded?: boolean }): Promise<void> => ipcRenderer.invoke('settings:set', change),
-  /** The install the user started found nothing newer (the shell's update events). */
-  onUpdateNone: (cb: () => void) => subscribe('update:none', cb),
-  /** Quits and starts the program again (a setting that is read at start). */
-  relaunch: (): Promise<void> => ipcRenderer.invoke('app:relaunch'),
-  /** The game's latest answer to a reload request in the chosen profile (BepInEx/forge-reload/result.json), or null. */
-  lastReload: (): Promise<LastReload | null> => ipcRenderer.invoke('reload:last'),
-  gameLog: (): Promise<GameLogView> => ipcRenderer.invoke('host:gameLog'),
-  reportMaterials: (): Promise<ReportMaterials> => ipcRenderer.invoke('host:reportMaterials'),
-  onGameNotes: (cb: (notes: GameNotes) => void) => subscribe('game:notes', cb),
-  openSettings: (): Promise<void> => ipcRenderer.invoke('settings:open'),
-  cacheSize: (): Promise<{ bytes: number; files: number }> => ipcRenderer.invoke('cache:size'),
-  clearCache: (): Promise<void> => ipcRenderer.invoke('cache:clear'),
-  accountChanged: (account: WorkshopAccount) => ipcRenderer.send('account:changed', account),
-  /** The page signed in or out (the settings window follows it). */
-  onAccount: (cb: (account: WorkshopAccount) => void) => subscribe('account:changed', cb),
-} satisfies ForgeHost & Record<string, unknown>;
+  identities,
+  recycle,
+  settings: pageSettings(),
+  install: (archive, filename, dependencies) => ask('host:install', archive, filename, dependencies),
+  saveFile: (archive, filename, askWhere, to) => ask('host:saveFile', archive, filename, askWhere, to),
+  desktopState: (remote) => ask('desktop:state', remote),
+  chosenProfile: () => ask('desktop:chosenProfile'),
+  chooseProfile: (path) => ask('desktop:chooseProfile', path),
+  addProfile: () => ask('desktop:addProfile'),
+  repairProfile: () => ask('desktop:repairProfile'),
+  setOfflineMode: (on) => ask('desktop:setOfflineMode', on),
+  setSite: (origin) => ask('desktop:setSite', origin),
+  setAiControl: (on) => ask('desktop:setAiControl', on),
+  finishWelcome: () => ask('desktop:finishWelcome'),
+  offlinePack: (id, action) => ask('desktop:offlinePack', id, action),
+  importOfflinePack: () => ask('desktop:importOfflinePack'),
+  cacheSize: () => ask('desktop:cacheSize'),
+  clearCache: () => ask('desktop:clearCache'),
+  openFolder: (folder) => ask('desktop:openFolder', folder),
+  moveDataFolder: () => ask('desktop:moveDataFolder'),
+  updateState: () => ask('desktop:updateState'),
+  checkUpdate: () => ask('desktop:checkUpdate'),
+  downloadUpdate: () => ask('desktop:downloadUpdate'),
+  installUpdate: () => ask('desktop:installUpdate'),
+  onDesktopEvent: (cb) => subscribe<[DesktopEvent]>('desktop:event', cb),
+  onOpenSettings: (cb) => {
+    openSettings = cb;
+    if (wantedSection) cb(wantedSection);
+    wantedSection = null;
+    return () => {
+      if (openSettings === cb) openSettings = null;
+    };
+  },
+  trialPackages: (profile) => ask('host:trialPackages', profile),
+  removeTrialPackages: (profile, packages) => ask('host:removeTrialPackages', profile, packages),
+  lastReload: () => ask('reload:last'),
+  appLog: (kind, detail) => ipcRenderer.send('app:log', kind, detail),
+  version: () => ask('app:version'),
+  gameLog: () => ask('host:gameLog'),
+  reportMaterials: () => ask('host:reportMaterials'),
+  onGameNotes: (cb) => subscribe<[GameNotes]>('game:notes', cb),
+});
 
-export type WorkshopHost = typeof api;
-exposeHostBridge('forgeHost', api);
+const href = typeof location === 'object' ? location.href : '';
+if (href === 'forge-app://site' || href.startsWith('forge-app://site/')) exposeHostBridge('forgeHost', host());
 mountWindowChrome();

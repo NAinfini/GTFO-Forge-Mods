@@ -53,8 +53,4 @@ function TableCell({className, ...props}: React.ComponentProps<'td'>) {
     return <td data-slot="table-cell" className={cn('px-3 align-middle', className)} {...props} />;
 }
 
-function TableCaption({className, ...props}: React.ComponentProps<'caption'>) {
-    return <caption data-slot="table-caption" className={cn('mt-2 text-ui-sm text-fg-3', className)} {...props} />;
-}
-
-export {Table, TableHeader, TableBody, TableRow, TableHead, TableCell, TableCaption};
+export {Table, TableHeader, TableBody, TableRow, TableHead, TableCell};

@@ -39,6 +39,7 @@ internal sealed class TriggerZoneColliders : IDisposable
     private readonly List<Target> _targets = new();
     private int[] _targetByIndex = Array.Empty<int>();
     private IReadOnlyList<TriggerZone>? _source;
+    [WorldBound("a new number builds the same bodies again")]
     private long _epoch = -1;
     private MapLevelReference? _level;
     private bool _synced;

@@ -1,9 +1,6 @@
 import {useState} from 'react';
 import {useInfiniteQuery} from '@tanstack/react-query';
-import {Link} from '@tanstack/react-router';
-import {Armchair} from 'lucide-react';
 import type {SessionResponse} from '../../forge/api-contract.ts';
-import {useSession} from '../../shared/api/queries.ts';
 import {getSession} from '../../shared/lib/session.ts';
 import {t} from '../../shared/i18n/i18n.ts';
 import {Button} from '../../shared/ui/button.tsx';
@@ -18,20 +15,8 @@ import {SettingsActions, SettingsBlock, SettingsRow, SettingsSection} from './se
 
 const tr = (key: string) => t('settings.' + key);
 
-/** Visibility, name colour, wardrobe and rack are set in the lounge itself; settings only points there. */
-function OpenLounge() {
-    return (
-        <SettingsActions>
-            <Button variant="outline" nativeButton={false} render={<Link to="/lounge" />}>
-                <Armchair />
-                {tr('loungeOpen')}
-            </Button>
-        </SettingsActions>
-    );
-}
-
 /** Administrators can find registered players even when they are offline or keep presence private. */
-function LoungePrefixSettings({session}: {session: SessionResponse}) {
+export function LoungePrefixSettings({session}: {session: SessionResponse}) {
     const [text, setText] = useState(''),
         [search, setSearch] = useState(''),
         [memberId, setMemberId] = useState<string | null>(null);
@@ -109,43 +94,5 @@ function LoungePrefixSettings({session}: {session: SessionResponse}) {
             )}
             <PrefixDialog memberId={memberId} operatorId={operatorId} onClose={() => setMemberId(null)} />
         </SettingsBlock>
-    );
-}
-
-export function LoungeSettings({current}: {current: boolean}) {
-    const session = useSession();
-    return (
-        <SettingsSection id="settings-lounge" current={current} title={tr('lounge')} icon={<Armchair />} description={tr('loungeDescription')}>
-            {session.isError ? (
-                <SettingsBlock>
-                    <LoungeIssues
-                        messages={[tr('loungeSessionFailed')]}
-                        action={
-                            <Button size="sm" variant="outline" onClick={() => void session.refetch()}>
-                                {tr('loungeRetry')}
-                            </Button>
-                        }
-                    />
-                </SettingsBlock>
-            ) : session.isPending ? (
-                <SettingsBlock>
-                    <LoadingCard label={tr('loungeLoading')} className="min-h-0 py-2" />
-                </SettingsBlock>
-            ) : (
-                <>
-                    {session.data && (
-                        <SettingsRow label={tr('loungeName')}>
-                            <span className="min-w-0 break-words text-ui text-fg-1" data-field="lounge-name">
-                                {session.data.user.name}
-                            </span>
-                        </SettingsRow>
-                    )}
-                    <SettingsBlock>
-                        <OpenLounge />
-                    </SettingsBlock>
-                    {session.data && isAdministrator(session.data) && <LoungePrefixSettings key={session.data.user.id} session={session.data} />}
-                </>
-            )}
-        </SettingsSection>
     );
 }

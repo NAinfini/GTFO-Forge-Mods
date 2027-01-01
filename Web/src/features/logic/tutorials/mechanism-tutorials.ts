@@ -44,21 +44,9 @@ export function mechanismTutorials(templates: readonly ForgeTemplate[]): Behavio
             ? mechanismTutorialExample(source, id, title, summary, requirements)
             : familyTutorialExample(id, title, summary, tutorialJoin(summary, requirements));
         const nodes = example.document.graph.nodes;
-        const sourceFamily = source
-            ? ['damage-over-time', 'accelerate', 'auto-refill'].includes(id)
-                ? 'ewc'
-                : ['enemy-regeneration', 'enemy-emp', 'drain-stamina', 'screen-liquid'].includes(id)
-                  ? 'eec'
-                  : ['level-timer', 'teleport', 'clear-zone', 'counter'].includes(id)
-                    ? 'awo'
-                    : ['multi-item-mechanism', 'global-timing', 'chain-mechanisms'].includes(id)
-                      ? 'forge'
-                      : 'eos'
-            : id;
         return {
             id: 'mechanism-' + id,
             category: 'mechanism',
-            sourceFamily,
             title,
             summary,
             requirements,

@@ -40,6 +40,7 @@ import {loadNativeSchema} from '../../../forge/map/native-schema.ts';
 import {mapSentryToolProblems, type MapSentryToolLibraryState} from './map-sentry-tool-problems.ts';
 import {waveListField} from '../../../forge/map/map-waves.ts';
 import {unlocatableSpawnRooms} from '../../../forge/map/map-wave-anchors.ts';
+import {unusedWaves} from '../../../forge/map/map-wave-uses.ts';
 import {mapWaveProblems} from '../../../forge/map/map-wave-hosts.ts';
 import {isFixedTaskObject} from '../../../forge/map/map-fixed-task-objects.ts';
 import {roleRoomProblem, taskObjectRole} from '../../../forge/map/map-task-roles.ts';
@@ -167,6 +168,15 @@ export function mapProblemRows(
             field: {object: '', page: 'settings', field: waveListField(wave.id)}
         });
     }
+    for (const wave of unusedWaves(project))
+        rows.push({
+            code: 'wave_unused',
+            text: t('mapWaves.check.unused', {wave: wave.name}, language),
+            objectId: null,
+            severity: 'warning',
+            where: wave.name,
+            field: {object: encodeSelection({type: 'level-row', id: 'reinforcements/' + wave.id}), page: 'settings', field: waveListField(wave.id)}
+        });
     for (const problem of mapWaveProblems(project, language)) {
         const terminal = problem.context.terminal,
             layer = problem.context.layer,

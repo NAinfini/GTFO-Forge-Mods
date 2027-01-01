@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Enemies;
 using ForgeEnemy.Profile;
 using ForgeEngine.Framework;
@@ -52,7 +53,7 @@ internal sealed partial class EnemyModule
         }
         if (look.Pulses.Count != 0)
         {
-            // EEC lerps from `CharacterMaterialHandler.m_defaultGlowColor` (dump.cs 533340, a Vector4 whose x..w are
+            // The pulse lerps from `CharacterMaterialHandler.m_defaultGlowColor` (dump.cs 533340, a Vector4 whose x..w are
             // 266896-266899); a profile that authored the default glow colour set that colour at spawn instead.
             Color baseColor;
             if (appearance?.GlowColor is { } authored) baseColor = ToColor(authored);
@@ -67,23 +68,12 @@ internal sealed partial class EnemyModule
                 entry.Look = life;
                 return;
             }
-            var runs = new EnemyPulseRun[look.Pulses.Count];
-            for (int index = 0; index < runs.Length; index++)
-            {
-                var pulse = look.Pulses[index];
-                var colors = new Color[pulse.Steps.Length];
-                var target = ToColor(pulse.Color);
-                for (int step = 0; step < colors.Length; step++)
-                    colors[step] = Lerp(baseColor, target, Math.Clamp(pulse.Steps[step].Progression, 0f, 1f));
-                double delay = pulse.RandomizeTime ? ForgeCore.DeterministicRandom.Unit(enemy.GlobalID, (ulong)index) * pulse.Duration : 0d;
-                runs[index] = new EnemyPulseRun(pulse, colors, delay);
-            }
-            life.Pulses = runs;
+            life.Pulses = StartPulses(enemy, look, baseColor);
         }
         entry.Look = life;
     }
 
-    /// <summary>`AllowMarkingOnHibernate`: EEC's spawn write, `ScannerData.m_soundIndex = 0`, which the game's
+    /// <summary>`AllowMarkingOnHibernate`: the spawn writes `ScannerData.m_soundIndex = 0`, which the game's
     /// tagging reads to let a hibernating enemy be marked. The object is the agent's own (EnemyAgent.m_scannerData, with its
     /// per-enemy matrix, property block and update id, dump.cs 616388), not a block shared by type, so no undo entry is kept.</summary>
     private void AllowMarkingOnHibernate(EnemyAgent enemy, uint typeId, string? source)
@@ -127,105 +117,168 @@ internal sealed partial class EnemyModule
         foreach (var entry in _entities.Values)
         {
             if (entry.Look is not { } life) continue;
-            if (life.Pulses.Length != 0)
+            if (life.Pulses is { } pulses)
             {
-                try { StepPulses(entry.Enemy, life, now); }
+                try { StepPulses(entry.Enemy, pulses, now); }
                 catch (Exception error)
                 {
                     EnemyLog.Contained(error);
                     // A native read that throws stops this life's pulses instead of repeating the failure each tick.
-                    life.Pulses = Array.Empty<EnemyPulseRun>();
+                    life.Pulses = null;
                     LookFailed(life, "pulse-native-error", error.GetType().Name);
                 }
             }
-            if (life.BlinkTarget != null) StepBlink(entry.Enemy, life, now);
+            if (life.Blink is { } blink)
+            {
+                try { StepBlink(life, blink, now); }
+                catch (Exception error)
+                {
+                    EnemyLog.Contained(error);
+                    life.Blink = null;
+                    LookFailed(life, "marker-blink-native-error", error.GetType().Name);
+                }
+            }
         }
     }
 
-    /// <summary>EEC's `Blink` schedule on the kernel clock: the first blink 0.4 s plus one delay after the marker
-    /// was placed, each next one a further delay later, none after the window (`min(Duration, TagTime)`). Each blink
-    /// is the game's own `CoroutineManager.BlinkIn(GameObject, 0)`, called when it is due; blinks that fall due in the
-    /// same tick are one call. The schedule starts on the first tick after the marker was placed.</summary>
-    private void StepBlink(EnemyAgent enemy, EnemyLookLife life, double now)
+    /// <summary>How long the glow takes back to its resting colour when an enemy leaves the modes its pulses play in.</summary>
+    private const float GlowReturnSeconds = 0.5f;
+    /// <summary>The shortest round, so that no authored duration overflows the beat count; a tick is longer than this.</summary>
+    private const double ShortestRound = 0.001d;
+
+    /// <summary>The running state of one life's pulses: every colour, length and offset is worked out here, once.</summary>
+    private static EnemyLookPulses StartPulses(EnemyAgent enemy, EnemyLookProfile look, Color restColor)
     {
-        var blink = life.Profile.Marker!.Blink!;
-        if (double.IsNaN(life.BlinkStart))
+        var tracks = new List<EnemyPulseTrack>(look.Pulses.Count);
+        for (int index = 0; index < look.Pulses.Count; index++)
         {
-            life.BlinkStart = now;
-            life.BlinkNext = now + EnemyMarkerBlink.FirstOffset + blink.Delay(enemy.GlobalID, life.Blinks++);
+            var pulse = look.Pulses[index];
+            var levels = pulse.Pattern.Levels;
+            if (levels.Length == 0) continue; // only pauses: the glow never moves
+            var full = ToColor(pulse.Color);
+            var colors = new Color[levels.Length];
+            for (int move = 0; move < levels.Length; move++) colors[move] = Mix(restColor, full, levels[move]);
+            double offset = pulse.RandomizeTime ? ForgeCore.DeterministicRandom.Unit(enemy.GlobalID, (ulong)index) : 0d;
+            tracks.Add(new EnemyPulseTrack(pulse, colors, Math.Max(pulse.Duration, ShortestRound), offset));
         }
-        if (now < life.BlinkNext) return;
-        if (life.BlinkNext - life.BlinkStart > life.BlinkWindow) { life.BlinkTarget = null; return; }
-        try
-        {
-            CoroutineManager.BlinkIn(life.BlinkTarget!, 0f); // CoroutineManager.BlinkIn(GameObject, float), dump.cs 579864
-        }
-        catch (Exception error)
-        {
-            EnemyLog.Contained(error);
-            // A marker object the game destroyed stops this life's blinks instead of failing every tick.
-            life.BlinkTarget = null;
-            LookFailed(life, "marker-blink-native-error", error.GetType().Name);
-            return;
-        }
-        double delay = blink.Delay(enemy.GlobalID, life.Blinks++);
-        double next = life.BlinkNext + delay;
-        if (next <= now) next = now + delay;
-        life.BlinkNext = next;
-        if (next - life.BlinkStart > life.BlinkWindow) life.BlinkTarget = null;
+        return new EnemyLookPulses(enemy, restColor, tracks.ToArray());
     }
 
-    /// <summary>EEC's `PulseRoutine`, step for step: after the start delay, every `Duration / steps` seconds the
-    /// pulse tries one step. A step is skipped — the index does not advance — when the mode is not a target, when the
-    /// life is dead without `KeepOnDead`, or (unless `AlwaysPulse`) when the game is already driving the glow: a
-    /// hibernating enemy mid-detection, an aggressive one attacking or in a shooter/striker/tank-multi attack or scout
-    /// scream state, a scout whose antenna wants its tendrils out.</summary>
-    private static void StepPulses(EnemyAgent enemy, EnemyLookLife life, double now)
+    /// <summary>One kernel tick of one life's pulses. A round runs on the world's clock whether it shows or not, so enemies
+    /// without `RandomizeTime` stay in step, and a pulse that returns joins the round where it is by now. Nothing jumps on
+    /// either side: `InterpolateGlow` always starts from the colour on screen. When several pulses play at once, the latest
+    /// move shows.</summary>
+    private static void StepPulses(EnemyAgent enemy, EnemyLookPulses pulses, double now)
     {
-        foreach (var run in life.Pulses)
+        bool alive = enemy.Alive; // EnemyAgent.get_Alive, dump.cs 662454
+        int mode = (int)pulses.Ai.Mode; // AgentAI.get_Mode, 680884
+        bool? gameDrives = null;
+        bool playing = false;
+        foreach (var track in pulses.Tracks)
         {
-            if (double.IsNaN(run.NextAt)) run.NextAt = now + run.StartDelay;
-            if (now < run.NextAt) continue;
-            var pulse = run.Profile;
-            run.NextAt += pulse.StepSeconds;
-            if (run.NextAt <= now) run.NextAt = now + pulse.StepSeconds;
-            var ai = enemy.AI;
-            int mode = (int)ai.Mode; // AgentAI.get_Mode, dump.cs 680884
-            if ((pulse.Target & EnemyModeTargets.OfGameMode(mode)) == 0) continue;
-            if (!enemy.Alive && !pulse.KeepOnDead) continue; // EnemyAgent.Alive, 662454
-            if (!pulse.AlwaysPulse && GlowBusy(enemy, mode)) continue;
-            if (run.Index >= pulse.Steps.Length) run.Index = 0;
-            int index = run.Index++;
-            var step = pulse.Steps[index];
-            if (step.IsDelay) continue;
-            enemy.Appearance.InterpolateGlow(run.Colors[index], step.Length * pulse.StepSeconds); // 535814
+            // A dead enemy keeps the mode it died in, so its mode says nothing: `KeepOnDead` or the authored "after death" decides.
+            var pulse = track.Pulse;
+            bool plays = alive ? pulse.Modes.Includes(mode) : pulse.KeepOnDead || pulse.Modes.AfterDeath;
+            if (!plays || !pulse.AlwaysPulse && (gameDrives ??= GameDrivesGlow(pulses)))
+            {
+                track.Shown = EnemyPulseTrack.Nothing;
+                continue;
+            }
+            playing = true;
+            // The move number counts rounds too, so a glow the game reset without a state change comes back within one round.
+            long move = pulse.Pattern.MoveAt(now / track.Round + track.Offset);
+            if (move == track.Shown) continue;
+            track.Shown = move;
+            int count = track.Colors.Length;
+            pulses.Appearance.InterpolateGlow(track.Colors[(int)((move + count) % count)], track.MoveSeconds); // 535814
         }
+        // The game returns the glow itself after its own states and at death; only a plain change of mode leaves a pulse colour standing.
+        if (pulses.Lit && !playing && alive && !(gameDrives ?? GameDrivesGlow(pulses)))
+            pulses.Appearance.InterpolateGlow(pulses.RestColor, GlowReturnSeconds);
+        pulses.Lit = playing;
     }
 
-    private static bool GlowBusy(EnemyAgent enemy, int mode)
+    /// <summary>Whether the game is using the glow to show what the enemy does. These are the states whose code calls
+    /// `InterpolateGlow` in build 20403457; a plain `Scream`, `TankAttack` and `StrikerMelee` do not. A sleeper's glow is the
+    /// game's while it detects someone or its heartbeat runs, a scout's while its feelers are out.</summary>
+    private static bool GameDrivesGlow(EnemyLookPulses pulses)
     {
-        switch (mode)
+        switch (pulses.Locomotion.CurrentStateEnum) // EnemyLocomotion.get_CurrentStateEnum, dump.cs 663114
         {
-            case 4: // Hibernate
-                return enemy.IsHibernationDetecting; // 662390
-            case 1: // Agressive
-                var locomotion = enemy.Locomotion;
-                if (locomotion.IsAttacking()) return true; // EnemyLocomotion.IsAttacking, 663202
-                return locomotion.CurrentStateEnum is ES_StateEnum.ShooterAttack or ES_StateEnum.StrikerAttack // 663114
-                    or ES_StateEnum.TankMultiTargetAttack or ES_StateEnum.ScoutScream;
-            case 3: // Scout
-                // EnemyLocomotion.ScoutDetection 663044 -> ES_ScoutDetection.m_antennaDetection 537884 ->
-                // ScoutAntennaDetection.m_wantsToHaveTendrils 659537.
-                var antenna = enemy.Locomotion.ScoutDetection?.m_antennaDetection;
-                return antenna != null && antenna.m_wantsToHaveTendrils;
+            case ES_StateEnum.HibernateWakeUp:
+            case ES_StateEnum.ScoutScream:
+            case ES_StateEnum.StrikerAttack:
+            case ES_StateEnum.ShooterAttack:
+            case ES_StateEnum.ShooterAttackFlyer:
+            case ES_StateEnum.TankMultiTargetAttack:
+                return true;
+            case ES_StateEnum.Hibernate:
+                // EnemyAgent.IsHibernationDetecting 662390, ES_Hibernate.m_heartbeatLength 664367, m_heartbeatActive 664382
+                return pulses.Enemy.IsHibernationDetecting || pulses.Sleep.m_heartbeatLength > 0f || pulses.Sleep.m_heartbeatActive;
+            case ES_StateEnum.ScoutDetection:
+                pulses.Feelers = pulses.Scout.m_antennaDetection; // ES_ScoutDetection, 537884
+                return pulses.Feelers != null && pulses.Feelers.m_wantsToHaveTendrils; // 659537
             default:
                 return false;
         }
     }
 
+    /// <summary>The marker of one life was placed, or placed again, with `BlinkIn` or `Blink` authored: the blinking starts
+    /// over for the new marker. <see cref="StepBlink"/> does the rest.</summary>
+    private void StartBlink(EnemyAgent enemy, EnemyLookLife life, EnemyMarkerProfile profile, NavMarkerComponent icon)
+    {
+        double window = 0d;
+        if (profile.Blink is { } blink)
+        {
+            if (enemy.EnemyBalancingData is { } balancing) // EnemyAgent.EnemyBalancingData 662365, TagTime 622572
+                window = Math.Min(blink.Duration, balancing.TagTime);
+            else LookFailed(life, "marker-blink-window-unknown", "EnemyBalancingData");
+        }
+        life.Blink = new EnemyMarkerBlinkRun(enemy.GlobalID, icon, window > 0d ? profile.Blink : null, window, profile.BlinkIn);
+    }
+
+    /// <summary>One kernel tick of one marker's blinks. The game shows a new marker a random 0.1-0.5 s after placing it, and
+    /// only while the enemy is on screen: the first blink waits for the player to be able to see it, a later one that falls
+    /// off screen is passed over. A blink is the game's own quick flicker, the one its menus use.</summary>
+    private static void StepBlink(EnemyLookLife life, EnemyMarkerBlinkRun run, double now)
+    {
+        if (run.IconObject == null) { life.Blink = null; return; } // the marker is gone
+        if (!run.Started)
+        {
+            run.Started = true;
+            run.EndsAt = now + run.Window;
+            run.At = now;
+            if (!run.Appearing) { Rest(life, run, now); return; }
+        }
+        if (now < run.At) return;
+        if (run.Flickering)
+        {
+            run.Flickering = false;
+            // The flicker ends by switching the icon on, even when the marker left the screen meanwhile.
+            if (!run.Icon.m_enabled) run.IconObject.SetActive(false); // NavMarkerComponent.m_enabled, dump.cs 552787
+        }
+        else if (run.IconObject.activeInHierarchy)
+        {
+            run.Appearing = false;
+            CoroutineManager.BlinkIn(run.IconObject, 0f); // 579864
+            run.Flickering = true;
+            run.At = now + EnemyMarkerBlinkRun.FlickerSeconds;
+            return;
+        }
+        else if (run.Appearing) return;
+        Rest(life, run, now);
+    }
+
+    /// <summary>Waits out one random gap, or ends the blinking when the next blink would not fit in its time.</summary>
+    private static void Rest(EnemyLookLife life, EnemyMarkerBlinkRun run, double now)
+    {
+        run.At = now + run.NextGap();
+        if (run.At + EnemyMarkerBlinkRun.FlickerSeconds > run.EndsAt) life.Blink = null;
+    }
+
     /// <summary>`EnemyAgent.SyncPlaceNavMarkerTag` (dump.cs 662718) placed the tag marker. The icon is swapped first
     /// (its sprite is the game's own asset of that shape), then the marker's colour and the icon part's size are written,
-    /// then `BlinkIn` and the start of the `Blink` schedule. A marker placed again restarts the schedule.</summary>
+    /// then the blinks start.</summary>
     internal void MarkerPlaced(EnemyAgent? enemy)
     {
         if (!TryLook(enemy, out var life) || life.Profile.Marker is not { } profile) return;
@@ -238,7 +291,6 @@ internal sealed partial class EnemyModule
         bool iconApplied = profile.Icon == EnemyMarkerIcon.Vanilla || SwapMarkerIcon(life, marker.m_enemySubObj, profile.Icon); // NavMarker.m_enemySubObj, 552446
         if (profile.Color is { } color) marker.SetColor(ToColor(color)); // NavMarker.SetColor(Color), 552626
         if (profile.SpriteScale is float spriteScale) ScaleSubObject(marker.m_enemySubObj, spriteScale, life, "m_enemySubObj");
-        life.MarkerPlaced = true;
         if (profile.BlinkIn || profile.Blink != null)
         {
             var sprite = marker.m_enemySubObj;
@@ -247,26 +299,7 @@ internal sealed partial class EnemyModule
                 LookFailed(life, "marker-missing", "m_enemySubObj");
                 return;
             }
-            var target = sprite.gameObject; // Component.get_gameObject, 267895
-            if (profile.BlinkIn)
-            {
-                CoroutineManager.BlinkIn(target, 0f); // CoroutineManager.BlinkIn(GameObject, float), 579864
-                CoroutineManager.BlinkIn(target, 0.2f);
-            }
-            if (profile.Blink is { } blink)
-            {
-                // EnemyAgent.EnemyBalancingData 662365 -> EnemyBalancingDataBlock.get_TagTime 622572: the marker's own
-                // lifetime caps the blink window, as EEC's `Math.Min(BlinkDuration, TagTime)` does.
-                var balancing = enemy.EnemyBalancingData;
-                if (balancing == null)
-                    LookFailed(life, "marker-blink-window-unknown", "EnemyBalancingData");
-                else
-                {
-                    life.BlinkWindow = Math.Min(blink.Duration, balancing.TagTime);
-                    life.BlinkStart = double.NaN;
-                    life.BlinkTarget = target;
-                }
-            }
+            StartBlink(enemy, life, profile, sprite);
         }
         // An unauthored scale is written as -1: the marker kept the game's.
         if (TypeRecordDue(RuntimeLogLevel.Info, EnemyLogCodes.MarkerStyled, life.TypeId))
@@ -331,10 +364,11 @@ internal sealed partial class EnemyModule
         return true;
     }
 
-    private static Color ToColor(float[] color) => new(color[0], color[1], color[2], color.Length > 3 ? color[3] : 1f);
+    /// <summary>Unclamped, because glow colours are HDR.</summary>
+    private static Color Mix(Color from, Color to, float share)
+        => new(from.r + (to.r - from.r) * share, from.g + (to.g - from.g) * share, from.b + (to.b - from.b) * share, from.a + (to.a - from.a) * share);
 
-    private static Color Lerp(Color from, Color to, float t)
-        => new(from.r + (to.r - from.r) * t, from.g + (to.g - from.g) * t, from.b + (to.b - from.b) * t, from.a + (to.a - from.a) * t);
+    private static Color ToColor(float[] color) => new(color[0], color[1], color[2], color.Length > 3 ? color[3] : 1f);
 }
 
 /// <summary>One tracked life's look state.</summary>
@@ -349,34 +383,91 @@ internal sealed class EnemyLookLife
     /// <summary>The life's enemy type and the profile file it came from, which every look record names.</summary>
     internal uint TypeId { get; }
     internal string? Source { get; }
-    internal EnemyPulseRun[] Pulses { get; set; } = Array.Empty<EnemyPulseRun>();
+    internal EnemyLookPulses? Pulses { get; set; }
     /// <summary>The authored propagated wake-up colour as the vector the game's static holds.</summary>
     internal Vector4? PropagateWakeup { get; set; }
-    internal bool MarkerPlaced { get; set; }
+    /// <summary>The blinking of the marker standing now; null when it has none, or none left.</summary>
+    internal EnemyMarkerBlinkRun? Blink { get; set; }
     /// <summary>The icon part's own scale when this life's marker was first placed, and the part it belongs to.</summary>
     internal Vector3 SpriteBase { get; set; }
     internal int SpriteBaseId { get; set; }
-    /// <summary>The marker sprite object a running `Blink` schedule blinks; null when no schedule runs.</summary>
-    internal GameObject? BlinkTarget { get; set; }
-    /// <summary>The blink window in seconds: `min(BlinkDuration, TagTime)`.</summary>
-    internal double BlinkWindow { get; set; }
-    /// <summary>Kernel seconds of the schedule's start (NaN until the first tick after the marker was placed).</summary>
-    internal double BlinkStart { get; set; } = double.NaN;
-    internal double BlinkNext { get; set; }
-    /// <summary>How many blink delays this life has drawn: the counter of the deterministic draw.</summary>
-    internal int Blinks { get; set; }
 }
 
-/// <summary>One pulse's running state: the per-step colours computed once at spawn, the step index and the time
-/// of the next attempt in kernel seconds.</summary>
-internal sealed class EnemyPulseRun
+/// <summary>The running state of one life's pulses. The game's objects are held here because every read of one through its owner
+/// makes a new wrapper object once the last is collected.</summary>
+internal sealed class EnemyLookPulses
 {
-    internal EnemyPulseRun(EnemyPulseProfile profile, Color[] colors, double startDelay)
-    { Profile = profile; Colors = colors; StartDelay = startDelay; }
+    internal EnemyLookPulses(EnemyAgent enemy, Color restColor, EnemyPulseTrack[] tracks)
+    {
+        Enemy = enemy; Ai = enemy.AI; Locomotion = enemy.Locomotion; Appearance = enemy.Appearance;
+        Sleep = Locomotion.Hibernate; Scout = Locomotion.ScoutDetection; // EnemyLocomotion, dump.cs 663046 and 663044
+        RestColor = restColor; Tracks = tracks;
+    }
 
-    internal EnemyPulseProfile Profile { get; }
+    internal EnemyAgent Enemy { get; }
+    internal EnemyAI Ai { get; }
+    internal EnemyLocomotion Locomotion { get; }
+    internal EnemyAppearance Appearance { get; }
+    internal ES_Hibernate Sleep { get; }
+    internal ES_ScoutDetection Scout { get; }
+    internal ScoutAntennaDetection? Feelers { get; set; }
+    internal Color RestColor { get; }
+    internal EnemyPulseTrack[] Tracks { get; }
+    /// <summary>Whether a pulse showed on the last tick.</summary>
+    internal bool Lit { get; set; }
+}
+
+/// <summary>One pulse of one life.</summary>
+internal sealed class EnemyPulseTrack
+{
+    internal const long Nothing = long.MinValue;
+
+    internal EnemyPulseTrack(EnemyPulseProfile pulse, Color[] colors, double round, double offset)
+    {
+        Pulse = pulse; Colors = colors; Round = round; Offset = offset;
+        MoveSeconds = EnemyNativeProfile.GlowSeconds((float)(pulse.Pattern.Beat * round));
+    }
+
+    internal EnemyPulseProfile Pulse { get; }
+    /// <summary>The colour of each of the pattern's moves.</summary>
     internal Color[] Colors { get; }
-    internal double StartDelay { get; }
-    internal int Index { get; set; }
-    internal double NextAt { get; set; } = double.NaN;
+    internal double Round { get; }
+    /// <summary>How far into the round this life is ahead of the world's clock, in rounds.</summary>
+    internal double Offset { get; }
+    internal float MoveSeconds { get; }
+    /// <summary>The move last handed to the game, or <see cref="Nothing"/> while the pulse is not showing.</summary>
+    internal long Shown { get; set; } = Nothing;
+}
+
+/// <summary>The blinking of one placed marker. All times are in seconds of the world's clock.</summary>
+internal sealed class EnemyMarkerBlinkRun
+{
+    /// <summary>The game's flicker takes 0.33 s (`CoroutineManager.BlinkDuration`) and a last frame; the next step waits for both.</summary>
+    internal const double FlickerSeconds = 0.5d;
+    /// <summary>Keeps the gaps apart from the pulse offsets, which draw from the same enemy id from 0 up.</summary>
+    private const ulong FirstDraw = 1UL << 32;
+
+    private readonly ulong _enemy;
+    private readonly EnemyMarkerBlink? _repeat;
+    private ulong _draws;
+
+    internal EnemyMarkerBlinkRun(ushort enemy, NavMarkerComponent icon, EnemyMarkerBlink? repeat, double window, bool appearing)
+    {
+        _enemy = enemy; _repeat = repeat;
+        Icon = icon; IconObject = icon.gameObject; Window = window; Appearing = appearing;
+    }
+
+    internal NavMarkerComponent Icon { get; }
+    internal GameObject IconObject { get; }
+    internal double Window { get; }
+    internal bool Started { get; set; }
+    /// <summary>`BlinkIn` is still to come.</summary>
+    internal bool Appearing { get; set; }
+    internal bool Flickering { get; set; }
+    internal double EndsAt { get; set; }
+    internal double At { get; set; }
+
+    /// <summary>A random rest within the author's range, the same on every peer; without `Blink` there is no next one.</summary>
+    internal double NextGap() => _repeat == null ? double.PositiveInfinity
+        : _repeat.MinDelay + (_repeat.MaxDelay - _repeat.MinDelay) * ForgeCore.DeterministicRandom.Unit(_enemy, FirstDraw + _draws++);
 }

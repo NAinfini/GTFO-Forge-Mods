@@ -119,6 +119,9 @@ internal sealed class FixedLandingPoints
     private readonly Dictionary<IntPtr, Entry> _entries = new();
     private long _epoch = long.MinValue;
 
+    /// <summary>A host migration keeps the level and its landing points.</summary>
+    internal void Follow(long from, long to) { if (_epoch == from) _epoch = to; }
+
     internal void Register(long epoch, LG_Dimension level, Transform[] points)
     {
         if (epoch == 0 || level is null || level.WasCollected || level == null || level.m_spawnPoints == null

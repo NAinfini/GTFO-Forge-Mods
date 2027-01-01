@@ -1,5 +1,5 @@
 import {showMapMediaDialog, type MapMediaDraft} from './map-media-dialog.tsx';
-import {openAdd} from './map-add-context.ts';
+import {closeAdd, openAdd} from './map-add-context.ts';
 import {addTerminalToZone} from '../state/map-terminal-actions.ts';
 import {mapEnemyFamilies} from '../../../forge/map/map-enemy-candidates.ts';
 import {editPlacementList} from '../../../forge/map/map-placement-list-model.ts';
@@ -59,6 +59,7 @@ import type {ModelAttachmentSource} from '../../../forge/model-assembly.ts';
 import {createPlacedModelRule, makePlacedModelRuleId} from '../../../forge/map/map-placed-model-rules.ts';
 import {changePlacedTaskDeviceRole, createOrdinaryTerminal, createPlacedTaskDevice, type TaskRolePick} from '../../../forge/map/map-device-transactions.ts';
 import {requestTaskSetup, taskRoleObjective} from '../map-task-context.ts';
+import {sameEdition} from '../state/edition.ts';
 export type {TaskRolePick} from '../../../forge/map/map-device-transactions.ts';
 
 export type PaletteEntry =
@@ -136,10 +137,10 @@ async function placeSentry(
 
 /** 定点放进一间房；随机写进一个区域的随机分布。 */
 export type PlaceMode = 'fixed' | 'random';
-/** 拖动中的格子与它的放法：`dragover` 读不到拖动数据，落点要先知道拖的是什么、怎么放，所以模块里记着这一次拖动。 */
+/** 拖动中的格子与它支持的放法：`dragover` 读不到拖动数据，落点要先知道拖的是什么、怎么放，所以模块里记着这一次拖动。 */
 export interface PaletteDrag {
     entry: PaletteEntry;
-    mode: PlaceMode;
+    modes: readonly PlaceMode[];
 }
 export const PALETTE_DRAG = 'application/x-forge-map-palette';
 let dragging: PaletteDrag | null = null;
@@ -147,12 +148,21 @@ export const setPaletteDrag = (drag: PaletteDrag | null): void => {
     dragging = drag;
 };
 export const paletteDrag = (): PaletteDrag | null => dragging;
-/** 这次拖动能不能落在这里：定点要落在能放东西的房间里，随机落在任何区域（或它的任何房间）上都行。 */
-export const paletteDropValid = (drag: PaletteDrag | null, placeable: ReadonlySet<string>, at: {roomId?: string; zoneId?: string}): boolean =>
-    !!drag &&
-    drag.entry.kind !== 'door-key-flow' &&
-    drag.entry.kind !== 'carry-item-new' &&
-    (drag.mode === 'random' ? !!(at.zoneId ?? at.roomId) : at.roomId ? placeable.has(at.roomId) : !!at.zoneId);
+/** 平面图上落在区域里，能随机就随机；3D 里落在房间地面上，能定点就定点。只支持另一种放法的照它自己的来。 */
+export const paletteDropMode = (drag: PaletteDrag, canvas: '2d' | '3d'): PlaceMode => {
+    const wanted = canvas === '2d' ? 'random' : 'fixed';
+    return drag.modes.includes(wanted) ? wanted : drag.modes[0]!;
+};
+/** 这次拖动能不能落在这里：定点要落在能放东西的房间里（落在区域空白处时再选房间），随机落在任何区域或它的房间上都行。 */
+export const paletteDropValid = (drag: PaletteDrag | null, canvas: '2d' | '3d', placeable: ReadonlySet<string>, roomId?: string): boolean =>
+    !!drag && (paletteDropMode(drag, canvas) === 'random' || !roomId || placeable.has(roomId));
+/** 放法和地方都定了就能放：没有外形、数量、文字这些还要作者填的。 */
+export function placesDirectly(project: MapProject, entry: PaletteEntry, mode: PlaceMode, at: {roomId?: string; zoneId?: string}): boolean {
+    if (entry.kind === 'interaction' || entry.kind === 'mechanism') return false;
+    if (entry.kind === 'model' && entry.source && mode === 'random') return false;
+    if ((entry.kind === 'text-sign' || entry.kind === 'image-board') && !entry.media) return false;
+    return mode === 'random' ? project.zones.some(zone => zone.id === at.zoneId) : !!at.roomId && paletteRoomIds(project).has(at.roomId);
+}
 export function paletteEntryModes(store: MapState, entry: PaletteEntry): readonly PlaceMode[] {
     if (entry.kind === 'shuttlebox') return ['random'];
     if (entry.kind === 'terminal' || entry.kind === 'door-key') return ['fixed', 'random'];
@@ -166,10 +176,23 @@ export function paletteEntryModes(store: MapState, entry: PaletteEntry): readonl
     if (entry.kind === 'model' && entry.source) return ['fixed', 'random'];
     return ['fixed'];
 }
-/** 格子落到画布上：定点放进落点所在的房间（3D 里带地面点），随机写进落点所在的区域。 */
-export async function dropPaletteEntry(store: MapState, drag: PaletteDrag, at: {roomId?: string; zoneId?: string; position?: number[]}): Promise<boolean> {
-    openAdd(store, {...at, entry: drag.entry, mode: drag.mode});
-    return true;
+/** 格子落到画布上：随机写进落点所在的区域，定点放进落点所在的房间（3D 里带地面点；平面图没有位置，接着去 3D 点）。
+ *  什么都不用再填的直接放，其余打开同一个添加窗口，落点已经带上。 */
+export async function dropPaletteEntry(
+    store: MapState,
+    drag: PaletteDrag,
+    canvas: '2d' | '3d',
+    at: {roomId?: string; zoneId: string; position?: number[]}
+): Promise<void> {
+    const {entry} = drag,
+        mode = paletteDropMode(drag, canvas);
+    closeAdd(store);
+    if (!store.doc.project || !placesDirectly(store.doc.project, entry, mode, at)) {
+        openAdd(store, {...at, entry, mode});
+        return;
+    }
+    const placed = mode === 'random' ? await placeRandomEntry(store, entry, at.zoneId) : await placePaletteEntry(store, entry, {...at, roomId: at.roomId!});
+    if (placed === false && !store.signal.aborted) store.report(Error(t('mapAdd.notAdded')));
 }
 
 /** 拖放、点选和房间选择共用游戏定位规则，起始电梯与片段房间不能成为有效落点。 */
@@ -281,7 +304,7 @@ export async function placePaletteEntry(
     if (!project || !store.doc.drafts.commitAll().ok) return false;
     if ((entry.kind === 'text-sign' || entry.kind === 'image-board') && !entry.media) {
         const media = await showMapMediaDialog(entry.kind, store.signal);
-        if (!media || store.signal.aborted || store.doc.project !== project) return false;
+        if (!media || store.signal.aborted || !sameEdition(store.doc.project, project)) return false;
         entry = {...entry, media};
     }
     if (entry.kind === 'interaction' && entry.placedModelId) {
@@ -315,7 +338,7 @@ export async function placePaletteEntry(
         }
         if (entry.device !== 'generator') {
             const picked = at.taskRole ?? (await chooseTaskRole(store, entry.device, at.roomId, undefined, {roleKey}));
-            if (!picked || store.doc.project !== project) return false;
+            if (!picked || !sameEdition(store.doc.project, project)) return false;
             choice = picked;
             if (picked.roomId !== at.roomId) at = {roomId: picked.roomId};
         }
@@ -325,7 +348,14 @@ export async function placePaletteEntry(
         return false;
     }
     if (at.position) {
-        const placed = await writePaletteEntry(store, entry, {roomId: at.roomId, position: at.position}, choice, () => store.doc.project === project, roleKey);
+        const placed = await writePaletteEntry(
+            store,
+            entry,
+            {roomId: at.roomId, position: at.position},
+            choice,
+            () => sameEdition(store.doc.project, project),
+            roleKey
+        );
         if (placed) {
             if (entry.kind === 'task') store.view.taskPlacement = null;
             store.inspect();
@@ -376,7 +406,7 @@ async function writePaletteEntry(
         if (entry.kind === 'task' && entry.device === 'generator') {
             const picked = await chooseTaskRole(store, entry.device, at.roomId, undefined, {roleKey, atPoint: true});
             if (!picked) return null;
-            if (picked.roomId !== at.roomId || store.doc.project !== current || !isCurrent()) return false;
+            if (picked.roomId !== at.roomId || !sameEdition(store.doc.project, current) || !isCurrent()) return false;
             choice = picked;
         }
         if (entry.kind !== 'task' && !paletteRoomIds(current).has(at.roomId)) {
@@ -453,7 +483,7 @@ async function writePaletteEntry(
                 return false;
             case 'terminal': {
                 const data = await loadSpawnData(store);
-                if (store.doc.project !== current || !isCurrent()) return false;
+                if (!sameEdition(store.doc.project, current) || !isCurrent()) return false;
                 const select: MapSelection = {id: '', type: 'fixed-item', roomId: at.roomId};
                 return store.change(
                     project => {
@@ -465,7 +495,7 @@ async function writePaletteEntry(
             case 'scan': {
                 await roomPlacementGround(store, room);
                 const data = await loadSpawnData(store);
-                if (store.doc.project !== current || !isCurrent()) return false;
+                if (!sameEdition(store.doc.project, current) || !isCurrent()) return false;
                 const changed = store.change(project => {
                     addSceneScan(project, data, at.roomId, entry.scanId, at.position);
                 });
@@ -486,7 +516,7 @@ async function writePaletteEntry(
                     const prototype = work && prototypeById(library.sources.profile, work.draft.prototypeId);
                     if (!work || !prototype || library.problems.some(row => row.id === entry.workId)) throw Error(t('enemy.mapWorkUnavailable'));
                     variant = await loadEnemyMapVariant(work.draft, prototype, store.signal);
-                    if (store.doc.project !== current || !isCurrent()) return false;
+                    if (!sameEdition(store.doc.project, current) || !isCurrent()) return false;
                 }
                 const select: MapSelection = {id: '', type: 'enemy', roomId: at.roomId};
                 return store.change(

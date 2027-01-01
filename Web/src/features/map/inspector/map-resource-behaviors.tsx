@@ -10,6 +10,7 @@ import {LoadingCard} from '../../../shared/ui/loading-state.tsx';
 import {PanelSection} from '../../../shared/ui/panel-section.tsx';
 import {getLanguage, t, localized} from '../../../shared/i18n/i18n.ts';
 import {errorMessage} from '../../../forge/json.ts';
+import {sameEdition} from '../state/edition.ts';
 
 /** Resource facts keep their existing identity and filter. The current object's entry only prepares
  * that filter; persistence, undo, editing and compilation use the common level mount. */
@@ -62,7 +63,7 @@ export function MapResourceBehaviors({
     const mountedIds = new Set(mounted.map(row => row.mount.id));
     /** 这个事件在这条资源上已经挂过就打开已有的，没有才新建（关掉画布时一张卡都没加就撤掉，不留空挂载）。 */
     const open = (resource: string, event: (typeof options)[number]) => {
-        if (store.doc.project !== project || JSON.stringify(store.sel.selection) !== selection) return;
+        if (!sameEdition(store.doc.project, project) || JSON.stringify(store.sel.selection) !== selection) return;
         const existing = mountedBehaviors(project, spec).find(row => listens(row, resource, event.id));
         void store.openObjectBehavior(
             spec,

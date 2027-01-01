@@ -1,5 +1,6 @@
 import {z} from 'zod';
 import {CommandFailure} from '../../lib/page-commands.ts';
+import {deepCopyForgeJson} from '../../json.ts';
 import type {NativeGameData} from '../map-native-types.ts';
 import {createNativeEditingView, submitNativeEdit} from '../map-native-authoring.ts';
 import {nativeObject} from '../map-native-values.ts';
@@ -55,7 +56,13 @@ function setter(kind: SettingKind, id: string, summary: string, value: z.ZodType
                 next = checkSettingValue(setting, args.value, project, data);
             const before = writeSetting(setting, project, data, args, next);
             focusSetting(draft, setting, args);
-            return {setting: setting.id, target: before.target, before: before.value ?? null, after: next, ...copyNote(before.forked)};
+            return {
+                setting: setting.id,
+                target: before.target,
+                ...(setting.localized ? {} : {before: before.value ?? null}),
+                after: next,
+                ...copyNote(before.forked)
+            };
         }
     };
 }
@@ -120,7 +127,7 @@ const setBriefing: MapCommand = {
     run: (draft, args: {level?: string; field: (typeof briefingFields)[number]; text: AuthorText}, _env, data: NativeGameData) => {
         const project = levelOf(draft, args.level),
             before = createNativeEditingView(project, data),
-            next = structuredClone(before);
+            next = deepCopyForgeJson(before);
         const descriptive = nativeObject(next.level.Descriptive) ?? {};
         descriptive[args.field] = authorText(args.text, mapAuthoringLanguage());
         next.level.Descriptive = descriptive;
@@ -133,7 +140,7 @@ export const settingCommands: readonly MapCommand[] = [
     setter(
         'number',
         'native.setNumber',
-        'Set a number setting of the level (fog, light, waves, enemy groups, alarm doors, balance, supplies, global wave). Ranges are in map_fields.',
+        'Set a number setting of the level (fog, light, waves, enemy groups, alarm doors, balance, supplies, global wave). map_fields gives each setting its unit, its limits (min, max) and the range the game stays in (usual).',
         z.number().describe('The new value, in the unit map_fields shows'),
         {setting: 'ExpeditionBalance.HealthPerZone', value: 1}
     ),
@@ -152,11 +159,13 @@ export const settingCommands: readonly MapCommand[] = [
         setting: 'Environment.Fog.color',
         value: '#718080'
     }),
-    setter('text', 'native.setText', 'Set a text setting (a zone name prefix, a scan alarm name).', z.string().describe('The text'), {
-        setting: 'LevelLayout.Zones.AliasPrefixOverride',
-        zone: '<zone id>',
-        value: 'LAB'
-    }),
+    setter(
+        'text',
+        'native.setText',
+        'Set a text setting: a zone name prefix, a scan alarm name, and every text of an objective in your own words (map_fields query "WardenObjective text": the title Header, the instruction MainObjective, and the hints of each phase such as FindLocationInfo, GoToZone, SolveItem, GoToWinCondition_Elevator). Objective texts may hold the game\'s placeholders, which it fills in: [EXTRACTION_ZONE], [ITEM_SERIAL], [ALL_ITEMS], [ITEM_ZONE], [COUNT_REQUIRED], [COUNT_CURRENT], [SPECIAL_COMMAND], [UPLINK_ADDRESS].',
+        authorTextParam('The text; "" removes it. A setting that map_fields lists without localized takes plain words only'),
+        {setting: 'WardenObjective.Header', layer: 0, value: 'Restart the reactor'}
+    ),
     setVector,
     setRow
 ];

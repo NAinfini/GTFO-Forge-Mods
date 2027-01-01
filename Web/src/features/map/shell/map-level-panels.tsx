@@ -1,3 +1,4 @@
+import type {ReactNode} from 'react';
 import {Flag, LayoutGrid, ListChecks, Skull, Sun, Zap, type LucideIcon} from 'lucide-react';
 import {t} from '../../../shared/i18n/i18n.ts';
 import type {EditorContext} from '../../../shared/editor/definition.ts';
@@ -32,6 +33,7 @@ export const mapPanelTitle = (panel: MapPanelId): string => t('mapShell.panels.'
 interface PanelEnvironment {
     state: MapState;
     project: (context: EditorContext<MapRundown>) => MapProject | null;
+    problems: (context: EditorContext<MapRundown>) => ReactNode;
 }
 
 function panelBadge(id: MapPanelId, project: MapProject, problems: EditorContext<MapRundown>['problems']): LibraryBadge | null {
@@ -48,7 +50,7 @@ function panelBadge(id: MapPanelId, project: MapProject, problems: EditorContext
     return null;
 }
 
-function renderPanel(id: MapPanelId, context: EditorContext<MapRundown>, {state}: PanelEnvironment) {
+function renderPanel(id: MapPanelId, context: EditorContext<MapRundown>, {state, problems}: PanelEnvironment) {
     switch (id) {
         case 'rooms':
             return <MapSpacePanel store={state} />;
@@ -61,7 +63,7 @@ function renderPanel(id: MapPanelId, context: EditorContext<MapRundown>, {state}
         case 'environment':
             return <MapLightingPanel store={state} />;
         case 'check':
-            return <MapCheckPanel state={state} context={context} />;
+            return <MapCheckPanel state={state} context={context} problems={problems(context)} />;
     }
 }
 

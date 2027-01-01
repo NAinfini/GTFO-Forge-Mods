@@ -84,6 +84,40 @@ internal sealed class SpawnRuleRegistry
         }
     }
 
+    /// <summary>A host migration keeps the level: every instance keeps its place in its rule under the new world number.</summary>
+    public void Follow(long from, long to)
+    {
+        lock (_rules)
+        {
+            if (_epoch != from) return;
+            _epoch = to;
+            var kept = _instances.ToArray();
+            _instances.Clear();
+            foreach (var (instance, place) in kept) _instances[instance with { WorldEpoch = to }] = place;
+        }
+    }
+
+    /// <summary>Takes over an instance the previous host registered, with the choice that host made for it.</summary>
+    public void Adopt(SpawnRule rule, EntityReference instance, bool attached)
+    {
+        lock (_rules)
+        {
+            if (instance.WorldEpoch != _epoch) Reset(instance.WorldEpoch);
+            var row = RowOf(rule);
+            if (!_instances.TryAdd(instance, (row, attached))) return;
+            row.Registered++;
+            if (attached) row.AttachedCount++;
+        }
+    }
+
+    /// <summary>A checkpoint brought an instance back under a new life: it takes the place the old life had, and no
+    /// count changes.</summary>
+    public void Rebind(EntityReference old, EntityReference current)
+    {
+        lock (_rules)
+            if (_instances.Remove(old, out var place)) _instances[current] = place;
+    }
+
     /// <summary>Whether <paramref name="instance"/> is an attached instance of the rule: the world and life must be
     /// exactly the ones it was registered with, so a replaced or destroyed entity is never re-pointed to.</summary>
     public bool Matches(string ruleId, EntityReference instance)

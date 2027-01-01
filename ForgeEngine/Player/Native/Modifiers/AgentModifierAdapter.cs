@@ -1,18 +1,22 @@
 using System;
 using System.Collections.Generic;
 using ForgeEngine.Framework;
+using ForgeEngine.GameBindings;
 
 namespace ForgePlayer.Native;
 
 /// <summary>The sourced attribute apply handler and the canonical `forge.action.effect.cancel` handler for its effect
-/// handles: native modifications written per recipient through `AgentModifierManager.AddSyncedModifierValue`, then
+/// handles: native modifications written per recipient through `AgentModifierManager.AddModifierValue`, then
 /// released through the kernel's one handle-cancellation path.
 /// The provider owns the `AgentModifier` table, so this adapter is the one place that writes it and the one place
 /// that keeps the modification ids it must later release. One apply may name several members of that table (the
 /// row's `modifiers` port group, e.g. a movement preset of speed and acceleration); every member it wrote is filed
 /// under the one effect handle the kernel cast for the step, so the effect's end restores all of them.
 ///
-/// What the native entry can and cannot say is why the shape is what it is. `AddSyncedModifierValue(Agent,
+/// The host decides and the entry writes one machine's table, so every client writes the host's ledger into its own
+/// (<see cref="FollowHost"/>).
+///
+/// What the native entry can and cannot say is why the shape is what it is. `AddModifierValue(Agent,
 /// AgentModifier, float value, float deltaPerSec)` takes one signed contribution and a decay rate and returns the
 /// modification id it registered; there is no setter for an absolute aggregate, no ordering and no rate channel
 /// on this row's ports, so `add` and `subtract` land as one signed contribution (`subtract` submits the
@@ -29,7 +33,8 @@ namespace ForgePlayer.Native;
 /// the provider's ledger tracks ownership for cleanup and never substitutes for that readback.
 ///
 /// Cleanup is driven by the kernel's own lifecycle because nothing else tells a provider that a life ended or a
-/// world did: `WorldChanged` clears the ledger and the ids it still holds, `TickAdvanced` drops what belongs to a
+/// world did: `WorldChanged` clears the ledger and the ids it still holds, unless a host migration keeps the level, when
+/// the next host takes the ledger over (<see cref="HostCarriedRows"/>), `TickAdvanced` drops what belongs to a
 /// life the player identity no longer resolves, and the kernel's restore callback revokes a single effect's
 /// modifications. A lifecycle callback may not mutate the kernel, so the sweep asks the player identity whether a
 /// life is current instead of the kernel's entity check: both answer about the same table, and the identity is
@@ -100,6 +105,7 @@ internal sealed partial class AgentModifierAdapter : IDisposable
     // Reused scratch for the ids one release names.
     private readonly List<uint> _due = new();
     private RuntimeLifecycleSubscription? _lifecycle;
+    private HostCarriedRows? _carried;
     // Recipients the write budget has not reached, oldest command first. A world change or the end of their
     // effect empties them, so nothing is written to an old world's objects or after its effect ended.
     private readonly Queue<Request> _pending = new();
@@ -164,11 +170,12 @@ internal sealed partial class AgentModifierAdapter : IDisposable
     /// per-tick and per-world notification a provider gets without the kernel calling into it. The subscription
     /// needs a registration that exists, so the adapter is created after `RegisterModule` returned — the kernel
     /// accepts a subscription outside the registration window, though not inside a dispatch.</summary>
-    internal AgentModifierAdapter(RuntimeModuleHandle registration, Func<PlayerIdentityModule?> players, Action<string> report)
+    internal AgentModifierAdapter(IForgeEngine kernel, RuntimeModuleHandle registration, Func<PlayerIdentityModule?> players, Action<string> report)
     {
         _registration = registration ?? throw new ArgumentNullException(nameof(registration));
         _players = players ?? throw new ArgumentNullException(nameof(players));
         _report = report ?? throw new ArgumentNullException(nameof(report));
+        _carried = new HostCarriedRows(kernel, registration, "forge.player.attribute-modifiers", Capture);
         _lifecycle = _registration.ObserveLifecycle(OnLifecycle);
         Current = this;
     }

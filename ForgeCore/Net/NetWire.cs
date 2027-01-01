@@ -61,6 +61,11 @@ internal interface INetTransport
 {
     void Register(string name, Action<ulong, byte[]> receive);
     void Send(string name, byte[] data, ulong to, NetDelivery delivery);
+    /// <summary>A reliable message the receiver reads from the moment it is in the session, whether or not <see cref="Receiving"/>.</summary>
+    void SendSession(string name, byte[] data, ulong to);
+    /// <summary>Whether this player's game reads what <see cref="Send"/> sends it now. The game leaves those messages waiting while
+    /// it restores a state and, for a player who joins a level under way, until that player starts playing in it.</summary>
+    bool Receiving { get; }
     ulong Local { get; }
     /// <summary>0 when there is no host (not in a session).</summary>
     ulong Host { get; }

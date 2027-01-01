@@ -10,7 +10,6 @@ export const pageRoutes = [
     {id: 'level-guide-map', path: '/level-guide-map'},
     {id: 'logic', path: '/logic'},
     {id: 'audio', path: '/audio'},
-    {id: 'docs', path: '/docs'},
     {id: 'community', path: '/community'},
     {id: 'lounge', path: '/lounge'},
     {id: 'tools', path: '/tools'},
@@ -117,7 +116,10 @@ export function pageOfPath(pathname: string) {
     const sub = pageSubRoutes.find(entry => entry.pattern.test(pathname));
     return pageRoutes.find(page => page.path === pathname) ?? (sub ? pageRoutes.find(page => page.id === sub.page) : undefined);
 }
+/** 撤掉的页面：旧地址由服务端转到首页。 */
+const retiredPaths: readonly string[] = ['/docs'];
 export function resolvePage(pathname: string) {
+    if (retiredPaths.includes(pathname)) return {file: 'app.html', path: '/' as const, redirect: true};
     const page = pageOfPath(pathname);
     if (page) return {file: 'app.html', path: page.path, redirect: false};
     return null;

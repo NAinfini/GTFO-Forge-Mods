@@ -4,6 +4,8 @@ import type {ModelLibraryEntry} from '../../../forge/model-parts-library.ts';
 import type {EquipmentProject} from '../../../forge/equipment/workshop-data.ts';
 import type {WorkshopCatalog, WorkshopState} from '../workshop-types.ts';
 import {errorMessage} from '../../../forge/json.ts';
+import type {GraphDocument} from '../../../forge/graph-document.ts';
+import type {BehaviorSource} from '../../logic/behavior-sources.ts';
 
 /** 装备命令的草稿：这件作品（武器或消耗品）。领域函数抛出的原始错误放进 `thrown`，界面据此用作者的语言说明原因。 */
 export interface EquipmentCommandDraft {
@@ -18,6 +20,8 @@ export interface EquipmentCommandEnv {
     works(): Promise<readonly ComposedModel[]>;
     /** Names of the game's sound events (the audio catalogue). */
     soundNames(): Promise<ReadonlySet<string>>;
+    /** The behavior a source names, ready to hang on this item: a template copy locked to it, a saved or a published behavior. */
+    behaviorToMount(state: EquipmentProject, source: BehaviorSource): Promise<GraphDocument>;
 }
 export type EquipmentCommand = AnyPageCommand<EquipmentCommandDraft, EquipmentCommandEnv>;
 

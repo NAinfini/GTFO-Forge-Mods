@@ -110,7 +110,6 @@
   "mapObjectiveLayers.controller_zone_taken": "这个区域已经有一台隔离门控制台，一个区域只能有一台。",
   "mapObjectiveLayers.controller_missing": "这个区域里还没有隔离门控制台。",
   "mapObjectiveLayers.controller_child_required": "这个区域有几个从它建出的子区域，请指定隔离门通往哪一个。",
-  "mapPlacement.the_project_changed_since_this_4c797e": "工程已改动，这次放置预览已过期",
   "mapPlacement.the_template_has_no_room_9978ab": "模板没有房间",
   "mapPlacement.the_template_has_no_zone_968fb0": "模板没有区域",
   "mapPlacement.the_template_has_a_duplicate_8dbc9a": "模板区域编号重复",

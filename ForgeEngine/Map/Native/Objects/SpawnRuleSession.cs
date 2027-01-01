@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using AIGraph;
 using BepInEx;
 using Enemies;
@@ -26,7 +27,8 @@ namespace ForgeMap.Native;
 ///   data block the zone's random enemy list drew, and the block's group type and difficulty, with the zone the member
 ///   spawned in, pick the rule (<see cref="SpawnRuleEnemySpawned"/>). Survival waves and every group that has no zone
 ///   of a rule are not this ledger's business. The member is remembered at once, in spawn order (the host's order is
-///   the authority; clients never spawn members), and its identity is captured later like an item's.
+///   the authority; clients never spawn members), and its identity is captured by the next in-level frame: a member
+///   that dies or is replaced by a checkpoint restore has to be in the ledger already.
 ///
 /// The selection of the instances that carry behaviours is the ledger's: a level seed and the rule id decide the
 /// positions, never a Unity instance id (see <see cref="SpawnRuleRegistry.Choose"/>). Ledger rows are per world.
@@ -64,6 +66,7 @@ internal sealed class SpawnRuleSession : IDisposable
     private readonly List<PendingEnemy> _pendingEnemies = new();
     private readonly ForgeCore.OnceReporter _warned = new();
     private long _loadedEpoch = -1;
+    private readonly IDisposable _followed;
     private bool _disposed;
 
     /// <summary>A host migration keeps the level and its spawned content: the world stamps move to the new number.</summary>
@@ -71,7 +74,66 @@ internal sealed class SpawnRuleSession : IDisposable
     {
         if (_loadedEpoch == from) _loadedEpoch = to;
         if (_sitesEpoch == from) _sitesEpoch = to;
+        _occupancy.Follow(from, to);
+        Registry.Follow(from, to);
+        for (int i = 0; i < _pending.Count; i++) if (_pending[i].Epoch == from) _pending[i] = _pending[i] with { Epoch = to };
+        for (int i = 0; i < _pendingEnemies.Count; i++) if (_pendingEnemies[i].Epoch == from) _pendingEnemies[i] = _pendingEnemies[i] with { Epoch = to };
+        for (int i = 0; i < _enemies.Count; i++) if (_enemies[i].Reference.WorldEpoch == from) _enemies[i] = _enemies[i] with { Reference = _enemies[i].Reference with { WorldEpoch = to } };
     }
+
+    /// <summary>One enemy a rule registered: the member the host spawned, what the game knows it by on every machine,
+    /// and its place in the ledger.</summary>
+    private sealed record RuleEnemy(string Rule, EnemyAgent Agent, EnemyMark Mark, EntityReference Reference, bool Attached);
+    private readonly List<RuleEnemy> _enemies = new();
+    private bool _checkpointRestored;
+
+    /// <summary>The registered enemies as the next host reads them. Only the host sees the group spawn that names a
+    /// member's rule, so no other machine can work this table out for itself.</summary>
+    internal IEnumerable<object> EnemyRows()
+        => _enemies.Where(row => row.Agent is { WasCollected: false } agent && agent != null && agent.Alive)
+            .Select(row => new { rule = row.Rule, native = row.Mark.Native, type = row.Mark.Type, seed = row.Mark.Seed, attached = row.Attached });
+
+    /// <summary>The new host takes the previous host's rows and binds each to the same enemy standing here.</summary>
+    internal void AdoptEnemies(JsonElement rows)
+    {
+        if (!Any) return;
+        EnsureLoaded();
+        foreach (var row in rows.EnumerateArray())
+        {
+            var mark = new EnemyMark(row.GetProperty("native").GetUInt16(), row.GetProperty("type").GetUInt32(), row.GetProperty("seed").GetInt32());
+            if (Registry.Rule(row.GetProperty("rule").GetString()!) is not { } rule) continue;
+            if (mark.Find() is not { } agent || _enemyReference(agent) is not { } reference) { Refuse(rule, "enemy-not-followed"); continue; }
+            bool attached = row.GetProperty("attached").GetBoolean();
+            Registry.Adopt(rule, reference, attached);
+            _enemies.Add(new RuleEnemy(rule.Id, agent, mark, reference, attached));
+        }
+    }
+
+    /// <summary>The checkpoint restore respawned the saved enemies as new agents under their old native ids. Their
+    /// identities cannot be asked for inside that notification, so the next frame binds them.</summary>
+    internal void CheckpointRestored() => _checkpointRestored = true;
+
+    /// <summary>In-level frame: registers what spawned since the last one, and gives each registered enemy a restore replaced its place in
+    /// the ledger back.</summary>
+    internal void Frame()
+    {
+        Flush();
+        if (!_checkpointRestored) return;
+        _checkpointRestored = false;
+        int rebound = 0;
+        for (int i = 0; i < _enemies.Count; i++)
+        {
+            var row = _enemies[i];
+            if (row.Mark.Find(row.Agent) is not { } agent || _enemyReference(agent) is not { } reference) continue;
+            Registry.Rebind(row.Reference, reference);
+            _enemies[i] = row with { Agent = agent, Reference = reference };
+            rebound++;
+        }
+        if (rebound != 0)
+            MapLog.Record(RuntimeLogLevel.Info, MapLogCodes.SpawnRuleRebound, "Random rule enemies bound again after a checkpoint.",
+                RuntimeLogValue.Of("count", rebound));
+    }
+
 
     internal SpawnRuleRegistry Registry { get; } = new();
 
@@ -82,6 +144,7 @@ internal sealed class SpawnRuleSession : IDisposable
     {
         _worldEpoch = worldEpoch; _level = level; _levels = levels; _enemyReference = enemyReference; _report = report;
         Registry.BeforeMatch = Flush;
+        _followed = WorldFollow.Register(FollowWorld);
     }
 
     private static readonly PublishedTextCodes ReadCodes = new("spawn-rule-path", "spawn-rule-unreadable", "spawn-rule-file-size",
@@ -149,7 +212,7 @@ internal sealed class SpawnRuleSession : IDisposable
         long epoch = _worldEpoch();
         if (_loadedEpoch == epoch) return;
         _loadedEpoch = epoch;
-        _pending.Clear(); _pendingEnemies.Clear();
+        _pending.Clear(); _pendingEnemies.Clear(); _enemies.Clear();
         var level = _level();
         Registry.Load(level == null ? Array.Empty<SpawnRule>() : _rules.Where(rule => rule.Level == level).ToArray(), Builder.BuildSeed);
     }
@@ -325,10 +388,12 @@ internal sealed class SpawnRuleSession : IDisposable
         if (!Any || _pending.Count == 0 && _pendingEnemies.Count == 0 || _levels() is not { } module) return;
         long epoch = _worldEpoch();
         Drain(_pending, epoch, "item", pending => LevelInstanceObservation.Item(pending.Item, module));
-        Drain(_pendingEnemies, epoch, "enemy", pending => _enemyReference(pending.Agent));
+        Drain(_pendingEnemies, epoch, "enemy", pending => _enemyReference(pending.Agent), (pending, reference, attached)
+            => _enemies.Add(new RuleEnemy(pending.Rule.Id, pending.Agent, EnemyMark.Of(pending.Agent), reference, attached)));
     }
 
-    private void Drain<T>(List<T> list, long epoch, string kind, Func<T, EntityReference?> identity) where T : Pending
+    private void Drain<T>(List<T> list, long epoch, string kind, Func<T, EntityReference?> identity,
+        Action<T, EntityReference, bool>? registered = null) where T : Pending
     {
         int done = 0;
         while (done < list.Count)
@@ -345,6 +410,7 @@ internal sealed class SpawnRuleSession : IDisposable
             if (reference == null) break;
             int before = Registry.Counts(next.Rule.Id).Registered;
             bool attached = Registry.Register(next.Rule, reference);
+            registered?.Invoke(next, reference, attached);
             MapLog.Record(RuntimeLogLevel.Info, MapLogCodes.SpawnRuleInstance, "Random rule instance recorded.",
                 RuntimeLogValue.Quote("rule", next.Rule.Id), RuntimeLogValue.Quote("kind", kind),
                 RuntimeLogValue.Quote("entity", reference.Id), RuntimeLogValue.Of("position", before),
@@ -380,8 +446,9 @@ internal sealed class SpawnRuleSession : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _followed.Dispose();
         _batchDone?.Dispose(); _batchDone = null;
-        _pending.Clear(); _pendingEnemies.Clear();
+        _pending.Clear(); _pendingEnemies.Clear(); _enemies.Clear();
         _occupancy.Clear(); _sites = NoSites; _sitesEpoch = long.MinValue; _registeredModels.Clear();
         Registry.Clear();
     }

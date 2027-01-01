@@ -3,6 +3,7 @@ import {readPublicData} from '../../forge/public-data.ts';
 import {loadLibraryCards, type LibraryCard} from '../../forge/library-cards.ts';
 import {
     categories,
+    modelCategoryUse,
     modelFamilies,
     parseReviewModels,
     roomFamilies,
@@ -10,6 +11,7 @@ import {
     type ReviewModel,
     type ReviewRoomModel
 } from '../../forge/review-catalog.ts';
+import {modelLibraryAvailability, modelLibraryCanCompose, modelLibraryPart} from '../../forge/model-parts-library.ts';
 import {t} from '../../shared/i18n/i18n.ts';
 import {preloadDataResources} from '../../forge/lib/data-resource.ts';
 import {notify} from '../../shared/ui/toast.tsx';
@@ -58,6 +60,14 @@ export function libraryDetailsQuery(category: string | undefined) {
             return [...modelFamilies(parseReviewModels(data.models)), ...roomFamilies(data.rooms)];
         }
     };
+}
+
+/** Why a model cannot go into the model workshop, as a sentence's key; null when it can. Reads the native parts (`loadNativeModelParts`), loaded by the caller. */
+export function modelUseBlocked(category: string, id: string, available: boolean) {
+    if (modelCategoryUse(category) === 'technical') return 'review.lib.useTechnical';
+    const part = modelLibraryPart(id);
+    if (modelLibraryCanCompose(category, modelLibraryAvailability(available, part), part)) return null;
+    return part ? 'review.lib.useNoFile' : 'review.lib.useNotInWorkshop';
 }
 
 /** 列表去详情时记下的样子（分类、搜索、滚动位置、打开的那张卡），列表下次出现时照着摆回去，用过即作废。

@@ -24,8 +24,8 @@ internal static partial class EnemyFieldResolver
     /// unapplied with its own reason.</summary>
     private static readonly Dictionary<string, string> UnappliedBlocks = new(StringComparer.Ordinal)
     {
-        [EnemyFieldSchema.ModelRef] = "an entry whose `Type` is an EEC attach point (Tentacle, ShooterFire, ScoutFeeler, BioMarker…) needs the prefab-time model-ref assembly, which is not implemented in this build; only region entries are applied",
-        [EnemyFieldSchema.Material] = "a set whose `From` is a material name and names `To` swaps in a material from EEC's asset cache, which this build does not load; that set, and the skin-noise members, are not applied",
+        [EnemyFieldSchema.ModelRef] = "an entry whose `Type` is an attach point (Tentacle, ShooterFire, ScoutFeeler, BioMarker…) needs the prefab-time model-ref assembly, which is not implemented in this build; only region entries are applied",
+        [EnemyFieldSchema.Material] = "a set whose `From` is a material name and names `To` swaps in a material by its asset name, which this build does not load; that set, and the skin-noise members, are not applied",
         [EnemyFieldSchema.BirthEffect] = "the birth effect is a CD_TriggerEffect component reference; instantiating it from an asset path is not implemented"
     };
 
@@ -529,7 +529,7 @@ internal static partial class EnemyFieldResolver
     /// <summary>`MaterialSets`: every entry is kept so the reader sees duplicates. A set whose `From` names a body
     /// region (<see cref="EnemyAppearanceRegions.TryParse"/>, spelled exactly) is the region reskin — its `To` is the
     /// vanilla model the region's surface comes from — and a `full` set's properties go on every material that has
-    /// them. Any other set naming `To` is a swap to a material from EEC's asset cache, which this build does not
+    /// them. Any other set naming `To` is a swap to a material by its asset name, which this build does not
     /// load, so none of its members is claimed and each is reported unapplied. Any other set without `To` writes its
     /// float properties on the found material's per-type copy, which is what its claimed members mean.
     /// The nested property lists are walked here because `TryValue` resolves one group level.</summary>
@@ -584,7 +584,7 @@ internal static partial class EnemyFieldResolver
 
     /// <summary>`ModelRefs`: an entry whose `Type` names a body region (spelled exactly) is the region swap — the
     /// region takes its mesh from the vanilla model `CreateFromPath` names, and the appearance assembler remaps it
-    /// onto this type's skeleton. An entry whose `Type` is one of EEC's attach points needs the prefab-time model-ref
+    /// onto this type's skeleton. An entry whose `Type` is an attach point (Tentacle, ShooterFire…) needs the prefab-time model-ref
     /// assembly this build does not have, so every member it set is reported unapplied.</summary>
     private static void ReadModelRefs(EnemyFieldSet set, EnemyFieldResolution resolution)
     {

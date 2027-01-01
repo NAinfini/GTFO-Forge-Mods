@@ -12,7 +12,7 @@ import {cn} from '../../shared/lib/utils.ts';
 import {PanelBody, PanelSection} from '../../shared/ui/panel-section.tsx';
 
 /** 一段的名字：它的原版触发卡的名字，去掉括号里的补充说明。 */
-function stageName(trigger: string): string {
+export function stageName(trigger: string): string {
     const primitive = logicPrimitiveVersion(trigger);
     return primitive ? nodeCopy(primitive, getLanguage()).name.replace(/\s*[（(][^（()）]*[）)]$/, '') : trigger;
 }

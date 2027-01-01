@@ -77,6 +77,8 @@ public sealed partial class RuntimeKernel
             }
             phase = "runtime";
             image.world.worldHost = isHost;
+            // Before the epoch moves: an observer of the change below may already write rows under the new number.
+            WorldNumbers.Retire(image.WorldEpoch);
             SwapMigrationState(image);
             switched = true;
             RefreshSubscriptionGates();

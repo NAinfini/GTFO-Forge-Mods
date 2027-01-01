@@ -52,6 +52,10 @@ import {
     type MapCommandEnv
 } from './map-command-context.ts';
 import {errorMessage} from '../../json.ts';
+import {base64ToBytes} from '../../base64.ts';
+import {createCustomImage, CustomImageError, type CustomImage} from '../../custom-image.ts';
+import type {LookArgs} from '../../enemy/commands/enemy-look-commands.ts';
+import {editLook, lookParam} from './map-look-params.ts';
 import {groupMaximumLength, mapObjectGroupName} from '../map-object-groups.ts';
 import {ticksFromSeconds} from '../../tick-time.ts';
 import {nativeSingleMax} from '../../native-single.ts';
@@ -266,15 +270,29 @@ const signAdd: MapCommand = {
         return {id: model.id};
     }
 };
+const pictureFileParam = z.string().describe('A new picture: the content of a PNG, JPEG or WebP file as base64 text; instead of image').optional();
+const pictureNameParam = z.string().describe('Name of the new picture, with file').optional();
+type PictureFileArgs = {file?: string; name?: string};
+/** The picture of a `file` argument, checked and measured as the picture dialog does. */
+async function uploadedPicture({file, name}: PictureFileArgs): Promise<CustomImage | null> {
+    if (file === undefined) return null;
+    try {
+        return await createCustomImage({name: name?.trim() || t('customImage.defaultName'), bytes: base64ToBytes(file)});
+    } catch (error) {
+        throw new CommandFailure('BAD_ARGS', error instanceof CustomImageError ? t(('customImage.error.' + error.code) as never) : errorMessage(error), 'file');
+    }
+}
 const imageBoardAdd: MapCommand = {
     id: 'imageBoard.add',
     workshop: 'map',
     summary:
-        'Place a board showing a picture already uploaded to this level (read catalog/images for the ids); returns the model id. The height follows the picture unless given.',
+        'Place a board showing a picture: file uploads a new one (kept in the level; catalog/images then lists it), image takes one already in the level. Returns the model id. The height follows the picture unless given.',
     params: z.strictObject({
         level: levelParam,
         room: roomParam,
-        image: z.string().describe('Picture id (read catalog/images)'),
+        image: z.string().describe('Picture id (read catalog/images); instead of file').optional(),
+        file: pictureFileParam,
+        name: pictureNameParam,
         width: metres.describe('Board width in metres'),
         height: metres.describe('Board height in metres; omitted = keeps the picture proportions').optional(),
         position: optionalPosition,
@@ -282,14 +300,20 @@ const imageBoardAdd: MapCommand = {
         yaw: yawParam
     }),
     example: {room: '<room id>', image: '<picture id>', width: 2},
-    prepare: floorsFor,
+    prepare: async (args: {room: string; position?: Vec3; image?: string} & PictureFileArgs, env: MapCommandEnv) => {
+        if ((args.image === undefined) === (args.file === undefined)) throw new CommandFailure('BAD_ARGS', 'Give image or file, one of them', 'image');
+        await floorsFor(args, env);
+        return uploadedPicture(args);
+    },
     run: (
         draft,
-        args: {level?: string; room: string; image: string; width: number; height?: number; position?: Vec3; facing?: 'wall' | 'floor'; yaw?: number}
+        args: {level?: string; room: string; image?: string; width: number; height?: number; position?: Vec3; facing?: 'wall' | 'floor'; yaw?: number},
+        _env,
+        uploaded: CustomImage | null
     ) => {
         const project = levelOf(draft, args.level);
         const room = placeableRoom(project, args.room);
-        const image = (project.images ?? []).find(row => row.reference.id === args.image);
+        const image = uploaded ?? (project.images ?? []).find(row => row.reference.id === args.image);
         if (!image) throw notFound('Picture ' + args.image + ' (read catalog/images)', 'image');
         const model = addImageBoard(project, args.room, {
             picture: {kind: 'upload', image},
@@ -305,7 +329,7 @@ const modelSet: MapCommand = {
     id: 'model.set',
     workshop: 'map',
     summary:
-        'Change a placed model, sign or image board: move it to a room or position, rotate or scale it, rename it, set its group name, change its text label and its colours, resize a sign or board, put a picture on it, flip it, or change its collision box and the box shots hit. Only the given fields change.',
+        'Change a placed model, sign or image board: move it to a room or position, rotate or scale it, rename it, set its group name, change its text label and its colours, resize a sign or board, put a picture on it, change its colour and glow (look), flip it, or change its collision box and the box shots hit. Only the given fields change.',
     params: z.strictObject({
         level: levelParam,
         id: z.string().describe('Model id (model.place, sign.add or imageBoard.add return it)'),
@@ -322,6 +346,8 @@ const modelSet: MapCommand = {
         size: sizeParam.describe('[width,height] in metres, for a sign or an image board').optional(),
         textStyle: textStyleParam.optional(),
         image: z.string().describe('Show this picture (catalog/images): the model becomes an image board, as the inspector\'s "Change picture"').optional(),
+        file: pictureFileParam,
+        look: lookParam,
         flip: z
             .literal(true)
             .describe("Turn a one-sided vanilla model half round so it faces the other way, keeping its place (the inspector's Flip)")
@@ -340,13 +366,18 @@ const modelSet: MapCommand = {
             .optional()
     }),
     example: {id: '<model id>', position: [1, 0, 1]},
-    prepare: async (args: {source?: string}, env: MapCommandEnv) => (args.source === undefined ? null : env.modelSource(args.source)),
+    prepare: async (args: {source?: string; image?: string} & PictureFileArgs, env: MapCommandEnv) => {
+        if ([args.source, args.image, args.file].filter(value => value !== undefined).length > 1)
+            throw new CommandFailure('BAD_ARGS', 'Give one of source, image and file', 'image');
+        return {source: args.source === undefined ? null : await env.modelSource(args.source), uploaded: await uploadedPicture(args)};
+    },
     run: (
         draft,
         args: {
             level?: string;
             id: string;
             name?: string;
+            look?: LookArgs;
             group?: string;
             source?: string;
             room?: string;
@@ -362,13 +393,12 @@ const modelSet: MapCommand = {
             shotCollider?: {enabled?: boolean; center?: Vec3; size?: Vec3};
         },
         _env,
-        source: ModelAttachmentSource | null
+        {source, uploaded}: {source: ModelAttachmentSource | null; uploaded: CustomImage | null}
     ) => {
         const project = levelOf(draft, args.level),
             model = modelOf(project, args.id);
-        if (args.image !== undefined) {
-            if (source) throw new CommandFailure('BAD_ARGS', 'Give source or image, not both', 'image');
-            const image = (project.images ?? []).find(row => row.reference.id === args.image);
+        if (uploaded || args.image !== undefined) {
+            const image = uploaded ?? (project.images ?? []).find(row => row.reference.id === args.image);
             if (!image) throw notFound('Picture ' + args.image + ' (read catalog/images)', 'image');
             setBoardPicture(project, model.id, {kind: 'upload', image});
         }
@@ -377,6 +407,10 @@ const modelSet: MapCommand = {
             delete model.image;
             delete model.sign;
             model.source = source;
+        }
+        if (args.look) {
+            if (!model.source) throw new CommandFailure('BAD_ARGS', 'look is for a library or saved model (source)', 'look');
+            editLook(model, args.look);
         }
         if (args.room !== undefined) {
             placeableRoom(project, args.room);
@@ -850,7 +884,7 @@ const scanAdd: MapCommand = {
         level: levelParam,
         room: roomParam,
         scan: z.number().int().min(1).describe('Scan preset id (read catalog/scans)'),
-        position: position.describe('[x,y,z] in metres on the floor of the room')
+        position: position.describe('[x,y,z] in metres on the floor of the room: a point of map_read "floor/<room id>"; a spot without floor is refused')
     }),
     example: {room: '<room id>', scan: 1, position: [0, 0, 0]},
     prepare: async (args: {room: string}, env: MapCommandEnv) => {

@@ -124,7 +124,7 @@ export function createMapFogOverlay(scene: THREE.Scene) {
                 new THREE.LineBasicMaterial({color: 0xeaf0f2, depthTest: false, fog: false})
             );
             const title = label(
-                t('fogHeight.unverifiedLabel') +
+                t('fogHeight.label') +
                     ' · ' +
                     (groundY === null
                         ? `${Number(height.toFixed(3))} m`
@@ -201,7 +201,7 @@ export function createMapFogOverlay(scene: THREE.Scene) {
                 const title = label(
                     t('mapViewport.fog.' + row.kind) +
                         ' · ' +
-                        (row.radius === null ? t('mapViewport.fog.rangeUnverified') : t('mapViewport.fog.radius.' + row.basis, {radius: row.radius}))
+                        (row.radius === null ? t('mapViewport.fog.rangeUnknown') : t('mapViewport.fog.radius.' + row.basis, {radius: row.radius}))
                 );
                 title.position.copy(position).add(new THREE.Vector3(0, 0.6, 0));
                 title.raycast = () => {};

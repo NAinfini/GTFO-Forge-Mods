@@ -22,6 +22,7 @@ import {Skeleton} from '../../shared/ui/skeleton.tsx';
 import {notify} from '../../shared/ui/toast.tsx';
 import {cn} from '../../shared/lib/utils.ts';
 import {downloadFile} from '../../shared/lib/model-downloads.ts';
+import {formatSeconds} from '../../shared/i18n/format.ts';
 import {languageTag, t, localized} from '../../shared/i18n/i18n.ts';
 import {useLanguage} from '../../shared/i18n/use-language.ts';
 import {useSession} from '../../shared/api/queries.ts';
@@ -45,6 +46,7 @@ import {AudioPlayer} from './audio-player.tsx';
 import {useAssistantPage} from '../../shared/editor/assistant/assistant-host.ts';
 import {toolDone, toolRefused} from '../../shared/editor/assistant/assistant-workshop.ts';
 import {errorMessage} from '../../forge/json.ts';
+import {isMissingPack} from '../../forge/lib/data-resource.ts';
 
 const pageSize = 12;
 const tr = (key: string, values?: Record<string, unknown>) => t('audio.' + key, values);
@@ -52,11 +54,6 @@ const tr = (key: string, values?: Record<string, unknown>) => t('audio.' + key, 
 const kindIcons: Record<AudioEntry['kind'], LucideIcon> = {event: Zap, dialogue: MessageSquare, recording: FileAudio};
 /** 一条声音的分类颜色与图标：未关联的录音没有分类。 */
 const entryLook = (entry: Pick<AudioEntry, 'kind' | 'category'>): Look => audioCategoryLook(entry.kind === 'recording' ? 'recordings' : entry.category);
-/** 一分钟以内写成秒（十秒以内带一位小数），更长的写成分:秒。 */
-const duration = (value: number) =>
-    value < 60
-        ? tr('seconds', {value: value < 10 ? value.toFixed(1) : Math.round(value)})
-        : `${Math.floor(value / 60)}:${String(Math.floor(value % 60)).padStart(2, '0')}`;
 // Catalogue records carry an authored zh/en field; a field missing in the reader's language falls back to the other one.
 const normalize = (value: string) => value.toLowerCase().replace(/[_-]+/g, ' ');
 const kindLabel = (entry: Pick<AudioEntry, 'kind'>) => tr(entry.kind === 'dialogue' ? 'kindDialogue' : entry.kind === 'event' ? 'kindEvent' : 'kindRecording');
@@ -176,6 +173,9 @@ function ReferencesPopover({name, rows, entry}: {name: string; rows?: ReferenceR
         </Popover>
     );
 }
+
+/** The game's own names and numbers of a sound: its sound events, or the character lines that say it. */
+const usedAs = (entry: AudioBrowseEntry, kind: 'event' | 'dialogue') => entry.references.filter(ref => ref.kind === kind).map(({id, name}) => ({id, name}));
 
 function matches(localText: string, query: string, search: AudioBrowseSearchEntry | undefined) {
     if (!query) return true;
@@ -322,7 +322,7 @@ function Library({catalog}: {catalog: AudioBrowseCatalog}) {
         setActive(entry.key);
         playback.selectClip(clip);
         playback.seek(0);
-        void playback.playClip(clip);
+        return playback.playClip(clip);
     }
     function detailsFor(entry: AudioBrowseEntry) {
         const known = detailsRef.current.get(entry.key);
@@ -361,7 +361,7 @@ function Library({catalog}: {catalog: AudioBrowseCatalog}) {
             const variants = entryVariants(detail.entry),
                 currentId = playback.getSnapshot().clip?.id,
                 clip = randomEntryVariant(detail.entry, variants.some(candidate => candidate.id === currentId) ? currentId : undefined);
-            if (clip) playSource(detail.entry, clip);
+            if (clip) void playSource(detail.entry, clip);
         } catch {
             if (generation === selectionGeneration.current) notify(tr('loadFailed'), {id: 'audio-detail-load'});
         }
@@ -378,14 +378,13 @@ function Library({catalog}: {catalog: AudioBrowseCatalog}) {
     useEffect(() => {
         if (active) scroller.current?.querySelector(`[data-audio-entry="${CSS.escape(active)}"]`)?.scrollIntoView({block: 'nearest'});
     }, [active, current]);
+    const saveClip = (clip: AudioClip) =>
+        downloadFile(`${endpoints.audio}/${clip.id}/download`, (clip.name.replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 120) || clip.id) + '.ogg');
     async function download() {
         if (!selected || downloading) return;
         setDownloading(true);
         try {
-            await downloadFile(
-                `${endpoints.audio}/${selected.id}/download`,
-                (selected.name.replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 120) || selected.id) + '.ogg'
-            );
+            await saveClip(selected);
         } catch (error) {
             notify(errorMessage(error), {id: 'audio-download'});
         } finally {
@@ -401,6 +400,31 @@ function Library({catalog}: {catalog: AudioBrowseCatalog}) {
             found = needle ? (await client.fetchQuery(audioBrowseSearchQuery)).entries : undefined;
         return entries.filter(entry => inCategory(entry, id, sub) && matches(indexed.searchText.get(entry.key) ?? '', needle, found?.[entry.key]));
     }
+    /** The recordings of a sound as its opened row numbers them: the parts of a sound made of parts, else its versions. */
+    const numbered = (entry: AudioEntry) => (entry.parts.length ? entry.parts : entryVariants(entry));
+    /** What a play or download call says about the recording it took: its number in the opened row, none for a sound of parts played whole. */
+    const recordingFacts = (entry: AudioEntry, clip: AudioClip) => {
+        const at = numbered(entry).findIndex(row => row.id === clip.id),
+            label = entry.variantLabels?.[clip.id];
+        return {
+            sound: entry.key,
+            name: audioEntryName(entry),
+            ...(at < 0 ? {} : {version: at + 1}),
+            ...(label ? {label: variantLabelText(label)} : {}),
+            recording: clip.name,
+            seconds: Math.round(clip.duration * 10) / 10
+        };
+    };
+    /** The sound and version a call names, or why there is none. */
+    async function named(input: Record<string, unknown>, line: string) {
+        const entry = entries.find(row => row.key === input.sound);
+        if (!entry) return {refused: toolRefused('NOT_FOUND', 'No such sound; find one with audio_search', line)};
+        if (entry.variantCount === 0) return {refused: toolRefused('NOTHING_TO_PLAY', 'This sound has nothing to play', line)};
+        const full = (await detailsFor(entry)).entry;
+        if (typeof input.version !== 'number') return {full};
+        const clip = numbered(full)[input.version - 1];
+        return clip ? {full, clip} : {refused: toolRefused('NOT_FOUND', 'No such version; this sound has 1 to ' + numbered(full).length, line)};
+    }
     useAssistantPage({
         page: 'audio',
         // Counted as audio_search counts, on the choice as last set and the search catalog awaited, not on the last render's list.
@@ -412,25 +436,40 @@ function Library({catalog}: {catalog: AudioBrowseCatalog}) {
                 gameEntries.length +
                 ' sounds. ' +
                 (normalize(search.trim()) ? 'Searching "' + search + '": ' + count + ' matches.' : titleOf(category) + ': ' + count + ' sounds.') +
-                (selected ? ' Playing: ' + selected.name + '.' : '') +
+                (selected ? (state.playing ? ' Playing: ' : ' Chosen, not playing: ') + selected.name + '.' : '') +
                 '\n\n[Request]'
             );
         },
-        data: () => ({query: search, category, playing: selected?.name ?? null}),
+        data: () => ({query: search, category, subcategory, chosen: selected?.name ?? null, playing: state.playing}),
         run: async ({name, input}) => {
             const line = t('assistant.page.' + name.replace('_', '.'));
             if (name === 'audio_search') {
                 const words = typeof input.query === 'string' ? input.query.trim() : '',
-                    id = typeof input.category === 'string' ? input.category : 'all';
+                    id = typeof input.category === 'string' ? input.category : 'all',
+                    sub = typeof input.subcategory === 'string' ? input.subcategory : null,
+                    subs = audioSubcategories(id);
                 if (id !== 'all' && id !== 'recordings' && !catalog.categories.some(entry => entry.id === id))
                     return toolRefused(
                         'NOT_FOUND',
                         'No such category; the ids are ' + catalog.categories.map(entry => entry.id).join(', ') + ', recordings',
                         line
                     );
+                if (sub && !subs.includes(sub))
+                    return toolRefused(
+                        subs.length ? 'NOT_FOUND' : 'BAD_ARGS',
+                        subs.length
+                            ? 'No such subcategory; ' + id + ' has ' + subs.join(', ')
+                            : 'subcategory needs a category that is split further: ' +
+                                  catalog.categories
+                                      .filter(entry => audioSubcategories(entry.id).length)
+                                      .map(entry => entry.id)
+                                      .join(', '),
+                        line
+                    );
                 chooseCategory(id);
+                chooseSubcategory(sub);
                 changeSearch(words);
-                const hits = await matching(words, id, null);
+                const hits = await matching(words, id, sub);
                 const offset = typeof input.offset === 'number' ? input.offset : 0,
                     limit = typeof input.limit === 'number' ? input.limit : 20;
                 return toolDone(
@@ -440,25 +479,49 @@ function Library({catalog}: {catalog: AudioBrowseCatalog}) {
                             key: entry.key,
                             name: audioEntryName(entry),
                             category: entry.category,
-                            versions: entry.variantCount,
-                            seconds: Math.round(entry.duration * 10) / 10
-                        }))
+                            versions: entry.partCount || entry.variantCount,
+                            ...(entry.partCount ? {parts: true} : {}),
+                            seconds: Math.round(entry.duration * 10) / 10,
+                            events: usedAs(entry, 'event'),
+                            lines: usedAs(entry, 'dialogue')
+                        })),
+                        ...(id === 'all' ? {categories: catalog.categories.map(entry => ({id: entry.id, name: localized(entry, language)}))} : {}),
+                        ...(subs.length && !sub ? {subcategories: subs.map(id => ({id, name: tr('subcategory.' + id)}))} : {})
                     },
                     line
                 );
             }
             if (name === 'audio_play') {
-                const entry = entries.find(row => row.key === input.sound);
-                if (!entry) return toolRefused('NOT_FOUND', 'No such sound; find one with audio_search', line);
-                if (entry.variantCount === 0) return toolRefused('NOTHING_TO_PLAY', 'This sound has nothing to play', line);
-                await select(entry);
-                return toolDone({playing: audioEntryName(entry)}, line);
+                const {refused, full, clip = full && randomEntryVariant(full)} = await named(input, line);
+                if (refused) return refused;
+                ++selectionGeneration.current;
+                await playSource(full, clip!);
+                const now = playback.getSnapshot();
+                if (now.error || now.clip?.id !== clip!.id)
+                    return toolRefused(
+                        'FAILED',
+                        'The sound did not start. A browser plays sound only after the player has clicked once in the page; if they have, its file could not be read',
+                        line
+                    );
+                return toolDone({playing: recordingFacts(full, clip!)}, line);
+            }
+            if (name === 'audio_stop') {
+                const {clip, playing} = playback.getSnapshot();
+                playback.pause();
+                return toolDone({stopped: playing ? clip!.name : null}, line);
             }
             if (name === 'audio_download') {
-                if (!selected) return toolRefused('NO_SELECTION', 'No sound is playing; play one with audio_play', line);
+                if (input.sound === undefined && input.version !== undefined) return toolRefused('BAD_ARGS', 'version needs sound', line);
+                const {refused, full, clip = full ? entryVariants(full)[0] : selected} = input.sound === undefined ? {} : await named(input, line);
+                if (refused) return refused;
+                if (!clip) return toolRefused('NO_SELECTION', 'No sound was played yet; give sound (a key from audio_search)', line);
                 if (!session) return toolRefused('SIGNED_OUT', 'The player needs to sign in to download', line, tr('downloadSignIn'));
-                await download();
-                return toolDone({downloaded: selected.name}, line);
+                try {
+                    await saveClip(clip);
+                } catch (error) {
+                    return toolRefused('FAILED', errorMessage(error), line, errorMessage(error));
+                }
+                return toolDone({downloaded: full ? recordingFacts(full, clip) : {recording: clip.name}}, line);
             }
             return toolRefused('UNKNOWN_COMMAND', 'Unknown tool ' + name, line);
         }
@@ -641,7 +704,7 @@ function Library({catalog}: {catalog: AudioBrowseCatalog}) {
                                         failed={detailErrors.has(entry.key)}
                                         onSelect={() => void select(entry)}
                                         onPlay={clip => {
-                                            if (detail) playSource(detail.entry, clip);
+                                            if (detail) void playSource(detail.entry, clip);
                                         }}
                                         onToggle={() => {
                                             if (expanded === entry.key) setExpanded(null);
@@ -824,7 +887,7 @@ function EntryRow({
                         </ToneBadge>
                     )}
                     <span data-audio-meta="" className="min-w-14 text-right font-mono text-ui-sm whitespace-nowrap text-fg-3 tabular-nums">
-                        {childCount > 1 ? tr(sequence ? 'partCount' : 'versionCount', {count: childCount}) : duration(entry.duration)}
+                        {childCount > 1 ? tr(sequence ? 'partCount' : 'versionCount', {count: childCount}) : formatSeconds(entry.duration)}
                     </span>
                     <ReferencesPopover name={name} entry={entry} />
                     <IconButton
@@ -885,7 +948,7 @@ function EntryRow({
                                                 <span data-audio-recording-name="" className="min-w-0 [overflow-wrap:anywhere]">
                                                     {label ? variantLabelText(label) : tr(sequence ? 'partNumber' : 'versionNumber', {n: index + 1})}
                                                 </span>
-                                                <span className="font-mono whitespace-nowrap tabular-nums text-fg-3">{duration(clip.duration)}</span>
+                                                <span className="font-mono whitespace-nowrap tabular-nums text-fg-3">{formatSeconds(clip.duration)}</span>
                                             </button>
                                             <IconButton
                                                 data-audio-copy-recording=""
@@ -914,7 +977,7 @@ function EntryRow({
 /** The /audio page: browse the published game audio by category, audition it and, signed in, download a clip. Sounds the reader uploads live in 社区作品 → 我的声音. */
 export function AudioLibrary() {
     useLanguage();
-    const catalog = useQuery(audioBrowseCatalogQuery);
+    const catalog = useQuery({...audioBrowseCatalogQuery, throwOnError: isMissingPack});
     return (
         <main
             data-audio-library={catalog.isPending ? 'loading' : catalog.isError ? 'error' : 'ready'}

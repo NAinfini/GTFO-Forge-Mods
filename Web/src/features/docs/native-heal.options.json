@@ -1,6 +1,0 @@
-{
-  "planId": "forge.example.enemy_damage_heal",
-  "resource": {"id": "forge.example.enemy_damage_heal", "revision": "example-2026-09-12-v1"},
-  "limits": {"maxEventsPerTick": 4, "maxCommandsPerTick": 8, "maxQueuedEvents": 16, "maxCausalDepth": 2},
-  "attachments": [{"kind": "level", "reference": "31:A:0"}]
-}

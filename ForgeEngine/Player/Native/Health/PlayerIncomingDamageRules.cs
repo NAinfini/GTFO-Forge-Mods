@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
 using Agents;
 using Enemies;
 using ForgeEngine.Framework;
+using ForgeEngine.GameBindings;
 using Player;
 
 namespace ForgePlayer.Native;
@@ -33,16 +36,16 @@ internal sealed class PlayerIncomingDamageRules : IDisposable
 
     private sealed class Rule
     {
-        internal readonly EntityReference Target;
         internal readonly List<Layer> Layers = new();
         internal double Blocked;
-        internal Rule(EntityReference target) { Target = target; }
     }
     private readonly PlayerIdentityModule _players;
     private readonly IForgeEngine _kernel;
     private readonly RuntimeLifecycleSubscription _lifecycle;
-    private readonly Dictionary<IntPtr, Rule> _rules = new();
-    private readonly List<IntPtr> _retired = new();
+    private readonly HostCarriedRows _carried;
+    // A rule belongs to one life of one player.
+    private readonly Dictionary<EntityReference, Rule> _rules = new();
+    private readonly List<EntityReference> _retired = new();
     private readonly List<Action<ReducedIncomingDamage>> _observers = new();
     private readonly List<Layer> _everyone = new();
     internal static PlayerIncomingDamageRules? Installed { get; private set; }
@@ -54,9 +57,10 @@ internal sealed class PlayerIncomingDamageRules : IDisposable
         _lifecycle = registration.ObserveLifecycle(value =>
         {
             if (value.Kind == RuntimeLifecycleKind.WorldChanged) Clear();
+            else if (value.Kind == RuntimeLifecycleKind.TickAdvanced && _carried!.TryTake(out var rows)) Adopt(rows);
         });
-        // A rule belongs to one life; the identity announces each life that ended, so no tick checks them. A rule
-        // whose receiver was replaced without that announcement is still dropped by Apply, which compares pointers.
+        _carried = new HostCarriedRows(kernel, registration, "forge.player.damage-rules", Capture);
+        // The identity announces each life that ended, so no tick checks them.
         players.LifeEnded += OnLifeEnded;
         registration.PublishService(new IncomingDamageReceiver(
             (target, policy, name) => Install(target, policy, LayerKey.Named(name)),
@@ -69,10 +73,46 @@ internal sealed class PlayerIncomingDamageRules : IDisposable
 
     private void OnLifeEnded(EntityReference life)
     {
-        if (_rules.Count == 0) return;
-        _retired.Clear();
-        foreach (var pair in _rules) if (pair.Value.Target == life) _retired.Add(pair.Key);
-        foreach (var pointer in _retired) _rules.Remove(pointer);
+        _rules.Remove(life);
+    }
+
+    /// <summary>The rules as the next host reads them. A layer under an outside holder's name stays behind: its holder
+    /// runs on this machine and could never release it on another.</summary>
+    private JsonElement Capture()
+    {
+        static object[] Rows(List<Layer> layers) => layers.Where(layer => layer.Key.Name == null).Select(layer => (object)new
+        {
+            handle = layer.Key.Handle.IsCast ? layer.Key.Handle.ToJson() : (JsonElement?)null,
+            policy = layer.Policy
+        }).ToArray();
+        return RuntimeJson.From(new
+        {
+            everyone = Rows(_everyone),
+            rules = _rules.Select(pair => new { target = pair.Key, blocked = pair.Value.Blocked, layers = Rows(pair.Value.Layers) }).ToArray()
+        });
+    }
+
+    /// <summary>This machine is the host now: the previous host's rules stand again, each still ended by its own effect.</summary>
+    private void Adopt(JsonElement rows)
+    {
+        void Read(JsonElement layers, List<Layer> into)
+        {
+            foreach (var row in layers.EnumerateArray())
+            {
+                RuntimeHandle? handle = row.GetProperty("handle").ValueKind != JsonValueKind.Null
+                    && RuntimeHandle.TryRead(row.GetProperty("handle"), out var held) ? held.InWorld(_kernel.WorldEpoch) : null;
+                Push(into, LayerKey.Of(handle), IncomingDamagePolicy.Read(row.GetProperty("policy")));
+            }
+        }
+        Read(rows.GetProperty("everyone"), _everyone);
+        foreach (var row in rows.GetProperty("rules").EnumerateArray())
+        {
+            var target = RuntimeJson.Entity(row.GetProperty("target"));
+            if (!_players.IsCurrent(target)) continue;
+            var rule = new Rule { Blocked = row.GetProperty("blocked").GetDouble() };
+            Read(row.GetProperty("layers"), rule.Layers);
+            if (rule.Layers.Count != 0) _rules[target] = rule;
+        }
     }
 
     internal IncomingDamageReceipt Install(EntityReference target, IncomingDamagePolicy policy, RuntimeHandle? handle)
@@ -82,17 +122,15 @@ internal sealed class PlayerIncomingDamageRules : IDisposable
     {
         IncomingDamageReceipt Refused(string code) => new(Status.Rejected, Commit.None, code, 0);
         if (!_players.Authoritative) return Refused(ResultCode.AuthorityOrPhase);
-        if (!PlayerHealthReceiver.TryRead(_players, target, out var snapshot, out var code)) return Refused(code);
+        if (!PlayerHealthReceiver.TryRead(_players, target, out _, out var code)) return Refused(code);
         if (policy.Source is { } source && !_kernel.IsEntityCurrent(source)) return Refused(ResultCode.StaleSourceFilter);
-        _rules.TryGetValue(snapshot.ReceiverPointer, out var previous);
-        double blocked = previous?.Blocked ?? 0;
-        if (policy.Policy == IncomingDamagePolicy.Clear) _rules.Remove(snapshot.ReceiverPointer);
+        _rules.TryGetValue(target, out var rule);
+        double blocked = rule?.Blocked ?? 0;
+        if (policy.Policy == IncomingDamagePolicy.Clear) _rules.Remove(target);
         else
         {
-            // A rule left by a life this receiver no longer carries is not stacked on.
-            var rule = previous != null && previous.Target == target ? previous : new Rule(target);
+            if (rule == null) _rules.Add(target, rule = new Rule());
             Push(rule.Layers, handle, policy);
-            _rules[snapshot.ReceiverPointer] = rule;
         }
         return new(Status.Succeeded, Commit.Confirmed, ResultCode.Committed, blocked);
     }
@@ -129,13 +167,10 @@ internal sealed class PlayerIncomingDamageRules : IDisposable
     {
         if (!Active || receiver == null || !_players.Authoritative || !float.IsFinite(incoming) || incoming <= 0) return incoming;
         IncomingDamagePolicy policy;
-        if (_rules.TryGetValue(receiver.Pointer, out var rule))
-        {
-            var player = _players.CurrentAgent(rule.Target);
-            if (player?.Damage?.Pointer != receiver.Pointer || receiver.Owner?.Pointer != player.Pointer)
-            { _rules.Remove(receiver.Pointer); return incoming; }
-            policy = rule.Layers[^1].Policy;
-        }
+        Rule? rule = null;
+        if (_rules.Count != 0 && receiver.Owner is { } owner && owner.Damage?.Pointer == receiver.Pointer
+            && _players.ReferenceOf(owner) is { } life) _rules.TryGetValue(life, out rule);
+        if (rule != null) policy = rule.Layers[^1].Policy;
         else if (_everyone.Count != 0) policy = _everyone[^1].Policy;
         else return incoming;
         EntityReference? source = null;
@@ -172,13 +207,13 @@ internal sealed class PlayerIncomingDamageRules : IDisposable
         _retired.Clear();
         foreach (var pair in _rules)
             if (pair.Value.Layers.RemoveAll(layer => layer.Key == handle) != 0 && pair.Value.Layers.Count == 0) _retired.Add(pair.Key);
-        foreach (var pointer in _retired) _rules.Remove(pointer);
+        foreach (var life in _retired) _rules.Remove(life);
     }
 
     public void Dispose()
     {
         _players.LifeEnded -= OnLifeEnded;
-        Clear(); _observers.Clear(); _lifecycle.Dispose();
+        Clear(); _observers.Clear(); _lifecycle.Dispose(); _carried.Dispose();
         if (ReferenceEquals(Installed, this)) Installed = null;
     }
 }

@@ -283,7 +283,7 @@ internal static class RecSession
         var id = NewSessionId();
         var directory = System.IO.Path.Combine(bepInExRoot, "ForgeReports", "rec-" + id);
         return Open(directory, id,
-            Settings.RecorderBudgetGiB.Value * 1024L * 1024 * 1024,
+            Settings.PartBudgetBytes,
             Settings.RecorderSegmentMiB.Value * 1024L * 1024,
             Math.Max(1024, Settings.RecorderRecordKiB.Value * 1024),
             message => { try { Plugin.PluginLog.LogWarning(message); } catch (Exception) { } }, // Last resort: the plugin log itself failed, and there is no other sink to report to.

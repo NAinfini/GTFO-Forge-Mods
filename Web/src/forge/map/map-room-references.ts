@@ -16,7 +16,7 @@ import {
 import {connectorGeometry, portableRoomArchive, structuralRoomProjection} from '../room/room-library-sources.ts';
 import type {MapProject, MapRoom, MapRoomPart, MaterializedMapRoom} from './map-types.ts';
 import type {MapRundown} from './map-document.ts';
-import {assertForgeJson, cloneForgeSnapshot, freezeForgeJson, isImmutableForgeJson, isRecord, isFiniteNumber} from '../json.ts';
+import {assertForgeJson, cloneForgeSnapshot, freezeForgeJson, isImmutableForgeJson, isRecord, isFiniteNumber, deepCopyForgeJson} from '../json.ts';
 import {t} from '../../shared/i18n/i18n.ts';
 import {completeRoomPartBindings, partIdentityPattern, roomPartBindings, sparseRoomPartBindings} from '../room/room-resolution.ts';
 
@@ -586,7 +586,7 @@ export interface MapRoomConnector extends NativeRoomPortal {
 const connectorValue = (value: unknown): MapRoomConnector | null => {
     if (!isRecord(value) || !isNativeRoomPortal(value)) return null;
     const kind = typeof value.kind === 'string' ? value.kind : null;
-    return {...value, name: value.name ?? value.id, kind, ...(value.sealOrigin !== undefined ? {sealOrigin: structuredClone(value.sealOrigin)} : {})};
+    return {...value, name: value.name ?? value.id, kind, ...(value.sealOrigin !== undefined ? {sealOrigin: deepCopyForgeJson(value.sealOrigin)} : {})};
 };
 export function roomConnectors(room: unknown) {
     if (!isRecord(room)) return [];

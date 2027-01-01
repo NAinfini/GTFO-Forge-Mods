@@ -82,6 +82,19 @@ export function waveHostPresent(host: MapWaveHost, game: NativeGameDocument, dat
     return waveHostNativeRows(host, game as NativeEditingDocument, data, project).length > 0;
 }
 
+/** Takes out the uses of a wave whose door, objective or device is gone, as the wave list's remove button does one by one; returns how many. */
+export function removeMissingWaveHosts(project: MapProject, game: NativeGameDocument, data: NativeGameData, waveId: string): number {
+    const gone = storedWaveAssignments(project).filter(
+            row => row.waves.includes(waveId) && !waveHostPresent(referenceWaveHost(game, row.host), game, data, project)
+        ),
+        keys = new Set(gone.map(row => waveHostKey(row.host)));
+    project.waveHosts = project.waveHosts?.filter(row => !keys.has(waveHostKey(row.host)));
+    project.waveStarts = project.waveStarts?.filter(row => !keys.has(waveHostKey(row.host)));
+    if (!project.waveHosts?.length) delete project.waveHosts;
+    if (!project.waveStarts?.length) delete project.waveStarts;
+    return gone.length;
+}
+
 /** Scans have no native wave to adopt. Their label uses the existing scan key, never the unreachable adoptName.scan. */
 export function waveHostAuthorName(host: MapWaveHost): string {
     if (host.kind === 'scan') return t('mapWaves.host.scan', {n: host.scanIndex! + 1});

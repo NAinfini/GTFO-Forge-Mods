@@ -23,7 +23,6 @@
   "preparingRoom": "Preparing room…",
   "confirmNeedsRoom": "Pick a room from the list first",
   "doorwayBlocked": "Cannot connect · {reason}",
-  "chooseDoorway": "Select an entrance on the room preview",
   "backToRoom": "Back to room",
   "chooseDoorway.title": "Which doorway enters this room",
   "chooseDoorway.chosen": "Enter here",
@@ -425,5 +424,7 @@
   "variantRep": "Representatives ({count})",
   "officialLevel": "Official level",
   "allOfficialLevels": "All official levels",
-  "officialLevelTag": "Level {code}"
+  "officialLevelTag": "Level {code}",
+  "addAndContinue": "Add and keep going",
+  "noMoreExits": "This room has no other exit once attached"
 }

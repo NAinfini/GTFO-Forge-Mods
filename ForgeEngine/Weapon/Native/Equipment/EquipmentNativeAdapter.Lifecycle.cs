@@ -17,8 +17,8 @@ internal sealed partial class EquipmentNativeAdapter
         // lives of that world still block reuse of their IDs after an authority-loss clear.
         // The index's own epoch is read as well as this adapter's, because the index clears on authority and stop
         // transitions too, and a placement from the world the index no longer holds must not outlive it either.
-        if (world != _world || _identity!.WorldEpoch != world)
-        { ClearObserved("world-changed"); _world = world; _next = 0; }
+        if (world != _world || _identity!.WorldEpoch != world || _worlds != _identity.Worlds)
+        { ClearObserved("world-changed"); _world = world; _worlds = _identity?.Worlds ?? 0; _next = 0; }
         else if (_byInstance.Count != 0 && _identity.Count == 0) ClearObserved("identity-cleared");
     }
 

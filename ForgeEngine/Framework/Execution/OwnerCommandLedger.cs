@@ -64,6 +64,11 @@ internal sealed class OwnerCommandLedger
             }
         }
     }
+    /// <summary>The applications, newest first.</summary>
+    internal IEnumerable<Application> NewestFirst
+    {
+        get { for (var index = order.Count - 1; index >= 0; index--) yield return order[index]; }
+    }
     internal void Clear() { entries.Clear(); order.Clear(); budget = 0; evictedThrough = -1; }
 
     /// <summary>Frees the budget of settled applications older than the newest <see cref="RetainedApplications"/>,

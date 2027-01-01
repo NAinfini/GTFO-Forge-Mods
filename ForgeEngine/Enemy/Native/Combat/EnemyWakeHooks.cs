@@ -43,16 +43,17 @@ internal static class EnemyWakeHooks
 
 // Every hook returns before touching the game when no loaded profile authors its rule, and none allocates: the guard
 // callbacks are static lambdas the compiler caches, and the call data is a struct passed by reference.
-[HarmonyPatch(typeof(EnemyDetection), "DetectOnNoiseDistance_Conditional_AnimatedWindow")]
+// The noise window is patched once by ForgeCore (`GameHooks.HibernationNoiseCheck`); this replaces its answer for a wake-ruled sleeper.
 internal static class EnemyWakeNoiseWindow
 {
-    [HarmonyPostfix]
-    private static void Postfix(EnemyDetection __instance, AgentTarget agentTarget, ref float output)
+    internal static void Subscribe() => ForgeCore.GameHooks.HibernationNoiseCheck.After(static (check, _) => Answer(check));
+
+    private static void Answer(ForgeCore.NoiseCheckCall check)
     {
         if (EnemyHost.Offer(EnemyFeature.WakeHearing) is not { } session || !(session.Module.WakeHearingAuthored || session.Module.WakeLockActive)) return;
-        var call = new EnemyWakeHooks.NoiseCall { Detection = __instance, Target = agentTarget, Output = output };
+        var call = new EnemyWakeHooks.NoiseCall { Detection = check.Detection, Target = check.Target, Output = check.Answer };
         session.Guard(ref call, static (EnemyModule module, ref EnemyWakeHooks.NoiseCall c) => c.Output = module.HeardNoise(c.Detection!, c.Target, c.Output));
-        output = call.Output;
+        check.Answer = call.Output;
     }
 }
 

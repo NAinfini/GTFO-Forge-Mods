@@ -12,6 +12,7 @@ import {SceneLoadProgress} from '../../shared/render/load-progress.ts';
 import type {Box3, Material} from 'three';
 import type {GLTF} from 'three/addons/loaders/GLTFLoader.js';
 import type {LoadedTextureStats} from '../../shared/render/review-render.ts';
+import type {WorkShot} from '../../shared/render/work-capture.ts';
 import {errorMessage} from '../../forge/json.ts';
 
 // The model library's 3D preview. The page owns one stage for its whole life: the WebGL view is
@@ -113,6 +114,8 @@ export class ModelStage {
     private activeSource: any = null;
     activeClip: any = null;
     private actionTime = 0;
+    /** The action stands still at the moment `holdAt` or `setPlaying` left it. */
+    private held = false;
     motionTime = 0;
     lastFrame: number | undefined;
     private autoplay = getPreferences().autoplay;
@@ -199,7 +202,7 @@ export class ModelStage {
             return false;
         }
         const loop = this.snapshot.loop;
-        if (this.lastFrame !== undefined) {
+        if (this.lastFrame !== undefined && !this.held) {
             const dt = Math.min((now - this.lastFrame) / 1000, 0.05);
             this.motionTime += dt;
             if (this.activeSource) {
@@ -210,7 +213,9 @@ export class ModelStage {
         this.lastFrame = now;
         if (!this.activeSource) this.tentacles?.update(this.motionTime);
         view.renderer.render(view.scene, view.camera);
-        const moving = this.activeSource ? loop || this.actionTime < this.activeSource.duration : this.activeClip?.isRunning() || this.tentacles?.count > 0;
+        const moving =
+            !this.held &&
+            (this.activeSource ? loop || this.actionTime < this.activeSource.duration : this.activeClip?.isRunning() || this.tentacles?.count > 0);
         if (!this.root || !moving) this.lastFrame = undefined;
         return !!(this.root && moving);
     }
@@ -529,6 +534,7 @@ export class ModelStage {
         this.activeSource = null;
         this.activeClip = null;
         this.actionTime = 0;
+        this.held = false;
         this.mixer?.stopAllAction();
         this.restoreRest();
         this.set({selected: null, playback: null, animation: null, motion: rest});
@@ -548,11 +554,40 @@ export class ModelStage {
     }
     private preferencesChanged() {
         const next = getPreferences().autoplay;
-        if (this.autoplay && !next && (this.activeSource || this.activeClip)) {
-            if (this.entries.some(entry => entry.key === defaultPoseKey)) void this.choose(defaultPoseKey);
-            else this.stopPlayback();
-        }
+        if (this.autoplay && !next && (this.activeSource || this.activeClip)) void this.stop();
         this.autoplay = next;
+    }
+    /** Back to the standing pose, or to the model's own rest pose when it has none. */
+    async stop() {
+        if (this.entries.some(entry => entry.key === defaultPoseKey)) await this.choose(defaultPoseKey);
+        else this.stopPlayback();
+    }
+    /** Where the playing action is, in seconds; null while nothing with a length plays. */
+    playing(): {time: number; duration: number; playing: boolean} | null {
+        const duration: number | undefined = this.activeSource?.duration ?? this.activeClip?.getClip().duration;
+        if (!duration) return null;
+        const time = this.activeSource
+            ? this.snapshot.loop && !this.held
+                ? this.actionTime % duration
+                : Math.min(this.actionTime, duration)
+            : this.activeClip.time;
+        return {time, duration, playing: !this.held};
+    }
+    setPlaying(playing: boolean) {
+        this.held = !playing;
+        this.lastFrame = undefined;
+        this.invalidate();
+    }
+    /** Stops the playing action at this moment of it. */
+    holdAt(time: number) {
+        this.setPlaying(false);
+        if (this.activeSource) {
+            this.actionTime = time;
+            this.player.update(time, false);
+        } else if (this.activeClip) {
+            this.activeClip.time = time;
+            this.mixer.update(0);
+        }
     }
 
     /** Plays or applies one row of the pose and action lists. */
@@ -697,6 +732,55 @@ export class ModelStage {
             this.onError(error);
         }
     }
+    /** Resolves once this model is up with the action it opens with; rejects with why it cannot be shown. */
+    async whenShown(id: string, signal: AbortSignal) {
+        for (;;) {
+            signal.throwIfAborted();
+            const {status, webgl, modelId} = this.snapshot;
+            if (this.model?.id === id) {
+                if (status === 'ready' && modelId === id && !this.actionFetch) return;
+                if (status === 'webgl') throw Error(webgl!);
+                if (status === 'empty') throw Error(t('review.lib.noPreview'));
+                if (status === 'failed') throw Error(t('review.lib.previewFailed'));
+            }
+            await new Promise<void>(resolve => {
+                const next = () => {
+                    unsubscribe();
+                    signal.removeEventListener('abort', next);
+                    resolve();
+                };
+                const unsubscribe = this.subscribe(next);
+                signal.addEventListener('abort', next);
+            });
+        }
+    }
+    /** What a picture of the model is drawn from; null while none is up. */
+    shot(): Omit<WorkShot, 'subject' | 'direction'> | null {
+        const view = this.view;
+        if (!view || !this.root) return null;
+        view.scene.updateMatrixWorld(true);
+        return {renderer: view.renderer, scene: view.scene, camera: view.camera, hide: [this.helper]};
+    }
+    /** World bounds of the model in the pose it holds now. */
+    box(): Box3 | null {
+        if (!this.engine || !this.root) return null;
+        this.root.updateMatrixWorld(true);
+        return new this.engine.THREE.Box3().setFromObject(this.root, true);
+    }
+    /** Which way the front of the model points. Doors and supply packs open on their front; the opening view of the others may be turned to show more of them. */
+    private facing() {
+        if (!this.engine || !this.model) return 0;
+        return ['doors', 'supplies'].includes(this.model.category ?? '') ? this.engine.inspectionAngle(this.model) : this.engine.modelFacingAngle(this.model);
+    }
+    /** The way one looks at the front of the model, as the Front button does. */
+    front(): [number, number] {
+        const angle = this.facing();
+        return [-Math.sin(angle), -Math.cos(angle)];
+    }
+    frameWhole() {
+        this.frameModel();
+        this.invalidate();
+    }
     restart() {
         const loop = this.snapshot.loop;
         if (this.activeSource) {
@@ -715,7 +799,7 @@ export class ModelStage {
         const engine = this.engine,
             view = this.view;
         if (!engine || !view || !this.root || !this.model) return;
-        engine.frame(view, this.root, this.controls ?? null, engine.modelFacingAngle(this.model) + {front: 0, side: Math.PI / 2, back: Math.PI}[side]);
+        engine.frame(view, this.root, this.controls ?? null, this.facing() + {front: 0, side: Math.PI / 2, back: Math.PI}[side]);
         this.invalidate();
     }
     setWire(wire: boolean) {

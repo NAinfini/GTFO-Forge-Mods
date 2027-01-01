@@ -5,8 +5,7 @@ using ForgeEngine.Framework;
 namespace ForgeMap;
 
 /// <summary>The one map-object state row this provider owns: the interaction switch
-/// (`forge.action.map.interaction_state`). It is the row the EOS feature's stopped rows fold into
-/// (`object_state`, `terminal_set_active`, `door_interaction_state`): one row that turns a map object's own
+/// (`forge.action.map.interaction_state`), one row that turns a map object's own
 /// interaction on or off. A terminal requests `ChangeState(TERM_State.Sleeping/Awake)` through the native
 /// authority chain and reads `CurrentStateName` after the transition. A security door uses only its four own
 /// `Interact_Base.SetActive` / `IsActive` pairs (`m_intOpenDoor`, `m_intUseKeyItem`, `m_intHack`,

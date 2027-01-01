@@ -1,9 +1,10 @@
-// What the backend's profiles.get says about a game profile, read once for both the start-up check (main) and the settings window.
+// What the backend's profiles.get says about a game profile, for the start-up check, the settings page and an export.
 // A development run ships no packages of its own (nothing staged under the manifest's pluginRoot): the profile's own copies are used,
 // and there is nothing to repair from.
+import type { ProfilePackage } from '../../../Web/src/shared/desktop-host';
 
-export type PackageStatus = { name: string; version: string | null; shipped: string | null; current: boolean };
-export type DependencyStatus = { name: string; package: string; version: string | null; packageVersion: string | null; ok: boolean; optional: boolean };
+type PackageStatus = { name: string; version: string | null; shipped: string | null; current: boolean };
+type DependencyStatus = { name: string; package: string; version: string | null; packageVersion: string | null; ok: boolean; optional: boolean };
 export type ProfileInfo = {
   name: string;
   path: string;
@@ -13,13 +14,11 @@ export type ProfileInfo = {
   packages?: PackageStatus[] | null;
   dependencies?: DependencyStatus[] | null;
 };
-export type Edition = 'dev' | 'installed' | 'portable';
+type Edition = 'dev' | 'installed' | 'portable';
 
-/** current: the shipped files; own: a development run uses the profile's copy; differs / missing: the repair installs the shipped one. */
-export type PackageState = 'current' | 'own' | 'differs' | 'missing';
-
-export function packageState(p: PackageStatus, edition: Edition): PackageState {
-  if (p.current) return 'current';
+/** The backend counts a later version as current and keeps it (PluginInstall.cs), so that one is told apart here. */
+export function packageState(p: PackageStatus, edition: Edition): ProfilePackage['state'] {
+  if (p.current) return p.version && p.shipped && p.version.localeCompare(p.shipped, 'en', { numeric: true }) > 0 ? 'newer' : 'current';
   if (!p.shipped && edition === 'dev') return p.version ? 'own' : 'missing';
   return p.version ? 'differs' : 'missing';
 }
@@ -43,4 +42,4 @@ export function missingDependencies(info: ProfileInfo, pins?: readonly string[])
 }
 
 export const profileReady = (info: ProfileInfo, edition: Edition) =>
-  info.hasBepInEx && !missingDependencies(info).length && (!info.pluginVersion || (info.packages ?? []).every((p) => ['current', 'own'].includes(packageState(p, edition))));
+  info.hasBepInEx && !missingDependencies(info).length && (!info.pluginVersion || (info.packages ?? []).every((p) => ['current', 'newer', 'own'].includes(packageState(p, edition))));

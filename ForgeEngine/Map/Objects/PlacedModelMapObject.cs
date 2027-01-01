@@ -34,6 +34,7 @@ internal sealed class PlacedModelSource : IMapObjectSource
     /// <summary>What restoring a saved transform state throws when it names an older life of a model than the one placed.</summary>
     internal const string StateLifeStale = "placed-model-transform-state-life";
     private readonly Dictionary<string, LifeSlot> _lives = new(StringComparer.Ordinal);
+    [WorldBound("read only when a world that is not a migration begins, to drop the previous level's lives once")]
     private long _world = long.MinValue;
     public string Category => PlacedModelAddress.Category;
     internal void BeginWorld(long world)

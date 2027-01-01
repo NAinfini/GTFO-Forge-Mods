@@ -69,6 +69,8 @@ internal static class RuntimeDiagnostics
     private static Application.LogCallback? _unityCallback;
     private static uint _unityCallbackRoot;
     private static readonly string Session = DateTime.UtcNow.ToString("yyyyMMddTHHmmss", CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N")[..8];
+    /// <summary>The stamp this process names its diagnostic files with.</summary>
+    internal static string ProcessSessionId => Session;
     private static readonly Dictionary<string, int> JobCalls = new();
     private static readonly Dictionary<string, (int Calls, double Total, double Maximum)> StageCosts = new();
     private static readonly HashSet<string> CullingObservations = new();

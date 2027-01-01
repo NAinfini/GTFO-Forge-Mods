@@ -16,6 +16,10 @@ namespace ForgeEngine.GameBindings;
 
 internal static partial class GameRuntimeBridge
 {
+    /// <summary>Vanilla's <c>eBufferType.RestartLevel</c>: every machine captures it on its own as it enters the level, and a host change recalls it
+    /// when the old host left before its first migration capture arrived.</summary>
+    private const byte LevelStartBuffer = 2;
+    private static bool _levelStartImageDue;
     private const byte MigrationBufferA = 4;
     private const byte MigrationBufferB = 5;
     internal const string GameBuild = "20403457";
@@ -93,7 +97,7 @@ internal static partial class GameRuntimeBridge
     /// <summary>ForgeCore dropped its world since the kernel last followed one: the next world is a session's first.</summary>
     private static bool _enteredSession;
     private static long _epoch, _tick;
-    private static byte? _recalledMigrationBuffer;
+    private static (byte Buffer, ushort Id)? _recalledMigrationBuffer;
     /// <summary>What the last checkpoint of this expedition carried: every variable value and `g-once` latch the
     /// world held when the game saved. A reload puts these back instead of suspending the runtime, so the same
     /// expedition keeps running with the behaviour re-armed. Null until this expedition saved one.</summary>
@@ -107,6 +111,10 @@ internal static partial class GameRuntimeBridge
     /// is established only after the existing plan, receiver and input validation; it never grants event
     /// publication or ordinary client execution, and every shared lifecycle gate remains in force.</summary>
     internal static bool CanExecuteOwner => GameplayReady && (Kernel!.OwnerInvocation ? NativeOwnerAuthority : _wasHost && NativeAuthority);
+
+    /// <summary>Whether this machine may act for itself: in the level, the runtime ready and the role settled, and a client passes
+    /// it. For drawing what the host decided and for finishing what an owner step already admitted; neither writes world state.</summary>
+    internal static bool LocalReady => GameplayReady && NativeOwnerAuthority;
 
     private static bool GameplayReady => Kernel is { } kernel
         && kernel.Lifecycle.StartupState == RuntimeStartupState.Ready
@@ -368,6 +376,12 @@ internal static partial class GameRuntimeBridge
         // migration completion: only vanilla's completion hook may adopt a recalled world. Also stop advancing
         // outside native gameplay even while the managed level lifetime has not been cleaned up yet.
         if (kernel.HostMigrationPaused || !NativeOwnerAuthority) return;
+        // Before the level's first step: its opening facts are queued and nothing has run, which is the level the game's own start buffer holds.
+        if (_levelStartImageDue)
+        {
+            _levelStartImageDue = false;
+            CaptureHostMigration(LevelStartBuffer, 0);
+        }
         using (var boundary = BeginDispatchBoundary())
         {
             var tick = kernel.Advance(checked(++_tick), _nativeHost, receipts: false);
@@ -443,6 +457,7 @@ internal static partial class GameRuntimeBridge
         {
             BeginFirstFrameTiming(Kernel, System.Diagnostics.Stopwatch.GetTimestamp());
             NativeHookRegistration.LogSharedDiagnostics(Kernel, "level-entered");
+            _levelStartImageDue = true;
         }
         _inLevel = true;
         NetworkBinding.RefreshSession();
@@ -455,6 +470,7 @@ internal static partial class GameRuntimeBridge
         ResampleAuthority();
         _inLevel = false;
         _builtWorld = 0;
+        _levelStartImageDue = false;
         ResetFirstFrameTiming();
         NativeModelRuntime.EndLevel(ModelReport);
         if (Kernel == null || Suspension != null) return;
@@ -467,27 +483,28 @@ internal static partial class GameRuntimeBridge
     }
 
     /// <summary>
-    /// Postfix of vanilla <c>SNet_Capture.CaptureGameState(Migration_A/B)</c>. The kernel image is taken inside the same
+    /// Postfix of vanilla <c>SNet_Capture.TriggerCapture</c>, which fills the primed buffer. The host's periodic migration capture
+    /// (<c>UpdateMigrationSend</c>, every 60 s) reaches it without calling <c>CaptureGameState</c>. The kernel image is taken inside the same
     /// native call boundary and kept in the engine's migration table, where every player holds it; the next capture sends
     /// only the parts that changed.
     /// </summary>
-    internal static void CaptureHostMigration(byte buffer)
+    internal static void CaptureHostMigration(byte buffer, ushort id)
     {
         var kernel = Kernel;
         if (kernel == null || Suspension != null || !_inLevel || !Session.IsHost
-            || buffer is not (MigrationBufferA or MigrationBufferB)) return;
+            || buffer is not (LevelStartBuffer or MigrationBufferA or MigrationBufferB)) return;
         using var boundary = BeginDispatchBoundary();
         try
         {
-            NetworkBinding.PublishMigration(buffer, kernel.CaptureHostMigration(), _checkpoint);
+            NetworkBinding.PublishMigration(buffer, id, kernel.CaptureHostMigration(), _checkpoint);
             boundary.Complete();
         }
         catch (RuntimeContractException error)
         {
             // A capture is taken every period whether or not a migration ever happens, and it can meet a state with no
             // portable image (a live wave handle, a pending holder result). That is not a fault of the world: this half
-            // is dropped, the reason is logged, and only a real migration that recalls this half is refused, as
-            // `host-migration-state-missing`. Suspending here would stop every package until the lobby for nothing.
+            // is dropped, the reason is logged, and only a real migration that recalls this half goes on without
+            // it (see CompleteHostMigration). Suspending here would stop every package until the lobby for nothing.
             NetworkBinding.DropMigration(buffer);
             if (ForgeCore.Log.Developer) Plugin.PluginLog.LogInfo(Plugin.PluginName + ": migration capture of buffer " + buffer + " refused (" + error.Code + "): " + error.Message);
             kernel.LogCallbackFailed("host-migration-capture-refused " + error.Code, error);
@@ -509,19 +526,23 @@ internal static partial class GameRuntimeBridge
         }
     }
 
-    /// <summary>Postfix of vanilla <c>SNet_Capture.RecallBuffer</c>: remembers which half of the double buffer vanilla
-    /// actually restored, and completes a migration whose new master was found before the new master's recall command arrived.</summary>
-    internal static void RecallHostMigration(byte buffer)
+    /// <summary>Postfix of vanilla <c>SNet_Capture.RecallBuffer</c>: remembers which buffer vanilla
+    /// actually restored (the furthest one it holds: the level's start, a drop-in, a checkpoint or a migration half), and completes a migration whose new master was found before the new master's recall command arrived.</summary>
+    internal static void RecallHostMigration(byte buffer, ushort id, float progression)
     {
-        if (buffer is not (MigrationBufferA or MigrationBufferB)) return;
-        _recalledMigrationBuffer = buffer;
+        // Outside a host change a recall is a drop-in or a checkpoint reload.
+        if (!_migrationStarted || _migrationCompleted) return;
+        // The host's first migration capture is taken in the elevator, at progression time 0. The game prefers the start buffer to it, unless a
+        // player still in the elevator answers first; either is the level before its first step, the one image kept for both.
+        _recalledMigrationBuffer = buffer == LevelStartBuffer || buffer is MigrationBufferA or MigrationBufferB && progression <= 0f
+            ? (LevelStartBuffer, (ushort)0) : (buffer, id);
         if (!_migrationAwaitingRecall) return;
         _migrationAwaitingRecall = false;
         CompleteHostMigrationAndPublish();
     }
 
-    /// <summary>How many fixed ticks a found master may take to send its recall command before the migration counts as having no recalled
-    /// state (about 30 s at the game's step). Vanilla's own failure path, ForceExitToLobby, can come first.</summary>
+    /// <summary>How many fixed ticks a found master may take to send its recall command, or its world, before the migration goes on without the one
+    /// or ends without the other (about 30 s at the game's step). Vanilla's own failure path, ForceExitToLobby, can come first.</summary>
     private const int MigrationRecallWaitTicks = 1500;
     private static bool _migrationAwaitingRecall, _migrationAwaitingWorld;
     private static int _migrationRecallWait;
@@ -531,6 +552,10 @@ internal static partial class GameRuntimeBridge
     /// bracket, then the new master's <c>RecallBuffer</c>) and the new host's world number has reached this machine, Forge
     /// restores the image it holds of the recalled buffer under that world. Every machine restores the same image, so the
     /// behaviors that were running go on; no gameplay action is replayed here. A machine whose world has not arrived waits for it.
+    /// A recalled buffer without a usable image (the host left before its first capture, or the capture or the restore refused) does
+    /// not stop the level: the kernel goes on from what this machine holds, which is the host's last state document and its own
+    /// ledgers. Only what the old host alone kept is lost: schedules, waits and effects that were running. A kernel that cannot carry
+    /// its own state either starts its behaviors over under the standing level.
     /// </summary>
     internal static void CompleteHostMigration(bool wait = true)
     {
@@ -548,18 +573,52 @@ internal static partial class GameRuntimeBridge
             boundary.Complete();
             return;
         }
-        if (newEpoch <= kernel.WorldEpoch || _recalledMigrationBuffer is not { } buffer
-            || !NetworkBinding.TryReadMigration(buffer, out var runtime, out var checkpoint))
+        if (newEpoch <= kernel.WorldEpoch)
         {
-            Suspend("host-migration-state-missing",
-                "Vanilla selected a replacement host, but the matching Forge migration image or the new host's world is unavailable.", true);
+            Suspend("host-migration-state-missing", "Vanilla selected a replacement host, but its world never reached this machine.", true);
             return;
         }
-        var migratedCheckpoint = RuntimeKernel.RebaseMigrationCheckpoint(checkpoint, kernel.WorldEpoch, newEpoch);
-        try { _tick = kernel.RestoreHostMigration(runtime, newEpoch, Session.IsHost); }
+        // A half without a usable image falls back to what this machine holds, and that to a fresh start of the kernel under the standing level.
+        string? migratedCheckpoint = null, missing = null;
+        var restarts = false;
+        // A world that never advanced has no tick yet; its first one is counted as a new world's is.
+        try
+        {
+            if (_recalledMigrationBuffer is not { } recalled) missing = "the game recalled no migration buffer";
+            else if (!NetworkBinding.TryReadMigration(recalled.Buffer, recalled.Id, out var runtime, out var checkpoint))
+                missing = "no whole image of buffer " + recalled.Buffer + " ID " + recalled.Id;
+            else
+            {
+                try
+                {
+                    var rebased = RuntimeKernel.RebaseMigrationCheckpoint(checkpoint, kernel.WorldEpoch, newEpoch);
+                    _tick = Math.Max(kernel.RestoreHostMigration(runtime, newEpoch, Session.IsHost), 0);
+                    migratedCheckpoint = rebased;
+                }
+                catch (RuntimeContractException error) when (!HalfMoved(error)) { missing = error.Code + ": " + error.Message; }
+            }
+            if (missing != null)
+            {
+                try { _tick = Math.Max(kernel.FollowWorld(newEpoch, Session.IsHost), 0); }
+                catch (RuntimeContractException error) when (!HalfMoved(error)) { missing += "; own state " + error.Code + ": " + error.Message; restarts = true; }
+            }
+        }
         catch (RuntimeContractException error)
         {
             Suspend(error.Code, error.Message, true);
+            return;
+        }
+        if (missing != null)
+            Plugin.PluginLog.LogWarning(Plugin.PluginName + ": host-migration-state-missing: the level goes on "
+                + (restarts ? "with its behaviors started over" : "from this machine's own state; timers, waits and effects the old host ran are gone") + " (" + missing + ").");
+        if (restarts)
+        {
+            boundary.Complete();
+            MoveWorld(kernel, newEpoch, WorldTransition.HostSuspend, keepsLevel: true);
+            if (!ReferenceEquals(kernel, Kernel) || kernel.WorldEpoch != newEpoch) return;
+            _wasHost = Session.IsHost;
+            _migrationCompleted = true;
+            NetworkBinding.CompleteHostMigration();
             return;
         }
         _epoch = newEpoch;
@@ -567,7 +626,7 @@ internal static partial class GameRuntimeBridge
         _wasHost = Session.IsHost;
         _migrationCompleted = true;
         _recalledMigrationBuffer = null;
-        NetworkBinding.LogPoints?.Epoch("moved", newEpoch, "host-migration");
+        NetworkBinding.LogPoints?.Epoch("moved", newEpoch, missing == null ? "host-migration" : "host-migration-own-state");
         NetworkBinding.CompleteHostMigration();
         boundary.Complete();
     }
@@ -577,7 +636,7 @@ internal static partial class GameRuntimeBridge
     internal static void CompleteHostMigrationAndPublish()
     {
         // In a real migration vanilla finds the master first; the recall reaches this machine as the new master's buffer command.
-        if (_recalledMigrationBuffer == null && _migrationStarted && !_migrationCompleted && NetworkBinding.HoldsMigration
+        if (_recalledMigrationBuffer == null && _migrationStarted && !_migrationCompleted
             && Kernel is { HostMigrationPaused: true } && Suspension == null)
         {
             _migrationAwaitingRecall = true;
@@ -602,6 +661,9 @@ internal static partial class GameRuntimeBridge
         Suspend("host-migration-failed", "Vanilla host migration timed out and called ForceExitToLobby.", true);
         ResetMigrationState();
     }
+
+    /// <summary>A refusal that could not take back what it had changed: the kernel is in neither world and cannot go on.</summary>
+    private static bool HalfMoved(RuntimeContractException error) => error.Code is "migration-provider-rollback" or "native-state-rollback-failed";
 
     private static void ResetMigrationState()
     {
@@ -1067,7 +1129,7 @@ internal static class HostMigrationPatches
         ArgumentNullException.ThrowIfNull(harmony);
         Postfix(harmony, typeof(SNet_MasterManager), nameof(SNet_MasterManager.ForceMigration), nameof(MigrationStarted));
         Postfix(harmony, typeof(SNet_MasterManager), nameof(SNet_MasterManager.SearchForMigrationMaster), nameof(MigrationStarted));
-        Postfix(harmony, typeof(SNet_Capture), nameof(SNet_Capture.CaptureGameState), nameof(AfterCaptureGameState));
+        Postfix(harmony, typeof(SNet_Capture), nameof(SNet_Capture.TriggerCapture), nameof(AfterCapture));
         Postfix(harmony, typeof(SNet_Capture), nameof(SNet_Capture.RecallBuffer), nameof(AfterRecallBuffer));
         Prefix(harmony, typeof(SNet_MasterManager), "ForceExitToLobby", nameof(MigrationFailed));
         _masterFound = ForgeCore.GameHooks.MasterMigrationFound.After(static (_, _) => MigrationCompleted());
@@ -1086,10 +1148,18 @@ internal static class HostMigrationPatches
         => AccessTools.Method(type, name) ?? throw new MissingMethodException(type.FullName, name);
 
     private static void MigrationStarted() => GameRuntimeBridge.Guard(GameRuntimeBridge.BeginNativeHostMigration);
-    private static void AfterCaptureGameState(eBufferType buffer)
-        => GameRuntimeBridge.Guard(() => GameRuntimeBridge.CaptureHostMigration((byte)buffer));
-    private static void AfterRecallBuffer(eBufferType bufferType)
-        => GameRuntimeBridge.Guard(() => GameRuntimeBridge.RecallHostMigration((byte)bufferType));
+    private static void AfterCapture(SNet_Capture __instance)
+    {
+        // The level's start is captured at the first step instead: this one runs before the level counts as entered.
+        if (__instance.PrimedBufferType is not (eBufferType.Migration_A or eBufferType.Migration_B)) return;
+        GameRuntimeBridge.Guard(() => GameRuntimeBridge.CaptureHostMigration((byte)__instance.PrimedBufferType, __instance.PrimedBuffer.data.bufferID));
+    }
+    private static void AfterRecallBuffer(SNet_Capture __instance, eBufferType bufferType)
+        => GameRuntimeBridge.Guard(() =>
+        {
+            var recalled = __instance.m_buffers[(int)bufferType].data;
+            GameRuntimeBridge.RecallHostMigration((byte)bufferType, recalled.bufferID, recalled.progressionTime);
+        });
     private static void MigrationCompleted() => GameRuntimeBridge.Guard(GameRuntimeBridge.CompleteHostMigrationAndPublish);
     private static void MigrationFailed() => GameRuntimeBridge.Guard(GameRuntimeBridge.HostMigrationFailed);
 }

@@ -51,7 +51,7 @@ export function commandTerminal(view: NativeEditingDocument, data: NativeGameDat
     const free = terminals.findIndex(terminal => nativeObjects(terminal.UniqueCommands).length < terminalCommandLimit && !commandTaken(terminal, command));
     return free < 0 ? terminals.length : free;
 }
-/** 目标事件按阶段执行：激活表的事件带 OnStart，完成（去撤离）表的事件带 OnEnd，否则写成 0 的事件永远不会执行。 */
+/** 往目标开始或去撤离的事件表里追加。游戏执行这两张表时不看 `Trigger`，这里照原版的写法带上。 */
 export function appendObjectiveEvents(
     draft: NativeEditingDocument,
     data: NativeGameData,

@@ -45,6 +45,8 @@ internal sealed class PlayerLifeFacts
     {
         /// <summary>A downed transition was reported for this life and no revive has ended it yet.</summary>
         internal bool Downed;
+        /// <summary>This machine saw the life go down at least once in this world.</summary>
+        internal bool SawDowned;
         /// <summary>A rescue is running right now, with the actor that started it.</summary>
         internal EntityReference? Rescuer;
         /// <summary>The revive of the running rescue already ran, so its end is a revive and not a cancellation.</summary>
@@ -66,6 +68,8 @@ internal sealed class PlayerLifeFacts
     private readonly OnceReporter _once;
     private readonly int _threadId = Environment.CurrentManagedThreadId;
     private RuntimeLifecycleSubscription? _lifecycle;
+    // This machine took the level over from another host, so a player may already be down that it never saw fall.
+    private bool _inherited;
     private bool _disposed;
 
     /// <summary>The player identity every read goes through: the module the Player provider registered, the one place
@@ -88,8 +92,13 @@ internal sealed class PlayerLifeFacts
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _lifecycle = _registration.ObserveLifecycle(value =>
         {
-            if (value.Kind == RuntimeLifecycleKind.WorldChanged
-                || value.Current.StartupState is RuntimeStartupState.Failed or RuntimeStartupState.Stopped) BeginWorld();
+            // A reload stands every player up again without a revive, so what was reported before it no longer holds.
+            if (value.Kind is RuntimeLifecycleKind.WorldChanged or RuntimeLifecycleKind.CheckpointRestored
+                || value.Current.StartupState is RuntimeStartupState.Failed or RuntimeStartupState.Stopped)
+            {
+                BeginWorld();
+                _inherited = value.Kind == RuntimeLifecycleKind.WorldChanged && value.IsMigration;
+            }
         });
     }
 
@@ -224,8 +233,10 @@ internal sealed class PlayerLifeFacts
         if (reference is not { } life || !Current(life)) return false;
         Track(life);
         var entry = _lives[life.Id];
-        // A revive is the end of a downed episode: a life that was never reported downed has no episode to end.
-        if (!entry.Downed || entry.ReviveRan) return false;
+        // A revive is the end of a downed episode: a life that was never reported downed has no episode to end. A host
+        // that took the level over never saw the fall of a player who was already down, and the revive is the evidence.
+        bool episode = entry.Downed || (_inherited && !entry.SawDowned);
+        if (!episode || entry.ReviveRan) return false;
         var actor = ReviverOf(life) ?? entry.Rescuer;
         // The lifecycle record follows the game whether or not anyone subscribes to this fact: a later `died` or
         // `downed` is judged against it, and a plan that only listens to `revive_cancelled` must still work.
@@ -281,26 +292,25 @@ internal sealed class PlayerLifeFacts
         return published;
     }
 
-    /// <summary>A life's alive flag was written false. The transition is judged from the write and from the
-    /// identity's own read, so a write to an agent this provider does not track publishes nothing.</summary>
-    public bool Died(bool alive, object? agent)
+    /// <summary>The game set a player dead: health went to zero and the body goes down. The game has no death beyond that state (its
+    /// own fail check counts the players that are down), so this and <see cref="Downed"/> are the two reports of one moment. The
+    /// local player's receive runs the base one inside it, and both are hooked: the second report of one life is nothing.</summary>
+    public bool Died(object? agent)
     {
         CheckThread();
-        if (alive) return false;
         if (agent is not PlayerAgent player) return false;
         var reference = ReferenceOf(player);
         if (reference is not { } life || !Current(life)) return false;
         Track(life);
         var entry = _lives[life.Id];
         if (entry.Dead) return false;
-        if (LifeOf(life) is not { Alive: false, Downed: false }) return false;
         var published = false;
         if (Begin("died", entry, out var e))
         {
             PlayerLifeContract.WriteDied(e.Values, life);
             published = Raise(e, life, "died", entry);
         }
-        entry.Dead = true; entry.Downed = false; entry.Rescuer = null; entry.ReviveRan = false;
+        entry.Dead = true;
         return published;
     }
 
@@ -381,7 +391,7 @@ internal sealed class PlayerLifeFacts
             PlayerLifeContract.WriteDowned(e.Values, life);
             published = Raise(e, life, "downed", entry);
         }
-        entry.Downed = true; entry.ReviveRan = false; entry.Rescuer = null; entry.Dead = false;
+        entry.Downed = true; entry.SawDowned = true; entry.ReviveRan = false; entry.Rescuer = null;
         return published;
     }
 
@@ -528,14 +538,14 @@ internal static class ReviveInteractionReadback
 // A player's death is the replicated set-dead the damage base receives. The alive setters are no entry: the base
 // one is the empty stub 2102 dump entries share and the player override is a plain bool setter folded with two
 // unrelated setters, so a patch on either runs for code that has nothing to do with a death. The local player's
-// damage base overrides the receive, so both are read (the local one through ForgeCore); `Died` rereads the life and publishes a death once.
+// damage base overrides the receive, so both are read (the local one through ForgeCore); `Died` publishes one death per downing.
 [HarmonyPatch(typeof(Dam_PlayerDamageBase), "ReceiveSetDead")]
 internal static class PlayerDiedReadback
 {
     [HarmonyPostfix, HarmonyPriority(Priority.Last)]
     private static void Postfix(Dam_PlayerDamageBase __instance)
     {
-        PlayerHost.Session?.GuardLifeFacts(facts => facts.Died(false, __instance.Owner));
+        PlayerHost.Session?.GuardLifeFacts(facts => facts.Died(__instance.Owner));
         PlayerHost.Session?.Guard(static module => module.NoteLifeChange());
     }
 }
@@ -555,7 +565,7 @@ internal static class LocalPlayerDiedReadback
 
     private static void Died(Dam_PlayerDamageLocal instance)
     {
-        PlayerHost.Session?.GuardLifeFacts(facts => facts.Died(false, instance.Owner));
+        PlayerHost.Session?.GuardLifeFacts(facts => facts.Died(instance.Owner));
         PlayerHost.Session?.Guard(static module => module.NoteLifeChange());
     }
 }

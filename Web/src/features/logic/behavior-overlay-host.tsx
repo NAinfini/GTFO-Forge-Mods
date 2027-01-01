@@ -1,6 +1,7 @@
 import {lazy, Suspense, type ReactNode} from 'react';
 import type {BehaviorHost} from '../../shared/editor/behavior-overlay.tsx';
 import type {EditorContext} from '../../shared/editor/definition.ts';
+import {hostedBehaviorKey} from '../../shared/editor/assistant/open-behavior.ts';
 import type {GraphDocument} from '../../forge/graph-document.ts';
 import type {BehaviorOverlaySource} from './behavior-overlay-editor.tsx';
 import {BehaviorHostNameContext, behaviorHostRecordMatches} from './behavior-fit.ts';
@@ -45,7 +46,7 @@ export function behaviorOverlayHost<D>(
                             weapon={source.weapon?.(context.document, target) ?? null}
                             initialTarget={source.initialTarget?.(target, context.document)}
                             tools={tools?.(context)}
-                            assistant={hosted && {key: JSON.stringify(['hosted-behavior', behavior!.id]), context: hosted}}
+                            assistant={hosted && {key: hostedBehaviorKey(behavior!.id), context: hosted}}
                             onBindVariable={source.bindVariable ? (node, choice) => bindOverlayVariable(context, source, target, node, choice) : undefined}
                             onChange={(next, merge) => writeOverlayBehavior(context, source, target, next, merge)}
                             onSeal={context.seal}

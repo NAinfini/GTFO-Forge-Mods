@@ -1,5 +1,5 @@
 import * as React from 'react';
-import {Check} from 'lucide-react';
+import {Check, X} from 'lucide-react';
 import {t} from '../i18n/i18n.ts';
 import {cn} from '../lib/utils.ts';
 import {InlineNotice} from '../ui/inline-notice.tsx';
@@ -16,23 +16,25 @@ import {defaultExportProblems, runExport} from './export-run.ts';
 import {removedResourceLine} from '../ui/removed-resources.tsx';
 import {ExportReload, reloadProblems, type ReloadRejectionLocator} from './export-reload.tsx';
 import {errorMessage} from '../../forge/json.ts';
+import {workshopOmits} from '../desktop-host.ts';
 import type {WorkKind} from './definition.ts';
 import type {WorkContentIds} from '../../forge/content-ids.ts';
 import type {ContentPackDomain} from '../../forge/content-identity.ts';
 import type {PackDraft} from './content-pack-draft.ts';
 
 // 全站唯一的导出向导（FORGE-FRAMEWORK §3.6、§4.5 W1）：导出与发布走同一个确认，只有两步「检查 → 确认」，之后是完成页。
-// 「检查」一页从上往下：可选范围（地图：这一关 / 整个 Rundown）、编辑器给的复核汇总（武器：外观、数值；Rundown：
-// 关卡总览、逐关平衡、装备与玩家数值），最后是问题。「确认」选去处，主按钮就是那个去处本身。
+// 「检查」一页从上往下：问题、可选范围（地图：这一关 / 整个 Rundown）、编辑器给的复核汇总（武器：外观、数值；Rundown：
+// 关卡总览、逐关平衡、装备与玩家数值）。还有必须修改的问题时，这一步的标记是红的。「确认」选去处，主按钮就是那个去处本身。
 // 「必须修改」阻止游戏包、内容包与社区发布：被挡的去处写「先改 N 个问题」并列出这几条，点一条去改。
 // 备份是独立的一项（顶栏导出菜单里也有），不当作被挡时的出路；备份保留缺失引用，不能据此宣称可在游戏中使用或发布。
 // 默认选第一个没被挡的导出去处（备份不算）；都被挡时不预选。
 // 完成页按真实回执列出下载的文件与依赖，并写明发布了没有；安装步骤只在包内 README.md 里。
 
-// 「直接热加载」（reload）只在本地地图工坊里有：装进游戏档案并让开着的游戏换代；排第一位，所以有它时默认选它。
+// 「装进游戏」（reload）只在本地地图工坊里有：装进游戏档案，开着的游戏马上换上。平时用顶栏那颗按钮一键装；在这里选它是为了换一个
+// 档案，所以点名打开时直接停在「确认」。
 export type ExportDestinationId = 'reload' | 'mod' | 'pack' | 'backup' | 'community';
 const privateDestination = (id: ExportDestinationId) => id === 'backup';
-const DESTINATIONS: readonly ExportDestinationId[] = ['reload', 'mod', 'pack', 'backup', 'community'];
+const DESTINATIONS: readonly ExportDestinationId[] = ['mod', 'pack', 'reload', 'backup', 'community'];
 /** 顶栏导出下拉的顺序：装进游戏的在前，然后发布，备份最后。 */
 export const exportMenuDestinations: readonly ExportDestinationId[] = ['reload', 'mod', 'pack', 'community', 'backup'];
 
@@ -58,6 +60,10 @@ export interface ExportDestination<D> {
     check?: (document: Readonly<D>, scope: string | null, signal: AbortSignal) => readonly EditorProblem[] | Promise<readonly EditorProblem[]>;
     /** 这个去处的检查所需的内容还在读取：给了就不跑检查，选项和主按钮写这句话；去掉后检查只跑一次。 */
     loading?: string;
+    /** 顶栏「装进游戏」一键用：装进去会动到游戏的哪里（替换哪个原版 Rundown），写在按钮提示和进行中的通知里。 */
+    effect?: (document: D) => string | undefined;
+    /** 顶栏「装进游戏」一键用：把上次的选择（游戏档案）备好；还没选过时返回 false，改为打开导出窗口让作者选。 */
+    ready?: () => Promise<boolean>;
     /** 现在不能用的原因；给了就在选项上写出来并禁用。 */
     unavailable?: string;
     /** 仍可导出，但需明确说明当前用途或游戏读取边界。 */
@@ -290,7 +296,7 @@ function ExportFlow<D>({open, onOpenChange, definition, document, check, onLocat
             )
         });
     reviews.push(...definition.steps(document, scope));
-    const [step, setStep] = React.useState<'check' | 'confirm'>('check');
+    const [step, setStep] = React.useState<'check' | 'confirm'>(first === 'reload' ? 'confirm' : 'check');
     const [attempted, setAttempted] = React.useState(false);
     const unfinished = reviews.filter(review => exportStepIncomplete(review, selected));
     const current = done ? 'done' : step;
@@ -339,20 +345,29 @@ function ExportFlow<D>({open, onOpenChange, definition, document, check, onLocat
     }
     const checkPage = (
         <>
+            <section
+                data-review="check"
+                aria-label={t('editorShell.problems')}
+                className={cn('grid min-w-0 gap-2', reviews.length > 0 && 'border-b border-line pb-4')}
+            >
+                {reviews.length > 0 && <h3 className="m-0 text-ui font-semibold text-fg-1">{t('editorShell.problems')}</h3>}
+                {checkDetails()}
+            </section>
             {reviews.map(review => {
                 const missing = exportStepIncomplete(review, selected);
                 return (
-                    <section key={review.id} data-review={review.id} aria-label={review.title} className="grid min-w-0 gap-2 border-b border-line pb-4">
+                    <section
+                        key={review.id}
+                        data-review={review.id}
+                        aria-label={review.title}
+                        className="grid min-w-0 gap-2 border-b border-line pb-4 last:border-0 last:pb-0"
+                    >
                         <h3 className="m-0 text-ui font-semibold text-fg-1">{review.title}</h3>
                         {review.render()}
                         {missing && attempted && <InlineNotice tone="danger" title={review.incomplete!} />}
                     </section>
                 );
             })}
-            <section data-review="check" aria-label={t('editorShell.problems')} className="grid min-w-0 gap-2">
-                {reviews.length > 0 && <h3 className="m-0 text-ui font-semibold text-fg-1">{t('editorShell.problems')}</h3>}
-                {checkDetails()}
-            </section>
         </>
     );
     const confirmPage = (
@@ -487,7 +502,8 @@ function ExportFlow<D>({open, onOpenChange, definition, document, check, onLocat
                 >
                     {stages.map((stage, position) => {
                         const here = current === stage.id,
-                            passed = done || (stage.id === 'check' && step === 'confirm');
+                            stopped = stage.id === 'check' && !done && !pending && (checkFailed || hasBlocker(problems)),
+                            passed = !stopped && (done || (stage.id === 'check' && step === 'confirm'));
                         return (
                             <li key={stage.id} className="flex min-w-0 items-center gap-2">
                                 {position > 0 && <span aria-hidden="true" className="h-px w-6 bg-line-strong" />}
@@ -511,14 +527,16 @@ function ExportFlow<D>({open, onOpenChange, definition, document, check, onLocat
                                         aria-hidden="true"
                                         className={cn(
                                             'flex size-5 shrink-0 items-center justify-center rounded-full border text-label tabular-nums',
-                                            passed
-                                                ? 'border-ok bg-ok-soft text-ok-ink'
-                                                : here
-                                                  ? 'border-accent bg-accent text-accent-contrast'
-                                                  : 'border-line-strong text-fg-3'
+                                            stopped
+                                                ? 'border-danger bg-danger-soft text-danger-ink'
+                                                : passed
+                                                  ? 'border-ok bg-ok-soft text-ok-ink'
+                                                  : here
+                                                    ? 'border-accent bg-accent text-accent-contrast'
+                                                    : 'border-line-strong text-fg-3'
                                         )}
                                     >
-                                        {passed ? <Check className="size-3" /> : <span>{position + 1}</span>}
+                                        {stopped ? <X className="size-3" /> : passed ? <Check className="size-3" /> : <span>{position + 1}</span>}
                                     </span>
                                     <span className="truncate">{stage.title}</span>
                                 </button>
@@ -695,7 +713,7 @@ function ExportDone({
                 <>
                     <section className="grid min-w-0 gap-3" data-export-install="" data-export-package-kind={installation?.kind ?? 'unknown'}>
                         <h4 className="m-0 text-ui font-semibold text-fg-1">{t('editorShell.installStep.title')}</h4>
-                        {!receipt.reload && (
+                        {!receipt.reload && !workshopOmits('install') && (
                             <a className="justify-self-start text-ui-sm text-accent underline" href="/install" data-export-install-guide="">
                                 {t('editorShell.installStep.guide')}
                             </a>

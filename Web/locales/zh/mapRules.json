@@ -50,7 +50,6 @@
   "bulkheadSourceNoDoorway": "{layer}层从包含房间「{room}」的区域建出，但该区域所有门口都已被占用：{rooms}。游戏无法启动这一层。请给其中一个房间加一扇门，或让这一层从别的区域建出。",
   "extractionRoomMissing": "撤离点所在的房间不存在。",
   "extractionUnlocatable": "{room}：游戏在关卡生成后找不到这间房，撤离点没法放在这里。",
-  "extractionLayer": "{room}：撤离放在次要层或附加层，这还没在游戏里验证过。",
   "extractionFloor": "{room}：撤离点没有落在真实地面上（{reason}）。请重新点一下房间地面。",
   "extractionFloorOutside": "点在房间外面",
   "extractionFloorWall": "点在墙里或悬空",

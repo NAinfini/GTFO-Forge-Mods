@@ -1,11 +1,23 @@
 # Changelog
 
-## Unreleased
+## 1.0.5
 
-- Expedition loading times now follow the performance logging setting.
-- Return tools can check that the current floor's exit scans have stopped before unloading it.
-- Recording, tracing, and author commands stop when another player joins. Commands are refused if the game cannot confirm a solo session.
-- Failed startup and plugin shutdown now cancel pending network simulation and release its hooks.
+- Requires ForgeCore 1.2.3 or newer.
+- New in test scripts: kill the enemies a level placed, ask what a sleeping enemy hears of a noisy or quiet walk, and look at any point of a room (`look room=<name> x y z`).
+- New in test scripts: `screenshot "title"` names a picture, and a run with pictures ends with one overview sheet. A script can light the surroundings, turn the held gun to the camera and hide the hands.
+- Test scripts can read list entries and pass grouped values, such as the settings of an enemy wave.
+- A test session starts without sound (`--with-sound` keeps it) and renders at 1920×1080.
+- A script run answers PASS or FAIL. One reading the game refused no longer ends the whole script.
+- Safety: recording, tracing and build commands stop when another player joins, and are refused if the game cannot confirm you are alone. Protection from damage and held keys end at once.
+- Fixed: values passed between script steps were not filled in, and `look` and `teleport` read a mistyped number as 0.
+- Fixed: `clear enemies` left some enemies behind, and the end of a script removed your protection before removing its enemies.
+- Fixed: after a team wipe in a script, the checkpoint restore could be refused.
+- Fixed: `door open` with no door in range, and a crouch or stand the game did not take, now report failure.
+- Fixed: a script could fail while the recorder was packing its file.
+- Fixed: the script tool could not send commands to a game that was already running.
+- Fixed: performance logging no longer skips frames, or reports false stutters, while the recorder is busy. Level loading times follow the same logging setting.
+- The recording size limit (`ReportsMaxGiB`) is now strict: the oldest recordings are deleted as it fills.
+- Fixed: old command files were never updated, and saved trace files were never read.
 
 ## 1.0.4
 

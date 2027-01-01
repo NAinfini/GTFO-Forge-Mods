@@ -421,6 +421,7 @@ internal sealed partial class WeaponNativeSession : IDisposable
             session.Holder = WeaponHolderModule.Register(kernel, logLevel, players, report, note);
             WeaponHolderChannel.Adapter = session.Adapter;
             WeaponHolderChannel.CanExecute = () => !session.Down && canExecuteOwner();
+            WeaponHolderChannel.CanFinish = () => !session.Down && GameRuntimeBridge.LocalReady;
             // One reading of the package data, before any hook can ask for it; a rejected file is refused on its
             // own and reported once, and the process keeps working with the files that were accepted. The
             // gear-part poses are projected out of the very same documents, so there is one source for every
@@ -432,7 +433,7 @@ internal sealed partial class WeaponNativeSession : IDisposable
             // blocks and asset shards.
             session.GearParts = new GearPartTransformApplier(GearPartTransformData.Project(fields, report), report, note, log,
                 new GearPartExtraAssets(report, note));
-            session.Models = WeaponModelAssemblies.Empty(report, log);
+            session.Models = WeaponModelAssemblies.Empty(report, log, session.GearParts.ExtraSpawner);
             session.Flashlights = new GearPartFlashlightApplier(GearPartFlashlightData.Project(fields, report), report, log);
             session.FireNoise = new WeaponFireNoise(WeaponFireNoiseData.Project(fields, report), report, log);
             NativeThermalSights(fields, report, log);

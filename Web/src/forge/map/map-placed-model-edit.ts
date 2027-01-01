@@ -1,3 +1,4 @@
+import {deepCopyForgeJson} from '../json.ts';
 import {Quaternion, Vector3} from 'three';
 import {unityEulerDegrees, unityTurn} from '../rotation.ts';
 import {t} from '../../shared/i18n/i18n.ts';
@@ -83,6 +84,6 @@ export function setBoardPicture(project: MapProject, modelId: string, picture: B
     if (picture.kind === 'upload') {
         const upload = picture.image;
         project.images = (project.images ?? []).filter(value => value.reference.id !== upload.reference.id);
-        project.images.push(structuredClone(upload));
+        project.images.push(deepCopyForgeJson(upload));
     }
 }

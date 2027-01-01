@@ -489,8 +489,9 @@ function readGraphPosition(position: unknown, what: string): GraphPosition {
     requireRuntime(isFiniteNumber(x) && Math.abs(x) <= 100000 && isFiniteNumber(y) && Math.abs(y) <= 100000, 'Invalid graph position: ' + what);
     return {x, y};
 }
-export function createGraphDocument(id: string, domain: ResourceDomain = 'logic'): GraphDocument {
-    return readGraphDocument({
+/** A behavior without cards as its file holds it; needs no loaded data, so a command can show it as an example. */
+export function blankGraphDocument(id: string, domain: ResourceDomain = 'logic') {
+    return {
         format: 'gtfo-forge-behavior',
         schemaVersion: formatVersion,
         id,
@@ -499,8 +500,9 @@ export function createGraphDocument(id: string, domain: ResourceDomain = 'logic'
         manifest: null,
         limits: Object.fromEntries(graphBudgetKeys.map(key => [key, forgeEngineLimits[key]])),
         layout: {nodes: {}, notes: ''}
-    });
+    };
 }
+export const createGraphDocument = (id: string, domain: ResourceDomain = 'logic'): GraphDocument => readGraphDocument(blankGraphDocument(id, domain));
 const validatedDocumentSeeds = new WeakMap<object, ReturnType<typeof logicPrimitiveSeed>>();
 /** 引用方节点用的能力前缀；后面跟模块文档 id 的 slug。 */
 const behaviorModuleUsePrefix = 'forge.module.use_';

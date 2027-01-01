@@ -104,7 +104,7 @@ internal sealed class EnemyWakeRule
 /// <summary>The glow the enemy's own glow shader value animates to, plus the prefabs the `forge.eec.Model.Bone`
 /// block hangs on named bones. Parts, materials and placement are assembled once on the enemy prefab from vanilla
 /// assets already on the player's machine; see `EnemyModule.Appearance`. The three are the region entries of the
-/// EEC blocks — parts from `forge.eec.Model.ModelRef` `ModelRefs`, reskins from `forge.eec.Model.Material`
+/// look blocks — parts from `forge.eec.Model.ModelRef` `ModelRefs`, reskins from `forge.eec.Model.Material`
 /// `MaterialSets`, placement from `forge.eec.Model.Bone` `Bones` — the glow colour and its transition come from
 /// `forge.eec.Model.Glow` and the attachments from `forge.eec.Model.Bone.Prefabs`.</summary>
 internal sealed class EnemyAppearanceProfile

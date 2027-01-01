@@ -49,7 +49,6 @@
   "eventPositionSnap": "Snap to a placed object",
   "eventPositionChooseObject": "Choose an object",
   "eventPositionObject": "Placed object {n}",
-  "eventPositionHelp": "The generated position still needs an in-game check.",
   "eventPositionInvalid": "Position needs three valid game numbers.",
   "eventPositionRoomRequired": "Place the room on the map first.",
   "bulkheadDoorOf": "Bulkhead door into the {layer} layer"

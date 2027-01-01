@@ -52,7 +52,7 @@ internal sealed class WeaponCombatObserver : IHitContextSource
     /// </summary>
     private readonly HitRecord[] _ring = new HitRecord[HitContextCapacity];
     private long _evicted;
-    private long _world = -1;
+    private long _world = -1, _begun;
     private long _unrecordedReported = -1, _unownedReported = -1;
     /// <summary>The search distance the native hit body was entered with, written by the prefix beside the postfix
     /// that reads it. One call, one pair: the prefix stores it and the postfix that follows the same invocation
@@ -661,8 +661,8 @@ internal sealed class WeaponCombatObserver : IHitContextSource
         // produced it rather than answering a later read about a life the reference no longer names.
         // The open shot names an equipment life of its world too: carried into the next one it would be the subject
         // of every candidate there and the kernel would refuse each as `stale-world`.
-        if (kernel.WorldEpoch != _world)
-        { _world = kernel.WorldEpoch; ForgetImpacts(); _open = null; _firing = null; _firingInstance = null; _tally = Empty; }
+        if (kernel.WorldEpoch != _world || _begun != WorldNumbers.Begun)
+        { _world = kernel.WorldEpoch; _begun = WorldNumbers.Begun; ForgetImpacts(); _open = null; _firing = null; _firingInstance = null; _tally = Empty; }
         return kernel;
     }
 

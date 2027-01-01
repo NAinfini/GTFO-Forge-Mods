@@ -3,6 +3,7 @@ import {mapFeatureMountIds} from './map-mounts.ts';
 import {bulkheadKeyItemId, placeFixedEnemy, placeFixedItem} from './map-fixed-placement.ts';
 import {makeInteractionPointId} from './map-interaction-point.ts';
 import {makePlacedModelId} from './map-placed-model.ts';
+import {makeTriggerZoneId} from './map-trigger-zone.ts';
 import {levelObjectFor} from './map-level-objects.ts';
 import {interactionAppearance} from './map-place-objects.ts';
 import {identityChanges, newMapObjectIdentity, rewriteIdentities} from './map-object-identity.ts';
@@ -11,7 +12,7 @@ import {t} from '../../shared/i18n/i18n.ts';
 
 /** 地图对象的原地复制（同一房间、同一位置）：定点敌人、普通物品与容器、摆放模型、交互装置、区域敌人行。复制按钮、多选复制与
  *  `object.duplicate` 共用；对象挂着的世界对象和行为挂载一起复制。 */
-export type MapObjectCopyType = 'enemy' | 'fixed-item' | 'model' | 'interaction-point' | 'enemy-budget';
+export type MapObjectCopyType = 'enemy' | 'fixed-item' | 'model' | 'interaction-point' | 'trigger-zone' | 'enemy-budget';
 export interface MapObjectCopy {
     id: string;
     type: MapObjectCopyType;
@@ -149,6 +150,17 @@ export function copyPlacedModelInto(project: MapProject, id: string): MapObjectC
     return {id: copy.id, type: 'model', roomId: copy.roomId};
 }
 
+/** 复制触发区的事务步骤：同一位置、同一形状，挂着的行为一起复制。 */
+export function copyTriggerZoneInto(project: MapProject, id: string): MapObjectCopy {
+    const source = project.triggerZones?.find(row => row.id === id);
+    if (!source) throw Error(t('mapShell.transferMissing'));
+    const copy = deepCopyForgeJson(source);
+    copy.id = makeTriggerZoneId();
+    project.triggerZones!.push(copy);
+    copyHostLinks(project, 'trigger_zone', source.id, copy.id);
+    return {id: copy.id, type: 'trigger-zone', roomId: copy.roomId};
+}
+
 /** 复制一个对象，返回副本；复制不了（任务专用、对象已不在）返回 null。 */
 export function duplicateMapObject(project: MapProject, value: {type: MapObjectCopyType; id: string; zoneId?: string}): MapObjectCopy | null {
     const roomOf = (found: (room: MapProject['rooms'][number]) => boolean) => project.rooms.find(found)?.id;
@@ -163,6 +175,7 @@ export function duplicateMapObject(project: MapProject, value: {type: MapObjectC
     if (value.type === 'model') return project.placedModels?.some(row => row.id === value.id) ? copyPlacedModelInto(project, value.id) : null;
     if (value.type === 'interaction-point')
         return project.interactionPoints?.some(row => row.id === value.id) ? copyInteractionDeviceInto(project, value.id) : null;
+    if (value.type === 'trigger-zone') return project.triggerZones?.some(row => row.id === value.id) ? copyTriggerZoneInto(project, value.id) : null;
     const zone = project.zones.find(row => row.id === value.zoneId),
         source = zone?.enemies.find(row => row.id === value.id);
     if (!zone || !source) return null;

@@ -25,13 +25,14 @@ import {assetPaths} from '../../forge/asset-paths.ts';
 import {endpoints} from '../../forge/api-contract.ts';
 import {detailLevels, modelCategoryUse, type ReviewFamily, type ReviewModel, type ReviewRoomModel} from '../../forge/review-catalog.ts';
 import type {LibraryCard} from '../../forge/library-cards.ts';
-import {loadNativeModelParts, modelLibraryAvailability, modelLibraryCanCompose, modelLibraryPart} from '../../forge/model-parts-library.ts';
+import {loadNativeModelParts} from '../../forge/model-parts-library.ts';
 import {useModelPartNames} from '../../shared/render/model-attachment/model-part-copy.ts';
-import {libraryCatalogQuery, libraryDetailsQuery, hasListView, rememberListView, reportLoad} from './library-data.ts';
+import {libraryCatalogQuery, libraryDetailsQuery, hasListView, modelUseBlocked, rememberListView, reportLoad} from './library-data.ts';
 import {ModelStage, type StageAction} from './model-stage.ts';
 import {cardName, categoryLabel, categoryLook, enemyFamilyName, LoadFailed, nativeLabel} from './library-look.tsx';
 import {useAssistantPage} from '../../shared/editor/assistant/assistant-host.ts';
-import {toolDone, toolRefused} from '../../shared/editor/assistant/assistant-workshop.ts';
+import type {AssistantView} from '../../shared/editor/assistant/assistant-view.ts';
+import {afterStepFrames, toolDone, toolRefused} from '../../shared/editor/assistant/assistant-workshop.ts';
 import {formatBytes} from '../../shared/i18n/format.ts';
 import {errorMessage} from '../../forge/json.ts';
 import {editorsHere, inWorkshop} from '../../shared/desktop-host.ts';
@@ -340,6 +341,9 @@ interface ActionRow {
 const chip =
     'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-ui-sm font-medium transition-colors duration-(--ui-dur-fast) outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-accent';
 
+/** `needle` in lower case, trimmed. */
+const actionMatches = (row: ActionRow, needle: string) => !needle || (row.name + ' ' + (row.action.name ?? '')).toLowerCase().includes(needle);
+
 function ActionsPanel({rows, selected, onChoose}: {rows: ActionRow[]; selected: string | null; onChoose: (key: string) => void}) {
     const number = useNumber();
     const [query, setQuery] = useState(''),
@@ -354,10 +358,9 @@ function ActionsPanel({rows, selected, onChoose}: {rows: ActionRow[]; selected: 
         return categoryOrder.filter(key => map.has(key)).map(key => ({key, rows: map.get(key)!}));
     }, [rows]);
     const needle = query.trim().toLowerCase();
-    const match = (row: ActionRow) => !needle || (row.name + ' ' + (row.action.name ?? '')).toLowerCase().includes(needle);
     const shown = groups
         .filter(group => !category || group.key === category)
-        .map(group => ({...group, rows: group.rows.filter(match)}))
+        .map(group => ({...group, rows: group.rows.filter(row => actionMatches(row, needle))}))
         .filter(group => group.rows.length);
     const flat = !!category || groups.length < 2;
     return (
@@ -446,6 +449,13 @@ function ActionsPanel({rows, selected, onChoose}: {rows: ActionRow[]; selected: 
     );
 }
 
+/** How long a page command waits for the model or room to be on screen. */
+const shownWait = 60000;
+const assistantLine = (tool: string) => t('assistant.page.library' + tool.slice('library_'.length).replace(/^./, letter => letter.toUpperCase()));
+const searchOnList = 'Searching works on the list page; go there with site_go {page:"library"}';
+/** The one object a library page shows: the view tools take its id or nothing. */
+const ownOnly = (id: string, objects: readonly string[] | null) => !objects || objects.every(row => row === id);
+
 // —— 模型 ——
 
 function ModelBody({card, family, tier, onTier}: {card: LibraryCard; family: ReviewFamily<ReviewModel>; tier: ModelTier; onTier: (tier: ModelTier) => void}) {
@@ -475,8 +485,7 @@ function ModelBody({card, family, tier, onTier}: {card: LibraryCard; family: Rev
         enabled: use === 'free',
         queryFn: async ({signal}) => {
             await loadNativeModelParts(signal);
-            const part = modelLibraryPart(family.id);
-            return {status: modelLibraryAvailability(family.available, part), part};
+            return {blocked: modelUseBlocked(card.category, family.id, family.available)};
         }
     });
     const loaded = snapshot.status === 'ready' && snapshot.modelId === model?.id;
@@ -487,17 +496,14 @@ function ModelBody({card, family, tier, onTier}: {card: LibraryCard; family: Rev
                 : [],
         [loaded, snapshot.actions, language]
     );
-    const canCompose = use === 'free' && !!availability.data && modelLibraryCanCompose(card.category, availability.data.status, availability.data.part);
     const useReason =
         use === 'technical'
             ? t('review.lib.useTechnical')
             : availability.isPending
               ? t('review.ui.checkingAvailability')
-              : canCompose
+              : availability.data?.blocked === null
                 ? undefined
-                : !availability.data?.part
-                  ? t('review.lib.useNotInWorkshop')
-                  : t('review.lib.useNoFile');
+                : t(availability.data?.blocked ?? 'review.lib.useNotInWorkshop');
     const message =
         snapshot.status === 'empty'
             ? t('review.lib.noPreview')
@@ -529,6 +535,73 @@ function ModelBody({card, family, tier, onTier}: {card: LibraryCard; family: Rev
     }
     const navigate = useNavigate(),
         useHref = '/model-workshop?part=' + encodeURIComponent(family.id);
+    const levels = tiers.filter(level => family.levels[level]);
+    const factRows = () => facts.map(fact => ({label: fact.label, value: String(fact.value)}));
+    // 看图命令用的就是屏幕上的这个舞台；视角、线框走按钮的同一个函数。
+    const view: AssistantView = {
+        stage: () => stage.shot(),
+        bounds: objects => (ownOnly(family.id, objects) ? stage.box() : null),
+        get front() {
+            return stage.front();
+        },
+        ready: async signal => {
+            if (!model) throw Error(t('review.lib.noPreview'));
+            await stage.whenShown(model.id, signal);
+        },
+        async focus(objects) {
+            if (!ownOnly(family.id, objects)) return false;
+            stage.frameWhole();
+            await afterStepFrames(new AbortController().signal, 0);
+            return true;
+        },
+        controls: () => {
+            const now = stage.playing();
+            return {
+                side: {
+                    summary: 'Turns the camera on screen to the front, the side or the back of the model, as its buttons do.',
+                    values: ['front', 'side', 'back'],
+                    // The camera turns freely afterwards, so there is no value to read back.
+                    get: () => null,
+                    set: value => stage.view3d(value as 'front' | 'side' | 'back')
+                },
+                wire: {
+                    summary: 'Draws the model as wireframe.',
+                    values: [true, false],
+                    get: () => stage.getSnapshot().wire,
+                    set: value => stage.setWire(value as boolean)
+                },
+                ...(now
+                    ? {
+                          playing: {
+                              summary: 'Plays or pauses the action library_action started.',
+                              values: [true, false],
+                              get: () => stage.playing()?.playing ?? null,
+                              set: (value: string | number | boolean) => stage.setPlaying(value as boolean)
+                          },
+                          time: {
+                              summary: 'The moment of the action that is shown; setting it pauses there, so a picture shows exactly that pose.',
+                              values: {min: 0, max: Math.floor(now.duration * 1000) / 1000, unit: 's'},
+                              get: () => Math.round((stage.playing()?.time ?? 0) * 1000) / 1000,
+                              set: (value: string | number | boolean) => stage.holdAt(value as number)
+                          }
+                      }
+                    : {})
+            };
+        }
+    };
+    const actionRow = ({action, name, category}: ActionRow) => ({
+        id: action.key,
+        name,
+        category,
+        ...(action.type === 'pose' || action.duration === undefined ? {} : {seconds: Math.round(action.duration * 100) / 100})
+    });
+    /** The rows of the model on screen now, not of the render these tools were made in. */
+    const actionRows = (): ActionRow[] =>
+        stage
+            .getSnapshot()
+            .actions.map(action => ({action, name: actionName(action), category: action.type === 'pose' ? 'pose' : categoryKey(action.category)}));
+    /** Waits for the model on screen; the reason when it cannot be shown. */
+    const settled = (id: string) => stage.whenShown(id, AbortSignal.timeout(shownWait)).then(() => null, errorMessage);
     useAssistantPage({
         page: 'library',
         summary: async () =>
@@ -539,41 +612,71 @@ function ModelBody({card, family, tier, onTier}: {card: LibraryCard; family: Rev
             ', ' +
             categoryLabel(card.category) +
             '). Detail levels: ' +
-            tiers.filter(level => family.levels[level]).join(', ') +
+            levels.join(', ') +
             '; shown: ' +
             shownTier +
             '.\n\n[Request]',
-        data: () => ({
-            id: family.id,
-            name,
-            category: card.category,
-            levels: tiers.filter(level => family.levels[level]),
-            shown: shownTier,
-            facts: facts.map(fact => ({label: fact.label, value: String(fact.value)}))
-        }),
+        data: () => ({id: family.id, name, category: card.category, levels, shown: shownTier, facts: factRows(), actions: actionRows().map(actionRow)}),
+        view,
         run: async ({name: tool, input}) => {
-            const line = t('assistant.page.library' + tool.slice('library_'.length).replace(/^./, letter => letter.toUpperCase()));
+            const line = assistantLine(tool);
             switch (tool) {
-                case 'library_model':
+                case 'library_model': {
+                    const {
+                        query = '',
+                        actionCategory,
+                        offset = 0,
+                        limit = 40
+                    } = input as {query?: string; actionCategory?: string; offset?: number; limit?: number};
+                    await loadNativeModelParts();
+                    const blocked = modelUseBlocked(card.category, family.id, family.available),
+                        noPreview = model ? await settled(model.id) : t('review.lib.noPreview'),
+                        all = noPreview ? [] : actionRows(),
+                        counts = new Map<string, number>(),
+                        needle = query.trim().toLowerCase();
+                    for (const row of all) counts.set(row.category, (counts.get(row.category) ?? 0) + 1);
+                    if (actionCategory && !counts.has(actionCategory))
+                        return toolRefused('NOT_FOUND', 'No actions of this category; this model has ' + ([...counts.keys()].join(', ') || 'none'), line);
+                    const found = all.filter(row => (!actionCategory || row.category === actionCategory) && actionMatches(row, needle));
                     return toolDone(
                         {
                             id: family.id,
                             name,
                             category: categoryLabel(card.category),
-                            levels: tiers.filter(level => family.levels[level]),
+                            levels,
                             shown: shownTier,
-                            facts: facts.map(fact => ({label: fact.label, value: String(fact.value)})),
-                            canUse: !useReason,
-                            ...(useReason ? {whyNot: useReason} : {})
+                            facts: factRows(),
+                            canUse: !blocked,
+                            ...(blocked ? {whyNot: t(blocked)} : {}),
+                            ...(noPreview ? {noPreview} : {}),
+                            playing: stage.getSnapshot().selected,
+                            actionCategories: [...counts].map(([id, count]) => ({id, name: categoryName(id), count})),
+                            actions: {total: found.length, items: found.slice(offset, offset + limit).map(actionRow)}
                         },
                         line
                     );
+                }
+                case 'library_action': {
+                    const noPreview = model ? await settled(model.id) : t('review.lib.noPreview');
+                    if (noPreview) return toolRefused('FAILED', noPreview, line, noPreview);
+                    if (input.action === undefined) {
+                        await stage.stop();
+                        return toolDone({playing: stage.getSnapshot().selected}, line);
+                    }
+                    const row = actionRows().find(entry => entry.action.key === input.action);
+                    if (!row) return toolRefused('NOT_FOUND', 'This model has no such action; library_model lists them (actions, id)', line);
+                    await stage.choose(row.action.key);
+                    if (stage.getSnapshot().selected !== row.action.key)
+                        return toolRefused('FAILED', 'The action did not start: its file could not be read, or another action was chosen meanwhile', line);
+                    return toolDone({playing: actionRow(row)}, line);
+                }
                 case 'library_level': {
                     const level = tiers.find(row => row === input.level);
                     if (!level || !family.levels[level])
                         return toolRefused('NOT_FOUND', 'This model has no such detail level', line, t('review.lib.tierMissing'));
-                    onTier(level);
-                    return toolDone({shown: level}, line);
+                    if (level !== shownTier) onTier(level);
+                    const why = await settled(family.levels[level].id);
+                    return why ? toolRefused('FAILED', why, line, why) : toolDone({shown: level}, line);
                 }
                 case 'library_download':
                     if (!model) return toolRefused('NOT_FOUND', 'This model has no file to download', line, t('review.lib.downloadNone'));
@@ -585,13 +688,16 @@ function ModelBody({card, family, tier, onTier}: {card: LibraryCard; family: Rev
                         const why = errorMessage(error);
                         return toolRefused('FAILED', why, line, why);
                     }
-                case 'library_use':
+                case 'library_use': {
                     if (!editorsHere()) return toolRefused('INVALID', 'The editors are in the local map workshop', line);
-                    if (useReason) return toolRefused('INVALID', useReason, line, useReason);
+                    await loadNativeModelParts();
+                    const blocked = modelUseBlocked(card.category, family.id, family.available);
+                    if (blocked) return toolRefused('INVALID', t(blocked), line, t(blocked));
                     void navigate({href: useHref});
                     return {...toolDone({opened: 'model workshop'}, line), opens: 'model'};
+                }
                 default:
-                    return toolRefused('NOT_FOUND', 'Searching works on the list page; go there with site_go {page:"library"}', line);
+                    return toolRefused('NOT_FOUND', searchOnList, line);
             }
         }
     });
@@ -627,19 +733,25 @@ function RoomBody({card, model}: {card: LibraryCard; model: ReviewRoomModel}) {
     const progress = useMemo(() => new SceneLoadProgress(), [model.id]);
     const [parts, setParts] = useState<number | null>(null),
         [failed, setFailed] = useState(false);
+    const viewer = useRef<RoomViewer | null>(null);
+    /** Whether the room is drawn, or why it cannot be: what the view tools wait for. */
+    const shown = useRef<'loading' | 'ready' | Error>('loading');
     const assets = useQuery({
         queryKey: ['library', 'room-assets'],
         staleTime: Infinity,
         queryFn: async ({signal}) => ((await fetchSceneJson(roomAssetsUrl, signal)) as {models: unknown[]}).models
     });
     useEffect(() => {
-        if (assets.error) reportLoad(assets.error);
+        if (!assets.error) return;
+        shown.current = assets.error;
+        reportLoad(assets.error);
     }, [assets.error]);
     // 房间预览自己写一份文字，换语言时重新挂一次。
     useEffect(() => {
         const node = host.current!;
         let live = true,
-            viewer: RoomViewer | null = null;
+            mounted: RoomViewer | null = null;
+        shown.current = 'loading';
         setParts(null);
         setFailed(false);
         progress.begin();
@@ -657,8 +769,8 @@ function RoomBody({card, model}: {card: LibraryCard; model: ReviewRoomModel}) {
             ]);
             if (!live) return;
             node.replaceChildren();
-            const mounted = mountRoomViewer(node, assets.data, {preview: true, loadProgress: progress});
-            viewer = mounted;
+            mounted = mountRoomViewer(node, assets.data, {preview: true, loadProgress: progress});
+            viewer.current = mounted;
             mounted.clear();
             const template = await trackRoomDetails(progress, () => loadNativeRoom(model.roomTemplate));
             if (!live) return;
@@ -666,19 +778,23 @@ function RoomBody({card, model}: {card: LibraryCard; model: ReviewRoomModel}) {
             await mounted.show(template);
             if (!live) return;
             progress.finish();
+            shown.current = 'ready';
         })().catch(error => {
             if (live) {
-                viewer?.clear();
+                mounted?.clear();
+                viewer.current = null;
                 node.replaceChildren();
                 progress.cancel();
                 setFailed(true);
                 reportLoad(error);
+                shown.current = error instanceof Error ? error : Error(String(error));
             }
         });
         return () => {
             live = false;
             progress.cancel();
-            viewer?.dispose();
+            mounted?.dispose();
+            viewer.current = null;
             node.replaceChildren();
             node.classList.remove('map-room-viewer', 'map-room-viewer-preview');
         };
@@ -689,6 +805,51 @@ function RoomBody({card, model}: {card: LibraryCard; model: ReviewRoomModel}) {
     if (size && size.length >= 3) facts.push({label: t('review.stat.roomSize'), value: dimensions(size), mono: true});
     if (areas) facts.push({label: t('review.stat.areas'), value: number(areas), mono: true});
     if (parts !== null) facts.push({label: t('review.stat.roomParts'), value: number(parts), mono: true});
+    const account = () => ({
+        id: card.id,
+        name: model.name,
+        category: categoryLabel(card.category),
+        facts: facts.map(fact => ({label: fact.label, value: String(fact.value)}))
+    });
+    useAssistantPage({
+        page: 'library',
+        summary: async () => '[Open page]\nModel library, room "' + model.name + '" (id ' + card.id + ', ' + categoryLabel(card.category) + ').\n\n[Request]',
+        data: account,
+        view: {
+            stage: () => viewer.current?.scene()?.shot() ?? null,
+            bounds: objects => (ownOnly(card.id, objects) ? (viewer.current?.scene()?.boundsOf(null) ?? null) : null),
+            // As on the map: looking along +Z from the south.
+            front: [0, 1],
+            async ready(signal) {
+                while (shown.current === 'loading' || viewer.current?.scene()?.stats.loading) {
+                    signal.throwIfAborted();
+                    await new Promise(resolve => setTimeout(resolve, 100));
+                }
+                if (shown.current instanceof Error) throw shown.current;
+            },
+            async focus(objects) {
+                if (!ownOnly(card.id, objects)) return false;
+                viewer.current?.scene()?.frame();
+                await afterStepFrames(new AbortController().signal, 0);
+                return true;
+            }
+        },
+        run: async ({name: tool}) => {
+            const line = assistantLine(tool);
+            if (tool === 'library_model')
+                return toolDone({...account(), canUse: true, use: {tool: 'site_create', args: {workshop: 'room', start: 'native:' + card.id}}}, line);
+            if (tool === 'library_use')
+                return toolRefused(
+                    'INVALID',
+                    'A room starts a work in the room workshop: site_create {workshop:"room", start:"native:' +
+                        card.id +
+                        '"}. To place it in a level, use room_add in the map workshop',
+                    line
+                );
+            if (tool === 'library_search') return toolRefused('NOT_FOUND', searchOnList, line);
+            return toolRefused('INVALID', 'This is a room: it has no detail levels, download or actions. view_capture shows it', line);
+        }
+    });
     return (
         <DetailShell
             card={card}

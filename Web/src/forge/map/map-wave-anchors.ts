@@ -19,7 +19,7 @@ import type {JsonValue} from '../contracts.ts';
 import {nativeNumber, nativeObject, nativeObjects} from './map-native-values.ts';
 import type {NativeGameData, NativeGameDocument} from './map-native-types.ts';
 import {nativeZoneCoordinates} from './map-native-authoring.ts';
-import {viewSettingsId} from './map-waves.ts';
+import {viewSettingsId, waveCarrierOwners} from './map-waves.ts';
 import type {MapWaveResource} from './map-wave-resources.ts';
 import {placementRoomFacts} from './map-validation-placement.ts';
 import {zoneOrder} from './map-zone-tree.ts';
@@ -79,14 +79,18 @@ interface WaveAnchorSettingsProblem {
     maximum: number;
 }
 type AnchorSettingsLevel = Pick<WaveAnchorLevel, 'project' | 'game' | 'exportedIds' | 'waveOrigins'>;
+/** 一条波次的每个承载块各写一行锚点：精确名单每个成员一块，随机波次就是波次自己的那一块。 */
 function anchorSettingsOwners(level: AnchorSettingsLevel, wave: MapWave): (string | undefined)[] {
-    if (level.waveOrigins === undefined) return [wave.settings];
-    const origins = level.waveOrigins.filter(origin => origin.settingsOwner === wave.settings);
+    const carriers = waveCarrierOwners(wave);
+    if (level.waveOrigins === undefined) return carriers;
+    const origins = level.waveOrigins.filter(origin => origin.settingsOwner !== undefined && carriers.includes(origin.settingsOwner));
     const owners = origins.flatMap(origin => (origin.cloneOwner === undefined ? [] : [origin.cloneOwner]));
-    // 检查阶段的来源还没经导出准备、没有复制：直接核对波次自己的 settings。
-    if (origins.length && !owners.length) return [wave.settings];
-    const source = viewSettingsId(level.game, wave.settings);
-    if (source !== undefined && level.exportedIds.has(`SurvivalWaveSettings:${source}`)) owners.push(wave.settings);
+    // 检查阶段的来源还没经导出准备、没有复制：直接核对波次自己的承载块。
+    if (origins.length && !owners.length) return carriers;
+    for (const carrier of carriers) {
+        const source = viewSettingsId(level.game, carrier);
+        if (source !== undefined && level.exportedIds.has(`SurvivalWaveSettings:${source}`)) owners.push(carrier);
+    }
     return [...new Set(owners)];
 }
 function exportedAnchorSettingsId(level: AnchorSettingsLevel, owner: string | undefined): number | undefined {
@@ -291,7 +295,7 @@ export function waveSpawnWarnings(
             const row = Array.isArray(parent) ? undefined : parent;
             const owner = Object.entries(game.bindings?.blocks ?? {}).find(([, row]) => row.type === target && row.id === id)?.[0];
             const sourceOwner = owner === undefined ? undefined : (level.waveOrigins?.find(row => row.cloneOwner === owner)?.settingsOwner ?? owner);
-            const wave = project.waves?.find(wave => wave.settings === sourceOwner);
+            const wave = project.waves?.find(wave => sourceOwner !== undefined && waveCarrierOwners(wave).includes(sourceOwner));
             if (wave?.spawn.kind === 'named') return;
             const selected = wave?.spawn;
             const callerType =

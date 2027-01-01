@@ -211,7 +211,7 @@ public sealed partial class RuntimeKernel
                         // host resolved the inputs and decided the timing, and the holder runs the same
                         // handler through the owner entry point. The walk continues on a confirmed commit,
                         // so an owner step may sit in the middle of an entry.
-                        var owned = EnterOwner(item.Plan, step, pending, command.Id, inputFrame.Json, out var ownerResult);
+                        var owned = EnterOwner(item.Plan, step, pending, command.Id, inputFrame.WireJson, out var ownerResult);
                         if (owned != null)
                         {
                             if (ownerHold != null) executor.ReleaseCost(ownerHold);

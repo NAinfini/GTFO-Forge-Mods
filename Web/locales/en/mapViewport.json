@@ -45,6 +45,6 @@
   "fog.phase.3": "On end",
   "fog.repeller": "Fog repeller",
   "fog.turbine": "Fog turbine",
-  "fog.rangeUnverified": "Range unverified",
+  "fog.rangeUnknown": "Range unknown",
   "fog.round": "Round {n}"
 }

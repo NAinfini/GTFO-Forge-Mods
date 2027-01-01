@@ -782,7 +782,7 @@ export async function openRoomLibraryStore(open: TableOpener = openRoomLibraryDa
         assertOpen();
         const row = await (await bin()).get(trashId);
         if (row && row.kind !== 'room') return;
-        await (await bin()).remove(trashId);
+        await (await bin()).purge(trashId);
         // 卡片预览图跟着房间走：房间彻底没了（没有入口、没有草稿）才删。它只是展示数据，删不掉不拦住清除。
         if (row && !Object.keys(await workRows(row.workId)).length)
             try {

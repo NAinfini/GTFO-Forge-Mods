@@ -7,6 +7,7 @@ import {
     type ModelSlotLook,
     type ModelSurfaceLook
 } from '../../forge/composed-model.ts';
+import {deepCopyForgeJson} from '../../forge/json.ts';
 import {t} from '../../shared/i18n/i18n.ts';
 
 type Pose = ComposedModelPart['transform'];
@@ -26,28 +27,33 @@ export const updateModelPart = (root: ComposedModel, id: string, change: (part: 
     parts: root.parts.map(part => (part.id === id ? change(part) : part))
 });
 /** 一次改所选的全部零件的外观：给值就写上，给 null 就恢复原版；所有项都没了就不写外观字段。 */
-/** 改选中零件的颜色、发光、隐形；给了 `slot` 就只改这一材质槽自己的项（没写的项沿用整件）。`null` 是还原这一项。 */
+/** 改选中零件的颜色、发光、隐形；给了 `slot` 就只改这一材质槽自己的项（没写的项沿用整件），`every` 是整件连同每个槽自己的项。`null` 是还原这一项。 */
 export function setModelPartsAppearance(
     root: ComposedModel,
     ids: readonly string[],
     change: {tint?: ModelPartAppearance['tint'] | null; glow?: ModelPartAppearance['glow'] | null; invisible?: boolean | null},
-    slot?: number
+    slot?: number | 'every'
 ): ComposedModel {
     const chosen = new Set(ids);
     const apply = (target: ModelSurfaceLook) => {
         for (const field of ['tint', 'glow', 'invisible'] as const) {
             const next = change[field];
             if (next === null) delete target[field];
-            else if (next !== undefined) (target as Record<string, unknown>)[field] = structuredClone(next);
+            else if (next !== undefined) (target as Record<string, unknown>)[field] = deepCopyForgeJson(next);
         }
     };
     return {
         ...root,
         parts: root.parts.map(part => {
             if (!chosen.has(part.id)) return part;
-            const look: ModelPartAppearance = structuredClone(part.appearance ?? {});
-            if (slot === undefined) apply(look);
-            else {
+            const look: ModelPartAppearance = deepCopyForgeJson(part.appearance ?? {});
+            if (slot === undefined || slot === 'every') apply(look);
+            if (slot === 'every' && look.slots) {
+                look.slots.forEach(apply);
+                look.slots = look.slots.filter(row => Object.keys(row).length > 1);
+                if (!look.slots.length) delete look.slots;
+            }
+            if (typeof slot === 'number') {
                 const rows = (look.slots ?? []).filter(row => row.index !== slot),
                     own: ModelSlotLook = {...look.slots?.find(row => row.index === slot), index: slot};
                 apply(own);
@@ -65,7 +71,7 @@ export function setModelPartsAppearance(
 export function duplicateModelPart(root: ComposedModel, id: string): {model: ComposedModel; id: string} | null {
     const part = root.parts.find(row => row.id === id);
     if (!part) return null;
-    const copy = structuredClone(part);
+    const copy = deepCopyForgeJson(part);
     copy.id = 'part:' + crypto.randomUUID();
     return {model: addModelPart(root, copy), id: copy.id};
 }
@@ -78,6 +84,15 @@ export interface PartBox {
     max: readonly number[];
 }
 export type AlignHow = 'center' | 'floor' | 'rotation';
+/** The parts of a group, those of the groups inside it included. */
+export function modelGroupParts(root: ComposedModel, group: string): string[] {
+    const inner = new Set([group]);
+    for (let size = 0; size !== inner.size; ) {
+        size = inner.size;
+        for (const row of root.groups ?? []) if (row.parent !== undefined && inner.has(row.parent)) inner.add(row.id);
+    }
+    return root.parts.filter(part => part.group !== undefined && inner.has(part.group)).map(part => part.id);
+}
 /** Aligns one part to the origin (`goal` null) or to another part: centre over it on the floor plane, bottom level with its bottom (or the floor), or its rotation.
  *  Throws when a box it needs is not measured yet. */
 export function alignModelPart(

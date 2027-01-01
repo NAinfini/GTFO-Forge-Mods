@@ -1,3 +1,5 @@
+using ForgeEngine.Framework;
+
 namespace ForgeEngine.GameBindings;
 
 /// <summary>A domain session's fault that lasts for the world it happened in. A native callback that threw stops the
@@ -6,17 +8,17 @@ namespace ForgeEngine.GameBindings;
 /// permanent flag, not this one.</summary>
 internal sealed class WorldFault
 {
-    private long _epoch;
+    private long _epoch, _begun;
     private bool _set;
 
     /// <summary>The session faulted in world <paramref name="worldEpoch"/>.</summary>
-    public void Mark(long worldEpoch) { _set = true; _epoch = worldEpoch; }
+    public void Mark(long worldEpoch) { _set = true; _epoch = worldEpoch; _begun = WorldNumbers.Begun; }
 
-    /// <summary>True while the fault stands: it was marked in world <paramref name="worldEpoch"/>. A later world clears it.</summary>
+    /// <summary>True while the fault stands: it was marked in world <paramref name="worldEpoch"/>. A later world clears it, one of the same number too.</summary>
     public bool Holds(long worldEpoch)
     {
         if (!_set) return false;
-        if (worldEpoch == _epoch) return true;
+        if (worldEpoch == _epoch && _begun == WorldNumbers.Begun) return true;
         _set = false;
         return false;
     }

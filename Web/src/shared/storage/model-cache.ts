@@ -1,8 +1,9 @@
 import {responseError} from '../api/response-error.ts';
 import {assetPaths} from '../../forge/asset-paths.ts';
 import {endpoints} from '../../forge/api-contract.ts';
-import {AssetStreamIncomplete, readAssetSegments} from '../../forge/asset-assembly.ts';
+import {assetAssemblyOffline, AssetStreamIncomplete, readAssetSegments} from '../../forge/asset-assembly.ts';
 import {fetchResource} from '../host-ports.ts';
+import {desktopHost} from '../desktop-host.ts';
 import {awaitData} from '../../forge/lib/await-data.ts';
 import {t} from '../i18n/i18n.ts';
 import {trackLoadResponse, type SceneLoadProgress} from '../render/load-progress.ts';
@@ -152,6 +153,9 @@ export interface PreviewAssetStream {
 /** The server reads one request body per account and two per network at a time and refuses the rest (`readBody`), and scene loads and thumbnails ask at the same moment.
  * A response starts only after its body was read, so each request goes out once the one before it has answered; the downloads themselves still run side by side. */
 const inAssemblyTurn = serialQueue();
+/** The last files left out were lacking on this computer while the workshop was offline, not on the server. */
+let lackedOffline = false;
+export const assetsMissingText = () => t(lackedOffline ? 'review.error.assetsOffline' : 'review.error.assetsMissing');
 /**
  * 一组已发布 Low 模型与贴图，按 `urls` 的先后交给 `onAsset`（调用方拿到的字节归它自己）：先读浏览器缓存（地图工坊、房间编辑器、攻略共用），
  * 同一文件正在别处下载就等它，其余的按同一顺序一次请求取回——服务器把它们拼成一个分段流（传输时 Brotli，浏览器自己解压），
@@ -278,6 +282,7 @@ export async function streamPreviewAssets(
                 },
                 index => {
                     const url = batch[index]!;
+                    lackedOffline = response.headers.has(assetAssemblyOffline);
                     unavailable.push(url);
                     release(url);
                     mine.get(url)!.resolve(null);
@@ -328,7 +333,12 @@ export async function streamPreviewAssets(
     );
     if (retry.length) unavailable.push(...(await streamPreviewAssets(retry, deliver, {signal, progress, sizes})));
     // The rest of the batch arrived; the files the server no longer has are named once, in one line the reader can act on.
-    if (unavailable.length) notify(t('review.error.assetsMissing'), {type: 'warning', id: 'assets-missing'});
+    if (unavailable.length)
+        notify(assetsMissingText(), {
+            type: 'warning',
+            id: 'assets-missing',
+            ...(lackedOffline ? {action: {label: t('status.client.getPack'), onClick: () => window.location.assign('/settings#settings-offline')}} : {})
+        });
     return unavailable;
 }
 /** 整组取回后一次交出（敌人工坊这类先要全部字节再核对的调用方）。 */

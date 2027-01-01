@@ -17,6 +17,7 @@ internal sealed class WeaponModelAssemblies : IDisposable
     private readonly WeaponLog _log;
     private readonly Action<string> _report;
     private readonly OnceReporter _once;
+    private readonly GearPartExtraAssets _extras;
     private readonly Dictionary<IntPtr, GearPartHolder> _pending = new();
     // Whole guns mounted by this session, by holder; shared by every snapshot (With) like the holders themselves.
     private Dictionary<IntPtr, ForgeVisual.GunMount> _mounts = new();
@@ -24,48 +25,31 @@ internal sealed class WeaponModelAssemblies : IDisposable
     private Dictionary<IntPtr, ForgeVisual.GunPartMount> _partMounts = new();
     // Native part renderers a model replaces, by holder (not drawn, no shadow); shared by every snapshot like the mounts.
     private Dictionary<IntPtr, List<Renderer>> _replaced = new();
-    // The block of each workshop weapon by its gear category, for guns whose game has no catalogue record on them (see With).
-    private Dictionary<uint, string> _blockByCategory = new();
     private bool _levelBuilt;
 
-    /// <summary>The block a holder's gun is: the catalogue record the local game put on it, else (a gun rebuilt from another player's replicated
-    /// components) the workshop weapon owning its category.</summary>
-    internal string? BlockOf(GearPartHolder holder) => BlockOf(holder, out _, out _);
-
-    /// <summary><paramref name="key"/> says which one matched: "record" (the local catalogue record), "category" (the category table) or "none";
-    /// <paramref name="category"/> is the gun's `GearCategory` number, 0 when it has no gear range.</summary>
-    private string? BlockOf(GearPartHolder holder, out string key, out uint category)
-    {
-        var gear = holder.GearIDRange;
-        category = gear == null ? 0u : gear.GetCompID(eGearComponent.Category);
-        var record = EquipmentNativeAdapter.GearBlockId(gear);
-        if (record != null) { key = "record"; return record; }
-        if (category != 0 && _blockByCategory.TryGetValue(category, out var block)) { key = "category"; return block; }
-        key = "none";
-        return null;
-    }
-
-    /// <summary>The gated readback of one holder's block match, written once per Apply: Info when a block matched and by which key (a gun another
-    /// player's game rebuilt matches by category), Trace when none did (every vanilla gun, so only a Trace log has them).</summary>
-    private void ReadBack(string state, string? blockId, string key, uint category)
+    /// <summary>The gated readback of one holder's block match, written once per Apply: Info when a block matched and by which key (the local
+    /// catalogue "record", or the "parts" of a gun another player's game rebuilt), Trace when none did.</summary>
+    private void ReadBack(string state, string? blockId, GearIDRange? gear)
     {
         try
         {
             var level = blockId != null ? RuntimeLogLevel.Info : RuntimeLogLevel.Trace;
             if (!_log.Logs(level)) return;
-            var values = new List<RuntimeLogValue> { RuntimeLogValue.Of("state", state), RuntimeLogValue.Of("key", key), RuntimeLogValue.Of("category", (long)category),
-                RuntimeLogValue.Of("categories", (long)_blockByCategory.Count), RuntimeLogValue.Of("levelBuilt", _levelBuilt ? "yes" : "no") };
+            var key = blockId == null ? "none" : string.IsNullOrEmpty(gear!.PlayfabItemInstanceId) ? "parts" : "record";
+            var values = new List<RuntimeLogValue> { RuntimeLogValue.Of("state", state), RuntimeLogValue.Of("key", key),
+                RuntimeLogValue.Of("category", gear == null ? 0L : gear.GetCompID(eGearComponent.Category)),
+                RuntimeLogValue.Of("levelBuilt", _levelBuilt ? "yes" : "no") };
             if (blockId != null) { values.Add(RuntimeLogValue.Of("block", blockId)); values.Add(RuntimeLogValue.Of("model", _entries.ContainsKey(blockId) ? "entry" : "no-entry")); }
             _log.Write(level, WeaponLogCodes.ModelApplied, new RuntimeLogFacts { Values = values });
         }
         catch (Exception failure) { NativeCallFailure.Note("WeaponModelAssemblies.ReadBack", failure); }
     }
 
-    private WeaponModelAssemblies(IReadOnlyDictionary<string, Entry> entries, Action<string> report, WeaponLog log)
-    { _entries = entries; _report = report; _once = new OnceReporter(report); _log = log; }
+    private WeaponModelAssemblies(IReadOnlyDictionary<string, Entry> entries, Action<string> report, WeaponLog log, GearPartExtraAssets extras)
+    { _entries = entries; _extras = extras; _report = report; _once = new OnceReporter(report); _log = log; }
 
-    internal static WeaponModelAssemblies Empty(Action<string> report, WeaponLog log)
-        => new(new Dictionary<string, Entry>(StringComparer.Ordinal), report, log);
+    internal static WeaponModelAssemblies Empty(Action<string> report, WeaponLog log, GearPartExtraAssets extras)
+        => new(new Dictionary<string, Entry>(StringComparer.Ordinal), report, log, extras);
     // Accepted weapons enter the native equipment pool, including merge-mode Rundowns. Their models are
     // common equipment resources, not placements owned by the level that happens to demonstrate the weapon.
     // The imported models come from the package that ships the content entry (<paramref name="entryPath"/>, BepInEx-relative).
@@ -74,18 +58,12 @@ internal sealed class WeaponModelAssemblies : IDisposable
             failure => report(failure.Code + ": " + failure.Relative + " " + failure.Reason)));
     internal int Count { get { int count = 0; foreach (var row in _entries.Values) count += row.Content.Assemblies.Count; return count; } }
 
-    /// <param name="category">The gear's own `GearCategory` number (each workshop weapon has one), 0 for none. Another player's game rebuilds a gun from the
-    /// replicated components, which carry the category and not the catalogue record <see cref="EquipmentNativeAdapter.GearBlockId"/> reads, so the category
-    /// is how the gun everyone else holds finds its model.</param>
     internal WeaponModelAssemblies With(string blockId, string owner, NativeModelContent content,
         ForgeVisual.SurfaceAppearance? appearance = null, IReadOnlyDictionary<GearPartSlot, ForgeVisual.SurfaceAppearance>? partAppearances = null,
-        ForgeVisual.GunGrips? grips = null, string? leftHandShape = null, string? rightHandShape = null, ForgeVisual.GunPartPoints? partPoints = null, IReadOnlySet<string>? followers = null,
-        uint category = 0)
+        IReadOnlyDictionary<string, ForgeVisual.SurfaceAppearance>? extraAppearances = null, ForgeVisual.GunGrips? grips = null, string? leftHandShape = null, string? rightHandShape = null, ForgeVisual.GunPartPoints? partPoints = null, IReadOnlySet<string>? followers = null)
     {
-        var copy = new Dictionary<string, Entry>(_entries, StringComparer.Ordinal) { [blockId] = new(owner, content, appearance, partAppearances ?? new Dictionary<GearPartSlot, ForgeVisual.SurfaceAppearance>(), grips, leftHandShape, rightHandShape, partPoints, followers ?? new HashSet<string>(StringComparer.Ordinal)) };
-        var byCategory = new Dictionary<uint, string>(_blockByCategory);
-        if (category != 0) byCategory[category] = blockId;
-        var next = new WeaponModelAssemblies(copy, _report, _log) { _levelBuilt = _levelBuilt, _mounts = _mounts, _partMounts = _partMounts, _replaced = _replaced, _blockByCategory = byCategory };
+        var copy = new Dictionary<string, Entry>(_entries, StringComparer.Ordinal) { [blockId] = new(owner, content, appearance, partAppearances ?? new Dictionary<GearPartSlot, ForgeVisual.SurfaceAppearance>(), extraAppearances ?? new Dictionary<string, ForgeVisual.SurfaceAppearance>(), grips, leftHandShape, rightHandShape, partPoints, followers ?? new HashSet<string>(StringComparer.Ordinal)) };
+        var next = new WeaponModelAssemblies(copy, _report, _log, _extras) { _levelBuilt = _levelBuilt, _mounts = _mounts, _partMounts = _partMounts, _replaced = _replaced };
         foreach (var holder in _pending) next._pending.Add(holder.Key, holder.Value);
         return next;
     }
@@ -94,7 +72,7 @@ internal sealed class WeaponModelAssemblies : IDisposable
     /// holders waiting for a level stay shared, as across every snapshot.</summary>
     internal WeaponModelAssemblies Cleared()
     {
-        var next = new WeaponModelAssemblies(new Dictionary<string, Entry>(StringComparer.Ordinal), _report, _log)
+        var next = new WeaponModelAssemblies(new Dictionary<string, Entry>(StringComparer.Ordinal), _report, _log, _extras)
         { _levelBuilt = _levelBuilt, _mounts = _mounts, _partMounts = _partMounts, _replaced = _replaced };
         foreach (var holder in _pending) next._pending.Add(holder.Key, holder.Value);
         return next;
@@ -106,10 +84,10 @@ internal sealed class WeaponModelAssemblies : IDisposable
     {
         if (holder == null) return;
         if (_levelBuilt) { Apply(holder); return; }
-        var blockId = BlockOf(holder, out var key, out var category);
-        ReadBack("waiting-for-level", blockId, key, category);
+        var blockId = EquipmentNativeAdapter.GearBlockId(holder.GearIDRange);
+        ReadBack("waiting-for-level", blockId, holder.GearIDRange);
         if (blockId != null && _entries.TryGetValue(blockId, out var entry)
-            && (entry.Content.Assemblies.Count != 0 || entry.Appearance != null || entry.PartAppearances.Count != 0 || entry.LeftHandShape != null || entry.RightHandShape != null))
+            && (entry.Content.Assemblies.Count != 0 || entry.Painted || entry.LeftHandShape != null || entry.RightHandShape != null))
             _pending[holder.Pointer] = holder;
         else _pending.Remove(holder.Pointer);
     }
@@ -145,10 +123,10 @@ internal sealed class WeaponModelAssemblies : IDisposable
         if (_partMounts.Remove(holder.Pointer, out var partMounted)) Unmount(partMounted);
         if (_replaced.Remove(holder.Pointer, out var hidden)) Draw(hidden);
         foreach (var value in _entries.Values)
-            if (value.Content.Assemblies.Count != 0 || value.Appearance != null || value.PartAppearances.Count != 0)
+            if (value.Content.Assemblies.Count != 0 || value.Painted)
                 NativeModelRuntime.RemoveCopies(value.Owner, instance);
-        var blockId = BlockOf(holder, out var key, out var category);
-        ReadBack("apply", blockId, key, category);
+        var blockId = EquipmentNativeAdapter.GearBlockId(holder.GearIDRange);
+        ReadBack("apply", blockId, holder.GearIDRange);
         if (blockId == null || !_entries.TryGetValue(blockId, out var entry)) return;
         try { ForgeVisual.GunMount.SetHandShapes(holder, entry.LeftHandShape, entry.RightHandShape); }
         catch (Exception failure) { Refused(entry.Owner, blockId, "hands", "model-hand-shape-refused:" + failure.Message); }
@@ -217,7 +195,7 @@ internal sealed class WeaponModelAssemblies : IDisposable
 
     private void ApplySurfaces(GearPartHolder holder, string blockId, string instance, Entry entry)
     {
-        if (entry.Appearance == null && entry.PartAppearances.Count == 0) return;
+        if (!entry.Painted) return;
         // Old Forge copies have been removed; capture native surfaces before placing this holder's attachments.
         var surfaces = new Dictionary<Renderer, ForgeVisual.SurfaceAppearance>(ForgeCore.NativeObjects.Identity);
         if (entry.Appearance != null)
@@ -231,6 +209,13 @@ internal sealed class WeaponModelAssemblies : IDisposable
             var appearance = ForgeVisual.SurfaceAppearance.Over(part.Value, entry.Appearance)!;
             foreach (var renderer in renderers) surfaces[renderer] = appearance;
         }
+        // An added part takes its own look over the whole gun's, not that of the part it hangs from, and is painted on its own: it may still be loading.
+        foreach (var (name, copy) in _extras.PlacedOn(holder))
+        {
+            foreach (var renderer in copy.GetComponentsInChildren<Renderer>(true)) surfaces.Remove(renderer);
+            PaintExtra(blockId, instance, entry, name, copy);
+        }
+        if (entry.Appearance == null && entry.PartAppearances.Count == 0) return;
         if (surfaces.Count == 0)
         { Refused(entry.Owner, blockId, "surface", "model-surface-renderers-missing"); return; }
         var requests = new List<(Renderer Renderer, ForgeVisual.SurfaceAppearance Appearance)>(surfaces.Count);
@@ -242,6 +227,32 @@ internal sealed class WeaponModelAssemblies : IDisposable
             {
                 Values = new[] { RuntimeLogValue.Of("block", blockId), EquipmentNativeAdapter.WeaponName(blockId),
                 RuntimeLogValue.Of("assembly", "surface"), RuntimeLogValue.Of("parts", (long)surfaces.Count) }
+            });
+    }
+
+    /// <summary>An added part whose model had to be loaded was placed after its holder's surfaces were painted.</summary>
+    internal void ExtraPlaced(GearPartHolder? holder, string name)
+    {
+        if (holder == null || !_levelBuilt) return; // Before the level, Apply paints what is there once it is built.
+        var blockId = EquipmentNativeAdapter.GearBlockId(holder.GearIDRange);
+        if (blockId == null || !_entries.TryGetValue(blockId, out var entry)) return;
+        foreach (var placed in _extras.PlacedOn(holder))
+            if (placed.Name == name) PaintExtra(blockId, holder.Pointer.ToInt64().ToString("x", CultureInfo.InvariantCulture) + ":", entry, name, placed.Copy);
+    }
+
+    private void PaintExtra(string blockId, string instance, Entry entry, string name, GameObject copy)
+    {
+        entry.ExtraAppearances.TryGetValue(name, out var own);
+        if (ForgeVisual.SurfaceAppearance.Over(own, entry.Appearance) is not { } appearance) return;
+        var requests = copy.GetComponentsInChildren<Renderer>(true).Select(renderer => (renderer, appearance)).ToList();
+        var refusal = requests.Count == 0 ? "model-surface-renderers-missing"
+            : NativeModelRuntime.PaintSurfaces(entry.Owner, instance + "\0" + name, requests);
+        if (refusal != null) Refused(entry.Owner, blockId, "surface:extra:" + name, refusal);
+        else if (_log.Logs(RuntimeLogLevel.Info)) _log.Write(RuntimeLogLevel.Info, WeaponLogCodes.ModelApplied,
+            new RuntimeLogFacts
+            {
+                Values = new[] { RuntimeLogValue.Of("block", blockId), EquipmentNativeAdapter.WeaponName(blockId),
+                RuntimeLogValue.Of("assembly", "surface:extra:" + name), RuntimeLogValue.Of("parts", (long)requests.Count) }
             });
     }
 
@@ -351,6 +362,9 @@ internal sealed class WeaponModelAssemblies : IDisposable
     }
 
     private sealed record Entry(string Owner, NativeModelContent Content, ForgeVisual.SurfaceAppearance? Appearance,
-        IReadOnlyDictionary<GearPartSlot, ForgeVisual.SurfaceAppearance> PartAppearances, ForgeVisual.GunGrips? Grips,
-        string? LeftHandShape, string? RightHandShape, ForgeVisual.GunPartPoints? PartPoints, IReadOnlySet<string> Followers);
+        IReadOnlyDictionary<GearPartSlot, ForgeVisual.SurfaceAppearance> PartAppearances, IReadOnlyDictionary<string, ForgeVisual.SurfaceAppearance> ExtraAppearances,
+        ForgeVisual.GunGrips? Grips, string? LeftHandShape, string? RightHandShape, ForgeVisual.GunPartPoints? PartPoints, IReadOnlySet<string> Followers)
+    {
+        internal bool Painted => Appearance != null || PartAppearances.Count != 0 || ExtraAppearances.Count != 0;
+    }
 }

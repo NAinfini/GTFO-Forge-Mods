@@ -1,7 +1,7 @@
 import type {MapProject} from './map-types.ts';
 import {mapTriggerZoneLimits, triggerZoneIssues, triggerZonePackageRow, type MapTriggerZone, type TriggerZoneLevel} from './map-trigger-zone.ts';
 import {createForgeEngineResource, runtimeResourceFileName, writeForgeEngineResource} from '../runtime-resources.ts';
-import {assertForgeJson, isRecord} from '../json.ts';
+import {assertForgeJson, isRecord, deepCopyForgeJson} from '../json.ts';
 import type {JsonValue} from '../contracts.ts';
 import {mapPluginFolder} from './map-plugin-folder.ts';
 import {hashResourceContent} from '../resource-schema.ts';
@@ -27,7 +27,7 @@ export function createTeleportArea(project: MapProject, input: NewTeleportArea):
         size: [4, 3, 4],
         position: [0, 1.5, 0],
         rotation: [0, 0, 0],
-        ...structuredClone(input),
+        ...deepCopyForgeJson(input),
         id: input.id ?? areaId()
     };
     validateTeleportAreas([...(project.teleportAreas ?? []), area], new Set(project.rooms.map(room => room.id)));

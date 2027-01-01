@@ -88,7 +88,7 @@ export function TimedSequencePanel({
             ) : null}
             {mixed ? <p className="map-help">{ts('mixed')}</p> : null}
             {named ? <p className="map-help">{ts('named')}</p> : null}
-            <p className="map-help">{ts('unverified')}</p>
+            <p className="map-help">{ts('selection')}</p>
         </MapPanelSection>
     );
 }

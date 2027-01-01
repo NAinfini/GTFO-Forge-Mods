@@ -33,5 +33,6 @@
   "sceneRequestFailed": "组件下载失败（HTTP {status}）。",
   "sceneDecodeFailed": "无法解码这个模型文件。",
   "sceneMaterialFailed": "无法生成这个模型的材质。",
-  "dataResourceFailed": "所需内容未能加载或校验。请刷新页面后重试；仍有问题时请稍后再试。"
+  "dataResourceFailed": "所需内容未能加载或校验。请刷新页面后重试；仍有问题时请稍后再试。",
+  "workshopNoPack": "没有连上网站，本机也没有资源包。连上网后重新加载；想以后断网也能用，就下载资源包，或导入从别处拷来的资源包。"
 }

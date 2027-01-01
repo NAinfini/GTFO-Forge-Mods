@@ -64,6 +64,9 @@ public sealed class SpecialSlot
 
     internal SpecialSlot() { }
 
+    /// <summary>Raised when the own weapon left, came back or its kept pool changed.</summary>
+    internal event Action? Changed;
+
     /// <summary>Some lease holds the slot.</summary>
     public bool Taken => _leases.Count != 0;
 
@@ -106,6 +109,7 @@ public sealed class SpecialSlot
         if (Own == null) throw new InvalidOperationException("Remember the own weapon before it leaves the slot.");
         Own = Own with { Clip = clip, Pool = pool };
         OwnAway = true;
+        Changed?.Invoke();
     }
 
     /// <summary>The own weapon is settled in the slot again (its stock written back): pickups go through the game again.</summary>
@@ -113,12 +117,15 @@ public sealed class SpecialSlot
     {
         OwnAway = false;
         if (_leases.Count == 0) Own = null;
+        Changed?.Invoke();
     }
 
     /// <summary>The own weapon's kept pool after a pickup counted against it.</summary>
     internal void Refilled(float pool)
     {
-        if (Own != null) Own = Own with { Pool = pool };
+        if (Own == null) return;
+        Own = Own with { Pool = pool };
+        Changed?.Invoke();
     }
 
     /// <summary>A checkpoint: what is away now is what a reload brings back.</summary>
@@ -136,6 +143,7 @@ public sealed class SpecialSlot
         {
             Own = _checkpoint;
             OwnAway = true;
+            Changed?.Invoke();
             return;
         }
         OwnReturned();
@@ -148,6 +156,7 @@ public sealed class SpecialSlot
         Own = _checkpoint = null;
         OwnAway = false;
         CheckpointHolder = null;
+        Changed?.Invoke();
     }
 
     internal bool Holds(SpecialSlotLease lease) => _leases.Contains(lease);

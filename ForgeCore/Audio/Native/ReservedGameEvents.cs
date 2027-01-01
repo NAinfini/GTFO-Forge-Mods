@@ -141,8 +141,10 @@ internal static class ReservedEventHooks
     [HarmonyPrefix]
     private static bool At(CellSoundPlayer __instance, uint __0, Vector3 __1, ref uint __result)
     {
-        AudioKit.RaiseGameEvent(__0);
+        // A post that goes on ends in a jump into Post(uint, bool), whose prefix tells the observers: tell them here only
+        // when this one is taken.
         if (!ReservedEvents.Taken(__0, __instance.Pointer, __1, true)) return true;
+        AudioKit.RaiseGameEvent(__0);
         __result = 0;
         return false;
     }

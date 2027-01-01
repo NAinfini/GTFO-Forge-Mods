@@ -52,9 +52,8 @@ internal sealed partial class WeaponNativeSession
             var projected = Project(fields);
             string modelOwner = "weapon:" + id;
             var modelRegistration = WeaponModelAssemblies.Prepare(modelOwner, definition.Models, path, _report);
-            var models = Models.With(issued[id].ToString(System.Globalization.CultureInfo.InvariantCulture), modelOwner, definition.Models, definition.Appearance, definition.PartAppearances, definition.Grips,
-                definition.LeftHandShape, definition.RightHandShape, definition.PartPoints, definition.Followers,
-                definition.Blocks.FirstOrDefault(row => row.Type == "GearCategory")?.PersistentId ?? 0);
+            var models = Models.With(issued[id].ToString(System.Globalization.CultureInfo.InvariantCulture), modelOwner, definition.Models, definition.Appearance, definition.PartAppearances, definition.ExtraAppearances, definition.Grips,
+                definition.LeftHandShape, definition.RightHandShape, definition.PartPoints, definition.Followers);
             modelRegistration.Commit();
             try
             {
@@ -100,6 +99,7 @@ internal sealed partial class WeaponNativeSession
 
     private void Use(WeaponFieldSet fields, Projection projected, WeaponModelAssemblies models)
     {
+        GearPartsIndex.Forget();
         Fields = fields; GearParts = projected.Parts; Models = models; Flashlights = projected.Flashlights; FireNoise = projected.Noise;
         WeaponFieldHooks.Use(projected.Applier);
     }

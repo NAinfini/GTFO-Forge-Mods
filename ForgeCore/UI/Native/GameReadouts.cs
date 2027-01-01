@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using HarmonyLib;
 using LevelGeneration;
 using Player;
@@ -765,9 +766,16 @@ public sealed class GameObjectives
     /// <summary>The objective panel's readbacks, taken from ForgeCore's one patch of each panel method.</summary>
     internal static void Subscribe()
     {
-        ForgeCore.GameHooks.ProgressionObjectiveSet.After((call, _) => SetProgression(call.Id, call.Header, call.Text));
-        ForgeCore.GameHooks.ProgressionObjectiveRemoved.After((call, _) => RemoveProgression(call.Id));
+        ForgeCore.GameHooks.ProgressionObjectiveSet.After((call, _) => { if (OnHud(call.Panel)) SetProgression(call.Id, call.Header, call.Text); });
+        ForgeCore.GameHooks.ProgressionObjectiveRemoved.After((call, _) => { if (OnHud(call.Panel)) RemoveProgression(call.Id); });
         ForgeCore.GameHooks.ObjectivesCleaned.After((_, _) => UIKit.Objectives.Clear());
+    }
+
+    // The map page has its own panel, which shows whichever layer is being looked at; only the HUD's panel is the player's list.
+    private static bool OnHud(PUI_GameObjectives panel)
+    {
+        var hud = GuiManager.PlayerLayer?.WardenObjectives;
+        return hud != null && panel != null && hud.Pointer == panel.Pointer;
     }
 
     private static void SetProgression(int ID, Il2CppSystem.Func<string> getHeaderText, Il2CppSystem.Func<string> getSubObjtext)
@@ -1076,13 +1084,56 @@ public sealed class GameSubtitles
     public int Version { get; private set; }
     public event Action? Changed;
 
-    private void Show(PUI_Subtitles subtitles, string text, float seconds, int lines)
+    private readonly Queue<(float At, string Speaker, string Text, float Seconds)> _lines = new();
+    private bool _pumping;
+
+    // The game's multi-line subtitle plays one line at a time: a line starting with "[" names the speaker and takes no time;
+    // any other is "seconds:text", or plain text shown for the call's duration.
+    private void ShowLines(PUI_Subtitles subtitles, string text, float duration)
     {
-        text ??= "";
+        _lines.Clear();
         var speaker = "";
         try { speaker = subtitles.m_header != null ? subtitles.m_header.text ?? "" : ""; }
         catch (Exception error) { Plugin.Error("ui-subtitle-speaker-could-not-be-read", "The subtitle speaker could not be read: " + error); }
-        Until = ForgeCore.Frame.GameTime + Math.Max(0.5f, seconds) * Math.Max(1, lines);
+        var at = ForgeCore.Frame.GameTime;
+        foreach (var line in (text ?? "").Split('\n'))
+        {
+            if (line.StartsWith("[", StringComparison.Ordinal)) { speaker = line; continue; }
+            var parts = line.Split(':');
+            var seconds = duration;
+            var shown = parts[0];
+            if (parts.Length > 1)
+            {
+                float.TryParse(parts[0], out seconds);
+                shown = parts[1];
+            }
+            _lines.Enqueue((at, speaker, shown, seconds));
+            at += seconds;
+        }
+        if (!_pumping) { _pumping = true; ForgeCore.Frame.OnUpdate(Plugin.Id, Advance); }
+        Advance();
+    }
+
+    private void Advance()
+    {
+        while (_lines.Count > 0 && _lines.Peek().At <= ForgeCore.Frame.GameTime)
+        {
+            var line = _lines.Dequeue();
+            Show(line.Speaker, line.Text, line.At + line.Seconds);
+        }
+    }
+
+    // A single line has no speaker: the game leaves its speaker label alone, and that label is hidden outside a multi-line play.
+    private void ShowSingle(string text, float seconds)
+    {
+        _lines.Clear();
+        Show("", text, ForgeCore.Frame.GameTime + Math.Max(0.5f, seconds));
+    }
+
+    private void Show(string speaker, string? text, float until)
+    {
+        text ??= "";
+        Until = until;
         if (Text == text && Speaker == speaker) return;
         Text = text;
         Speaker = speaker;
@@ -1090,36 +1141,59 @@ public sealed class GameSubtitles
         Plugin.Logger.RaiseEach(Changed, "ui-subtitles-listener-failed", "subtitles");
     }
 
-    private static int LineCount(string? text)
-    {
-        if (string.IsNullOrEmpty(text)) return 1;
-        var n = 1;
-        foreach (var c in text) if (c == '\n') n++;
-        return n;
-    }
-
     [PatchGroup(PatchGroup.Subtitles)]
     [HarmonyPatch(typeof(PUI_Subtitles), nameof(PUI_Subtitles.ShowSingleLineSubtitle))]
     private static class Single
     {
-        private static void Postfix(PUI_Subtitles __instance, string text, float duration) => UIKit.Subtitles.Show(__instance, text, duration, 1);
+        private static void Postfix(PUI_Subtitles __instance, string text, float duration)
+        {
+            // The game drops a single line while a multi-line subtitle is playing.
+            if (!__instance.m_multiLineCoroutineRunning) UIKit.Subtitles.ShowSingle(text, duration);
+        }
     }
 
     [PatchGroup(PatchGroup.Subtitles)]
     [HarmonyPatch(typeof(PUI_Subtitles), nameof(PUI_Subtitles.ShowMultiLineSubtitle))]
     private static class Multi
     {
-        private static void Postfix(PUI_Subtitles __instance, string text, float duration) => UIKit.Subtitles.Show(__instance, text, duration, LineCount(text));
+        private static void Postfix(PUI_Subtitles __instance, string text, float duration) => UIKit.Subtitles.ShowLines(__instance, text, duration);
     }
 }
 
-/// <summary>The warden intel and sub-objective messages the game flashes on screen, captured when the game starts them (a message
-/// the game queues behind another one is recorded when it is queued, not when it appears). See <see cref="UIKit.Intel"/>.</summary>
+/// <summary>The warden intel and sub-objective messages the game flashes on screen: intel when its delay has passed, a
+/// sub-objective message when the game is asked for it (one the game queues behind another is recorded when it is queued, not
+/// when it appears). See <see cref="UIKit.Intel"/>.</summary>
 public sealed class GameWardenIntel
 {
     private int _frame = -1;
+    private readonly List<(float At, string Text, float Duration)> _delayed = new();
+    private bool _pumping;
 
     internal GameWardenIntel() { }
+
+    // The game waits the delay before it puts intel up (the level's opening intel is called seconds ahead).
+    private void Delay(string text, float delay, float duration)
+    {
+        if (delay <= 0f) { Show(text, duration, false); return; }
+        if (!_pumping)
+        {
+            _pumping = true;
+            ForgeCore.Frame.OnUpdate(Plugin.Id, Advance);
+            ForgeCore.GameEvents.LevelEnded += _delayed.Clear;
+        }
+        _delayed.Add((ForgeCore.Frame.GameTime + delay, text, duration));
+    }
+
+    private void Advance()
+    {
+        for (var i = 0; i < _delayed.Count;)
+        {
+            var (at, text, duration) = _delayed[i];
+            if (at > ForgeCore.Frame.GameTime) { i++; continue; }
+            _delayed.RemoveAt(i);
+            Show(text, duration, false);
+        }
+    }
 
     public int Version { get; private set; }
 
@@ -1139,8 +1213,8 @@ public sealed class GameWardenIntel
     {
         text ??= "";
         // The game's priority message calls the plain one: one message, one change.
-        if (_frame == Time.frameCount && sub && IsSubObjective && Text == text) return;
-        _frame = Time.frameCount;
+        if (_frame == ForgeCore.Frame.Count && sub && IsSubObjective && Text == text) return;
+        _frame = ForgeCore.Frame.Count;
         Text = text;
         Duration = duration;
         IsSubObjective = sub;
@@ -1152,7 +1226,7 @@ public sealed class GameWardenIntel
     [HarmonyPatch(typeof(PlayerGuiLayer), nameof(PlayerGuiLayer.ShowWardenIntel))]
     private static class Intel
     {
-        private static void Postfix(string intel, float duration) => UIKit.Intel.Show(intel, duration, false);
+        private static void Postfix(string intel, float delay, float duration) => UIKit.Intel.Delay(intel, delay, duration);
     }
 
     /// <summary>The sub-objective messages, taken from ForgeCore's one patch of each message method.</summary>

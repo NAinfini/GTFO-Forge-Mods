@@ -33,7 +33,7 @@ internal sealed class AttackInstanceModule
     private readonly Dictionary<string, Life> _lives = new(StringComparer.Ordinal);
     // WHY: P5 — the three rows' gates, taken once here and read before any id, scope or payload is built.
     private readonly RuntimeSubscriptionGate _dryFireGate, _burstStartedGate, _burstEndedGate;
-    private long _world = -1, _sequence;
+    private long _world = -1, _begun, _sequence;
 
     internal AttackInstanceModule(EquipmentNativeAdapter adapter, Func<IForgeEngine?> kernel, WeaponLog log)
     {
@@ -131,10 +131,11 @@ internal sealed class AttackInstanceModule
     {
         var kernel = _kernel();
         if (kernel == null || kernel.StartupState != RuntimeStartupState.Ready) return null;
-        if (kernel.WorldEpoch != _world)
+        if (kernel.WorldEpoch != _world || _begun != WorldNumbers.Begun)
         {
             _lives.Clear();
             _world = kernel.WorldEpoch;
+            _begun = WorldNumbers.Begun;
         }
         return _adapter.Authoritative() ? kernel : null;
     }

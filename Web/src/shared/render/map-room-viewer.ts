@@ -342,6 +342,8 @@ export function mountRoomViewer(
     }
     rooms.onchange = () => void showRoom(Number(rooms.value) || 0, true);
     return {
+        /** The scene it draws, for pictures of it; null until the first room is up. */
+        scene: () => view,
         async show(next: RoomPreviewSource, doorwayId?: string): Promise<void> {
             const version = ++revision;
             centers = next.roomCenters;

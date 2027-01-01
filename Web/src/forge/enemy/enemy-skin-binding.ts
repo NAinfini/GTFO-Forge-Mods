@@ -8,6 +8,7 @@
  * it) and, when model triangles follow it, its hit piece: the model's surface skinned mostly to that bone, simplified, in that bone's own
  * rest frame, so the game hangs it on the moving model bone. The compiler writes these links as they are (explicit bone pairs only).
  */
+import {deepCopyForgeJson} from '../json.ts';
 import {enemyRigs as rigs} from './enemy-host-frame.ts';
 import {matchHumanBones} from '../animation-bone-match.ts';
 import {type ImportedModelPackage} from '../imported-model.ts';
@@ -154,5 +155,5 @@ export function withSkinOffset(binding: EnemySkinBinding, model: string, offset:
         binding.links.some(link => link.model === model),
         'enemy-skin-bone: ' + model
     );
-    return {links: binding.links.map(link => (link.model === model ? {...structuredClone(link), offset: [...offset] as Vector3} : structuredClone(link)))};
+    return {links: binding.links.map(link => (link.model === model ? {...deepCopyForgeJson(link), offset: [...offset] as Vector3} : deepCopyForgeJson(link)))};
 }

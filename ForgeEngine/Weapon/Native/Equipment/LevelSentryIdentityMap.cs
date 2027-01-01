@@ -113,6 +113,9 @@ internal sealed class LevelSentryIdentityMap
 
     internal void ObserveLifecycle(RuntimeLifecycleEvent value)
     {
+        // Having been a client matters only while the same level goes on: a new level is bound by whoever hosts it.
+        if (value.Kind == RuntimeLifecycleKind.WorldChanged && !value.IsMigration)
+        { Clear(false); _replicaObserved = false; _previousHost = null; _refusal = null; }
         Observe(value.Current);
         if (value.Kind == RuntimeLifecycleKind.CheckpointRestored)
         { Clear(false); _refusal = "level-sentry-checkpoint-unbound"; }

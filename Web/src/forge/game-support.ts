@@ -6,11 +6,11 @@ export type GameSupportLevel = 'not-in-game' | 'unverified' | 'approximate' | 'v
 
 const table = {
     /** 装备工坊：整把枪的颜色、发光、透明度。 */
-    'gear.surface.whole': 'unverified',
+    'gear.surface.whole': 'verified',
     /** 装备工坊：原版零件的颜色、发光、透明度。 */
-    'gear.surface.part': 'unverified',
-    /** 装备工坊：新加部件的独立外观尚无游戏端目标定位。 */
-    'gear.surface.extra': 'not-in-game'
+    'gear.surface.part': 'verified',
+    /** 装备工坊：新加部件自己的颜色、发光、透明度。 */
+    'gear.surface.extra': 'verified'
 } as const satisfies Record<string, GameSupportLevel>;
 
 export type GameSupportCapability = keyof typeof table;

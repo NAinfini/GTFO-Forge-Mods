@@ -5,10 +5,11 @@ import {readModelAttachments} from '../../model-assembly.ts';
 import {validateResourceTransform} from '../../resource-schema.ts';
 import {quaternionFromDegrees} from '../../rotation.ts';
 import type {ResourceTransform} from '../../resource-contracts.ts';
-import {blankRoomDoorSizes, blankRoomInteriorDoorKinds} from '../blank-room-design.ts';
+import {blankRoomDoorSizes, blankRoomInteriorDoorKinds, blankRoomSealOpen} from '../blank-room-design.ts';
+import {doorwayGround} from '../blank-room-door-height.ts';
 import {blankRoomFlippedPiece} from '../blank-room-parts.ts';
 import {firstInteriorDoor} from '../room-component-add.ts';
-import {designOf, editDesign, notFound, refused, vector, type RoomCommand} from './room-command-context.ts';
+import {designOf, editDesign, float, notFound, refused, vector, type RoomCommand} from './room-command-context.ts';
 
 // 房间工坊右栏、结构树和视口里的编辑，每一种一条命令；聊天、forge.batch 与界面走同一批。
 
@@ -29,40 +30,57 @@ const setTransform: RoomCommand = {
     id: 'room.setTransform',
     workshop: 'room',
     summary:
-        'Place an attached model: position in metres, rotation (as x, y, z degrees in rotationDegrees, or as a quaternion in rotation) and scale factors (a negative factor mirrors it; not 0). Only what is given changes. Pieces and doors move with room.movePart.',
+        'Place an attached model: position in metres, rotation (as x, y, z degrees in rotationDegrees, or as a quaternion in rotation) and scale factors (a negative factor mirrors it; not 0). standAt puts it down on a point instead: the middle of its underside, as drawn with the new turn and size, lands there, wherever the model has its origin. Only what is given changes. Pieces and doors move with room.movePart.',
     params: z.strictObject({
         object: z.string().describe('Id of an attached model'),
-        position: vector('Metres x, y, z', true),
+        position: vector('Metres x, y, z of its origin; room_read section models lists it', true),
+        standAt: vector('Metres x, y, z of a point on a floor or a table top (room_read section areas lists free floor points), instead of position', true),
         rotationDegrees: vector('Rotation as degrees x, y, z', true),
         rotation: quaternion('Rotation as a quaternion x, y, z, w; instead of rotationDegrees').optional(),
         scale: vector('Scale factors x, y, z', true)
     }),
     example: {object: 'model:1', position: [0, 1, 0], rotationDegrees: [0, 90, 0], scale: [1, 1, 1]},
-    run: (draft, args: {object: string; position?: number[]; rotationDegrees?: number[]; rotation?: number[]; scale?: number[]}) => {
+    run: (draft, args: {object: string; position?: number[]; standAt?: number[]; rotationDegrees?: number[]; rotation?: number[]; scale?: number[]}, env) => {
         const document = draft.document,
             row = document.modelAttachments?.find(item => item.id === args.object);
         if (!row) throw notFound('Attached model ' + args.object, 'object');
-        if (!args.position && !args.rotationDegrees && !args.rotation && !args.scale)
-            throw new CommandFailure('BAD_ARGS', 'Give position, rotationDegrees, rotation or scale', 'position');
+        if (!args.position && !args.standAt && !args.rotationDegrees && !args.rotation && !args.scale)
+            throw new CommandFailure('BAD_ARGS', 'Give position, standAt, rotationDegrees, rotation or scale', 'position');
+        if (args.position && args.standAt) throw new CommandFailure('BAD_ARGS', 'Give position or standAt, not both', 'standAt');
         if (args.rotationDegrees && args.rotation) throw new CommandFailure('BAD_ARGS', 'Give rotationDegrees or rotation, not both', 'rotation');
         const transform = {
             position: args.position ?? row.transform.position,
             rotation: args.rotationDegrees ? quaternionFromDegrees(args.rotationDegrees) : (args.rotation ?? row.transform.rotation),
             scale: args.scale ?? row.transform.scale
         } as unknown as ResourceTransform;
+        if (args.standAt) {
+            const turned = env.modelBox([{id: args.object, transform}]);
+            if (!turned)
+                throw new CommandFailure(
+                    'INVALID',
+                    'The model is not drawn yet, so its size is unknown: call view_capture (it waits for the view) and try again',
+                    'standAt'
+                );
+            transform.position = float([
+                transform.position[0]! + args.standAt[0]! - (turned.min[0]! + turned.max[0]!) / 2,
+                transform.position[1]! + args.standAt[1]! - turned.min[1]!,
+                transform.position[2]! + args.standAt[2]! - (turned.min[2]! + turned.max[2]!) / 2
+            ]);
+        }
         try {
             validateResourceTransform(transform);
         } catch (error) {
             throw refused(draft, error, 'position');
         }
         draft.document = {...document, modelAttachments: document.modelAttachments!.map(item => (item.id === args.object ? {...item, transform} : item))};
-        return null;
+        return {object: args.object, position: [...transform.position]};
     }
 };
 const setLook: RoomCommand = {
     id: 'room.setLook',
     workshop: 'room',
-    summary: 'Colour and surface of one piece or one attached model; leave look out to go back to its own surface.',
+    summary:
+        'Colour and surface of one attached model or one piece, replacing the look it has; leave look out to go back to its own surface. An attached model keeps it in the game. On a piece it only shows in the editor: in the game a vanilla piece keeps its vanilla materials, so for a coloured object use an attached model.',
     params: z.strictObject({
         object: z.string().describe('Id of a piece or an attached model'),
         look: z
@@ -78,7 +96,7 @@ const setLook: RoomCommand = {
                     .optional(),
                 invisible: z.boolean().describe('true: not drawn but still casts its shadow; false: shown').optional()
             })
-            .describe("The surface; fields left out keep the object's own")
+            .describe("The whole look: a field left out goes back to the object's own surface (room_read lists the look it has)")
             .optional()
     }),
     example: {object: 'p1', look: {tint: [1, 0, 0]}},
@@ -116,7 +134,7 @@ const setCollision: RoomCommand = {
     id: 'room.setCollision',
     workshop: 'room',
     summary:
-        "Make an attached model solid or not: solid means players stand on it and are blocked by it and enemies path around it, using the model's own collision or its own mesh.",
+        'Make an attached model solid or not: solid means players stand on it and are blocked by it and enemies path around it. A vanilla model uses its own collision, or its own mesh where it has none. An imported model only blocks where its file carries collision shapes (nodes named COL_); without them it stays passable even when solid, so put air walls (room.addPiece with recipe:air-wall) in it instead.',
     params: z.strictObject({object: z.string().describe('Id of an attached model'), solid: z.boolean().describe('true: solid; false: players pass through')}),
     example: {object: 'model:1', solid: true},
     run: (draft, args: {object: string; solid: boolean}) => {
@@ -154,7 +172,7 @@ const setDoor: RoomCommand = {
     id: 'room.setDoor',
     workshop: 'room',
     summary:
-        "Change a doorway or a room door: its size, a room door's kind (none is an open passage, random goes back to the game's pick), a doorway's seal (auto goes back to the automatic one) or a doorway's SubComplex (the vanilla sub-area number the game reads when it picks a connector: 0 DigSite, 1 Refinery, 2 Storage, 3 DataCenter, 4 Lab, 5 All, 6 Floodways, 7 Mining_Reactor, 8 Transition, 9 Tech_Reactor, 10 Tech_Portal, 11 Gardens, 12 Mining_Portal; auto is 2). Give any of them.",
+        "Change a doorway or a room door: its size, a room door's kind (none is an open passage, random goes back to the game's pick), a doorway's seal (what closes it when no room is attached), its height (onGround) or a doorway's SubComplex (the vanilla sub-area number the game reads when it picks a connector: 0 DigSite, 1 Refinery, 2 Storage, 3 DataCenter, 4 Lab, 5 All, 6 Floodways, 7 Mining_Reactor, 8 Transition, 9 Tech_Reactor, 10 Tech_Portal, 11 Gardens, 12 Mining_Portal; auto is 2). Give any of them.",
     params: z.strictObject({
         door: z.string().describe('Id of a doorway or room door'),
         size: z.enum(blankRoomDoorSizes).describe('Door size').optional(),
@@ -162,31 +180,55 @@ const setDoor: RoomCommand = {
             .enum(['random', ...blankRoomInteriorDoorKinds])
             .describe('Kind of a room door')
             .optional(),
-        seal: z.string().describe('Seal of a doorway, or auto').optional(),
+        seal: z
+            .string()
+            .describe(
+                'What closes a doorway nothing connects to: auto (flat wall panels), open (left open), or a vanilla cap prefab path from room_read section seals'
+            )
+            .optional(),
+        onGround: z
+            .literal(true)
+            .describe(
+                'Puts a doorway at the height of the floor in front of it (room_read section openings gives groundHeight), as every vanilla doorway stands'
+            )
+            .optional(),
         subComplex: z
             .union([z.literal('auto'), z.number().int().min(0).max(12)])
             .describe('SubComplex of a doorway (0-12), or auto')
             .optional()
     }),
     example: {door: 'exit-1', size: '4x4'},
-    run: (draft, args: {door: string; size?: string; kind?: string; seal?: string; subComplex?: number | 'auto'}) => {
+    run: (draft, args: {door: string; size?: string; kind?: string; seal?: string; onGround?: true; subComplex?: number | 'auto'}, env) => {
         const design = designOf(draft),
-            exit = design.exits.some(row => row.id === args.door),
+            exit = design.exits.find(row => row.id === args.door),
             door = design.interiorDoors?.some(row => row.id === args.door);
         if (!exit && !door) throw notFound('Doorway or room door ' + args.door, 'door');
-        if (args.size === undefined && args.kind === undefined && args.seal === undefined && args.subComplex === undefined)
-            throw new CommandFailure('BAD_ARGS', 'Give at least one of size, kind, seal, subComplex', 'size');
+        if (args.size === undefined && args.kind === undefined && args.seal === undefined && !args.onGround && args.subComplex === undefined)
+            throw new CommandFailure('BAD_ARGS', 'Give at least one of size, kind, seal, onGround, subComplex', 'size');
         if (args.kind !== undefined && !door) throw new CommandFailure('BAD_ARGS', 'Only a room door has a kind', 'kind');
         if (args.seal !== undefined && !exit) throw new CommandFailure('BAD_ARGS', 'Only a doorway has a seal', 'seal');
+        if (args.seal !== undefined && args.seal !== 'auto' && args.seal !== blankRoomSealOpen && !env.sealCaps().includes(args.seal))
+            throw new CommandFailure('BAD_ARGS', 'seal is auto, open or a cap prefab path from room_read section seals', 'seal');
+        if (args.onGround && !exit)
+            throw new CommandFailure('BAD_ARGS', 'Only a doorway is put on the ground; a room door is placed with room.movePart', 'onGround');
+        const ground = args.onGround && exit ? doorwayGround(design, exit) : null;
+        if (args.onGround && ground === null)
+            throw new CommandFailure(
+                'INVALID',
+                'There is no floor one metre inside this doorway: lay one (room.laySegment, room.addPiece) or move the doorway (room.movePart)',
+                'onGround'
+            );
         if (args.subComplex !== undefined && !exit) throw new CommandFailure('BAD_ARGS', 'Only a doorway has a SubComplex', 'subComplex');
         editDesign(draft, next => {
             const row = (next.exits.find(item => item.id === args.door) ?? next.interiorDoors!.find(item => item.id === args.door)!) as {
                 size: string;
+                position: [number, number, number];
                 kind?: string;
                 seal?: string;
                 subComplex?: number;
             };
             if (args.size !== undefined) row.size = args.size;
+            if (ground !== null) row.position = float([row.position[0]!, ground, row.position[2]!]);
             if (args.subComplex !== undefined) {
                 if (args.subComplex === 'auto') delete row.subComplex;
                 else row.subComplex = args.subComplex;
@@ -224,22 +266,26 @@ const addModel: RoomCommand = {
     id: 'room.addModel',
     workshop: 'room',
     summary:
-        "Hang a model on the room as decoration, at the room origin: a model from the model library (a vanilla model id) or one of the player's saved models (work:<id>), found with room_models. Place it with room.setTransform. Returns its id.",
+        "Hang a model on the room as decoration, its origin at position: a model from the model library (a vanilla model id) or one of the player's saved models (work:<id>), found with room_models; a community model becomes a saved one with site_fromCommunity. Many models have their origin off their base: put it down with room.setTransform standAt, then read its box with room_read section models. It starts passable; room.setCollision makes it solid. Returns its id.",
     params: z.strictObject({
         source: z.string().describe('A model id from room_models, or work:<id> for a saved model').optional(),
-        picked: z.record(z.string(), z.unknown()).describe("The model the page's model picker chose, instead of source").optional()
+        picked: z.record(z.string(), z.unknown()).describe("The model the page's model picker chose, instead of source").optional(),
+        position: vector('Metres x, y, z of its origin; default the room origin', true)
     }),
-    example: {source: 'work:model:1234'},
+    example: {source: 'work:model:1234', position: [0, 0, 0]},
     prepare: async (args: {source?: string; picked?: Record<string, unknown>}, env): Promise<unknown> => {
         if (args.picked !== undefined) return args.picked;
         if (args.source === undefined) throw new CommandFailure('BAD_ARGS', 'Give source (a model id from room_models)', 'source');
         return env.modelSource(args.source);
     },
-    run: (draft, _args, _env, source: unknown) => {
+    run: (draft, args: {position?: number[]}, _env, source: unknown) => {
         const id = 'model:' + crypto.randomUUID();
         let row;
         try {
-            [row] = readModelAttachments([{id, host: {kind: 'room'}, source, transform: structuredClone(identityModelTransform)}], 'room');
+            [row] = readModelAttachments(
+                [{id, host: {kind: 'room'}, source, transform: {...identityModelTransform, position: float(args.position ?? identityModelTransform.position)}}],
+                'room'
+            );
         } catch (error) {
             throw refused(draft, error, 'source');
         }

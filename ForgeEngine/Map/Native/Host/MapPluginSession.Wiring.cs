@@ -147,8 +147,8 @@ internal sealed partial class MapPluginSession
             [LevelEventContract.ExpeditionEndHandlerName] = LevelEventActions.ExpeditionEnd,
             // The world-event condition action, through the same kind of static facade.
             [WorldEventContract.WorldEventConditionHandlerName] = WorldEventFacts.Condition,
-            // The two folded EOS rows: the interaction prompt that replaces a door's text, and the terminal's own
-            // content. Both are this package's body, keyed by the contract name.
+            // The interaction prompt that replaces a door's text, and the terminal's own
+            // content: both are this package's body, keyed by the contract name.
             [InteractionTextContract.HandlerName] = interactionText.Handle,
             [TerminalContentContract.HandlerName] = terminalContent.Handle,
             [SessionActionContract.CheckpointSaveHandler] = sessionActions.CheckpointSave,

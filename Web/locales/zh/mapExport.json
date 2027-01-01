@@ -102,7 +102,7 @@
   "mtfoSlot": "Forge 菜单槽位",
   "mtfoHelp": "由游戏决定连接和朝向。每区放一间原版房，起始电梯另计。精确摆放和行为扩展请用 Forge。",
   "mtfoInstall": "1. 退出游戏，在 r2modman 新建独立配置，安装下方依赖。\n2. 导入这个 ZIP，保持包名和版本不变。此配置只启用这一份关卡包。\n3. 通过模组管理器启动游戏，进入「{name}」。更新关卡后重启游戏。",
-  "mtfoExtension": "作品使用了需要 Forge 的扩展。请在概览切换到 Forge 菜单模式后导出。",
+  "mtfoExtension": "作品使用了需要 Forge 的扩展。请在概况切换到 Forge 菜单模式后导出。",
   "mtfoProgress": "LocalProgression 在本机保存通关记录，联机按房主进度选关。",
   "mtfoLayout": "「{name}」需要精确布局。MTFO 原版生成要求每区一间原版房，起始电梯另计。请调整布局或切回 Forge。",
   "mtfoRoomMissing": "请在「{name}」的 {zone} 添加一间原版房。MTFO 不计起始电梯。",
@@ -167,12 +167,12 @@
   "package.menuSlotMissing": "还没有选主菜单位置。安装后这份 Rundown 会替换主菜单里所选位置的原版 Rundown。",
   "package.authorMissing": "还没有填 Thunderstore 团队名。安装包的名字由团队名和包名组成。",
   "package.nameInvalid": "团队名或包名不合格，在导出的安装包信息里改一下。",
-  "package.goMenuSlot": "去 Rundown 概览选位置",
-  "package.goAuthor": "去 Rundown 概览填作者名",
-  "package.whereMenuSlot": "Rundown 概览 · 主菜单位置",
-  "package.wherePackage": "Rundown 概览 · 安装包信息",
+  "package.goMenuSlot": "去 Rundown 概况选位置",
+  "package.goAuthor": "去 Rundown 概况填团队名",
+  "package.whereMenuSlot": "Rundown 概况 · 主菜单位置",
+  "package.wherePackage": "Rundown 概况 · 安装包信息",
   "package.version": "版本",
   "package.lastExported": "上次 {version}",
   "package.versionUsed": "这个版本已经导出过，改成更新的版本号。",
-  "embeddedDependency": "「{name}」已经收进这张地图，不能再把 {dependency} 列为依赖。请在概览的依赖里删掉它。"
+  "embeddedDependency": "「{name}」已经收进这张地图，不能再把 {dependency} 列为依赖。请在概况的依赖里删掉它。"
 }

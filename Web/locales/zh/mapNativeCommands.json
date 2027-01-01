@@ -45,6 +45,7 @@
   "groupDimensions": "异维度",
   "groupFlow": "事件流程",
   "sceneObjectRequired": "请选择或输入这个效果作用的场景物体。",
+  "spawnPlaceRequired": "请选一个生成位置，或选一个场景物体。",
   "dimensionRequired": "请选择现实或 1–20 号维度。",
   "countRequired": "数量必须是不小于 1 的整数。",
   "terminalCommandRequired": "请选择终端命令和它的使用次数。",

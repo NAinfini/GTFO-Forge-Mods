@@ -1,4 +1,6 @@
 import {z} from 'zod';
+import {libraryFilterGroups} from '../model-library-filter.ts';
+import {categoryGroups} from '../review-catalog.ts';
 import type {AssistantToolSpec} from './assistant-tools.ts';
 import {siteWorkshops} from './site-assistant-tools.ts';
 
@@ -7,17 +9,32 @@ import {siteWorkshops} from './site-assistant-tools.ts';
 // touches the account; downloads go to this computer only, and the geomorph import only opens its window (the player confirms the upload).
 
 const level = z.enum(['low', 'original']).describe('Detail level: low (light, for the game) or original (full detail)');
+const modelCategory = z.enum(categoryGroups.flatMap(group => group.ids) as [string, ...string[]]);
+const modelFilter = z.enum(libraryFilterGroups.flatMap(group => group.options.map(option => option.id)));
+const soundVersion = (what: string) => z.number().int().min(1).describe(what).optional();
 
 export const libraryAssistantTools: AssistantToolSpec = {
     workshop: 'library',
     commands: [],
+    view: true,
     reads: [
         {
             name: 'library_search',
             description:
-                'Search the model library (vanilla GTFO models). On the list page the search shows on screen. Returns id, name and category of each match; open one with site_go {page:"library", item:<id>}.',
+                'Search the model library (vanilla GTFO models and rooms) on its list page; the page shows the same search, category and filters. Returns id, name and category of each match, with workshop: "model" on those library_use can start a work from and "room" on rooms (site_create {workshop:"room", start:"native:<id>"}); one without workshop is only for looking at. Without category it also returns the categories the matches fall into, with counts. Open one with site_go {page:"library", item:<id>}, then view_capture takes a picture of it: look before you choose.',
             params: z.strictObject({
                 query: z.string().describe('Words from the name, in English or Chinese').optional(),
+                category: modelCategory.describe('Only this category; every category when left out').optional(),
+                subcategory: z
+                    .string()
+                    .describe('With category: only this part of it. Large categories are split; subcategories of a result for that category lists the ids')
+                    .optional(),
+                filters: z
+                    .array(modelFilter)
+                    .describe(
+                        'Only models that are: whole (complete objects: prefabs, doors, storage, fixtures), functional (doing something in a room), technical (helper assets, never usable); and collision-has or collision-none (whether players bump into it). whole, functional and technical together mean any of them'
+                    )
+                    .optional(),
                 offset: z.number().int().min(0).describe('First result').optional(),
                 limit: z.number().int().min(1).max(60).describe('Number of results; default 20').optional()
             })
@@ -25,8 +42,13 @@ export const libraryAssistantTools: AssistantToolSpec = {
         {
             name: 'library_model',
             description:
-                'Read the model open on its page: name, category, which detail levels exist, the level shown, its facts, whether it can be used in the model workshop.',
-            params: z.strictObject({})
+                'Read the model open on its page: name, category, which detail levels exist, the level shown, its facts, whether it can be used in the model workshop (canUse, else whyNot), the action playing and the actions and poses it has (id, name, category, seconds), which library_action plays. The parameters narrow the actions. view_capture takes a picture of the model as it stands.',
+            params: z.strictObject({
+                query: z.string().describe('Words from the name of an action').optional(),
+                actionCategory: z.string().describe('Only actions of this category, an id from actionCategories of an earlier result').optional(),
+                offset: z.number().int().min(0).describe('First action').optional(),
+                limit: z.number().int().min(1).max(200).describe('Number of actions; default 40').optional()
+            })
         }
     ],
     actions: [
@@ -36,7 +58,14 @@ export const libraryAssistantTools: AssistantToolSpec = {
             params: z.strictObject({level})
         },
         {
+            name: 'library_action',
+            description:
+                'Play an action or take a pose of the open model on screen, over and over until another is chosen; without action it goes back to standing still. To look at one moment of it, set view_set {control:"time", value:<seconds>} and then view_capture.',
+            params: z.strictObject({action: z.string().describe('Id of an action or pose from library_model; left out: stop').optional()})
+        },
+        {
             name: 'library_download',
+            saves: true,
             description: 'Download the open model (a GLB file) to this computer at the detail level shown. The player must be signed in.',
             params: z.strictObject({})
         },
@@ -74,6 +103,7 @@ export const communityAssistantTools: AssistantToolSpec = {
         },
         {
             name: 'community_download',
+            saves: true,
             description:
                 "Download a published work to this computer: a model into the player's own models, any other work as its package file. Use an id from community_browse or site_community.",
             params: z.strictObject({work: z.string().describe('Id of a published work')})
@@ -99,8 +129,9 @@ export const guideAssistantTools: AssistantToolSpec = {
         {
             name: 'guide_read',
             description:
-                'Read the guide of the level open on the page as JSON by path (sections such as overview, route, objectives, enemies, resources); depth limits nesting, arrays page by offset and limit.',
+                'Read the guide of the level open on the page (sections such as overview, route, objectives, enemies, resources), or with module the entries of a mechanics page, as JSON by path; depth limits nesting, arrays page by offset and limit.',
             params: z.strictObject({
+                module: z.string().describe('Id of a mechanics page from guide_list; it need not be on screen').optional(),
                 path: z.string().describe('Path inside the guide, parts joined by /, e.g. sections/route').optional(),
                 depth: z.number().int().min(0).max(6).describe('How deep to read; default 2').optional(),
                 offset: z.number().int().min(0).describe('First item of a list').optional(),
@@ -160,12 +191,20 @@ export const audioAssistantTools: AssistantToolSpec = {
         {
             name: 'audio_search',
             description:
-                'Search the game sounds. The page shows the same search and category. Returns key, name, category, number of versions and length in seconds of each match.',
+                'Search the game sounds; the page shows the same search and category. Returns of each match its key (for audio_play and audio_download), name, category, versions (how many recordings; with parts:true they are the parts it is made of, played one after another), length in seconds, and what the game calls it: events and lines, each {id, name}. An event id is a game sound id: event_add or event_set setting sound (effect sound) and terminal_setStart soundEnter in a level, behavior_setSound game, enemy_setSound gameEvent; equipment_setSounds takes the event name. A line id is a character line: event_add effect dialogue, setting dialogue. A sound with neither is not used by the game and has no id to give.',
             params: z.strictObject({
                 query: z.string().describe("Words from the sound's name or the name the game gives it, in English or Chinese").optional(),
                 category: z
                     .string()
-                    .describe('A category id from an earlier result, or recordings for sounds nothing in the game uses; all categories when left out')
+                    .describe(
+                        'A category id (categories of a result without category lists them), or recordings for sounds nothing in the game uses; all categories when left out'
+                    )
+                    .optional(),
+                subcategory: z
+                    .string()
+                    .describe(
+                        'With category: only this part of it. The largest categories are split; subcategories of a result for that category lists the ids'
+                    )
                     .optional(),
                 offset: z.number().int().min(0).describe('First result').optional(),
                 limit: z.number().int().min(1).max(60).describe('Number of results; default 20').optional()
@@ -175,13 +214,28 @@ export const audioAssistantTools: AssistantToolSpec = {
     actions: [
         {
             name: 'audio_play',
-            description: 'Play one version of a sound on the page, chosen at random.',
-            params: z.strictObject({sound: z.string().describe('Key of a sound from audio_search')})
+            description: 'Play a sound on the page. Returns which version plays, its recording and length in seconds.',
+            params: z.strictObject({
+                sound: z.string().describe('Key of a sound from audio_search'),
+                version: soundVersion(
+                    'Which version, 1 to versions of audio_search (of a sound with parts: which part); left out: a random version, as in the game, or the whole of a sound with parts'
+                )
+            })
+        },
+        {
+            name: 'audio_stop',
+            description: 'Stop the sound that is playing on the page.',
+            params: z.strictObject({})
         },
         {
             name: 'audio_download',
-            description: 'Download the sound that is playing (an OGG file) to this computer. The player must be signed in.',
-            params: z.strictObject({})
+            saves: true,
+            description:
+                'Download a sound (an OGG file) to this computer: the one named, or without sound the one played last. It need not be played first. The player must be signed in.',
+            params: z.strictObject({
+                sound: z.string().describe('Key of a sound from audio_search').optional(),
+                version: soundVersion('With sound: which version (or part), as in audio_play; left out: the first version, or the whole of a sound with parts')
+            })
         }
     ]
 };
@@ -192,7 +246,8 @@ export const settingsAssistantTools: AssistantToolSpec = {
     reads: [
         {
             name: 'settings_read',
-            description: 'Read the display and controls settings the page shows now.',
+            description:
+                'Read the display and controls settings the page shows now and, in the local workshop, storage: how many works are on this computer and their size in bytes, by kind and the largest ones, what is in the recycle bin, and when everything was last backed up.',
             params: z.strictObject({})
         }
     ],
@@ -211,36 +266,19 @@ export const settingsAssistantTools: AssistantToolSpec = {
                 autoplay: z.boolean().describe('Previews play on their own').optional(),
                 rotateSpeed: z.number().min(0.25).max(2).describe('3D view rotate speed, 0.25 to 2').optional(),
                 zoomSpeed: z.number().min(0.25).max(2).describe('3D view zoom speed, 0.25 to 2').optional(),
-                reducedMotion: z.boolean().describe('Reduce animation').optional()
+                reducedMotion: z.boolean().describe('Reduce animation').optional(),
+                backupReminderDays: z
+                    .literal([0, 7, 30])
+                    .describe('Remind the player to back up when the last backup is this many days old; 0 never reminds')
+                    .optional()
             })
-        }
-    ]
-};
-
-export const docsAssistantTools: AssistantToolSpec = {
-    workshop: 'docs',
-    commands: [],
-    reads: [
-        {
-            name: 'docs_sections',
-            description: 'List the sections of the developer docs (id and title) and which one is on screen.',
-            params: z.strictObject({})
         },
         {
-            name: 'docs_read',
-            description: 'Read a section of the developer docs as text, the one on screen when section is left out. Section ids come from docs_sections.',
-            params: z.strictObject({
-                section: z.string().describe('Section id from docs_sections').optional(),
-                offset: z.number().int().min(0).describe('First character').optional(),
-                limit: z.number().int().min(200).max(8000).describe('Characters to return; default 4000').optional()
-            })
-        }
-    ],
-    actions: [
-        {
-            name: 'docs_go',
-            description: 'Scroll the docs to a section so the player sees it.',
-            params: z.strictObject({section: z.string().describe('Section id from docs_sections')})
+            name: 'settings_backupAll',
+            saves: true,
+            description:
+                "Save every work on this computer (Rundowns, rooms, enemies, equipment, behaviors, models and sounds) as one backup file, the same as the page's button; do it before a large change. In the local workshop it goes into the exports folder without a dialog and path says where; in a browser it is a download. Only the player can restore it, on this page. site_backup saves just the open work.",
+            params: z.strictObject({})
         }
     ]
 };
@@ -258,6 +296,7 @@ export const installAssistantTools: AssistantToolSpec = {
     actions: [
         {
             name: 'install_download',
+            saves: true,
             description: "Download one package's file to this computer, the same as the Download button on its card.",
             params: z.strictObject({package: z.string().describe('Package name from install_list')})
         }
@@ -285,7 +324,6 @@ export const pageAssistantTools = [
     toolsAssistantTools,
     audioAssistantTools,
     settingsAssistantTools,
-    docsAssistantTools,
     installAssistantTools,
     loungeAssistantTools
 ] as const;

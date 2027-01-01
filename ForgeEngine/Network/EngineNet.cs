@@ -17,6 +17,12 @@ internal struct WorldStep
     public long Epoch;
 }
 
+/// <summary>A fog sphere appeared from an enemy on the host's machine: the enemy's native id.</summary>
+internal struct FogRelease
+{
+    public ushort Enemy;
+}
+
 /// <summary>One presentation step the host asks one player's machine to run: the plan step, the kernel's request sequence and the
 /// inputs the host resolved.</summary>
 internal sealed record PresentationOrder(string PlanId, int StepIndex, string CommandId, long Sequence, string Recipient,
@@ -34,6 +40,7 @@ internal sealed record MigrationHead(string SchemaVersion, IReadOnlyList<string>
 /// or the host changed, or it could not take a change);</item>
 /// <item>presentation steps, one request per recipient, gathered into the one result the kernel records;</item>
 /// <item>domain commands a client sends the host, and the owner steps the host sends the one machine that holds what they change;</item>
+/// <item>each fog sphere an enemy released on the host, which the game itself does not deliver reliably;</item>
 /// <item>the host's migration image, kept in a host table one part per row, so a part that did not change is not sent again.</item>
 /// </list>
 /// It reads no game type: the game-facing half (<c>NetworkBinding</c>) supplies who the players are and where the kernel may run.
@@ -43,12 +50,13 @@ internal sealed class EngineNet
     private const double PresentationSeconds = 12;
     private const long StateAskTicks = 100;
     private const byte StateDelta = 0, StateComplete = 1, StateAsk = 2;
-    private const int MigrationRows = 4096, HeadRow = 0, CheckpointRow = 1, PartRows = 2, LedgerRow = -1;
+    private const int MigrationRows = 4096, HeadRow = 0, CheckpointRow = 1, StampRow = 2, PartRows = 3, LedgerRow = -1;
 
     private readonly NetChannel _channel;
     private readonly NetBytes _state, _owner;
     private readonly NetRequest _present, _command;
     private readonly NetEvent<WorldStep> _step;
+    private readonly NetEvent<FogRelease> _fog;
     private readonly NetByteTable<int> _migration;
     private readonly HashSet<ulong> _synced = new(), _owed = new(), _silent = new();
     private readonly Predicate<ulong> _gone, _compatible;
@@ -62,7 +70,9 @@ internal sealed class EngineNet
         _gone = player => _channel.State(player) != PeerState.Compatible;
         _compatible = player => _channel.State(player) == PeerState.Compatible;
         _bodyWriter = new BinaryWriter(_body, RuntimeVariableStore.Text, true);
-        _state = channel.Bytes("state", 3, ReceiveState, NetDelivery.Reliable, 9 + NetworkProtocol.MaximumStateBytes);
+        // Version 4: the native part also names the host's placed enemies, player damage rules and attribute modifiers; a
+        // machine without those sources cannot read it.
+        _state = channel.Bytes("state", 4, ReceiveState, NetDelivery.Reliable, 9 + NetworkProtocol.MaximumStateBytes);
         // Version 4 of the three bodies that carry a result: a result may carry up to 256 facts (was 128).
         _owner = channel.Bytes("owner", 4, (sender, body) => OwnerReceived?.Invoke(sender, body), NetDelivery.Reliable, NetworkProtocol.MaximumMessageBytes);
         // `present` version 5: an order carries the token of the recipient's own prediction of the step (0 for none).
@@ -73,11 +83,13 @@ internal sealed class EngineNet
         // Version 6: the weapon report's shot record always carries the shot's number (the token of its prediction).
         _command = channel.Request("command", 6, ServeCommand);
         _step = channel.Event<WorldStep>("step", (sender, step) => { if (_channel.FromHost(sender)) StepReceived?.Invoke(step.Epoch); });
+        _fog = channel.Event<FogRelease>("fog", (sender, fog) => { if (_channel.FromHost(sender)) FogReceived?.Invoke(fog.Enemy); });
         // Version 3: the image's frames carry enum members by position and its variable part carries the `once`
         // latches by key. `object_kind` and `deployable_removal_reason` made two text slots enums, the status
         // ending's `reason` and the enemy group read's `group_type` slots are enums too (`status_end_reason`,
         // `enemy_group_kind`), and a latch key is now the plan and the card, without the entrypoint.
-        _migration = channel.Table<int>("migration", 3, 2 * NetworkProtocol.MaximumMigrationBytes + 64 * 1024);
+        // Version 4: an image carries a stamp row (the game's buffer ID and a digest), and the level's start has an image too.
+        _migration = channel.Table<int>("migration", 4, 3 * NetworkProtocol.MaximumMigrationBytes + 64 * 1024);
         // Every player keeps the ledger of the commands the host had run at its last capture. A promoted player is asked the
         // unanswered ones again as soon as the host is gone, before any image is restored: it answers them from this ledger.
         _migration.Changed += (row, ledger) => { if (row == LedgerRow && ledger != null && !_channel.IsHost) _command.RestoreLedger(ledger); };
@@ -169,6 +181,19 @@ internal sealed class EngineNet
         if (_channel.IsHost) _step.Broadcast(new WorldStep { Epoch = epoch });
     }
 
+    // ---- enemy fog spheres ----------------------------------------------------------------------------------------------------
+
+    /// <summary>A client is told a fog sphere appeared from the host's enemy with this native id.</summary>
+    internal Action<ushort>? FogReceived { get; set; }
+
+    /// <summary>This machine is a client whose host sends what <see cref="FogReceived"/> reports.</summary>
+    internal bool HostAnnounces => !_channel.IsHost && Host() is var host and not 0 && _channel.State(host) == PeerState.Compatible;
+
+    internal void AnnounceFog(ushort enemy)
+    {
+        if (_channel.IsHost) _fog.Broadcast(new FogRelease { Enemy = enemy });
+    }
+
     // ---- variable state -------------------------------------------------------------------------------------------------------
 
     /// <summary>A client received a state body: whether it is the whole document, the kernel epoch it was exported in, and the
@@ -192,7 +217,8 @@ internal sealed class EngineNet
         if (kernel == null) return;
         if (!_channel.IsHost)
         {
-            if (_have || _channel.State(Host()) != PeerState.Compatible) return;
+            // While the game leaves the host's messages unread (this player is joining a level under way) the document waits among them.
+            if (_have || !_channel.Receiving || _channel.State(Host()) != PeerState.Compatible) return;
             // The host owes the document by itself: the wait starts here, and it is asked only when the document does not come.
             if (_askedAt == long.MinValue) { _askedAt = kernel.CurrentTick; return; }
             if (kernel.CurrentTick - _askedAt < StateAskTicks) return;
@@ -506,7 +532,7 @@ internal sealed class EngineNet
     /// <summary>The host keeps its image of one native migration buffer in the table: the head, the checkpoint and one row per
     /// part of the kernel's image, so the next capture sends only the parts that changed. The ledger of the commands it has run
     /// travels with every capture.</summary>
-    internal void PublishMigration(byte buffer, string runtime, string? checkpoint)
+    internal void PublishMigration(byte buffer, ushort id, string runtime, string? checkpoint)
     {
         var names = new List<string>();
         var parts = new List<byte[]>();
@@ -523,15 +549,26 @@ internal sealed class EngineNet
         var first = buffer * MigrationRows;
         _migration.Set(first + HeadRow, JsonSerializer.SerializeToUtf8Bytes(new MigrationHead(FormatVersion.Current, names)));
         _migration.Set(first + CheckpointRow, held);
+        _migration.Set(first + StampRow, MigrationStamp(id, held, parts));
         _migration.Set(LedgerRow, _command.CaptureLedger());
         for (var index = 0; index < parts.Count; index++) _migration.Set(first + PartRows + index, parts[index]);
         for (var index = PartRows + parts.Count; _migration.Remove(first + index); index++) { }
     }
 
-    /// <summary>Whether this machine holds any migration image at all.</summary>
-    internal bool HoldsMigration => _migration.Rows.Keys.Any(static row => row != LedgerRow);
+    /// <summary>What says that the rows a machine holds are one whole image of the buffer the game recalled: the game's ID of that buffer, which
+    /// every machine reads alike, and a digest. A host that left while rows were on their way leaves parts of two images behind.</summary>
+    private static byte[] MigrationStamp(ushort id, byte[] checkpoint, IReadOnlyList<byte[]> parts)
+    {
+        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        hash.AppendData(checkpoint);
+        foreach (var part in parts) hash.AppendData(part);
+        var stamp = new byte[10];
+        BitConverter.TryWriteBytes(stamp, id);
+        hash.GetHashAndReset().AsSpan(0, 8).CopyTo(stamp.AsSpan(2));
+        return stamp;
+    }
 
-    /// <summary>The host has no image of this buffer any more: a migration that recalls it is refused as missing its state.</summary>
+    /// <summary>The host has no image of this buffer any more: a migration that recalls it goes on without the old host's state.</summary>
     internal void DropMigration(byte buffer)
     {
         if (!_channel.IsHost) return;
@@ -541,24 +578,28 @@ internal sealed class EngineNet
         _rows.Clear();
     }
 
-    /// <summary>The image of one buffer as this machine holds it; false when it is missing or not complete.</summary>
-    internal bool TryReadMigration(byte buffer, out string runtime, out string? checkpoint)
+    /// <summary>The image of one buffer as this machine holds it; false when it is missing, not whole, or of another capture than <paramref name="id"/>.</summary>
+    internal bool TryReadMigration(byte buffer, ushort id, out string runtime, out string? checkpoint)
     {
         runtime = "";
         checkpoint = null;
         var first = buffer * MigrationRows;
-        if (!_migration.TryGet(first + HeadRow, out var head) || !_migration.TryGet(first + CheckpointRow, out var held)) return false;
+        if (!_migration.TryGet(first + HeadRow, out var head) || !_migration.TryGet(first + CheckpointRow, out var held)
+            || !_migration.TryGet(first + StampRow, out var stamp)) return false;
         MigrationHead? parsed;
         try { parsed = JsonSerializer.Deserialize<MigrationHead>(head); }
         catch (JsonException) { return false; }
         if (parsed?.Parts == null || parsed.SchemaVersion != FormatVersion.Current) return false;
         var text = new StringBuilder("{");
+        var parts = new List<byte[]>(parsed.Parts.Count);
         for (var index = 0; index < parsed.Parts.Count; index++)
         {
             if (!_migration.TryGet(first + PartRows + index, out var part)) return false;
+            parts.Add(part);
             if (index != 0) text.Append(',');
             text.Append(JsonSerializer.Serialize(parsed.Parts[index])).Append(':').Append(Encoding.UTF8.GetString(part));
         }
+        if (!stamp.AsSpan().SequenceEqual(MigrationStamp(id, held, parts))) return false;
         runtime = text.Append('}').ToString();
         var saved = Encoding.UTF8.GetString(held);
         checkpoint = saved == "null" ? null : saved;

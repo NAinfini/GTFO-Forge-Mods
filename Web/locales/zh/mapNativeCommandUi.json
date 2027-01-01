@@ -49,7 +49,6 @@
   "eventPositionSnap": "吸附到已放置对象",
   "eventPositionChooseObject": "选择一个对象",
   "eventPositionObject": "放置对象 {n}",
-  "eventPositionHelp": "生成位置仍需进游戏核对。",
   "eventPositionInvalid": "位置必须是三个有效的游戏数值。",
   "eventPositionRoomRequired": "请先把房间放进地图。",
   "bulkheadDoorOf": "进{layer}的隔离门"

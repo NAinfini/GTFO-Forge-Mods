@@ -1,17 +1,32 @@
 import {useEffect, useState, useSyncExternalStore, type ReactNode} from 'react';
+import {useQuery} from '@tanstack/react-query';
 import {Download, ExternalLink} from 'lucide-react';
+import {formatBytes} from '../../shared/i18n/format.ts';
 import {getLanguage, onLanguageChange, t} from '../../shared/i18n/i18n.ts';
 import {notify} from '../../shared/ui/toast.tsx';
 import {Button} from '../../shared/ui/button.tsx';
+import {inWorkshop} from '../../shared/desktop-host.ts';
+import {downloadBlob} from '../../shared/lib/download-blob.ts';
+import {errorMessage} from '../../forge/json.ts';
 import {FieldHelp} from '../../shared/ui/field-help.tsx';
 import {ScrollArea} from '../../shared/ui/scroll-area.tsx';
 import type {BasePackageRecord} from '../../forge/api-contract.ts';
 import {useAssistantPage} from '../../shared/editor/assistant/assistant-host.ts';
 import {toolDone, toolRefused} from '../../shared/editor/assistant/assistant-workshop.ts';
-import {archivedBasePackages, installApps, installMods, listed, type InstallApp, type InstallPackage, type InstallSlot} from './install-model.ts';
+import {
+    archivedBasePackages,
+    installApps,
+    installMods,
+    listed,
+    siteInstallersQuery,
+    type InstallApp,
+    type InstallPackage,
+    type InstallSlot,
+    type SiteInstaller
+} from './install-model.ts';
 
 // /install：我们所有的模组和工具排成一列，每项一行：左边自己的图标，中间名称、最新版本和一句话说明，右边下载；
-// 上了 Thunderstore 的另有一个链接。两个桌面程序排在最后，下载按钮指向公开镜像的发行（合同 §3.7）。
+// 上了 Thunderstore 的另有一个链接。两个桌面程序排在最后，从网站直接下载，左格是公开镜像的发行作备用（合同 §3.7）。
 
 /** 项目名（没有时用包名），下划线显示成空格。 */
 const displayName = (entry: InstallSlot) => (entry.project ?? entry.name).replaceAll('_', ' ');
@@ -31,6 +46,7 @@ export default function InstallPage() {
         return () => controller.abort();
     }, []);
     const mods = listed(installMods, archive);
+    const installers = useQuery(siteInstallersQuery).data;
     const listData = () => ({
         mods: mods.map(entry => ({
             package: entry.packageName,
@@ -39,7 +55,16 @@ export default function InstallPage() {
             for: t('install.purpose.' + entry.name),
             ...(entry.thunderstore ? {thunderstore: entry.thunderstore} : {})
         })),
-        tools: installApps.map(app => ({name: t('install.app.' + app.id), for: t('install.appPurpose.' + app.id), download: app.installer}))
+        tools: installApps.map(app => {
+            const site = installers?.[app.id];
+            return {
+                name: t('install.app.' + app.id),
+                ...(site ? {version: site.version, bytes: site.bytes} : {}),
+                for: t('install.appPurpose.' + app.id),
+                download: site?.download ?? app.installer,
+                github: app.release
+            };
+        })
     });
     useAssistantPage({
         page: 'install',
@@ -54,7 +79,15 @@ export default function InstallPage() {
                         ? document.querySelector<HTMLAnchorElement>('[data-install-package="' + CSS.escape(input.package) + '"] a[download]')
                         : null;
                 if (!link) return toolRefused('NOT_FOUND', 'No downloadable package with that name; copy it from install_list', line);
-                link.click();
+                if (inWorkshop())
+                    try {
+                        const response = await fetch(link.href);
+                        if (!response.ok) throw Error('HTTP ' + response.status);
+                        downloadBlob(await response.blob(), link.download || new URL(link.href).pathname.split('/').at(-1)!);
+                    } catch (error) {
+                        return toolRefused('FAILED', errorMessage(error), line);
+                    }
+                else link.click();
                 return toolDone({downloading: input.package}, line);
             }
             return toolRefused('UNKNOWN_COMMAND', 'Unknown tool ' + name, line);
@@ -100,7 +133,7 @@ export default function InstallPage() {
                         </Row>
                     ))}
                     {installApps.map(app => (
-                        <AppRow key={app.id} app={app} />
+                        <AppRow key={app.id} app={app} site={installers?.[app.id]} />
                     ))}
                 </ul>
             </main>
@@ -110,7 +143,23 @@ export default function InstallPage() {
 
 /** 一行：左边大图标，中间名称、版本与说明，右边两格固定宽度的按钮（左格 Thunderstore，右格下载；没有 Thunderstore 时左格空着）。
  *  窄屏时按钮挪到说明下面。 */
-function Row({id, icon, name, version, purpose, children}: {id: string; icon: string; name: string; version?: string; purpose: string; children: ReactNode}) {
+function Row({
+    id,
+    icon,
+    name,
+    version,
+    size,
+    purpose,
+    children
+}: {
+    id: string;
+    icon: string;
+    name: string;
+    version?: string;
+    size?: string;
+    purpose: string;
+    children: ReactNode;
+}) {
     return (
         <li
             data-install-package={id}
@@ -121,6 +170,7 @@ function Row({id, icon, name, version, purpose, children}: {id: string; icon: st
                 <div className="flex min-w-0 items-baseline gap-2">
                     <span className="min-w-0 text-ui font-semibold break-words text-fg-1">{name}</span>
                     {version && <span className="shrink-0 font-mono text-ui-sm tabular-nums text-fg-3">{version}</span>}
+                    {size && <span className="shrink-0 text-ui-sm tabular-nums text-fg-3">{size}</span>}
                 </div>
                 <span className="min-w-0 text-ui-sm text-fg-2">{purpose}</span>
             </div>
@@ -129,11 +179,29 @@ function Row({id, icon, name, version, purpose, children}: {id: string; icon: st
     );
 }
 
-/** 一个桌面程序：下载按钮指向镜像的发行，排在右格（左格空着，与上面各行的下载按钮上下对齐）。 */
-function AppRow({app}: {app: InstallApp}) {
+/** 一个桌面程序：右格从网站下载，左格是镜像的发行；网站上还没有安装包时，右格直接指向镜像，左格空着。 */
+function AppRow({app, site}: {app: InstallApp; site?: SiteInstaller}) {
     return (
-        <Row id={'app-' + app.id} icon={app.icon} name={t('install.app.' + app.id)} purpose={t('install.appPurpose.' + app.id)}>
-            <Button variant="secondary" size="sm" className="w-full [grid-column:2]" render={<a href={app.installer} target="_blank" rel="noreferrer" />}>
+        <Row
+            id={'app-' + app.id}
+            icon={app.icon}
+            name={t('install.app.' + app.id)}
+            version={site?.version}
+            size={site && formatBytes(site.bytes)}
+            purpose={t('install.appPurpose.' + app.id)}
+        >
+            {site && (
+                <Button variant="outline" size="sm" className="w-full" render={<a href={app.release} target="_blank" rel="noreferrer" />}>
+                    <ExternalLink aria-hidden="true" />
+                    {t('install.github')}
+                </Button>
+            )}
+            <Button
+                variant="secondary"
+                size="sm"
+                className="w-full [grid-column:2]"
+                render={site ? <a href={site.download} download /> : <a href={app.installer} target="_blank" rel="noreferrer" />}
+            >
                 <Download aria-hidden="true" />
                 {t('install.download')}
             </Button>

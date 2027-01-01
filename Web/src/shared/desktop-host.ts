@@ -2,6 +2,8 @@
 // (Desktop/workshop/src/preload/preload.ts) implements this type; the website only reads it, and only when it runs inside the workshop.
 // `window.forge` stays the page commands' (U-DESIGN).
 
+import type {InstalledTrialPackage, TrialRemoval} from '../forge/map/trial-package.ts';
+
 /** One saved work file, read without parsing the work: the header the workshop wrote (or why the file cannot be read). */
 export interface WorkFileRow {
     id: string;
@@ -86,7 +88,7 @@ export type ReloadOutcome =
     | {state: 'no-game'; reason: 'not-running' | 'no-answer' | 'hand-off-failed'; detail: string};
 
 /** What the workshop did with the Forge packages it ships during a direct reload (the same check and install
- *  as the settings window's one-click repair): already as shipped, installed now, not installed (the game holds the files open: the
+ *  as the settings page's one-click repair): already as shipped, installed now, not installed (the game holds the files open: the
  *  reason in `detail`), or nothing shipped to install from (a development run uses the profile's own copies). */
 export type ForgePackagesState = 'current' | 'installed' | 'not-installed' | 'not-shipped';
 
@@ -95,7 +97,8 @@ type InstalledPackage = {ok: true; package: string; profile: string; replaced: b
 export type InstallResult =
     | (InstalledPackage & {nativeOnly: true})
     | (InstalledPackage & {nativeOnly: false; forge: ForgePackagesState; forgeDetail?: string; reload: ReloadOutcome | null})
-    | {ok: false; code: string; message: string; saved?: string};
+    /** `detail`: what the refusal is about when the page words it itself (mtfo-root-conflict: the folder in the way). */
+    | {ok: false; code: string; message: string; detail?: string; saved?: string};
 
 /** One game profile a direct reload can install into, and whether a game runs from it now. */
 export interface ReloadProfile {
@@ -142,23 +145,185 @@ export interface ReportMaterials {
     gameLog: GameLogView | Unavailable;
 }
 
-/** Who the page is signed in as, as the workshop's settings window shows it, or null. */
-export type WorkshopAccount = {id: string; name: string} | null;
+/** The sections of the settings page the workshop's own menu and dialogs open (`/settings#settings-<section>`). */
+export type SettingsSection = 'profile' | 'interface' | 'offline' | 'update';
+
+/** The page's own settings (theme, language, preferences) in the workshop's settings file, by the names they have in the browser's
+ *  storage (settings-storage.ts). Synchronous, so the first paint already has them. A refused write throws. */
+export interface PageSettings {
+    getItem(name: string): string | null;
+    setItem(name: string, value: string): void;
+}
+
+/** One Forge package of a game profile. current: as this workshop ships it; newer: the profile has a later version, which stays; own:
+ *  a development run ships none and uses the profile's copy; differs / missing: the repair installs the shipped one. */
+export interface ProfilePackage {
+    name: string;
+    version: string | null;
+    shipped: string | null;
+    state: 'current' | 'newer' | 'own' | 'differs' | 'missing';
+}
+export interface ProfileDependency {
+    name: string;
+    /** Its name in the mod manager. */
+    package: string;
+    version: string | null;
+    ok: boolean;
+    optional: boolean;
+}
+/** The chosen game profile, checked. `missing`: what the mod manager has to install (the repair cannot). */
+export interface ChosenProfile {
+    name: string;
+    path: string;
+    running: boolean;
+    ready: boolean;
+    canRepair: boolean;
+    hasBepInEx: boolean;
+    /** ForgeEngine is in the profile; without it the profile plays pure MTFO works only. */
+    hasForge: boolean;
+    packages: ProfilePackage[];
+    dependencies: ProfileDependency[];
+    missing: string[];
+}
+export interface PackProgress {
+    phase: string;
+    received: number;
+    total: number;
+    bytesPerSecond?: number;
+}
+export interface OfflinePackState {
+    id: string;
+    installed: boolean;
+    installedBytes: number;
+    installedEntries: number;
+    updateAvailable: boolean;
+    /** Not of the build the installed base pack belongs to: files that changed between the two are missing offline. */
+    otherBuild: boolean;
+    /** Size of the download; null while the list was not read (offline, or `listError`). */
+    downloadBytes: number | null;
+    /** Bytes of an unfinished download kept on this computer; a new download goes on from there. */
+    partialBytes: number;
+    active: PackProgress | null;
+    /** Why the last download did not finish. */
+    lastError?: string;
+}
+/** Starts (or goes on with) a download and returns at once; stops it keeping what arrived; drops what arrived; deletes the installed pack. */
+export type OfflinePackAction = 'download' | 'pause' | 'discard' | 'delete';
+export type DesktopFolder = 'data' | 'cache' | 'packs';
+/** What the settings page shows of the workshop, for the page and its commands alike. */
+export interface DesktopState {
+    version: string;
+    edition: 'dev' | 'installed' | 'portable';
+    /** The first-run step of the settings page is done. */
+    onboarded: boolean;
+    /** The website the pages take their data, models and account from. */
+    site: string;
+    offlineMode: boolean;
+    /** The author allows the command line; the command's path and the text to give an AI. */
+    aiControl: boolean;
+    aiCommand: string;
+    aiInstructions: string;
+    folders: Record<DesktopFolder, string>;
+    profile: ChosenProfile | Unavailable | null;
+    profiles: ReloadProfile[];
+    offlinePacks: OfflinePackState[];
+    /** Why the list of packs could not be read from the site. */
+    listError: string | null;
+}
+export type UpdateState =
+    | {phase: 'idle' | 'checking' | 'latest' | 'error' | 'dev'}
+    | {phase: 'available' | 'portable'; version: string; notice?: {message: string; detail?: string}}
+    | {phase: 'downloading'; version: string; received: number; total: number}
+    | {phase: 'ready'; version: string};
+/** Something the settings page shows changed, whoever changed it. `state`: the fields of DesktopState that did. */
+export type DesktopEvent =
+    | {kind: 'state'; change: Partial<DesktopState>}
+    | {kind: 'pack'; id: string; active: PackProgress | null; end?: 'done' | 'cancelled' | 'error'}
+    /** The downloaded resources take another size now (`cacheSize`). */
+    | {kind: 'cache'}
+    | {kind: 'update'; update: UpdateState};
+export type DataMove =
+    | {ok: true; adopted?: boolean; leftover?: string}
+    | {ok: false; reason: 'dev' | 'same' | 'nested' | 'notEmpty' | 'failed'; detail?: string};
+
+/** A work's content-package identity, held in the work's own file. Synchronous: the editors build their export draft while
+ *  rendering, so every call names the work and only that file is looked at. A refused write throws. */
+export interface WorkIdentities {
+    get(owner: {kind: string; id: string}, key: string): string | null;
+    /** false: no file holds this work yet (not saved); the value is kept until its first write. */
+    set(owner: {kind: string; id: string}, key: string, value: string): boolean;
+    remove(owner: {kind: string; id: string}, key: string): void;
+    /** Every work's identities: a package name belongs to one work. */
+    entries(): [key: string, value: string][];
+}
+
+/** One row of the workshop's recycle area (<data>/recycle). `payload` is the deleted content as work-file JSON. */
+export interface RecycleRow {
+    trashId: string;
+    kind: string;
+    workId: string;
+    name: string;
+    deletedAt: number;
+    payload: string;
+}
+
+/** The workshop's one recycle area. A deleted work file moves in beside its row, so a delete leaves exactly one copy. */
+export interface WorkRecycle {
+    list(): Promise<RecycleRow[]>;
+    put(row: RecycleRow): Promise<void>;
+    /** The row's content is back in the works, or the delete never happened. */
+    remove(trashId: string): Promise<void>;
+    /** Out of the recycle area for good: into the system's Recycle Bin. */
+    purge(trashId: string): Promise<void>;
+}
 
 export interface ForgeHost {
     works: WorkFiles;
-    /** The page's site session changed (read, signed in, signed out): the workshop's one sign-in (FORGE-FRAMEWORK §3.7 「登录」), which
-     *  its settings window shows. */
-    accountChanged(account: WorkshopAccount): void;
-    /** Installs the export in the selected profile and hands Forge content to a running game. */
-    install(archive: Uint8Array, filename: string, profile: string, dependencies?: readonly string[]): Promise<InstallResult>;
+    identities: WorkIdentities;
+    recycle: WorkRecycle;
+    settings: PageSettings;
+    /** Installs the export in the chosen profile and hands Forge content to a running game. */
+    install(archive: Uint8Array, filename: string, dependencies?: readonly string[]): Promise<InstallResult>;
     /** Saves an exported package or backup where the author picks in the system's save dialog (the path, or null when cancelled); without
-     *  `ask` (a page command) into the workshop's exports folder, no dialog. */
-    saveFile(archive: Uint8Array, filename: string, ask: boolean): Promise<string | null>;
-    /** The game profiles on this computer and which have a game running; `profile` is the one chosen in the workshop's settings. */
-    reloadProfiles(): Promise<{profile: string | null; profiles: ReloadProfile[]}>;
-    /** Opens the workshop's settings window. */
-    openSettings(): Promise<void>;
+     *  `ask` (a page command) no dialog: to `to` (a file, or a folder that exists or ends with a slash; never over a file already there), else into
+     *  the workshop's exports folder. */
+    saveFile(archive: Uint8Array, filename: string, ask: boolean, to?: string): Promise<string | null>;
+    /** Everything the settings page shows of the workshop. `remote` false: the offline packs' list is not read from the site again. */
+    desktopState(remote?: boolean): Promise<DesktopState>;
+    /** The path of the chosen profile; null when none is chosen or its folder is gone. */
+    chosenProfile(): Promise<string | null>;
+    /** Chooses one of `desktopState().profiles` (any other folder is refused); exports, the game log and the reload follow it. */
+    chooseProfile(path: string): Promise<void>;
+    /** The author picks a profile's folder in the system's dialog, which is then the chosen one; false when cancelled. */
+    addProfile(): Promise<boolean>;
+    /** The one-click repair: installs the Forge packages the workshop ships into the chosen profile. */
+    repairProfile(): Promise<void>;
+    setOfflineMode(on: boolean): Promise<void>;
+    setSite(origin: string): Promise<void>;
+    setAiControl(on: boolean): Promise<void>;
+    finishWelcome(): Promise<void>;
+    offlinePack(id: string, action: OfflinePackAction): Promise<void>;
+    /** The author picks a .forgepack file in the system's dialog; false when cancelled. */
+    importOfflinePack(): Promise<boolean>;
+    /** What the downloaded resources kept on this computer take. */
+    cacheSize(): Promise<{bytes: number; files: number}>;
+    clearCache(): Promise<void>;
+    openFolder(folder: DesktopFolder): Promise<void>;
+    /** The author picks the data folder's new place in the system's dialog; null when cancelled. Reload the page after a move. */
+    moveDataFolder(): Promise<DataMove | null>;
+    updateState(): Promise<UpdateState>;
+    checkUpdate(): Promise<UpdateState>;
+    /** Starts the download; its progress arrives as events. */
+    downloadUpdate(): Promise<void>;
+    /** Restarts the workshop into the downloaded version. */
+    installUpdate(): Promise<void>;
+    onDesktopEvent(cb: (event: DesktopEvent) => void): () => void;
+    /** The menu or a dialog asks for a section of the settings page. One asked before this call is given at once. */
+    onOpenSettings(cb: (section: SettingsSection) => void): () => void;
+    /** The test packages (`ForgeLocal-…`) the workshop itself installed into the profile: only folders with its install record. */
+    trialPackages(profile: string): Promise<InstalledTrialPackage[]>;
+    /** Sends these test packages of the profile to the Recycle Bin; anything the workshop did not install there is refused. */
+    removeTrialPackages(profile: string, packages: readonly string[]): Promise<TrialRemoval>;
     /** The game's latest answer in the chosen profile (BepInEx/forge-reload/result.json, I-RELOAD), as written; null when there is none. */
     lastReload(): Promise<Record<string, unknown> | null>;
     /** A line in the workshop's log (<data>/logs/app.log). */
@@ -181,8 +346,15 @@ const editorPages: readonly string[] = ['map', 'room-editor', 'enemy-editor', 'w
 /** Whether the six editors open here: they belong to the local map workshop. The website is the same build and leaves them out;
  *  the development server keeps them, since that is where they are built and tested. */
 export const editorsHere = (): boolean => inWorkshop() || Boolean((import.meta as {env?: {DEV?: boolean}}).env?.DEV);
-/** A page the website leaves out: its old address opens the home page, which offers the workshop (routes/__root.tsx). */
+/** A page the website leaves out: its old address opens the home page (routes/__root.tsx). */
 export const siteOmits = (page: string): boolean => !editorsHere() && editorPages.includes(page);
-/** The workshop carries the map-making line and the lounge (FORGE-FRAMEWORK §3.7): the level guides are the website's. Their
- *  entries are hidden there and their addresses show one sentence instead of the page. */
-export const workshopOmits = (page: string): boolean => inWorkshop() && (page === 'level-guides' || page === 'level-guide-map');
+/** The workshop carries the map-making line and the lounge (FORGE-FRAMEWORK §3.7): the level guides and the install page are the
+ *  website's. Their entries are hidden there; a guide's address shows one sentence instead of the page, the install page's opens the
+ *  settings at the game profile, where the workshop installs its own Forge packages (routes/__root.tsx). */
+export const workshopOmitted: readonly string[] = ['level-guides', 'level-guide-map', 'install'];
+/** The published folders only those pages read; the offline packs leave them out. The rest of `data/level-guides/` stays: the map
+ *  editor's room picker reads its level list and terrain. */
+export const workshopOmittedData: readonly string[] = ['animation', 'areas', 'arenas', 'layout', 'levels', 'props', 'publication', 'terminal-sessions'].map(
+    folder => `data/level-guides/${folder}/`
+);
+export const workshopOmits = (page: string): boolean => inWorkshop() && workshopOmitted.includes(page);

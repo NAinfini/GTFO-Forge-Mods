@@ -64,7 +64,7 @@ internal sealed class EnemyPlacementTransform
 
     /// <summary>The quaternion `[x, y, z, w]` of Unity Euler angles in degrees, exactly as
     /// `Quaternion.Euler(x, y, z)` builds it: a turn about Z, then X, then Y (`q = qy · qx · qz`), which is the
-    /// order EEC's `RotationOffset` is applied in.</summary>
+    /// order `RotationOffset` is applied in.</summary>
     internal static float[] FromEuler(float[] degrees)
     {
         double half = Math.PI / 360d;

@@ -1,3 +1,4 @@
+import {deepCopyForgeJson} from '../json.ts';
 import type {MapProject, NativeBlock} from './map-types.ts';
 import type {NativeGameData} from './map-native-types.ts';
 import type {JsonValue} from '../contracts.ts';
@@ -100,7 +101,7 @@ export function setDimensionEnvironment(project: MapProject, dimensionId: string
     for (const [field, value] of Object.entries(values)) {
         if (value === undefined) continue;
         if (typeof value === 'number' && !Number.isFinite(value)) throw Error(t('authoringMessages.englisherrors.dimensionEnvironmentNumber'));
-        settings[field] = structuredClone(value);
+        settings[field] = deepCopyForgeJson(value);
     }
 }
 
@@ -113,7 +114,7 @@ export function ownDimensionSettings(project: MapProject, dimensionId: string, d
     if (nativeObject(row.fields.DimensionData)) return;
     const source = data.Dimension?.Blocks.find(block => block.persistentID === nativeNumber(row.fields.DimensionData));
     if (!source || !nativeObject(source.DimensionData)) throw Error(t('authoringMessages.englisherrors.dimensionMissing'));
-    const fields: NativeBlock = structuredClone(source),
+    const fields: NativeBlock = deepCopyForgeJson(source),
         layout = project.native.layouts.find(entry => entry.dimensionId === dimensionId),
         blockId = 'dimension-data:' + crypto.randomUUID();
     delete fields.persistentID;

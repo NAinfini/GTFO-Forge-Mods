@@ -329,7 +329,7 @@ export function MarkerSettings({context, id}: {context: EditorContext<RoomDocume
                         format={roomPoseFormat}
                         deferred
                         onCommit={context.seal}
-                        onValueChange={position => save({position}, 'point:' + marker.id + ':position')}
+                        onValueChange={position => save({position, exactHeight: true}, 'point:' + marker.id + ':position')}
                     />
                 </PropertyRow>
                 <PropertyRow label={t('roomEditorPage.placement.facingDegrees')} data-room-transform="yaw">

@@ -17,7 +17,7 @@ import {
     zoneBinding,
     type NativeEventHost
 } from './map-event-hosts.ts';
-import {isRecord} from '../json.ts';
+import {isRecord, deepCopyForgeJson} from '../json.ts';
 import {t} from '../../shared/i18n/i18n.ts';
 import {addGraphNode, connectGraphNodes, pinGraphBindings, readGraphDocument, setGraphNodeInput, type GraphDocument} from '../graph-document.ts';
 import type {TextResourceContract} from '../text-resource.ts';
@@ -53,7 +53,7 @@ export function renameDimension(project: MapProject, id: string, name: string): 
 /** A blank author-owned procedural layout, using native structural defaults only. */
 export function addDimension(project: NativeMapProject, data: NativeGameData, name: string): string {
     const source = data.Dimension?.Blocks.find(block => block.persistentID === 2),
-        fields: NativeBlock | null = source ? structuredClone(source) : null,
+        fields: NativeBlock | null = source ? deepCopyForgeJson(source) : null,
         settings = nativeObject(fields?.DimensionData);
     if (!fields || !settings || settings.IsStaticDimension !== false) throw Error(t('authoringMessages.englisherrors.dimensionDefaults'));
     delete fields.persistentID;
@@ -486,7 +486,7 @@ export function addDimensionJourney(project: NativeMapProject, data: NativeGameD
     const id = crypto.randomUUID(),
         effect = (role: string) => `journey:${id}:${role}`;
     const view = createNativeEditingView(project, data),
-        draft = structuredClone(view);
+        draft = deepCopyForgeJson(view);
     const host: NativeEventHost | null =
         entry.kind === 'terminal'
             ? {kind: 'terminal', zoneId: entry.zoneId, command: entry.command, terminalIndex: 0}
@@ -570,7 +570,7 @@ export function triggerZoneHostRequest(project: MapProject, triggerZoneId: strin
 /** 进入维度的那份行为：在触发区的空行为（`hosted`）上接好：进入触发（只算第一次）→ 全体玩家 → 传送卡填上维度、不填位置，
  *  每名玩家落在那个维度给他的落点上（与区域事件的「传送进维度」同一张卡）。`nodeId` 带着旅程身份。旅程向导与 `dimension.addJourney` 共用。 */
 export function triggerWarpBehavior(hosted: GraphDocument, nodeId: string, dimension: number): GraphDocument {
-    let document = readGraphDocument(structuredClone(hosted));
+    let document = readGraphDocument(deepCopyForgeJson(hosted));
     const trigger = document.layout.host!.trigger;
     document.graph.nodes.find(node => node.id === trigger)!.gate = {once: true};
     document = addGraphNode(document, 'forge.selector.target.players', '', 'Team', {x: 420, y: 220});

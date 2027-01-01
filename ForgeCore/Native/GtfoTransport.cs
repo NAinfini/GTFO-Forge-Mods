@@ -8,7 +8,11 @@ namespace ForgeCore;
 /// <see cref="NetDelivery.Reliable"/> on the reliable ordered channel the game uses for orders, <see cref="NetDelivery.Lossy"/> on its
 /// non-critical (unreliable) channel. A message for several players is sent to each in turn: GTFO-API's player-list overload builds
 /// the packet once and hands the list to the game's own <c>SNet_Core.SendBytes</c> list overload, whose body is native code that
-/// could not be read, so what it does with a list is not known.</summary>
+/// could not be read, so what it does with a list is not known.
+/// <para>The game reads its session channels at any time and its game channels only while a player's replication mode allows it
+/// (<c>SNet_SyncManager.OnMasterCommand</c> sets how many channels are read): for a player who joins a level under way everything on
+/// a game channel waits, unread, from joining until they start playing. The handshake therefore travels on the session's reliable
+/// ordered channel (<see cref="SendSession"/>).</para></summary>
 internal sealed class GtfoTransport : INetTransport
 {
     public void Register(string name, Action<ulong, byte[]> receive) => NetworkAPI.RegisterFreeSizedEvent(name, receive);
@@ -18,6 +22,14 @@ internal sealed class GtfoTransport : INetTransport
         if (SNet.TryGetPlayer(to, out var player) && player != null)
             NetworkAPI.InvokeFreeSizedEvent(name, data, player, delivery == NetDelivery.Lossy ? SNet_ChannelType.GameNonCritical : SNet_ChannelType.GameOrderCritical);
     }
+
+    public void SendSession(string name, byte[] data, ulong to)
+    {
+        if (SNet.TryGetPlayer(to, out var player) && player != null)
+            NetworkAPI.InvokeFreeSizedEvent(name, data, player, SNet_ChannelType.SessionOrderCritical);
+    }
+
+    public bool Receiving => SNet.Core is { } core && core.m_channelsInUse > SNet.SessionChannelCount;
 
     public ulong Local => SNet.LocalPlayer?.Lookup ?? 0;
 

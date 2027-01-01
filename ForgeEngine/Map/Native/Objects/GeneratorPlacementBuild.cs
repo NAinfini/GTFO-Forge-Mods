@@ -31,6 +31,7 @@ internal static class GeneratorPlacementBuild
     }
 
     private static long _world = long.MinValue;
+    private static readonly IDisposable Followed = WorldFollow.Register(Follow);
     private static Build? _building;
     private static Slot? _spawning;
     private static readonly Dictionary<IntPtr, int> Counts = new();

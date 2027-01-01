@@ -21,13 +21,16 @@ const sectionLooks: Record<SectionId, {icon: LucideIcon; tone: Tone}> = {
 };
 // What is stored, where and for how long: one row per kind of data, each checked against the server and the browser storage.
 const stored = [
-    ['works', 'browser'],
+    ['browser', 'browser'],
     ['account', 'server'],
     ['published', 'server'],
+    ['posts', 'server'],
+    ['reports', 'server'],
     ['downloads', 'server'],
     ['activity', 'server'],
     ['session', 'both'],
-    ['network', 'server']
+    ['network', 'server'],
+    ['networkLog', 'server']
 ] as const;
 const places = {
     browser: {icon: Monitor, tone: 'ok'},

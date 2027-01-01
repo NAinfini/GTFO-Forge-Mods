@@ -2,17 +2,11 @@ import type {RoomSession} from './room-session.ts';
 import {BlankRoomSettings, BlankRoomTools, BuildPanel, OpeningSettings, PieceSettings} from './blank-room-panel.tsx';
 import type {BlankRoomTool} from '../../forge/room/blank-room-tools.ts';
 import type {BlankRoomPiece} from '../../forge/room/blank-room-design.ts';
-import {
-    defaultBlankRoomSnap,
-    isStructuralPiece,
-    movePartArgs,
-    sameComponentPieces,
-    sameKindPieces,
-    sharedComponent,
-    snapBlankRoomPieces,
-    type BlankRoomSnapSettings
-} from './blank-room-edit.ts';
-import {hostFirst, roomCommandFailureText, runRoomCommand, runRoomSteps, transformSteps} from './room-command-run.ts';
+import {defaultBlankRoomSnap, movePartArgs, sameComponentPieces, sameKindPieces, sharedComponent, type BlankRoomSnapSettings} from './blank-room-edit.ts';
+import {isStructuralPiece} from '../../forge/room/blank-room-snap.ts';
+import type {RoomCommandEnv} from '../../forge/room/commands/room-command-context.ts';
+import type {RoomShown} from './room-assistant-view.ts';
+import {hostFirst, roomCommandFailureText, runRoomCommand, runRoomSteps, setRoomModelBox} from './room-command-run.ts';
 import type {CommandStep} from '../../forge/lib/page-commands.ts';
 import {createListeners} from '../../forge/lib/listeners.ts';
 import {settled} from '../../forge/storage/transaction-settle.ts';
@@ -20,7 +14,6 @@ import {RoomAssistantLink} from './room-assistant-link.tsx';
 import {roomObjectName} from './room-part-names.ts';
 import {RoomAddDialog} from './room-add-dialog.tsx';
 import {MarkerSettings, PlacementPanel, PlacementPicker, type PlacementPick, markerLabel, placementKind, placementName} from './room-placement-editor.tsx';
-import {placementPose} from '../../forge/room/room-placement.ts';
 import {toneColor} from '../../shared/visual/tone.ts';
 import {areaName} from './room-labels.ts';
 import {DecorationSettings} from './room-model-attachments.tsx';
@@ -75,7 +68,6 @@ import {
     Unlink2,
     Unlock
 } from 'lucide-react';
-import {mirrorRoomLocal} from '../../forge/room/room-part-transform.ts';
 import {RoomModelExportError} from '../../forge/room/room-model-export.ts';
 import {exportRoomToModelWork} from './room-model-work.ts';
 import {getLanguage, t} from '../../shared/i18n/i18n.ts';
@@ -120,7 +112,6 @@ import {RoomMarkerPrototypeError} from '../../forge/room/room-marker-prototypes.
 import {blankRoomMarkers} from '../../forge/room/blank-room-recipe.ts';
 import {blankRoomAttachedPieces, blankRoomAttachProblem} from '../../forge/room/blank-room-attach.ts';
 import {blankRoomGroupPieces, blankRoomOuterGroup, blankRoomPieceUnit} from '../../forge/room/blank-room-groups.ts';
-import {shiftMovers} from './room-selection-shift.ts';
 import {SelectionMove} from './room-selection-move.tsx';
 import {decorationScenePart} from './room-live-transform.ts';
 import {loadRoomComponentPieces} from '../../forge/room/room-component-pieces.ts';
@@ -691,6 +682,18 @@ export function RoomEditor({session, onBack, backLabel}: {session: RoomSession; 
         lifetime.signal.throwIfAborted();
         await (await import('./room-assistant.ts')).downloadRoomBackup(snapshot.archive, snapshot.record.document.name);
     };
+    const modelBox = React.useCallback<RoomCommandEnv['modelBox']>(models => {
+        const boxes = models.map(model => viewRef.current.canvas.current?.scene()?.decorationBounds(model.id, model.transform) ?? null);
+        if (!boxes.length || boxes.includes(null)) return null;
+        return {
+            min: [0, 1, 2].map(axis => Math.min(...boxes.map(box => box!.min[axis]!))),
+            max: [0, 1, 2].map(axis => Math.max(...boxes.map(box => box!.max[axis]!)))
+        };
+    }, []);
+    React.useEffect(() => {
+        setRoomModelBox(modelBox);
+        return () => setRoomModelBox(null);
+    }, [modelBox]);
     const definition = React.useMemo<EditorDefinition<RoomDocument>>(
         () => ({
             kind: 'room',
@@ -763,13 +766,19 @@ export function RoomEditor({session, onBack, backLabel}: {session: RoomSession; 
                     source={source}
                     signal={lifetime.signal}
                     backup={backupRoom}
-                    frame={ids => viewRef.current.canvas.current?.scene()?.frame(ids)}
-                    drawn={id => !!viewRef.current.canvas.current?.scene()?.partBounds([id])}
+                    canvas={() => viewRef.current.canvas.current}
+                    flyToMarker={id => flyToMarker(source.latest(), id, viewRef.current)}
+                    shown={{
+                        get: () => (isIsolated(viewRef.current) ? 'selection' : viewRef.current.hidden.size ? 'without-selection' : 'all'),
+                        set: value => showOnly(value, context, viewRef.current)
+                    }}
+                    modelBox={modelBox}
                     exportModel={async (document, ids) => {
                         const pieces = (document.build?.parts ?? []).filter(piece => ids.includes(piece.id)),
                             decorations = ids.filter(id => document.modelAttachments?.some(row => row.id === id));
                         try {
-                            return (await exportRoomObjects(viewRef.current, document, pieces, decorations)).model.name;
+                            const {model} = await exportRoomObjects(viewRef.current, document, pieces, decorations);
+                            return {model: model.reference.id, name: model.name};
                         } catch (error) {
                             throw error instanceof RoomModelExportError
                                 ? new RoomPlayerMessage(t('roomEditorPage.exportModelError.' + error.code, {part: error.part ?? ''}))
@@ -812,9 +821,7 @@ export function RoomEditor({session, onBack, backLabel}: {session: RoomSession; 
                     }
                 }
             },
-            status: context => <RoomStatus context={context} />,
-            // 一笔撤销只换了零件表里的几项，其余共用：按零件数估，不按整份房间的 JSON 长度。
-            historyMeasure: document => (document.build?.parts.length ?? 0) * 16 + 4096
+            status: context => <RoomStatus context={context} />
         }),
         [
             session,
@@ -1140,7 +1147,7 @@ function roomCommands(context: EditorContext<RoomDocument>, viewRef: React.RefOb
         },
         {
             id: 'room.copy',
-            label: t('roomEditorPage.selection.copy'),
+            label: t('editorShell.viewportRow.duplicate'),
             group: editGroup,
             shortcuts: ['Ctrl+D'],
             disabledReason: context.selection.length ? undefined : t('roomEditorPage.selection.detail.nothing'),
@@ -1251,12 +1258,12 @@ function selectionActions(context: EditorContext<RoomDocument>, view: RoomView):
         }
         const place = sc.viewPlacement(sceneIds),
             offset = translationToStand(box, place.point);
-        try {
-            if (!roomSteps(context, transformSteps(document, shiftMovers(document, movers, offset)), 'roomEditorPage.transformRejected')) return;
-        } catch (error) {
-            notify(roomErrorText(error, 'roomEditorPage.transformRejected'), {id: 'room-part-edit'});
-            return;
-        }
+        const moved = roomSteps(
+            context,
+            [{command: 'room.moveParts', args: {parts: [...movers.pieces, ...movers.decorations], offset}}],
+            'roomEditorPage.transformRejected'
+        );
+        if (!moved) return;
         notify(t('roomEditorPage.teleport.' + place.kind), {id: 'room-teleport', type: 'success'});
         if (movers.skipped) notify(t('roomEditorPage.teleport.skipped', {count: movers.skipped}), {id: 'room-teleport-skipped', type: 'warning'});
     };
@@ -1276,29 +1283,8 @@ function selectionActions(context: EditorContext<RoomDocument>, view: RoomView):
     };
     const isolateSelection = () => toggleIsolation(document, new Set<string>([...pieceIds, ...facts.openings.map(blankRoomOpeningSceneId)]), view);
     const isolated = isIsolated(view);
-    const mirror = (axis: 'x' | 'z') => {
-        const at = axis === 'x' ? 0 : 2,
-            box = scene()?.partBounds(sceneParts);
-        const decorationRows = (document.modelAttachments ?? []).filter(row => facts.decorations.includes(row.id));
-        const positions = decorationRows.map(row => row.transform.position[at]!);
-        const centre = box ? (box.min[at]! + box.max[at]!) / 2 : positions.reduce((sum, value) => sum + value, 0) / positions.length;
-        const looks = new Map<string, ResourceTransform>();
-        for (const row of decorationRows) {
-            const next = mirrorRoomLocal(row.transform, axis, centre);
-            if (!next) {
-                notify(t('roomEditorPage.mirrorRejected'), {id: 'room-mirror'});
-                return;
-            }
-            looks.set(row.id, next);
-        }
-        const mirrored = {
-            ...document,
-            ...(document.modelAttachments
-                ? {modelAttachments: document.modelAttachments.map(row => (looks.has(row.id) ? {...row, transform: looks.get(row.id)!} : row))}
-                : {})
-        };
-        roomSteps(context, transformSteps(document, mirrored), 'roomEditorPage.transformRejected');
-    };
+    const mirror = (axis: 'x' | 'z') =>
+        void roomSteps(context, [{command: 'room.mirrorModels', args: {models: [...facts.decorations], axis}}], 'roomEditorPage.mirrorRejected');
     const exportModel = () => {
         exportRoomObjects(view, document, facts.pieces, facts.decorations)
             .then(({model, approximations}) =>
@@ -1381,10 +1367,7 @@ function selectionActions(context: EditorContext<RoomDocument>, view: RoomView):
                   verdict: pieces.ok && facts.pieces.some(piece => view.locked.has(piece.id)) ? no('locked') : pieces,
                   run: () => {
                       const {structure, small, vertical, rotate} = view.blankSnap;
-                      roomSteps(
-                          context,
-                          transformSteps(document, {...document, build: snapBlankRoomPieces(design, pieceIds, {structure, small, vertical, rotate})})
-                      );
+                      roomSteps(context, [{command: 'room.snapParts', args: {parts: [...pieceIds], structure, small, vertical, rotate}}]);
                   }
               },
               {
@@ -1603,6 +1586,21 @@ function toggleIsolation(document: RoomDocument, keep: Set<string> | null, view:
     view.setHidden(applied);
 }
 
+/** 看图工具的「显示哪些」：全部、只有选中的、或去掉选中的；和菜单里的隐藏、隔离是同一份状态。 */
+function showOnly(shown: RoomShown, context: EditorContext<RoomDocument>, view: RoomView) {
+    const facts = selectionFacts(context.document, context.selection),
+        chosen = new Set([...facts.pieces.map(piece => piece.id), ...facts.openings.map(blankRoomOpeningSceneId)]);
+    if (shown !== 'all' && !chosen.size) throw Error('No piece or doorway is selected: select some with view_focus first');
+    if (shown === 'selection') {
+        const applied = new Set(sceneIds(context.document).filter(id => !chosen.has(id)));
+        view.setIsolation({before: isIsolated(view) ? view.isolation!.before : view.hidden, applied});
+        view.setHidden(applied);
+        return;
+    }
+    view.setIsolation(null);
+    view.setHidden(shown === 'all' ? new Set() : chosen);
+}
+
 // ---- 视口 ----
 
 type RoomDialog = 'add' | 'add-model' | 'add-openings' | 'add-placement' | `tool:${BlankRoomTool}` | null;
@@ -1679,18 +1677,10 @@ function RoomViewport({
             return () => clearTimeout(timer);
         }
         setDropping(null);
-        const [x, y, z] = dropping.target;
-        const offset: [number, number, number] = box ? [x - (box.min[0] + box.max[0]) / 2, y - box.min[1], z - (box.min[2] + box.max[2]) / 2] : [x, y, z];
-        // 包围盒是在原点（单位变换）下量的：整体平移就是新的位置。
-        const placed = document.modelAttachments.find(row => row.id === dropping.id)!.transform;
+        // 量不出大小（模型没读出来）时只能把原点放过去。
         roomSteps(
             context,
-            [
-                {
-                    command: 'room.setTransform',
-                    args: {object: dropping.id, position: offset.map(Math.fround), rotation: [...placed.rotation], scale: [...placed.scale]}
-                }
-            ],
+            [{command: 'room.setTransform', args: {object: dropping.id, [box ? 'standAt' : 'position']: [...dropping.target]}}],
             'roomEditorPage.transformRejected'
         );
         context.select(dropping.id);
@@ -1814,12 +1804,7 @@ function RoomViewport({
             }),
         [design]
     );
-    const movePin = (id: string, position: [number, number, number]) => {
-        const marker = design?.markers?.find(row => row.id === id);
-        if (!marker) return;
-        const pose = placementPose(design!, position, marker.category);
-        roomSteps(context, [{command: 'room.setMarker', args: {marker: id, position: [position[0], pose?.y ?? position[1], position[2]]}}]);
-    };
+    const movePin = (id: string, position: [number, number, number]) => void roomSteps(context, [{command: 'room.setMarker', args: {marker: id, position}}]);
     const objectOf = (sceneId: string) => decorationOfScenePart(sceneId) ?? blankRoomOpeningOfSceneId(sceneId) ?? sceneId;
     /** A click on a grouped piece selects its whole outermost group, the clicked piece last (the primary selection). */
     const withGroupMates = (id: string): string[] => (design ? blankRoomPieceUnit(design, id).sort((a, b) => (a === id ? 1 : b === id ? -1 : 0)) : [id]);

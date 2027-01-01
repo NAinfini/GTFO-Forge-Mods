@@ -74,6 +74,12 @@ internal static class NetSim
         _framed = true;
     }
 
+    /// <summary>Ends a simulation a command turned on; one set in the config file is a test's own setting and stays.</summary>
+    internal static void EndCommandSimulation()
+    {
+        if (!_configured && Active) Off();
+    }
+
     internal static void Stop()
     {
         _configured = _installed = false;

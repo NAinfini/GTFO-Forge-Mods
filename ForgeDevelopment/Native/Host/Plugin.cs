@@ -8,12 +8,12 @@ namespace ForgeDevelopment.Native;
 
 [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
 [BepInDependency("dev.gtfomodding.gtfo-api", ">=0.6.1")]
-[BepInDependency("NAinfini.ForgeCore", ">=1.0.6")] // package-version: NAinfini-ForgeCore
+[BepInDependency("NAinfini.ForgeCore", ">=1.2.3")] // package-version: NAinfini-ForgeCore
 public sealed class Plugin : BasePlugin
 {
     public const string PluginGuid = "NAinfini.ForgeDevelopment";
     public const string PluginName = "Forge Development";
-    public const string PluginVersion = "1.0.4"; // package-version: NAinfini-ForgeDevelopment
+    public const string PluginVersion = "1.0.5"; // package-version: NAinfini-ForgeDevelopment
     private bool _loadAttempted;
     private bool _sharedCleanupArmed;
     private bool _hookRequestsEnabled;
@@ -118,6 +118,21 @@ public sealed class Plugin : BasePlugin
         _performanceMonitor = AddComponent<PerformanceMonitor>();
     }
 
+    // Before anything reads the development folder, including an external driver that names a command by its file's hash.
+    private void MirrorShippedProbes()
+    {
+        var probes = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(typeof(Plugin).Assembly.Location) ?? ".", "probes");
+        foreach (var folder in new[] { "commands", RecTracer.ConfigFolder })
+        {
+            try
+            {
+                var changes = ShippedFiles.Mirror(System.IO.Path.Combine(probes, folder), System.IO.Path.Combine(DevelopmentPaths.Root, folder));
+                if (changes.Length != 0) Log.LogInfo("development.probes-mirrored folder=" + folder + " " + changes);
+            }
+            catch (Exception error) { Log.LogWarning("development.probes-mirror-failed folder=" + folder + " " + error.Message); }
+        }
+    }
+
     private void PrepareCollection()
     {
         ForgeCore.DiagnosticCpuBudget.Shared.BeginFrame(RecTime.Frame);
@@ -129,6 +144,7 @@ public sealed class Plugin : BasePlugin
             DevelopmentTypedHooks.Register(DevelopmentNativeHooks.Shared);
             var hooks = DevelopmentHookSafety.Validate(typeof(Plugin).Assembly);
             RuntimeDiagnostics.Initialize();
+            MirrorShippedProbes();
             ForgeCore.Players.Joined += RecRuntime.PlayerJoined;
             CaptureTriggers.Subscribe();
             ExitScanSettle.LifetimeSink = fields => RuntimeDiagnostics.Report?.Event("exit-scan", "lifetime", fields["instance"], new Dictionary<string, string>(fields));
@@ -170,6 +186,11 @@ public sealed class Plugin : BasePlugin
         ForgeCore.Players.Joined -= RecRuntime.PlayerJoined;
         Rollback("capture", CaptureRegistry.Stop, failures);
         Rollback("capture_triggers", CaptureTriggers.Unsubscribe, failures);
+        // What a command leaves on until a later command ends it. The console goes with the collection (a second player joining
+        // stops it), so nothing could give these back afterwards: every player would stay invulnerable for the rest of the game.
+        Rollback("player_protection", () => AuthoringWaveDrive.Unprotect(), failures);
+        Rollback("held_input", () => GameInputDrive.LetAll(), failures);
+        Rollback("command_network_simulation", NetSim.EndCommandSimulation, failures);
         if (_experimentPanel != null) Rollback("experiment_panel", () => { _experimentPanel.enabled = false; UnityEngine.Object.Destroy(_experimentPanel); _experimentPanel = null; }, failures);
         if (_experimentRunner != null) Rollback("experiment_runner", () => { _experimentRunner.enabled = false; UnityEngine.Object.Destroy(_experimentRunner); _experimentRunner = null; }, failures);
         // Destroy schedules OnDestroy; revoke callbacks now, before the session closes.

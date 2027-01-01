@@ -21,7 +21,10 @@ import type {ModelCommandEnv} from './commands/model-command-context.ts';
 import {base64Bytes, base64ToBytes} from '../../forge/base64.ts';
 import {importGlbModel, importModelErrorText} from './model-import.ts';
 import {runModelBatch, runModelCommandAsync} from './model-command-run.ts';
-import {nestingRefusal, rotationDegrees} from './model-workshop-editing.ts';
+import {modelGroupParts, nestingRefusal, rotationDegrees, type PartBox} from './model-workshop-editing.ts';
+import {modelAssistantView, modelParts} from './model-assistant-view.ts';
+import type {ModelStageHandle} from './model-workshop-stage.tsx';
+import {modelPartCategory} from '../../shared/render/model-attachment/model-part-copy.ts';
 import {entriesBySource, entryOfPart} from './model-workshop-library.ts';
 
 // 模型工坊的聊天助手：模型的每次工具调用都是模型命令（和顶栏改名、右栏摆放与表面、视口拖动同一份执行），立即写进作品，
@@ -37,8 +40,10 @@ export interface ModelAssistantHost {
     names(model: ComposedModel): ReadonlyMap<string, string>;
     /** The library's name of a vanilla part, in the reader's language. */
     entryName(entry: ModelLibraryEntry): string;
-    /** Frames the selected parts in the viewport. */
-    frame(): void;
+    /** The 3D view, once it is up. */
+    stage(): ModelStageHandle | null;
+    /** The parts whose model could not be drawn. */
+    failed(): readonly string[];
 }
 
 const round = (values: readonly number[]) => values.map(value => Math.round(value * 1000) / 1000);
@@ -84,6 +89,7 @@ export function createModelAssistant(host: ModelAssistantHost): AssistantWorksho
             case 'model_setLook':
             case 'model_resetLook':
             case 'model_group':
+            case 'model_moveParts':
                 return stepText(name, {name: partsName(model, input.parts)});
             case 'model_align':
                 return stepText(input.to ? 'model_alignTo' : 'model_alignOrigin', {name: partName(model, input.part), other: partName(model, input.to)});
@@ -132,12 +138,33 @@ export function createModelAssistant(host: ModelAssistantHost): AssistantWorksho
         } catch {
             /* a work that cannot be flattened is reported part by part below */
         }
+        const sized = (boxes: readonly (PartBox | null)[]) => {
+            const drawn = boxes.filter(box => box !== null);
+            if (!drawn.length) return {};
+            const min = [0, 1, 2].map(axis => Math.min(...drawn.map(box => box.min[axis]!))),
+                max = [0, 1, 2].map(axis => Math.max(...drawn.map(box => box.max[axis]!)));
+            return {sizeMetres: round(max.map((value, axis) => value - min[axis]!)), box: {min: round(min), max: round(max)}};
+        };
         let value: unknown;
-        if (input.section === 'overview')
+        if (input.section === 'uses') {
+            const {hits, unreadable} = await (await import('../where-used/where-used.ts')).loadWhereUsed({kind: 'model', referenceId: model.reference.id});
+            value = {uses: hits.map(hit => ({rundown: hit.rundownName, level: hit.slot, name: hit.name, placed: hit.placed})), unreadableRundowns: unreadable};
+        } else if (input.section === 'overview')
             value = {
                 name: model.name,
                 parts: model.parts.length,
-                groups: (model.groups ?? []).map(group => ({id: group.id, name: group.name, parts: model.parts.filter(part => part.group === group.id).length}))
+                ...sized(model.parts.map(host.env.box)),
+                groups: (model.groups ?? []).map(group => {
+                    const inside = new Set(modelGroupParts(model, group.id)),
+                        members = model.parts.filter(part => inside.has(part.id));
+                    return {
+                        id: group.id,
+                        name: group.name,
+                        ...(group.parent ? {inside: group.parent} : {}),
+                        parts: members.length,
+                        ...sized(members.map(host.env.box))
+                    };
+                })
             };
         else {
             const offset = typeof input.offset === 'number' ? Math.max(0, input.offset) : 0,
@@ -146,8 +173,7 @@ export function createModelAssistant(host: ModelAssistantHost): AssistantWorksho
                 total: model.parts.length,
                 offset,
                 items: model.parts.slice(offset, offset + limit).map(part => {
-                    const box = host.env.box(part.id),
-                        entry = entryOfPart(entries, part);
+                    const entry = entryOfPart(entries, part);
                     return {
                         id: part.id,
                         name: names.get(part.id) ?? null,
@@ -158,8 +184,10 @@ export function createModelAssistant(host: ModelAssistantHost): AssistantWorksho
                         rotation: rotationDegrees(part.transform.rotation),
                         scale: round(part.transform.scale),
                         ...(part.appearance ? {surface: part.appearance} : {}),
+                        materialSlots: part.source.kind === 'native' ? (part.source.selection?.materialSlots.length ?? 0) : 0,
                         showsInGame: !hidden.has(part.id),
-                        ...(box ? {sizeMetres: round(box.max.map((value, axis) => value - box.min[axis]!))} : {})
+                        ...(host.failed().includes(part.id) ? {previewFailed: true} : {}),
+                        ...sized([host.env.box(part)])
                     };
                 })
             };
@@ -170,24 +198,38 @@ export function createModelAssistant(host: ModelAssistantHost): AssistantWorksho
     async function library(input: Record<string, unknown>): Promise<AssistantToolResult> {
         const query = textOf(input.query).trim().toLowerCase(),
             limit = Math.min(40, typeof input.limit === 'number' ? input.limit : 15),
+            offset = typeof input.offset === 'number' ? input.offset : 0,
+            category = textOf(input.category),
             current = work().reference.id;
         const matches = (...values: string[]) => !query || values.some(value => value.toLowerCase().includes(query));
+        if (!query && !category && input.kind !== 'mine') {
+            const counts = new Map<string, number>();
+            for (const entry of host.library()) counts.set(entry.category, (counts.get(entry.category) ?? 0) + 1);
+            return toolDone(
+                {
+                    categories: [...counts].map(([id, parts]) => ({id, name: modelPartCategory(id.split('/').at(-1)!), parts})),
+                    savedModels: (await listComposedModels()).models.length
+                },
+                stepText('model_library')
+            );
+        }
         const vanilla =
             input.kind === 'mine'
                 ? []
                 : host
                       .library()
+                      .filter(entry => !category || entry.category === category || entry.category.startsWith(category + '/'))
                       .filter(entry => matches(host.entryName(entry), entry.name, entry.id))
                       .map(entry => ({
                           id: entry.id,
                           kind: 'vanilla',
                           name: host.entryName(entry),
-                          category: entry.category.split('/').at(-1),
+                          category: entry.category,
                           canAdd: !!entry.source && entry.selectable,
                           showsInGame: entry.availability === 'game-ready'
                       }));
         const mine =
-            input.kind === 'vanilla'
+            input.kind === 'vanilla' || category
                 ? []
                 : (await listComposedModels()).models
                       .map(row => row.model)
@@ -204,7 +246,7 @@ export function createModelAssistant(host: ModelAssistantHost): AssistantWorksho
                           };
                       });
         const items = [...mine, ...vanilla];
-        return toolDone({total: items.length, items: items.slice(0, limit)}, stepText('model_library'));
+        return toolDone({total: items.length, offset, items: items.slice(offset, offset + limit)}, stepText('model_library'));
     }
 
     /** The model list's "Import model" (`importGlbModel`) on a file given as base64: a new saved one-part model, not added to the open work. */
@@ -227,9 +269,12 @@ export function createModelAssistant(host: ModelAssistantHost): AssistantWorksho
     function touched(command: string, input: Record<string, unknown>, value: unknown): string[] | null {
         switch (command) {
             case 'model.addPart':
-            case 'model.addWork':
             case 'model.duplicatePart':
                 return [textOf(recordOf(value).part)];
+            case 'model.addWork':
+                return (recordOf(value).parts as string[]).slice();
+            case 'model.moveParts':
+                return modelParts(work(), input.parts as string[]);
             case 'model.movePart':
             case 'model.resetPose':
             case 'model.align':
@@ -255,6 +300,12 @@ export function createModelAssistant(host: ModelAssistantHost): AssistantWorksho
         summary: async () => summary(),
         batch: (steps, group) => runModelBatch(host.context(), host.env, steps, {group}),
         backup: () => downloadModelBackup(work()),
+        view: modelAssistantView({model: work, stage: host.stage, select: ids => host.context().select(ids)}),
+        remedies: problem => {
+            if (problem.id === 'name') return [{tool: 'model_rename'}];
+            const part = problem.id.startsWith('game:') ? problem.field?.object : null;
+            return part ? [{tool: 'model_library'}, {tool: 'model_addPart'}, {tool: 'model_removeParts', args: {parts: [part]}}] : [];
+        },
         registry: modelAssistantTools.registry,
         run: workshopRun({
             spec: modelAssistantTools,
@@ -272,10 +323,10 @@ export function createModelAssistant(host: ModelAssistantHost): AssistantWorksho
                 host.context().select(ids.length ? ids : null);
                 await afterStepFrames(host.signal);
                 if (!ids.length) return null;
-                host.frame();
+                host.stage()?.frame(true);
                 return () => {
                     host.context().select(ids);
-                    host.frame();
+                    host.stage()?.frame(true);
                 };
             },
             thrown: (error, name, input) => ({line: stepLine(name, input, work()), reason: errorMessage(error)})

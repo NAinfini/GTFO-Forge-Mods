@@ -1,5 +1,5 @@
 import type {JsonValue} from '../contracts.ts';
-import {isRecord} from '../json.ts';
+import {isRecord, deepCopyForgeJson} from '../json.ts';
 import {assignNativeAuthorIds, copyNativeAuthoredValue} from './map-native-codec.ts';
 import {createTerminalPlacement} from './map-native-terminal.ts';
 import {nativeDefaultFor, nativeFieldsOf, type NativeSchemaField} from './native-schema.ts';
@@ -58,7 +58,7 @@ function nativeZoneListValueValid(field: NativeSchemaField, value: JsonValue): b
 }
 /** Change only the selected row. All children and identities remain intact; copies use the canonical ID copier. */
 export function editNativeZoneList(field: NativeZoneListName, value: JsonValue | undefined, edit: NativeZoneListEdit): NativeBlock[] {
-    const rows = structuredClone(nativeZoneListEntries(value));
+    const rows = deepCopyForgeJson(nativeZoneListEntries(value));
     if (edit.kind === 'add') rows.push(copyNativeAuthoredValue(edit.entry));
     else {
         if (!Number.isInteger(edit.index) || !rows[edit.index] || (edit.id !== undefined && rows[edit.index].authorId !== edit.id))

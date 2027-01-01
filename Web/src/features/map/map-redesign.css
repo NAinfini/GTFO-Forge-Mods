@@ -184,6 +184,11 @@
     border-radius: 50%;
     background: linear-gradient(45deg, transparent 43%, var(--ui-danger) 44%, var(--ui-danger) 56%, transparent 57%) var(--ui-bg-panel);
 }
+/* 拖着格子时添加窗口和遮罩让开，看得见也落得到画布；没放成就回来。连弹窗部件自己垫的透明挡板一起让。格子还在窗口里，不能真的移除。 */
+[data-slot="dialog-portal"]:has([data-palette-entry][data-dragging]) > * {
+    opacity: 0;
+    pointer-events: none;
+}
 [data-palette-entry][data-dragging] {
     border-color: var(--ui-accent) !important;
     background: var(--ui-accent-soft) !important;

@@ -94,7 +94,7 @@ internal sealed class InventoryObserver
     private readonly Dictionary<string, Player> _players = new(StringComparer.Ordinal);
     private readonly HashSet<string> _uses = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _refusalFrames = new(StringComparer.Ordinal);
-    private long _epoch = -1, _sequence;
+    private long _epoch = -1, _begun, _sequence;
 
     internal InventoryObserver(ReloadNativeReads native, Func<long> worldEpoch, Func<long> tick, Func<bool> authoritative,
         EquipmentIdentitySession identity, WeaponLog log)
@@ -500,7 +500,7 @@ internal sealed class InventoryObserver
     internal void SyncWorld()
     {
         var world = _authoritative() ? _world() : -1;
-        if (world == _epoch) return;
+        if (world == _epoch && _begun == WorldNumbers.Begun) return;
         if (_epoch != -1 && (_players.Count != 0 || _uses.Count != 0))
             Cleared(world == -1 ? "not-authoritative" : "world-changed");
         foreach (var player in _players.Values) FlushPoolTraces(player);
@@ -508,6 +508,7 @@ internal sealed class InventoryObserver
         _uses.Clear();
         _refusalFrames.Clear();
         _epoch = world;
+        _begun = WorldNumbers.Begun;
     }
 
     /// <summary>Drops every recorded table for a disposal. Nothing is published: the machine is going away.</summary>

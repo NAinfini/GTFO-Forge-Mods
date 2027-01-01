@@ -1,29 +1,25 @@
 import type {ForgeGraphNode, GraphParameter} from '../../forge/contracts.ts';
+import {effectSizeLimits, expeditionLightingRefused, lineEffects} from '../../forge/card-setting-inputs.ts';
 import {enumMembersOf} from '../../forge/graph-schema.ts';
 
-/** The effect presets drawn from a start to an end point, and the ones whose size can be set (EffectMembers.cs). */
-const lineEffects: ReadonlySet<unknown> = new Set([
-    'bullet_tracer',
-    'forge_energy_beam',
-    'forge_lightning_arc',
-    'forge_blast_tracer',
-    'forge_plasma_discharge'
-]);
-const sizedEffects: ReadonlySet<unknown> = new Set(['forge_plasma_orb', 'forge_plasma_explosion', 'forge_explosion', 'forge_flame', 'forge_black_hole']);
 /** Inputs that a card's current settings leave without effect in game. The card and the inspector both hide them while they
- *  are unwired, so an author never fills a value the game ignores. The capability contract has no condition for host-action
+ *  are empty (no wire and no typed value), so an author never fills a value the game ignores; a value already there keeps
+ *  its row, because the graph check points at it. The capability contract has no condition for host-action
  *  inputs yet; until it does, the rule for each card lives here, in one place. */
 const rules: readonly {capabilityId: string; applies: (node: ForgeGraphNode) => boolean; inputs: readonly string[]}[] = [
     // Level-wide lights have only the native on / off events: no transition, position or count.
-    {capabilityId: 'forge.action.presentation.lighting', applies: node => node.parameters.scope === 'expedition', inputs: ['transition', 'position', 'count']},
+    {capabilityId: 'forge.action.presentation.lighting', applies: node => node.parameters.scope === 'expedition', inputs: expeditionLightingRefused},
     // Only a line effect takes an end point, and only a few Forge effects take a size; the game refuses the others.
     {capabilityId: 'forge.action.presentation.effect_play', applies: node => !lineEffects.has(node.parameters.preset), inputs: ['end']},
-    {capabilityId: 'forge.action.presentation.effect_play', applies: node => !sizedEffects.has(node.parameters.preset), inputs: ['size']}
+    {capabilityId: 'forge.action.presentation.effect_play', applies: node => !effectSizeLimits.has(node.parameters.preset), inputs: ['size']}
 ];
 const none: ReadonlySet<string> = new Set();
 
 export function inactiveInputs(node: ForgeGraphNode): ReadonlySet<string> {
-    const hidden = rules.filter(rule => rule.capabilityId === node.capabilityId && rule.applies(node)).flatMap(rule => rule.inputs);
+    const hidden = rules
+        .filter(rule => rule.capabilityId === node.capabilityId && rule.applies(node))
+        .flatMap(rule => rule.inputs)
+        .filter(input => (node.inputs?.[input] ?? null) === null);
     return hidden.length ? new Set(hidden) : none;
 }
 

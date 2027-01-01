@@ -14,7 +14,7 @@ internal sealed partial class LevelObjectModule
         internal Instance(EntityReference reference, object native, Func<object, bool> live, long identity,
             Func<object, EntityReference, RuntimeEntitySnapshot?>? observe)
         { Reference = reference; Native = native; Live = live; Identity = identity; Observe = observe; }
-        internal readonly EntityReference Reference;
+        internal EntityReference Reference;
         internal readonly object Native;
         internal readonly Func<object, bool> Live;
         internal readonly long Identity;
@@ -27,6 +27,15 @@ internal sealed partial class LevelObjectModule
     private readonly Dictionary<string, Instance> _instances = new(StringComparer.Ordinal);
     private readonly List<Instance> _presentations = new();
     private readonly RuntimeLifecycleSubscription _instanceLifecycle;
+    private readonly IDisposable _followed;
+
+    /// <summary>A host migration keeps the level's containers and items: each captured one goes on under the new world
+    /// number with the life it had.</summary>
+    private void Follow(long from, long to)
+    {
+        foreach (var item in _instances.Values)
+            if (item.Reference.WorldEpoch == from) item.Reference = item.Reference with { WorldEpoch = to };
+    }
 
     /// <summary>An observed native network identity, never an address an author can invent. A reused native key
     /// gets a new life epoch. The provider keeps the native object and its current-lifetime reader together.</summary>

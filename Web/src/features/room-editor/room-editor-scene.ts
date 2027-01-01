@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type {WorkShot} from '../../shared/render/work-capture.ts';
 import {tokenColor} from '../../shared/visual/token-color.ts';
 import {roomDesignBounds, type RoomGeometryBounds} from './room-design-bounds.ts';
 import {createTransformGizmo} from '../../shared/render/transform-gizmo.ts';
@@ -167,8 +168,8 @@ export interface RoomSceneHandle {
     placementAt(point: Point, step: {horizontal: number; vertical: number}, surface: boolean): [number, number, number] | null;
     /** 新加模型的落点（文档坐标）：视图中心对准的房间地面，否则房间几何底部中心，再否则原点。 */
     dropTarget(): [number, number, number];
-    /** 一件装饰模型（全部零件）在文档坐标的包围盒；零件还没加载完是 null。 */
-    decorationBounds(id: string): {min: [number, number, number]; max: [number, number, number]} | null;
+    /** 一件装饰模型（全部零件）在文档坐标的包围盒；零件还没加载完是 null。`standing`：按这个摆法算，不按画面上的。 */
+    decorationBounds(id: string, standing?: ResourceTransform): {min: [number, number, number]; max: [number, number, number]} | null;
     frameDecoration(id: string): void;
     /** 「移到这里」的落点（文档坐标）和它是怎么找到的：地面、视线击中的表面，或相机前方固定距离。exclude 是要移动的零件，不当落点也不挡视线。 */
     viewPlacement(exclude: readonly string[]): RoomViewPlacement;
@@ -195,6 +196,11 @@ export interface RoomSceneHandle {
     render(): void;
     canvas(): HTMLCanvasElement;
     stats(): RoomSceneStatus;
+    /** Nothing is still being read or built: what the scene shows is the room it was last given. */
+    settled(): boolean;
+    /** What a picture of the room is drawn from: the scene without its editing helpers, cut where the author's section cuts it, else at
+     *  `section` metres, else not at all. */
+    stage(section?: number | null): Omit<WorkShot, 'subject' | 'direction'>;
     dispose(): void;
     /** 房间卡片的预览图（U-STORAGE-UI）：等在加载的零件落定，从斜上方框住整间房；作者开着剖切就按它剖，
      *  否则按 `section`（米）剖掉屋顶，null 不剖。不带网格、选中框、设计边界、把手和幽灵摆放。空房间是 null。 */
@@ -1374,6 +1380,29 @@ export function createRoomScene(container: HTMLElement, callbacks: RoomSceneCall
         }
         frame(null);
     }
+    const loaded = () => !pendingRefresh && ![...sources.values()].some(source => source.state === 'queued' || source.state === 'loading');
+    function stage(section: number | null = null): Omit<WorkShot, 'subject' | 'direction'> {
+        const height = sectionHeight ?? section;
+        return {
+            renderer,
+            scene,
+            camera,
+            hide: [
+                grid,
+                designBounds,
+                selectionBounds,
+                extraBounds,
+                guideRoot,
+                ghost,
+                markerGhosts.group,
+                transform.getHelper(),
+                ...[...nodes.values()].filter(node => node.userData.roomPreview === true),
+                ...keepOuts.objects()
+            ],
+            clippingPlanes: height === null ? [] : [new THREE.Plane(new THREE.Vector3(0, -1, 0), height)],
+            ...(glowVisible ? {render: glow.capture} : {})
+        };
+    }
     function frame(target?: string | readonly string[] | null) {
         const box = bounds(target);
         if (box.isEmpty()) box.setFromCenterAndSize(new THREE.Vector3(0, 1, 0), new THREE.Vector3(16, 8, 16));
@@ -1517,11 +1546,20 @@ export function createRoomScene(container: HTMLElement, callbacks: RoomSceneCall
         return mirrorPoint([centre.x, box.min.y, centre.z]);
     }
     /** 一件装饰模型（含它的全部零件）在文档坐标里的包围盒；还没加载完就是 null。 */
-    function decorationBounds(id: string): {min: [number, number, number]; max: [number, number, number]} | null {
+    function decorationBounds(id: string, standing?: ResourceTransform): {min: [number, number, number]; max: [number, number, number]} | null {
         const prefix = decorationPrefix(id),
             ids = [...nodes.keys()].filter(key => key.startsWith(prefix));
-        if (!ids.length) return null;
+        // A model just added has its nodes before the scene has read where it stands.
+        const drawn = parts.get(ids[0] ?? '')?.local;
+        if (!drawn) return null;
         const box = bounds(ids);
+        if (standing && !box.isEmpty() && !jsonEqual(standing, drawn)) {
+            const placed = (local: ResourceTransform) => {
+                const {position, rotation, scale} = roomTransformToGltf(local);
+                return new THREE.Matrix4().compose(new THREE.Vector3(...position), new THREE.Quaternion(...rotation), new THREE.Vector3(...scale));
+            };
+            box.applyMatrix4(placed(standing).multiply(placed(drawn).invert()));
+        }
         return box.isEmpty() ? null : {min: [-box.max.x, box.min.y, box.min.z], max: [-box.min.x, box.max.y, box.max.z]};
     }
     function partBounds(ids: readonly string[]): {min: [number, number, number]; max: [number, number, number]} | null {
@@ -1922,9 +1960,11 @@ export function createRoomScene(container: HTMLElement, callbacks: RoomSceneCall
         endTransform: (commit = true) => {
             endTransform(commit);
         },
+        settled: loaded,
+        stage,
         async capture(section) {
             // 模型还没全部载入就不截：离开编辑器不等下载，卡片沿用上一张图或原版缩略图。
-            if (pendingRefresh || [...sources.values()].some(source => source.state === 'queued' || source.state === 'loading')) return null;
+            if (!loaded()) return null;
             const {captureWorkShot} = await import('../../shared/render/work-capture.ts');
             if (disposed) return null;
             // The authored room extent frames the card; source meshes can have vertices far outside it.
@@ -1932,28 +1972,7 @@ export function createRoomScene(container: HTMLElement, callbacks: RoomSceneCall
                 subject = designBounds.visible ? new THREE.Box3().setFromObject(designBounds) : bounds();
             if (designBounds.visible) subject.expandByScalar(Math.max(...subject.getSize(new THREE.Vector3()).toArray()) * 0.1);
             if (height !== null) subject.max.y = Math.min(subject.max.y, height);
-            const previews = [...nodes.values()].filter(node => node.userData.roomPreview === true);
-            return captureWorkShot({
-                renderer,
-                scene,
-                camera,
-                subject,
-                direction: new THREE.Vector3(-0.65, -1.5, -0.85),
-                hide: [
-                    grid,
-                    designBounds,
-                    selectionBounds,
-                    extraBounds,
-                    guideRoot,
-                    ghost,
-                    markerGhosts.group,
-                    transform.getHelper(),
-                    ...previews,
-                    ...keepOuts.objects()
-                ],
-                clippingPlanes: height === null ? [] : [new THREE.Plane(new THREE.Vector3(0, -1, 0), height)],
-                ...(glowVisible ? {render: glow.capture} : {})
-            });
+            return captureWorkShot({...stage(section), subject, direction: new THREE.Vector3(-0.65, -1.5, -0.85)});
         },
         applyLocal(id, local) {
             const part = parts.get(id),

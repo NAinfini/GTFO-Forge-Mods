@@ -69,6 +69,18 @@ public sealed class NetChannel
         internal ulong RefusedFormat, RefusedContent;
         internal List<NetFormat.Entry>? There;
         internal byte[]? ThereDetail;
+        /// <summary>Reliable messages that arrived before the greeting they were sent after: the two travel on different channels of the
+        /// game, so either can be read first. They are handled once the player is judged compatible.</summary>
+        internal List<(Route Route, byte[] Data)>? Early;
+
+        /// <summary>The next refusal of this player is judged and reported as a first one.</summary>
+        internal void ForgetRefusal()
+        {
+            Reported = ContentDiffers = false;
+            RefusedFormat = RefusedContent = 0;
+            There = null;
+            ThereDetail = null;
+        }
     }
 
     private readonly NetNode _node;
@@ -168,6 +180,11 @@ public sealed class NetChannel
             if (Compatible(player)) { _anyPeer = true; return; }
     }
 
+    /// <summary>Whether this player's game reads this mod's messages now. While a player joins a level under way, and while the game
+    /// restores a state, they wait and arrive together afterwards; only the handshake is read then, so <see cref="State"/> can be
+    /// compatible already. Do not ask again for something that has not come while this is false.</summary>
+    public bool Receiving => _node.Transport.Receiving;
+
     /// <summary>True when this peer is a client and <paramref name="sender"/> is the host: the check a handler of a host-to-client message
     /// makes on the sender the network gives it. False on the host itself and when there is no host.</summary>
     public bool FromHost(ulong sender) => !_node.IsHost && _node.Host != 0 && _node.Host == sender;
@@ -193,10 +210,8 @@ public sealed class NetChannel
         foreach (var peer in _peers.Values)
         {
             peer.State = PeerState.Unknown;
-            peer.Silent = peer.Reported = false;
-            peer.RefusedFormat = peer.RefusedContent = 0;
-            peer.There = null;
-            peer.ThereDetail = null;
+            peer.Silent = false;
+            peer.ForgetRefusal();
         }
         RefreshAnyPeer();
         _node.GreetAgain();
@@ -224,7 +239,7 @@ public sealed class NetChannel
             peer.State = PeerState.Unknown;
             RefreshAnyPeer();
             // The sender restarted what it holds: the verdict remembered is void, so the next judgement sends the format list again.
-            if (held) { peer.RefusedFormat = peer.RefusedContent = 0; peer.Reported = false; peer.There = null; peer.ThereDetail = null; }
+            if (held) { peer.ForgetRefusal(); peer.Early = null; }
             return;
         }
         var formatMatches = format == Fingerprint();
@@ -233,11 +248,18 @@ public sealed class NetChannel
         {
             if (peer.State == PeerState.Compatible && !greeting) return;
             peer.State = PeerState.Compatible;
+            peer.ForgetRefusal();
             RefreshAnyPeer();
             foreach (var part in _parts) part.Sync(sender);
             Raise(PeerSynced, sender);
+            if (peer.Early is { } early)
+            {
+                peer.Early = null;
+                foreach (var (route, data) in early) Arrive(route, sender, data);
+            }
             return;
         }
+        peer.Early = null;
         if (peer.State == PeerState.Compatible) ForgetState(sender);
         peer.State = PeerState.Refused;
         RefreshAnyPeer();
@@ -321,7 +343,10 @@ public sealed class NetChannel
 
     internal void Tick()
     {
-        foreach (var part in _parts) part.Tick();
+        // Each part runs alone: one that fails must not keep the tables and request time-outs after it from running.
+        foreach (var part in _parts)
+            try { part.Tick(); }
+            catch (Exception error) { _log.ErrorOnce("core-handshake-failed", "ForgeCore's network state of " + ModId + " failed: " + error); }
     }
 
     internal void Add(IPart part) => _parts.Add(part);
@@ -491,6 +516,11 @@ public sealed class NetChannel
             if (sender == 0 || sender == _node.Local || data == null) return;
             if (!_node.IsMember(sender)) { _node.NoteUnlisted(sender); Net.Drop(Net.DropPeerUnverified); return; }
             var state = State(sender);
+            if (state == PeerState.Unknown && !_held && route.Delivery == NetDelivery.Reliable)
+            {
+                (Info(sender).Early ??= new List<(Route, byte[])>()).Add((route, data));
+                return;
+            }
             if (state != PeerState.Compatible)
             {
                 var code = state == PeerState.Refused ? Net.DropPeerRefused : Net.DropPeerUnverified;

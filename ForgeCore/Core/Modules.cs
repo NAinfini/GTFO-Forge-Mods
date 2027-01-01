@@ -39,7 +39,7 @@ internal static class Modules
         ("Frame", "Per-frame callbacks for mods (update, late update, quit) run from ForgeCore's one driver; a callback that throws is reported once and never stops the others."),
         ("Patches", "Puts a mod's own Harmony patches on at first use and keeps them, so a session that never uses the feature never pays for them."),
         ("StrictJson", "Strict reading of a JSON object: unknown or repeated fields are refused, a wrong type names its field, a number outside its range is refused, never clamped; also canonical JSON."),
-        ("GameHooks", "The game methods that more than one package reads, each patched here once and handed to every subscriber around the game's own body: door, reactor, scan, container, generator, pickup and terminal state callbacks, noise, scout and wave events, a player's damage receive entries, a revive, the four firing bodies and the weapon ray casts, push, sentry placement and every sentry lifecycle step, mine placement, item spawn, level cleanup, marker and prefab placement, survival waves, the end and the failure check of an expedition, enemy setup, death, despawn, destruction, mode change, spawn sync, limb break, received damage and the bullet and melee receive entries, the local player's death, the bullet hit entry, weapon wield and item unwield, dry fire, gear assembly (also a synced gun's), reload start and end, the attached flashlight switch, the C-foam burst, a throwable's throw, the deployed marker, sentry spawn, the objective panel and intel messages, host migration, and the game event log; no package patches these methods itself."),
+        ("GameHooks", "The game methods that more than one package reads, each patched here once and handed to every subscriber around the game's own body: door, reactor, scan, container, generator, pickup and terminal state callbacks, noise, a sleeper's noise check, scout and wave events, a player's damage receive entries, a revive, the four firing bodies and the weapon ray casts, push, sentry placement and every sentry lifecycle step, mine placement, item spawn, level cleanup, marker and prefab placement, survival waves, the end and the failure check of an expedition, enemy setup, death, despawn, destruction, mode change, spawn sync, limb break, received damage and the bullet and melee receive entries, the local player's death, the bullet hit entry, weapon wield and item unwield, dry fire, gear assembly (also a synced gun's), reload start and end, the attached flashlight switch, the C-foam burst, a throwable's throw, the deployed marker, sentry spawn, the objective panel and intel messages, host migration, and the game event log; no package patches these methods itself."),
         ("Puppets", "Holds an enemy or a non-local player agent as a puppet: its own control is switched off and the caller drives place, animation, states and actions through the game's own entries (an enemy's sleep, heartbeat, light sleep and exact wake-up animation among them); an enemy puppet's own projectile and tentacle launches are held off; a take-back by the game is put right and counted."),
         ("Fnv", "FNV-1a 32 and 64 bit over UTF-8 text or bytes, the one hash behind wire formats and saved keys."),
         ("DeterministicRandom", "Random numbers that are a pure function of their keys (SplitMix64): every peer and a replay draw the same value, and the game's own random sequence is untouched."),
@@ -51,7 +51,6 @@ internal static class Modules
     internal const string GearReload = "Gear.Reload";
     internal const string GearOffers = "Gear.Offers";
     internal const string GearParts = "Gear.Parts";
-    internal const string PlayerNoise = "PlayerNoise";
     internal const string PlayerHits = "PlayerHits";
     internal const string PlayerWalk = "PlayerStats.Walk";
     internal const string PlayerJump = "PlayerStats.Jump";
@@ -69,6 +68,7 @@ internal static class Modules
     internal const string InteractionSwitches = "InputLease.Interactions";
     internal const string Progression = "Progression";
     internal const string Landing = "GameEvents.Landing";
+    internal const string HostTimeout = "GameEvents.HostTimeout";
 
     internal static readonly (string Module, Target[] Targets)[] Patched =
     {
@@ -77,7 +77,6 @@ internal static class Modules
         (GearOffers, new[] { new Target("Gear.GearManager", "GetAllGearForSlot"), new Target("Player.PlayerBackpackManager", "EquipLocalGear") }),
         (GearParts, new[] { new Target("Gear.GearPartSpawner+_SpawnAllParts_d__15", "MoveNext") }),
         (PlayerHits, new[] { new Target("Dam_PlayerDamageBase", "OnIncomingDamage"), new Target("Dam_PlayerDamageBase", "ModifyInfection") }),
-        (PlayerNoise, new[] { new Target("Enemies.EnemyDetection", "UpdateDirectionDistanceToTarget_Hibernate") }),
         (PlayerWalk, new[] { new Target("PLOC_Base", "GetHorizontalVelocityFromInput") }),
         (PlayerJump, new[] { new Target("PLOC_Jump", "Enter") }),
         (PlayerRise, new[] { new Target("PLOC_Base", "UpdateVerticalVelocityInAir") }),
@@ -104,7 +103,7 @@ internal static class Modules
         ("GameHooks.WaveStopped", new[] { new Target("SurvivalWave", "StopEvent") }),
         ("GameHooks.FirstPersonHolderLateUpdate", new[] { new Target("FirstPersonItemHolder", "LateUpdate") }),
         ("GameHooks.SyncIkSolved", new[] { new Target("Player.PlayerSyncIK", "UpdateIK") }),
-        ("GameHooks.EnemyAttackStarted", new[] { new Target("Enemies.ES_EnemyAttackBase", "DoStartAttack") }),
+        ("GameHooks.EnemyAttackStarted", new[] { new Target("Enemies.ES_EnemyAttackBase", "DoStartAttack"), new Target("Enemies.ES_TankMultiTargetAttack", "DoStartAttack") }),
         ("GameHooks.EnemyHitreacted", new[] { new Target("ES_Hitreact", "DoHitReact") }),
         ("GameHooks.AnimatorCrossFaded", new[] { new Target("UnityEngine.Animator", "CrossFadeInFixedTime") }),
         ("GameHooks.HibernateWakeActivated", new[] { new Target("Enemies.ES_HibernateWakeUp", "ActivateState") }),
@@ -112,12 +111,13 @@ internal static class Modules
         ("GameHooks.HibernateDetectionStarted", new[] { new Target("Enemies.ES_Hibernate", "DoStartDetection") }),
         ("GameHooks.HibernateDetectionEnded", new[] { new Target("Enemies.ES_Hibernate", "DoEndDetection") }),
         ("GameHooks.HibernatingNoiseHeard", new[] { new Target("Enemies.EB_Hibernating", "OnNoiseDetected") }),
+        ("GameHooks.HibernationNoiseCheck", new[] { new Target("Enemies.EnemyDetection", "DetectOnNoiseDistance_Conditional_AnimatedWindow") }),
         ("GameHooks.EnemyTargetInjected", new[] { new Target("Enemies.EnemyAI", "InjectPropagatedTarget") }),
         ("GameHooks.EnemyScreamStarted", new[] { new Target("Enemies.ES_Scream", "ActivateState") }),
         ("GameHooks.EnemyScreamed", new[] { new Target("Enemies.ES_Scream", "OnStateShouldBeActivated") }),
         ("GameHooks.PlayerReceived", new[] { new Target("Dam_PlayerDamageBase", "ReceiveBulletDamage"), new Target("Dam_PlayerDamageBase", "ReceiveMeleeDamage"), new Target("Dam_PlayerDamageBase", "ReceiveExplosionDamage"), new Target("Dam_PlayerDamageBase", "ReceiveTentacleAttackDamage"), new Target("Dam_PlayerDamageBase", "ReceiveShooterProjectileDamage"), new Target("Dam_PlayerDamageBase", "ReceiveFallDamage"), new Target("Dam_PlayerDamageLocal", "ReceiveBulletDamage"), new Target("Dam_PlayerDamageLocal", "ReceiveMeleeDamage"), new Target("Dam_PlayerDamageLocal", "ReceiveExplosionDamage"), new Target("Dam_PlayerDamageLocal", "ReceiveTentacleAttackDamage"), new Target("Dam_PlayerDamageLocal", "ReceiveShooterProjectileDamage"), new Target("Dam_PlayerDamageLocal", "ReceiveFallDamage") }),
         ("GameHooks.PlayerRevived", new[] { new Target("PLOC_Downed", "OnPlayerRevived") }),
-        ("GameHooks.HealthSetReceived", new[] { new Target("Dam_PlayerDamageBase", "ReceiveSetHealth"), new Target("Dam_EnemyDamageBase", "ReceiveSetHealth") }),
+        ("GameHooks.HealthSetReceived", new[] { new Target("Dam_PlayerDamageBase", "ReceiveSetHealth"), new Target("Dam_PlayerDamageLocal", "ReceiveSetHealth"), new Target("Dam_EnemyDamageBase", "ReceiveSetHealth") }),
         (PuppetMovement, new[] { new Target("Player.PlayerLocomotion", "UpdateMovementFromSync") }),
         (PuppetAttack, new[] { new Target("EAB_ProjectileShooter", "FireBurst"), new Target("EAB_MovingEnemeyTentacle", "Attack"), new Target("EAB_MovingEnemyTentacleMultiple", "Attack") }),
         ("GameHooks.Fire.BulletWeapon", new[] { new Target("Gear.BulletWeapon", "Fire") }),
@@ -159,6 +159,8 @@ internal static class Modules
         ("GameHooks.BulletHit", new[] { new Target("Gear.BulletWeapon", "BulletHit") }),
         ("GameHooks.BulletWeaponWielded", new[] { new Target("Gear.BulletWeapon", "OnWield") }),
         ("GameHooks.BulletWeaponUnwielded", new[] { new Target("Gear.BulletWeapon", "OnUnWield") }),
+        ("GameHooks.ItemWielded", new[] { new Target("ItemEquippable", "OnWield") }),
+        ("GameHooks.SyringeApplied", new[] { new Target("SyringeFirstPerson+_ApplySyringe_d__18", "MoveNext") }),
         ("GameHooks.MagazineVisibility", new[] { new Target("Gear.BulletWeapon", "SetMagazineVisibile") }),
         ("GameHooks.AutoDryFired", new[] { new Target("Gear.BWA_Auto", "OnFireShotEmptyClip") }),
         ("GameHooks.SemiDryFired", new[] { new Target("Gear.BWA_Semi", "OnFireShotEmptyClip") }),
@@ -182,6 +184,7 @@ internal static class Modules
         ("GameHooks.ExpeditionWindowVisible", new[] { new Target("CellMenu.CM_ExpeditionWindow", "SetVisible") }),
         ("GameHooks.MasterMigrationFound", new[] { new Target("SNetwork.SNet_SyncManager", "OnFoundNewMasterDuringMigration") }),
         ("GameHooks.MasterFound", new[] { new Target("SNetwork.SNet_SyncManager", "OnFoundMaster") }),
+        ("GameHooks.SessionPlayerEvent", new[] { new Target("SNet_GlobalManager", "OnPlayerEvent") }),
         ("GameHooks.GameEventPosted", new[] { new Target("GameEvent.GameEventManager", "PostEvent") }),
         ("GameHooks.PlayerReplicationSpawned", new[] { new Target("Player.PlayerReplicationManager", "OnSpawn") }),
         ("GameHooks.PlayerReplicationDespawned", new[] { new Target("Player.PlayerReplicationManager", "OnDeSpawn") }),
@@ -192,6 +195,7 @@ internal static class Modules
         (StackedVolumes, new[] { new Target("AIGraph.AIG_GeomorphNodeVolume", "TryGetGeomorphVolume") }),
         (Progression, new[] { new Target("RundownManager", "UpdateRundownProgression") }),
         (Landing, new[] { new Target("GS_StopElevatorRide", "OnMasterCommand") }),
+        (HostTimeout, new[] { new Target("SNetwork.SNet_SessionHub", "TimeoutPlayer") }),
         (InteractionSwitches, new[] { new Target("PlayerInteraction", "set_CameraRayInteractionEnabled"), new Target("PlayerInteraction", "set_SphereCheckInteractionEnabled"), new Target("PlayerInteraction", "set_LadderInteractionEnabled") }),
     };
 }

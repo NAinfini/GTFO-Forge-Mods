@@ -42,10 +42,11 @@ import {
     withEnemyControllerValue,
     withEnemyForgeValue,
     type EnemyForgeField,
-    type EnemyForgeScalar
+    type EnemyForgeScalar,
+    type EnemyForgeValues
 } from '../enemy-forge-fields.ts';
 import {replaceDraft, notFound, type EnemyCommand} from './enemy-command-context.ts';
-import {errorMessage} from '../../json.ts';
+import {deepCopyForgeJson, errorMessage} from '../../json.ts';
 
 // 外观页的命令：隐形、整体发光、颜色与发光、摆放、换部位与材质来源、脉冲发光，以及其余 Forge 块字段（唤醒、头顶标记、侦测、移动、近战时机、各状态发光色）。
 
@@ -57,8 +58,33 @@ const colorParam = (description: string, optional?: true, channels = 4) => {
     return optional ? schema.optional() : schema;
 };
 
+const lookClears = ['tint', 'glow', 'invisible'] as const;
+export const lookClearParam = z
+    .array(z.enum(lookClears).describe('An entry'))
+    .describe('Entries to take off again, each back to what the target had before: tint, glow (its colour and brightness) or invisible')
+    .optional();
+export interface LookArgs {
+    tint?: number[];
+    glowColor?: number[];
+    glowBrightness?: number;
+    invisible?: boolean;
+    clear?: (typeof lookClears)[number][];
+    reset?: boolean;
+}
+export function checkLookArgs(args: LookArgs): void {
+    const given = {
+        tint: args.tint !== undefined,
+        glow: args.glowColor !== undefined || args.glowBrightness !== undefined,
+        invisible: args.invisible !== undefined
+    };
+    if (args.reset !== true && !args.clear?.length && !Object.values(given).includes(true))
+        throw new CommandFailure('BAD_ARGS', 'Give tint, glowColor, glowBrightness, invisible, clear or reset', 'tint');
+    const both = args.clear?.find(key => given[key]);
+    if (both) throw new CommandFailure('BAD_ARGS', both + ' is both set and cleared', 'clear');
+}
 // 把颜色、发光、隐形参数写进一份外观并校验；enemy.setLook 与 enemy.setModelPartLook 共用。
-export const applyLookArgs = (look: ModelPartAppearance, args: {tint?: number[]; glowColor?: number[]; glowBrightness?: number; invisible?: boolean}): void => {
+export const applyLookArgs = (look: ModelPartAppearance, args: LookArgs): void => {
+    for (const key of args.clear ?? []) delete look[key];
     if (args.tint) look.tint = args.tint as unknown as [number, number, number];
     if (args.glowColor || args.glowBrightness !== undefined) {
         const glow = look.glow ?? {color: [1, 1, 1] as [number, number, number], brightness: 1};
@@ -173,19 +199,19 @@ const setLook: EnemyCommand = {
         glowColor: colorParam('Glow colour: red, green, blue, 0 to 1', true, 3),
         glowBrightness: z.number().min(0).describe('Glow strength, 1 = normal').optional(),
         invisible: z.boolean().describe('true: not drawn but still casts its shadow and still takes hits; false: shown').optional(),
+        clear: lookClearParam,
         reset: z.boolean().describe("true = remove the target's own colour and glow").optional()
     }),
     example: {target: 'head', tint: [1, 0.3, 0.3]},
-    run: (draft, args: {target: string; tint?: number[]; glowColor?: number[]; glowBrightness?: number; invisible?: boolean; reset?: boolean}, env) => {
+    run: (draft, args: {target: string} & LookArgs, env) => {
         const valid: readonly string[] = [...lookTargets, ...env.partIds];
         if (!valid.includes(args.target)) throw notFound('Target ' + args.target + ' (use full or one of: ' + env.partIds.join(', ') + ')', 'target');
         const target = args.target as EnemyLookTarget;
-        if (args.reset !== true && args.tint === undefined && args.glowColor === undefined && args.glowBrightness === undefined && args.invisible === undefined)
-            throw new CommandFailure('BAD_ARGS', 'Give tint, glowColor, glowBrightness, invisible or reset', 'tint');
+        checkLookArgs(args);
         if (target === 'full' && (args.glowColor !== undefined || args.glowBrightness !== undefined))
             throw new CommandFailure('INVALID', 'The whole enemy takes a tint and invisible; its glow is set with enemy.setGlow', 'target');
         const next = env.editAppearance(draft, appearance => {
-            let look: ModelPartAppearance | undefined = args.reset === true ? undefined : (structuredClone(enemyLookOf(appearance, target)) ?? {});
+            let look: ModelPartAppearance | undefined = args.reset === true ? undefined : (deepCopyForgeJson(enemyLookOf(appearance, target)) ?? {});
             if (look) {
                 applyLookArgs(look, args);
             }
@@ -221,7 +247,7 @@ const setPlacement: EnemyCommand = {
             const local: ResourceTransform =
                 args.reset === true
                     ? {position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1]}
-                    : structuredClone(appearance.placement?.[args.target] ?? {position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1]});
+                    : deepCopyForgeJson(appearance.placement?.[args.target] ?? {position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1]});
             if (args.position) local.position = args.position as unknown as ResourceTransform['position'];
             if (args.rotation) local.rotation = quaternionOf(args.rotation);
             if (args.scale) local.scale = args.scale as unknown as ResourceTransform['scale'];
@@ -320,7 +346,7 @@ const forgeField = (id: string): EnemyForgeField => {
     if (!field) throw notFound('Field ' + id + ' (look fields up with enemy_fields)', 'field');
     return field;
 };
-const forgeProblems: Readonly<Record<string, string>> = {
+export const forgeProblems: Readonly<Record<string, string>> = {
     number: 'a number',
     integer: 'a whole number',
     boolean: 'on or off',
@@ -353,6 +379,17 @@ const baselineOf = (field: EnemyForgeField, sourceId: string): EnemyForgeScalar 
     const original = enemyForgeOriginal(sourceId, field);
     return original?.status === 'no-vanilla' ? enemyForgeDefault(field) : (original?.value as EnemyForgeScalar | undefined);
 };
+/** A value whose prerequisite is missing is not kept (`withEnemyForgeValue`): the caller is told which field comes first. */
+export function checkForgeKept(field: EnemyForgeField, values: EnemyForgeValues | undefined, path = 'field'): void {
+    if (values?.[field.block]?.[field.path] !== undefined) return;
+    const first = field.requires ?? field.editor.visibleWhen?.field;
+    throw new CommandFailure(
+        'INVALID',
+        `enemy.${field.block}.${field.path} only works together with ` +
+            (first ? `enemy.${field.block}.${first}; set that one first` : 'another field that is not set'),
+        path
+    );
+}
 const setForgeField: EnemyCommand = {
     id: 'enemy.setForgeField',
     workshop: 'enemy',
@@ -369,7 +406,7 @@ const setForgeField: EnemyCommand = {
             .describe('For fields enemy_fields marks with gaits: the walking style (the number enemy_fields lists) this value is for; every style has its own')
             .optional()
     }),
-    example: {field: 'enemy.forge.eec.Model.Marker.Icon', option: 'none'},
+    example: {field: 'enemy.forge.eec.Model.Marker.Icon', option: 'triangle'},
     run: (draft, args: {field: string; number?: number; on?: boolean; option?: string; values?: number[]; gait?: number}, env) => {
         const field = forgeField(args.field),
             given = [args.number, args.on, args.option, args.values].filter(value => value !== undefined);
@@ -422,6 +459,7 @@ const setForgeField: EnemyCommand = {
                     ? withEnemyForgeValue(draft.forgeFields, field.block, field.path, stored)
                     : withEnemyControllerValue(draft.forgeFields, field.path, controller, stored),
             next = {...draft, updatedAt: env.now()};
+        if (stored !== undefined) checkForgeKept(field, forgeFields);
         if (forgeFields) next.forgeFields = forgeFields;
         else delete next.forgeFields;
         replaceDraft(draft, next);

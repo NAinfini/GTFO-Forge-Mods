@@ -1852,7 +1852,7 @@ export function LogicCanvas({ws: workspace, problems = [], onUndo, onUseTemplate
         stableFinishBend = useStableCallback(finishBend);
     const stableProblemMenu = useStableCallback(problemMenu),
         stableHostEventMenu = useStableCallback(hostEventMenu),
-        stableFitGraph = useStableCallback(ws.fitGraph);
+        stableFitGraph = useStableCallback(() => ws.fitGraph());
     const mapToggle = useMemo(() => (mapAvailable ? {open: mapOpen, toggle: () => setMapOpen(open => !open)} : undefined), [mapAvailable, mapOpen]);
     // The context value itself only changes when the problem list changes — a rare, edit-driven
     // event — never on hover or a gesture, which now flow through the interaction store above instead.

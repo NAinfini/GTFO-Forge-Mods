@@ -20,7 +20,7 @@ import {t} from '../../shared/i18n/i18n.ts';
 import {hashResourceContent} from '../resource-schema.ts';
 import {objectiveReference} from './map-native-objective-context.ts';
 import {readTextResource, type TextResourceContract} from '../text-resource.ts';
-import {isFiniteNumber} from '../json.ts';
+import {isFiniteNumber, deepCopyForgeJson} from '../json.ts';
 
 // 区域事件里原版事件表给不了完整效果的时机：有人第一次进入这个区域（原版的进入区域表只收声音、噪音、提示），
 // 这个区域的终端上输入任意或指定指令、有人登录终端、读取终端日志。作者在同一张区域事件列表里、用同一份
@@ -250,7 +250,7 @@ export function carryZoneSound(project: Pick<MapProject, 'zoneEvents' | 'audio'>
             row.effects.flatMap(effect => (effect.action === 'sound' && effect.audio ? [customSoundKey(effect.audio)] : []))
         )
     );
-    project.audio = [...carried.filter(row => used.has(customSoundKey(row.reference))), structuredClone(sound)];
+    project.audio = [...carried.filter(row => used.has(customSoundKey(row.reference))), deepCopyForgeJson(sound)];
 }
 
 /** 效果菜单填好的一个效果存成区域事件里的效果：只留这种效果用得到的值；作者自定义声音只存引用，整段由调用方带进工程 `audio`。 */
@@ -262,7 +262,7 @@ export function zoneEffectFromOptions(options: ControlEventOptions): MapZoneEffe
     if (action === 'sound') {
         if (options.audioClip) {
             if (!options.audioSource) throw Error(t('logic.soundSource.chooseAgain'));
-            effect.audio = {...structuredClone(options.audioClip.reference), source: options.audioSource};
+            effect.audio = {...deepCopyForgeJson(options.audioClip.reference), source: options.audioSource};
         } else if (options.soundId) effect.sound = options.soundId;
     }
     if (action === 'dialogue' && options.dialogueId) effect.dialogue = options.dialogueId;
@@ -555,7 +555,7 @@ export async function zoneEventDocument(source: MapObjectAddressSource, row: Map
         entrypoints: ['event'],
         notes: t('mapNativeAudio.zoneEventBehaviorNote')
     });
-    return clips.length ? {...document, audio: clips.map(clip => structuredClone(clip))} : document;
+    return clips.length ? {...document, audio: clips.map(clip => deepCopyForgeJson(clip))} : document;
 }
 
 /** 一关里每一行区域事件的行为图与修订号，交给导出按整关挂载。 */

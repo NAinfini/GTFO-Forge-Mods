@@ -1,6 +1,7 @@
 import {z} from 'zod';
 import {t} from '../../../shared/i18n/i18n.ts';
 import {CommandFailure} from '../../lib/page-commands.ts';
+import {deepCopyForgeJson} from '../../json.ts';
 import {authorText, authorTextParam, type AuthorText} from '../../text-resource.ts';
 import type {MapProject, NativeBlock} from '../map-types.ts';
 import type {NativeGameData} from '../map-native-types.ts';
@@ -71,7 +72,7 @@ export function editZoneTerminal(project: MapProject, data: NativeGameData, zone
     if ((pick.terminal === undefined) === (pick.specific === undefined))
         throw new CommandFailure('BAD_ARGS', 'Give terminal or specific, not both', 'terminal');
     const before = createNativeEditingView(project, data),
-        draft = structuredClone(before);
+        draft = deepCopyForgeJson(before);
     const binding = draft.bindings.zones[zoneId],
         layoutId = binding && draft.bindings.layouts[binding.layoutId]?.id;
     if (layoutId === undefined) throw notFound('Zone ' + zoneId, 'zone');
@@ -133,7 +134,7 @@ const terminalCommandAdd: MapCommand = {
     id: 'terminalCommand.add',
     workshop: 'map',
     summary:
-        'Add a command the player can type on a terminal (name without spaces, up to 5 per terminal), with an optional description, how often it can run and the lines printed after it runs; returns the command index. What the command does in the world is attached as behavior.',
+        'Add a command the player can type on a terminal (name without spaces, up to 5 per terminal), with an optional description, how often it can run and the lines printed after it runs; returns the command index. To give it an effect in the world (open a door, start a wave, change the fog), add it with event_add {when: "terminalCommand", zone, terminal, command}; anything the effects cannot do is a behavior mounted on the terminal.',
     params: z.strictObject({
         level: levelParam,
         zone: zoneParam,

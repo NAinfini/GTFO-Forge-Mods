@@ -48,7 +48,7 @@ internal sealed class EquipmentEventFacts : IDisposable
     private readonly Dictionary<IntPtr, bool> _lights = new();
     // WHY: P5 — the kernel's own refreshed gates, taken once at attach, read before any value is built.
     private readonly RuntimeSubscriptionGate _flashlightGate, _throwGate, _pushGate;
-    private long _world = -1, _sequence;
+    private long _world = -1, _begun, _sequence;
     private bool _disposed;
 
     internal EquipmentEventFacts(EquipmentNativeAdapter adapter, Func<IForgeEngine?> kernel, WeaponLog log)
@@ -204,7 +204,7 @@ internal sealed class EquipmentEventFacts : IDisposable
         if (_disposed) return false;
         var kernel = _kernel();
         if (kernel == null || kernel.StartupState != RuntimeStartupState.Ready) return false;
-        if (kernel.WorldEpoch != _world) { _world = kernel.WorldEpoch; _lights.Clear(); _sequence = 0; }
+        if (kernel.WorldEpoch != _world || _begun != WorldNumbers.Begun) { _world = kernel.WorldEpoch; _begun = WorldNumbers.Begun; _lights.Clear(); _sequence = 0; }
         return _adapter.Authoritative();
     }
 

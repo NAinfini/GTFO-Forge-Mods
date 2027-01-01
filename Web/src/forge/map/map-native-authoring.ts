@@ -16,11 +16,12 @@ import {
     type NativeBindings
 } from './map-native-codec.ts';
 import {editAuthoredNativeGame, nativeOwnedFields, nativeGeneratedEnemyGroupFields, canvasProgressionPuzzleFields} from './map-native-ownership.ts';
+import {dropWaveHostsOf} from './map-wave-data.ts';
 import {objectiveReference, objectiveLayerKeys, type ObjectiveContext} from './map-native-objective-context.ts';
 import {newNativeObjective} from './map-native-objective-default.ts';
 import {nativeBlockIdentity} from './map-native-identity.ts';
 import type {RuntimeZoneCoordinates} from './map-balance-report.ts';
-import {deepCopyForgeJson, isImmutableForgeJson, isRecord, jsonEqual} from '../json.ts';
+import {deepCopyForgeJson, isImmutableForgeJson, isRecord, jsonDigest, jsonEqual} from '../json.ts';
 import type {JsonValue} from '../contracts.ts';
 import {validateEnemySourceStamp} from '../enemy/enemy-source.ts';
 import {enemyNativeExportIssues} from '../enemy/enemy-native-blocks.ts';
@@ -54,9 +55,11 @@ function revisionProject(project: MapProject): string {
         audio: _audio,
         zoneEvents: _zoneEvents,
         roomLibrary: _roomLibrary,
+        rooms,
         ...rest
     } = project;
-    return JSON.stringify(rest);
+    // 零件清单与零件绑定占去几乎全部文本，用摘要代替。
+    return JSON.stringify([rest, rooms.map(room => ({...room, items: jsonDigest(room.items), bindings: jsonDigest(room.bindings)}))]);
 }
 const nativeViews = new WeakMap<object, {project: string; view: string; resourceBase?: NativeBlock}>();
 export function registerNativeView(project: MapProject, view: NativeEditingDocument, resourceBase?: NativeBlock): NativeEditingDocument {
@@ -131,8 +134,10 @@ export function createObjective(project: MapProject, context: ObjectiveContext, 
             (isRecord(value) && ((value.$ref === 'block' && value.id === previousId) || Object.values(value).some(referenced))) ||
             (Array.isArray(value) && value.some(referenced));
         const others = {...project.native, blocks: project.native.blocks.filter(block => block.id !== previousId)};
-        if (!referenced([others, ...project.zones.map(zone => zone.nativeFields)]))
+        if (!referenced([others, ...project.zones.map(zone => zone.nativeFields)])) {
             project.native.blocks = project.native.blocks.filter(block => block.id !== previousId);
+            dropWaveHostsOf(project, previousId);
+        }
     }
     return owner;
 }

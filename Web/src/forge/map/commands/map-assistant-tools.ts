@@ -120,9 +120,10 @@ export const mapAssistantTools: AssistantToolSpec = {
         'event.add',
         'event.set',
         'event.remove',
-        'event.setWaves',
+        'objective.repairEvents',
         'wave.add',
         'wave.set',
+        'wave.row',
         'wave.remove',
         'generation.set',
         'room.rename',
@@ -161,6 +162,11 @@ export const mapAssistantTools: AssistantToolSpec = {
         'door.set',
         'zone.setWeakLock',
         'zone.setItemRuleAttached',
+        'zone.setEnemyRuleAttached',
+        'zone.setRespawnExcluded',
+        'container.setPowerCell',
+        'room.setPosition',
+        'balance.set',
         'zoneList.add',
         'zoneList.remove',
         'zoneList.duplicate',
@@ -175,6 +181,10 @@ export const mapAssistantTools: AssistantToolSpec = {
         'level.setStartingWaves',
         'objective.setWaves',
         'objective.setForm',
+        'objective.setRound',
+        'reactorWave.add',
+        'reactorWave.set',
+        'reactorWave.remove',
         'objective.addChained',
         'objective.removeChained',
         'objective.moveChained',
@@ -230,18 +240,36 @@ export const mapAssistantTools: AssistantToolSpec = {
         {
             name: 'map_fields',
             description:
-                'Find the settings the panels offer (fog, light, environment, waves, reinforcements, alarm and blood doors, enemy groups, level balance, supplies, scans, objectives, dimension rules) by what the player sees: part of the name or group, or an id. Returns each match with its id, name, group, kind, range (min/max are limits, usual is the range the game stays in) or options, what it needs (zone, block, layer, dimension) and, when you pass that target, its current value (null = not set, the game default applies). Search an exact id to list its options or the blocks and zones it can be applied to. Search "events" for the event effect types.',
+                'Find the settings the panels offer (fog, light, environment, waves, reinforcements, alarm and blood doors, enemy groups, level balance, supplies, scans, objectives, dimension rules) by what the player sees: part of the name or group, or an id. Returns each match with its id, name, group, kind, range (min/max are limits, usual is the range the game stays in) or options, what it needs (zone, block, layer, dimension) and, when you pass that target, its current value (null = not set, the game default applies). Search an exact id to list its options or the blocks and zones it can be applied to.',
             params: z.strictObject({
-                query: z.string().describe('Words from the setting name or group, an exact setting id, "events", or empty for the group list'),
+                query: z.string().describe('Words from the setting name or group, an exact setting id, or empty for the group list'),
                 zone: z.string().describe('Show current values for this zone').optional(),
                 block: z.number().int().min(1).describe('Show current values for this data block').optional(),
                 layer: z.literal([0, 1, 2]).describe('Show current values for this objective layer').optional(),
                 chain: z.string().describe('Chained objective id').optional(),
                 dimension: z.string().describe('Show current values for this dimension').optional(),
                 limit: z.number().int().min(1).max(40).describe('How many matches to return. Default 15').optional(),
-                offset: z.number().int().min(0).describe('For an exact id: the first option to list (options are listed 200 at a time)').optional()
+                offset: z
+                    .number()
+                    .int()
+                    .min(0)
+                    .describe(
+                        'For an exact id: the first option (200 at a time) and the first vanilla block of targets (limit at a time, default 40) to list; levelBlocks are the blocks of this level itself'
+                    )
+                    .optional()
             })
         }
     ],
-    actions: [...mapExportTools, ...mapLevelTransferTools]
+    actions: [
+        {
+            name: 'behavior_open',
+            description:
+                "Open a behavior of the open level to edit its cards, as clicking it does. The behavior workshop's tools take over (call forge.help() again) and every edit lands in the level; behavior_close comes back.",
+            params: z.strictObject({
+                behavior: z.string().describe('Id of a behavior of this level, as behavior_create returned it or map_read catalog/behaviors lists it')
+            })
+        },
+        ...mapExportTools,
+        ...mapLevelTransferTools
+    ]
 };

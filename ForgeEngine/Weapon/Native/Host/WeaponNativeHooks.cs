@@ -58,6 +58,7 @@ internal static partial class WeaponNativeHooks
         ReloadEndedFlag.Subscribe();
         ReloadUnwieldedFlag.Subscribe();
         ResourceApplied.Subscribe();
+        SyringeApplied.Subscribe();
         ReloadSpeedHooks.Subscribe();
         BulletHit.Subscribe();
         BackpackItemDeployed.Subscribe();
@@ -524,8 +525,7 @@ internal static class GearPartsSpawned
     private static void Spawned(GearPartHolder holder, bool ran)
         => WeaponNativeSession.Offer(WeaponFeature.Appearance)?.Guard(static (session, holder) =>
         {
-            // The block comes from the category as well as the catalogue record: another player's gun has only the category.
-            var block = session.Models.BlockOf(holder);
+            var block = EquipmentNativeAdapter.GearBlockId(holder.GearIDRange);
             session.Flashlights.Apply(holder, block);
             session.GearParts.Apply(holder, block);
             session.Models.PartsSpawned(holder);

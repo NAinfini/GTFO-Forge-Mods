@@ -13,7 +13,7 @@ import type {ModelLibraryEntry} from '../../forge/model-parts-library.ts';
 import {modelMatrixToPreview} from '../../shared/render/model-attachment/model-preview-matrix.ts';
 import {paintModelPart} from '../../shared/render/model-part-appearance.ts';
 import {ViewportHelp} from '../../shared/ui/viewport-input/viewport-help.tsx';
-import {captureWorkShot} from '../../shared/render/work-capture.ts';
+import {captureWorkShot, type WorkShot} from '../../shared/render/work-capture.ts';
 import {importedModelPreviewFile} from '../../shared/render/imported-model-scene.ts';
 import {useEditorViewport} from '../../shared/editor/viewport.tsx';
 import {useViewportInput, type ViewportInput} from '../../shared/ui/viewport-input/use-viewport-input.ts';
@@ -55,20 +55,27 @@ export interface ModelBox {
 export interface ModelStageHandle {
     /** A card picture of the whole assembly; null when there is nothing to show. */
     capture(): Promise<Blob | null>;
+    /** What a picture is drawn from: the scene without its editing helpers; null until the 3D view is up. */
+    shot(): StageShot | null;
+    /** Resolves once every part of the model shown now has loaded or failed; null until the 3D view is up. */
+    settled(): Promise<void> | null;
     frame(selected: boolean): void;
     view(view: ModelView): void;
-    /** 一件零件（id 为 null 时是整件）的外形包围盒；还没加载出来是 null。 */
-    box(id: string | null): ModelBox | null;
+    /** 一件零件（id 为 null 时是整件）的外形包围盒；还没加载出来是 null。`pose`：按这个摆法量，不按画面上的。 */
+    box(id: string | null, pose?: ResourceTransform): ModelBox | null;
     /** 新零件放在哪：贴在选中零件旁边，没有选中时是视口中心对着的地面点。 */
     placement(): Vector;
 }
 const sourceKey = (source: {resource: {id: string; revision: string}; selection: unknown}) =>
     canonicalResourceJson({resource: source.resource, selection: source.selection});
+type StageShot = Omit<WorkShot, 'subject' | 'direction'>;
 interface StageController {
+    shot(): StageShot;
+    settled(): Promise<void>;
     sync(props: StageProps): void;
     frame(selected: boolean): void;
     view(view: ModelView): void;
-    box(id: string | null): ModelBox | null;
+    box(id: string | null, pose?: ResourceTransform): ModelBox | null;
     placement(): Vector;
     capture(): Promise<Blob | null>;
     dispose(): void;
@@ -127,9 +134,11 @@ function StageView({props, bridge, input}: {props: StageProps; bridge: {current:
         props.ref,
         () => ({
             capture: () => controller.current?.capture() ?? Promise.resolve(null),
+            shot: () => controller.current?.shot() ?? null,
+            settled: () => controller.current?.settled() ?? null,
             frame: selected => controller.current?.frame(selected),
             view: view => controller.current?.view(view),
-            box: id => controller.current?.box(id) ?? null,
+            box: (id, pose) => controller.current?.box(id, pose) ?? null,
             placement: () => controller.current?.placement() ?? [0, 0, 0]
         }),
         []
@@ -436,8 +445,9 @@ function StageView({props, bridge, input}: {props: StageProps; bridge: {current:
                 });
                 const perspective = new THREE.Vector3(0.72, 0.52, 1);
                 frameAssembly = (selected = false, direction = perspective) => {
-                    const root = selected && latest.current.selected ? roots.get(latest.current.selected) : undefined;
-                    const box = new THREE.Box3().setFromObject(root ?? assembly);
+                    const box = new THREE.Box3();
+                    if (selected) for (const id of latest.current.selection ?? []) if (roots.has(id)) box.expandByObject(roots.get(id)!);
+                    if (box.isEmpty()) box.setFromObject(assembly);
                     if (box.isEmpty()) {
                         camera.position.set(2, 1.6, 3);
                         controls.target.set(0, 0, 0);
@@ -467,11 +477,19 @@ function StageView({props, bridge, input}: {props: StageProps; bridge: {current:
                     min: [-box.max.x, box.min.y, box.min.z],
                     max: [-box.min.x, box.max.y, box.max.z]
                 });
-                const box = (id: string | null): ModelBox | null => {
+                const box = (id: string | null, pose?: ResourceTransform): ModelBox | null => {
                     const root = id ? roots.get(id) : assembly;
                     if (!root) return null;
+                    const shown = pose && {position: root.position.clone(), quaternion: root.quaternion.clone(), scale: root.scale.clone()};
+                    if (pose) applyPose(root as InstanceType<typeof THREE.Group>, pose);
                     root.updateWorldMatrix(true, true);
                     const value = new THREE.Box3().setFromObject(root);
+                    if (shown) {
+                        root.position.copy(shown.position);
+                        root.quaternion.copy(shown.quaternion);
+                        root.scale.copy(shown.scale);
+                        root.updateWorldMatrix(true, true);
+                    }
                     return value.isEmpty() ? null : toModel(value);
                 };
                 const tidy = (value: Vector): Vector => value.map(part => Math.round(part * 1000) / 1000 || 0) as Vector;
@@ -706,20 +724,23 @@ function StageView({props, bridge, input}: {props: StageProps; bridge: {current:
                     renderer.domElement.remove();
                     controller.current = null;
                 };
+                const shot = (): StageShot => ({
+                    renderer,
+                    scene,
+                    camera,
+                    hide: [grid, selection, ...others, gizmo.getHelper()],
+                    render: hasGlow ? glow.capture : undefined
+                });
                 const capture = async (): Promise<Blob | null> => {
                     await settled;
                     lifetime.signal.throwIfAborted();
                     return captureWorkShot({
-                        renderer,
-                        scene,
-                        camera,
+                        ...shot(),
                         subject: new THREE.Box3().setFromObject(assembly),
-                        direction: new THREE.Vector3(-0.72, -0.52, -1),
-                        hide: [grid, selection, ...others, gizmo.getHelper()],
-                        render: hasGlow ? glow.capture : undefined
+                        direction: new THREE.Vector3(-0.72, -0.52, -1)
                     });
                 };
-                controller.current = {sync, frame: frameAssembly, view, box, placement, capture, dispose};
+                controller.current = {sync, frame: frameAssembly, view, box, placement, capture, shot, settled: () => settled, dispose};
                 sync(latest.current);
             } catch {
                 dispose();

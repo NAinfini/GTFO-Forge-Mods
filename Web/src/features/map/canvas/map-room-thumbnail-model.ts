@@ -13,13 +13,10 @@ interface LayoutPart {
 export interface LayoutOptions {
     parts: LayoutPart[];
     doors: {name: string; position: number[]; internal?: boolean}[];
-    selectedPart?: number;
     sectionHeight?: number;
-    captureParts?: boolean;
 }
 export interface LayoutImage {
     image: string;
-    partImages?: string[];
     parts: {name: string; shared: boolean; rect: number[]; height: number[]}[];
     doors: {name: string; position: number[]; point: number[]; internal?: boolean}[];
     sectionHeight: number;

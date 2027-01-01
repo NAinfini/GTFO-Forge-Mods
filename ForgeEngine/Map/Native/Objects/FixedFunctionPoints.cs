@@ -50,6 +50,7 @@ internal static class FixedFunctionPoints
     }
 
     private static long _world = long.MinValue;
+    private static readonly IDisposable Followed = WorldFollow.Register(Follow);
     private static readonly List<Point> Points = new();
     private static Point? _current;
 

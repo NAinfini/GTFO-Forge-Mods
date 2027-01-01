@@ -25,7 +25,7 @@ export function redactText(text: string, {names = [], homes = []}: RedactOptions
         out = out.replace(new RegExp(pattern, 'gi'), '<home>');
     }
     out = out.replace(userFolder, '$1<user>').replace(unixHome, '$1<user>').replace(steamId, '<steam-id>').replace(email, '<email>');
-    // A name is taken out as a whole word: the user "nainf" stays inside "NAinfini.ForgeCore". Only names of two or more characters, since
+    // A name is taken out as a whole word: the user "core" stays inside "ForgeCore". Only names of two or more characters, since
     // one character would match everywhere.
     for (const name of names.filter(name => name.trim().length >= 2))
         out = out.replace(new RegExp('(?<![A-Za-z0-9_])' + escape(name.trim()) + '(?![A-Za-z0-9_])', 'gi'), '<user>');

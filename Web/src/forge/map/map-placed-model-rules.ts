@@ -2,7 +2,7 @@ import {identityModelTransform, validateModelPartAppearance, type ModelPartAppea
 import {readModelAttachments, type ModelAttachmentSource} from '../model-assembly.ts';
 import type {MapProject} from './map-types.ts';
 import {readTextResource, type TextResourceContract} from '../text-resource.ts';
-import {errorMessage, isRecord} from '../json.ts';
+import {errorMessage, isRecord, deepCopyForgeJson} from '../json.ts';
 
 // 随机模型点（合同 M16）：作者把一件模型作品（或模型库零件）交给一个或几个区域，游戏在生成完成后按关卡种子与规则 id
 // 从这些区域的「大件」点位里确定性抽出 `count` 个没被原版物品占用的点，在每个点上放一个这件模型。每个实例与定点模型
@@ -28,7 +28,7 @@ export interface MapPlacedModelRule {
 export function setPlacedModelRuleInteraction(project: MapProject, ruleId: string, prompt: TextResourceContract | null): void {
     const rule = project.placedModelRules?.find(row => row.id === ruleId);
     if (!rule) throw Error('Random model rule does not exist');
-    if (prompt) rule.interaction ??= {prompt: structuredClone(prompt), duration: 60};
+    if (prompt) rule.interaction ??= {prompt: deepCopyForgeJson(prompt), duration: 60};
     else delete rule.interaction;
 }
 
@@ -52,7 +52,7 @@ export function makePlacedModelRuleId(): string {
 export const placedModelRuleSlotId = (ruleId: string, index: number): string => `${ruleId}-${index + 1}`;
 
 export function createPlacedModelRule(id: string, name: string, zoneIds: readonly string[], source: ModelAttachmentSource, count: number): MapPlacedModelRule {
-    return {id, name, zoneIds: [...zoneIds], source: structuredClone(source), count};
+    return {id, name, zoneIds: [...zoneIds], source: deepCopyForgeJson(source), count};
 }
 
 /** 规则的结构与引用：字段、编号、区域在工程里、件数、模型来源与外观。 */

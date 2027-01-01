@@ -341,14 +341,16 @@ internal static class FrameWorld
     internal static void OnFire(ulong sender, FrameFireMessage m)
     {
         if (PilotUnit(sender) is not { } unit || unit.Record.State != FrameState.Piloted) return;
-        unit.Visual?.Shot(new Vector3(m.OriginX, m.OriginY, m.OriginZ), new Vector3(m.TargetX, m.TargetY, m.TargetZ));
+        Vector3 origin = new(m.OriginX, m.OriginY, m.OriginZ), target = new(m.TargetX, m.TargetY, m.TargetZ);
+        if (ForgeCore.Vec.Finite(origin) && ForgeCore.Vec.Finite(target)) unit.Visual?.Shot(origin, target);
     }
 
     internal static void OnBump(ulong sender, FrameBumpMessage m)
     {
         if (!ById.TryGetValue((m.Thrower, m.ThrowId), out var unit)) return;
         if (unit.Record.Pilot != sender || unit.Record.State != FrameState.Piloted) return;
-        unit.Visual?.Bash(new Vector3(m.X, m.Y, m.Z), new Vector3(m.DirX, 0f, m.DirZ), Now);
+        Vector3 at = new(m.X, m.Y, m.Z), direction = new(m.DirX, 0f, m.DirZ);
+        if (ForgeCore.Vec.Finite(at) && ForgeCore.Vec.Finite(direction)) unit.Visual?.Bash(at, direction, Now);
     }
 
     // ---- damage (host) ----------------------------------------------------------------------------------------

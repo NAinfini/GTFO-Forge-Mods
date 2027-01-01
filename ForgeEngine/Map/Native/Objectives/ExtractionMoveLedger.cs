@@ -50,11 +50,9 @@ internal sealed class ExtractionMoveLedger : IDisposable
     private readonly DomainStateChannel.NativeStateSource _state;
     private readonly List<Entry> _entries = new();
     private readonly Dictionary<string, int> _applied = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, Vector3> _originals = new(StringComparer.Ordinal);
+    private readonly NativeOriginals<string, Vector3> _originals = new("extraction");
     /// <summary>By endpoint address: the node the game hands the exit wave (where the endpoint was built) and the node the scan moved to.</summary>
     private readonly Dictionary<string, (IntPtr Built, AIGraph.AIG_CourseNode Moved)> _waves = new(StringComparer.Ordinal);
-    // Endpoints a restored record dropped, gathered before they are put back so the table is not changed while read.
-    private readonly List<string> _dropped = new();
     // Frames an unbuilt endpoint waits before the next attempt (the zone-light ledger's pace); a restore resets it.
     private const int RetryFrames = 15;
     private int _revision, _retryIn;
@@ -118,16 +116,13 @@ internal sealed class ExtractionMoveLedger : IDisposable
     {
         if (_disposed || !_pending) return;
         if (_retryIn > 0) { _retryIn--; return; }
-        bool complete = true;
-        _dropped.Clear();
-        foreach (var original in _originals)
-            if (!Recorded(original.Key)) _dropped.Add(original.Key);
-        foreach (var address in _dropped)
+        // Endpoints a restored record dropped.
+        bool complete = _originals.Return(Recorded, (address, original) =>
         {
-            if (Attempt(address, _originals[address])) { _originals.Remove(address); _applied.Remove(address); _waves.Remove(address); }
-            else complete = false;
-        }
-        _dropped.Clear();
+            if (!Attempt(address, original)) return false;
+            _applied.Remove(address); _waves.Remove(address);
+            return true;
+        });
         for (var index = 0; index < _entries.Count; index++)
         {
             var entry = _entries[index];
@@ -151,10 +146,10 @@ internal sealed class ExtractionMoveLedger : IDisposable
     /// False when the endpoint was never moved or the scan could not be put back.</summary>
     internal bool Undo(string address)
     {
-        if (_disposed || !_originals.TryGetValue(address, out var original)) return false;
+        if (_disposed || !_originals.TryGet(address, out var original)) return false;
         _entries.RemoveAll(row => row.Address == address);
         if (!Attempt(address, original)) return false;
-        _originals.Remove(address); _applied.Remove(address); _waves.Remove(address);
+        _originals.Forget(address); _applied.Remove(address); _waves.Remove(address);
         _state.Changed();
         return true;
     }
@@ -183,7 +178,7 @@ internal sealed class ExtractionMoveLedger : IDisposable
         if (LevelEndpointAddress.Parse(address) is not { } parsed) return false;
         var endpoint = ExtractionObservation.Resolve(LevelEndpointAddress.Reference(parsed, _kernel.WorldEpoch), _kernel.WorldEpoch);
         if (endpoint == null || Scan(endpoint) is not { } scan || Node(parsed, position) is not { } node) return false;
-        _originals.TryAdd(address, scan.transform.position);
+        _originals.Take(address, scan.transform.position);
         if (ExtractionObservation.BuiltNode(endpoint) is { } built) _waves[address] = (built.Pointer, node);
         scan.transform.position = position;
         // A disabled scan is not registered on a node: its own Activate registers it on `m_courseNode`.

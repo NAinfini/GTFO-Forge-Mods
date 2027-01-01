@@ -74,7 +74,7 @@ export function setWaveStarts(project: MapProject, host: MapWaveAssignment['host
     const key = waveHostKey(host),
         rest = (project.waveStarts ?? []).filter(row => waveHostKey(row.host) !== key);
     const kept = starts.some((start, index) => index > 0 && start.kind !== 'together')
-        ? [{host: structuredClone(host), starts: normalizedWaveStarts(starts, starts.length)}]
+        ? [{host: deepCopyForgeJson(host), starts: normalizedWaveStarts(starts, starts.length)}]
         : [];
     project.waveStarts = [...rest, ...kept];
     if (!project.waveStarts.length) delete project.waveStarts;
@@ -146,13 +146,7 @@ export function waveListHosts(project: MapProject, game: NativeGameDocument, tar
         return [{host: saved?.host ?? nativeWaveListHost(target, row, index), row, index, authored: !!saved}];
     });
 }
-export function reactorWaveListHosts(
-    project: MapProject,
-    game: NativeGameDocument,
-    objectiveId: number,
-    round: number,
-    rows: readonly NativeBlock[]
-): WaveListHost[] {
+function reactorWaveListHosts(project: MapProject, game: NativeGameDocument, objectiveId: number, round: number, rows: readonly NativeBlock[]): WaveListHost[] {
     return waveListHosts(project, game, {kind: 'reactor', type: 'WardenObjective', id: objectiveId, wave: round}, rows);
 }
 
@@ -262,6 +256,20 @@ export function waveAssignment(project: MapProject, game: NativeGameDocument, ho
 /** Event references live in the effect rows. Obsolete event copies are never read or migrated. */
 export function storedWaveAssignments(project: MapProject): MapWaveAssignment[] {
     return (project.waveHosts ?? []).filter(row => row.host.kind !== 'event');
+}
+
+/** A block left the level: the wave lists it held go with it, with their saved starts and the zone effects that started one of them. */
+export function dropWaveHostsOf(project: MapProject, owner: string): void {
+    const keys = new Set((project.waveHosts ?? []).filter(row => row.host.owner === owner).map(row => waveHostKey(row.host))),
+        startsDropped = (host: string | undefined) => host !== undefined && (keys.has(host) || host.startsWith(owner + '/'));
+    if (project.waveHosts) project.waveHosts = project.waveHosts.filter(row => row.host.owner !== owner);
+    if (project.waveStarts) project.waveStarts = project.waveStarts.filter(row => row.host.owner !== owner);
+    if (project.zoneEvents?.some(row => row.effects.some(effect => startsDropped(effect.waveResource?.host))))
+        project.zoneEvents = project.zoneEvents
+            .map(row => ({...row, effects: row.effects.filter(effect => !startsDropped(effect.waveResource?.host))}))
+            .filter(row => row.effects.length);
+    if (!project.waveHosts?.length) delete project.waveHosts;
+    if (!project.waveStarts?.length) delete project.waveStarts;
 }
 
 /** Inferred list origins stay on export resources. Saving their transient locator beside

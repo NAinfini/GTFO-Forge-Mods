@@ -110,7 +110,6 @@
   "mapObjectiveLayers.controller_zone_taken": "This zone already has a bulkhead controller; a zone holds only one.",
   "mapObjectiveLayers.controller_missing": "This zone has no bulkhead controller yet.",
   "mapObjectiveLayers.controller_child_required": "Several zones are built from this zone; choose which one the bulkhead door leads to.",
-  "mapPlacement.the_project_changed_since_this_4c797e": "The project changed since this placement preview; place the room again",
   "mapPlacement.the_template_has_no_room_9978ab": "The template has no room",
   "mapPlacement.the_template_has_no_zone_968fb0": "The template has no zone",
   "mapPlacement.the_template_has_a_duplicate_8dbc9a": "The template has a duplicate zone id",

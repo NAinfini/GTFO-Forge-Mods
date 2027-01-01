@@ -12,15 +12,21 @@ import {
 import {t} from '../../shared/i18n/i18n.ts';
 import {errorMessage, isFiniteNumber} from '../../forge/json.ts';
 import {roomAssistantTools} from '../../forge/room/commands/room-assistant-tools.ts';
-import type {BlankRoomDesign} from '../../forge/room/blank-room-design.ts';
+import type {BlankRoomPiece} from '../../forge/room/blank-room-design.ts';
+import {expandGroups, type RoomCommandEnv} from '../../forge/room/commands/room-command-context.ts';
+import {blankRoomToolKit, blankRoomToolMissing, type BlankRoomTool} from '../../forge/room/blank-room-tools.ts';
+import type {AssistantView} from '../../shared/editor/assistant/assistant-view.ts';
+import {roomSceneObjects} from './room-assistant-view.ts';
+import {roomRemedies} from './room-assistant-remedies.ts';
+import {doorwayFacts, readAreas, readCells, readSeals} from './room-assistant-spaces.ts';
+import {roomTagLabel} from './room-component-filters.tsx';
 import {blankRoomBounds, blankRoomGridBounds} from '../../forge/room/blank-room-design.ts';
 import {blankRoomGroupChain} from '../../forge/room/blank-room-groups.ts';
 import {blankRoomPieceEntry, blankRoomPieceKind, blankRoomPieceKinds, blankRoomPieceRenderBox} from '../../forge/room/blank-room-parts.ts';
 import {isRoomDoorRecipe, roomComponentAddedBox, roomComponentAddReason} from '../../forge/room/room-component-add.ts';
-import {filterRoomComponents, roomComponentById, type RoomComponentEntry} from '../../forge/room/room-component-catalog.ts';
+import {filterRoomComponents, roomComponentById, roomComponentTags, type RoomComponentEntry} from '../../forge/room/room-component-catalog.ts';
 import {loadRoomComponentPieces} from '../../forge/room/room-component-pieces.ts';
 import type {RoomDocument, RoomLibraryArchive} from '../../forge/room/room-library-model.ts';
-import {blankRoomOpeningSceneId} from './blank-room-scene.ts';
 import {placementName} from './room-placement-editor.tsx';
 import type {RoomPlacementPick} from '../../forge/room/room-placement.ts';
 import {pickerCatalog, roomComponentName} from './room-component-picker.tsx';
@@ -78,7 +84,11 @@ function stepLine(name: string, input: Record<string, unknown>, document: RoomDo
         case 'room_movePart':
             return stepText(name, {name: partName(input.part)});
         case 'room_attachPart':
+        case 'room_moveParts':
+        case 'room_snapParts':
             return stepText(name, {count: count(input.parts)});
+        case 'room_mirrorModels':
+            return stepText(name, {count: count(input.models)});
         case 'room_replacePart':
             return stepText(name, {count: count(input.parts), name: component(input.component)});
         case 'room_copyParts':
@@ -185,8 +195,22 @@ function touched(command: string, input: Record<string, unknown>, value: unknown
         case 'room.addModel':
             return [String(recordOf(value).model)];
         case 'room.setTransform':
+        case 'room.setLook':
+        case 'room.setCollision':
             return [String(input.object)];
+        case 'room.flipPiece':
+            return [String(input.piece)];
+        case 'room.setDoor':
+        case 'room.setEntrance':
+        case 'room.setExit':
+            return typeof input.door === 'string' ? [input.door] : [];
+        case 'room.addInteriorDoor':
+            return [String(recordOf(value).door)];
+        case 'room.mirrorModels':
+            return (input.models as string[]).slice();
         case 'room.attachPart':
+        case 'room.moveParts':
+        case 'room.snapParts':
             return (input.parts as string[]).slice();
         case 'room.addMarker':
             return [String(recordOf(value).marker)];
@@ -200,20 +224,17 @@ function touched(command: string, input: Record<string, unknown>, value: unknown
             return [];
     }
 }
-const sceneIdOf = (design: BlankRoomDesign | undefined, id: string) =>
-    design && (design.exits.some(row => row.id === id) || design.interiorDoors?.some(row => row.id === id)) ? blankRoomOpeningSceneId(id) : id;
 
 export interface RoomAssistantHost {
     source: RoomDraftSource;
     /** The editor's newest context (the shell makes a new one on every change). */
     context(): EditorContext<RoomDocument>;
     signal: AbortSignal;
-    /** Frames these scene ids in the viewport; null frames the whole room. */
-    frame(ids: string[] | null): void;
-    /** Whether the scene has drawn this scene id (its geometry has a size). */
-    drawn(id: string): boolean;
+    /** The room's viewport: pictures, framing and its switches. */
+    view: AssistantView;
+    modelBox: RoomCommandEnv['modelBox'];
     /** Saves these pieces and attached models as a new model in the Model workshop; resolves to its name. */
-    exportModel(ids: readonly string[]): Promise<string>;
+    exportModel(ids: readonly string[]): Promise<{model: string; name: string}>;
     /** The model library's names of vanilla parts (the ones the inspector shows). */
     partName: ReturnType<typeof useModelPartNames>['name'];
     /** The export dialog's backup of the open room (site_backup). */
@@ -232,7 +253,15 @@ export async function downloadRoomBackup(archive: RoomLibraryArchive, name: stri
 export function createRoomAssistant(host: RoomAssistantHost): AssistantWorkshop {
     const {source} = host;
     const componentLabel: Label = (entry, fallback) => (entry ? roomComponentName(entry, undefined, host.partName) : fallback);
-    const readRoom = (input: Record<string, unknown>): AssistantToolResult => {
+    const sized = (box: {min: readonly number[]; max: readonly number[]} | null | undefined) =>
+        box ? {sizeMetres: round(box.max.map((value, axis) => value - box.min[axis]!)), box: {min: round(box.min), max: round(box.max)}} : {};
+    /** The solid attached models, as far as they are drawn. */
+    const solidModels = (document: RoomDocument) =>
+        (document.modelAttachments ?? []).flatMap(row => {
+            const box = row.collision === 'native' ? host.modelBox([row]) : null;
+            return box ? [{id: row.id, ...box}] : [];
+        });
+    const readRoom = async (input: Record<string, unknown>): Promise<AssistantToolResult> => {
         const document = source.latest(),
             design = document.build!;
         const section = String(input.section),
@@ -256,6 +285,11 @@ export function createRoomAssistant(host: RoomAssistantHost): AssistantWorkshop 
                           .slice(0, 8)
                           .map(row => row.id)
                     : [];
+            const laid = blankRoomGridBounds(design),
+                missing = (Object.keys(blankRoomToolKit) as BlankRoomTool[]).flatMap(tool => {
+                    const parts = blankRoomToolMissing(tool);
+                    return parts.length ? [[tool, parts] as const] : [];
+                });
             value = {
                 name: document.name,
                 kind: 'part-list',
@@ -268,19 +302,32 @@ export function createRoomAssistant(host: RoomAssistantHost): AssistantWorkshop 
                     : {}),
                 pieces: design.parts.length,
                 pieceKinds: kinds,
+                laidFloorMetres: laid ? {width: laid.max[0] - laid.min[0], length: laid.max[1] - laid.min[1]} : null,
+                // The building tools whose vanilla pieces the component catalog lacks.
+                ...(missing.length ? {toolsUnavailable: Object.fromEntries(missing)} : {}),
+                models: document.modelAttachments?.length ?? 0,
                 doorways: design.exits.length,
                 interiorDoors: design.interiorDoors?.length ?? 0,
                 markers: design.markers?.length ?? 0,
                 // The facts and tags the map workshop's catalog/rooms lists for this room once it is saved.
                 tags: roomFactTags(roomFacts({...document, id: document.name, kind: 'room'} as RoomFactSource))
             };
+        } else if (section === 'areas') value = readAreas(document, solidModels(document));
+        else if (section === 'cells') value = readCells(document, solidModels(document), input.blocked === true, offset, limit);
+        else if (section === 'seals') value = readSeals();
+        else if (section === 'uses') {
+            const {hits, unreadable} = await (await import('../where-used/where-used.ts')).loadWhereUsed({kind: 'room', referenceId: document.id});
+            value = {uses: hits.map(hit => ({rundown: hit.rundownName, level: hit.slot, name: hit.name, rooms: hit.count})), unreadableRundowns: unreadable};
         } else if (section === 'pieces') {
-            const rows = design.parts.filter(piece => typeof input.kind !== 'string' || blankRoomPieceKind(piece) === input.kind);
+            const rows = design.parts.filter(
+                piece =>
+                    (typeof input.kind !== 'string' || blankRoomPieceKind(piece) === input.kind) &&
+                    (typeof input.component !== 'string' || piece.component === input.component)
+            );
             value = {
                 total: rows.length,
                 offset,
                 items: rows.slice(offset, offset + limit).map(piece => {
-                    const box = blankRoomPieceRenderBox(piece);
                     return {
                         id: piece.id,
                         kind: blankRoomPieceKind(piece),
@@ -290,7 +337,9 @@ export function createRoomAssistant(host: RoomAssistantHost): AssistantWorkshop 
                         position: round(piece.position),
                         rotation: round(piece.rotation),
                         scale: round(piece.scale),
-                        ...(box ? {box: {min: round(box.min), max: round(box.max)}} : {})
+                        ...(piece.host ? {hangsOn: piece.host} : {}),
+                        ...(piece.appearance ? {look: piece.appearance} : {}),
+                        ...sized(blankRoomPieceRenderBox(piece))
                     };
                 })
             };
@@ -304,19 +353,31 @@ export function createRoomAssistant(host: RoomAssistantHost): AssistantWorkshop 
                     position: round(row.transform.position),
                     rotationDegrees: round(degreesFromQuaternion(row.transform.rotation)),
                     scale: round(row.transform.scale),
+                    ...sized(host.modelBox([row])),
                     solid: row.collision === 'native',
                     look: row.appearance ?? null
                 }))
             };
         } else if (section === 'groups') {
-            const sizes = new Map<string, number>();
-            for (const piece of design.parts) for (const group of blankRoomGroupChain(design, piece.group)) sizes.set(group, (sizes.get(group) ?? 0) + 1);
+            const members = new Map<string, BlankRoomPiece[]>();
+            for (const piece of design.parts)
+                for (const group of blankRoomGroupChain(design, piece.group)) members.set(group, [...(members.get(group) ?? []), piece]);
+            const groupBox = (pieces: readonly BlankRoomPiece[]) => {
+                const boxes = pieces.flatMap(piece => blankRoomPieceRenderBox(piece) ?? []);
+                return boxes.length
+                    ? {
+                          min: [0, 1, 2].map(axis => Math.min(...boxes.map(box => box.min[axis]!))),
+                          max: [0, 1, 2].map(axis => Math.max(...boxes.map(box => box.max[axis]!)))
+                      }
+                    : null;
+            };
             value = {
                 groups: (design.groups ?? []).map(group => ({
                     id: group.id,
                     name: group.name,
                     ...(group.parent ? {parent: group.parent} : {}),
-                    pieces: sizes.get(group.id) ?? 0
+                    pieces: members.get(group.id)?.length ?? 0,
+                    ...sized(groupBox(members.get(group.id) ?? []))
                 }))
             };
         } else {
@@ -326,6 +387,7 @@ export function createRoomAssistant(host: RoomAssistantHost): AssistantWorkshop 
                     position: round(exit.position),
                     rotation: [exit.pitch ?? 0, exit.yaw, exit.roll ?? 0],
                     size: exit.size,
+                    ...doorwayFacts(document, exit.id),
                     ...(design.entrance === exit.id ? {entrance: true} : {}),
                     ...(design.exitMarks?.includes(exit.id) ? {exit: true} : {})
                 })),
@@ -341,6 +403,8 @@ export function createRoomAssistant(host: RoomAssistantHost): AssistantWorkshop 
                     category: marker.category,
                     position: round(marker.position),
                     facing: facingOf(marker.yaw),
+                    yaw: marker.yaw,
+                    area: marker.area,
                     ...(marker.category === 'event' ? {name: marker.key} : {})
                 }))
             };
@@ -358,6 +422,12 @@ export function createRoomAssistant(host: RoomAssistantHost): AssistantWorkshop 
                 roomComponentAddReason(design, entry) === null &&
                 (typeof input.kind !== 'string' || componentKind(entry) === input.kind)
         );
+        if (typeof input.tagGroup === 'string') {
+            const counts = new Map<string, number>();
+            for (const entry of found) for (const tag of entry.tagIds) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+            const tags = roomComponentTags.filter(tag => tag.group === input.tagGroup && counts.has(tag.id));
+            return toolDone({tags: tags.map(tag => ({id: tag.id, name: roomTagLabel(tag), components: counts.get(tag.id)}))}, stepText('room_components'));
+        }
         const items = found.slice(offset, offset + limit).map(entry => {
             const box = roomComponentAddedBox(entry);
             return {
@@ -372,7 +442,8 @@ export function createRoomAssistant(host: RoomAssistantHost): AssistantWorkshop 
         return toolDone({total: found.length, offset, items}, stepText('room_components'));
     };
     const searchModels = async (input: Record<string, unknown>): Promise<AssistantToolResult> => {
-        const limit = Math.min(40, typeof input.limit === 'number' ? input.limit : 15);
+        const limit = Math.min(40, typeof input.limit === 'number' ? input.limit : 15),
+            offset = typeof input.offset === 'number' ? input.offset : 0;
         const items = await searchModelSources(
             await loadModelPartsLibrary(host.signal),
             async () => (await listComposedModels()).models.map(row => row.model),
@@ -384,12 +455,12 @@ export function createRoomAssistant(host: RoomAssistantHost): AssistantWorkshop 
             },
             'canHang'
         );
-        return toolDone({total: items.length, items: items.slice(0, limit)}, stepText('room_models'));
+        return toolDone({total: items.length, offset, items: items.slice(offset, offset + limit)}, stepText('room_models'));
     };
     const exportModel = async (input: Record<string, unknown>): Promise<AssistantToolResult> => {
-        const ids = Array.isArray(input.parts) ? input.parts.map(String) : [],
+        const build = source.latest().build,
+            ids = build ? expandGroups(build, (input.parts as string[]) ?? []) : [],
             line = stepLine('room_exportModel', input, source.latest(), componentLabel);
-        if (!ids.length) return toolFailed(line, {error: {code: 'BAD_ARGS', message: 'parts must name at least one piece or attached model'}});
         const document = source.latest(),
             known = new Set([...(document.build?.parts ?? []).map(piece => piece.id), ...(document.modelAttachments ?? []).map(row => row.id)]);
         const missing = ids.find(id => !known.has(id));
@@ -398,7 +469,7 @@ export function createRoomAssistant(host: RoomAssistantHost): AssistantWorkshop 
                 error: {code: 'NOT_FOUND', message: 'Piece or attached model ' + missing + ' not found; read the room for the ids it has'}
             });
         try {
-            return toolDone({ok: true, model: await host.exportModel(ids)}, line);
+            return toolDone(await host.exportModel(ids), line);
         } catch (error) {
             return toolFailed(line, {error: {code: 'FAILED', message: errorMessage(error)}}, error instanceof Error ? error.message : undefined);
         }
@@ -428,6 +499,8 @@ export function createRoomAssistant(host: RoomAssistantHost): AssistantWorkshop 
             return runPageBatch(roomCommands, host.context(), roomCommandEnv, steps, {group});
         },
         backup: () => host.backup(),
+        view: host.view,
+        remedies: problem => roomRemedies(source.latest(), problem),
         registry: roomAssistantTools.registry,
         run: workshopRun({
             spec: roomAssistantTools,
@@ -443,25 +516,17 @@ export function createRoomAssistant(host: RoomAssistantHost): AssistantWorkshop 
                 return run.ok ? run : {ok: false, error: run.error, reason: run.thrown ? roomCommandFailureText(run, 'roomEditorPage.editFailed') : undefined};
             },
             show: async (id, input, value) => {
-                const ids = touched(id, input, value, before, source.latest()),
-                    shown = ids.length && ids.length <= selectLimit ? ids : null;
-                const scene = () => shown && shown.map(item => sceneIdOf(source.latest().build, item));
+                const document = source.latest(),
+                    ids = document.build ? expandGroups(document.build, touched(id, input, value, before, document)) : [],
+                    shown = ids.length && ids.length <= selectLimit && roomSceneObjects(document, ids) ? ids : null;
                 host.context().select(shown);
                 // Framing a part before its component has loaded frames empty space, so wait (briefly) until the scene has drawn it.
-                const pending = new Set(scene());
                 for (const until = Date.now() + drawWait; ; ) {
                     await afterStepFrames(host.signal, 0);
-                    for (const item of pending) if (host.drawn(item)) pending.delete(item);
-                    if (!pending.size || Date.now() >= until || host.signal.aborted) break;
+                    if (!shown || host.view.bounds!(shown) || Date.now() >= until || host.signal.aborted) break;
                 }
-                host.frame(scene());
-                return (
-                    shown &&
-                    (() => {
-                        host.context().select(shown);
-                        host.frame(scene());
-                    })
-                );
+                await host.view.focus(shown);
+                return shown && (() => void host.view.focus(shown));
             },
             thrown: (error, name, input) => ({
                 line: stepLine(name, input, source.latest(), componentLabel),

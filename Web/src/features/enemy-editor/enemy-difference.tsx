@@ -4,7 +4,7 @@ import {resolvedRegionModel, resolvedMaterialModel, enemyEntryForModel} from './
 // 敌人工坊的「检查」与「改动」：检查给外壳的问题列表（带字段 id，点「定位」跳过去）；改动是左栏「改动」面板里的
 // 列表，列出和原版不一样的每一项、它在哪个面板（耐久、攻击、外观……），可以一行一行还原。导出确认的汇总也读它。
 import {behaviorCount} from '../../forge/behavior-library.ts';
-import {Euler, Quaternion} from 'three';
+import {degreesFromQuaternion} from '../../forge/rotation.ts';
 import type {EditorProblem, ProblemField} from '../../shared/editor/problems.tsx';
 import {t} from '../../shared/i18n/i18n.ts';
 import {enemyExportGaps} from '../../forge/enemy/enemy-native-blocks.ts';
@@ -58,12 +58,14 @@ import {checkEnemyBirthCap, enemySpawningAbilities} from '../../forge/enemy/enem
 import type {EnemyBirthLevels} from './enemy-birth-levels.ts';
 import {unfinishedBehaviorProblems} from '../workshop/hosted-triggers.tsx';
 import {vanillaEnemyField, vanillaReadingText} from '../../forge/vanilla-values.ts';
+import {draftAttacks, unreachableAttacks} from '../../forge/enemy/enemy-attack-list.ts';
+import {attackName} from './enemy-ability-options.ts';
 import {sourceEnemyId, ABILITIES_ID, vanillaAbilityOptions, enemyReference} from '../../forge/enemy/enemy-authoring-fields.ts';
 import type {NativeEnemyAbility} from '../../forge/enemy/enemy-authoring-reference.ts';
 import {identityTransform} from './enemy-appearance-sources.ts';
 import type {ResourceTransform} from '../../forge/resource-contracts.ts';
 import {formatNumber} from '../../shared/i18n/format.ts';
-import {jsonEqual} from '../../forge/json.ts';
+import {deepCopyForgeJson, jsonEqual} from '../../forge/json.ts';
 
 const numberText = (value: number) => formatNumber(value, {maximumFractionDigits: 4});
 const plainText = (value: unknown): string => {
@@ -181,6 +183,15 @@ export function enemyProblems(sources: EnemySources, draft: EnemyDraft, birthLev
                 message: t('enemy.outsideObserved', {range: observedText(parameter.observed)}),
                 where: parameterLabel(parameter),
                 field: settings(fieldId.parameter(parameter.id))
+            });
+    if (prototype)
+        for (const row of unreachableAttacks(draft, prototype))
+            problems.push({
+                id: 'attack-reach:' + row.index,
+                severity: 'warning',
+                message: t('enemy.attackReach.zero'),
+                where: `${attackName(draftAttacks(draft, prototype)[row.index]!)} · ${parameterLabel(prototype.parameters.find(entry => entry.id === row.field)!)}`,
+                field: settings(fieldId.parameter(row.field))
             });
     // 生成空间只是作者写给别人看的说明，不拿来挡摆放，所以这里不再因为算不出高度而提醒。
     const spawning = prototype ? enemySpawningAbilities(prototype, draft) : [];
@@ -320,9 +331,9 @@ function abilityDifferences(edit: EnemyEdit, parameter: ProfileParameter): Diffe
                 before ? choiceValueText(parameter, [before] as unknown as JsonValue, edit.sources.profile)! : t('enemy.choiceNone'),
                 after ? choiceValueText(parameter, [after] as unknown as JsonValue, edit.sources.profile)! : t('enemy.choiceNone'),
                 () => {
-                    const next = structuredClone(current);
+                    const next = deepCopyForgeJson(current);
                     if (!before) next.splice(index, 1);
-                    else next.splice(index, 0, structuredClone(before));
+                    else next.splice(index, 0, deepCopyForgeJson(before));
                     edit.applyNativeEdit(ABILITIES_ID, next as unknown as JsonValue);
                 }
             );
@@ -337,8 +348,8 @@ function abilityDifferences(edit: EnemyEdit, parameter: ProfileParameter): Diffe
             row('Cooldown', plainText(before.Cooldown), plainText(after.Cooldown), () => restore({Cooldown: before.Cooldown}));
         if (!jsonEqual(before.AbilityConditions ?? [], after.AbilityConditions ?? []))
             row('conditions', conditionText(before.AbilityConditions), conditionText(after.AbilityConditions), () => {
-                const next = structuredClone(current);
-                if (before.AbilityConditions) next[index]!.AbilityConditions = structuredClone(before.AbilityConditions);
+                const next = deepCopyForgeJson(current);
+                if (before.AbilityConditions) next[index]!.AbilityConditions = deepCopyForgeJson(before.AbilityConditions);
                 else delete next[index]!.AbilityConditions;
                 edit.applyNativeEdit(ABILITIES_ID, next as unknown as JsonValue);
             });
@@ -442,6 +453,18 @@ function appearanceDifferences(edit: EnemyEdit): DifferenceRow[] {
                 colorHex(own.glow.color)
             );
         }
+        if (own.invisible) {
+            const {invisible: _invisible, ...rest} = own;
+            add(
+                `looks.${target}.invisible`,
+                `${scope(target)} · ${t('modelWorkshop.invisible')}`,
+                plainText(false),
+                plainText(true),
+                'appearance:look:invisible',
+                () => edit.setPartLook(target, rest),
+                part
+            );
+        }
     }
     const source = sourceEnemyId(edit.currentPrototype(), edit.draft.sourceVariant);
     const glowBaseline = vanillaEnemyField(source, 'enemy.forge.eec.Model.Glow.DefaultColor'),
@@ -504,7 +527,7 @@ function appearanceDifferences(edit: EnemyEdit): DifferenceRow[] {
             t('enemy.choiceNone'),
             t('enemy.changeAttachmentPlacement', {
                 position: plainText(entry.transform.position),
-                rotation: plainText(entry.transform.rotation),
+                rotation: plainText(degreesFromQuaternion(entry.transform.rotation)),
                 scale: plainText(entry.transform.scale)
             }),
             'appearance:part',
@@ -517,15 +540,14 @@ function appearanceDifferences(edit: EnemyEdit): DifferenceRow[] {
             if (kind === 'rotation' ? Math.abs(transform.rotation[3]) > 1 - 1e-9 : transform[kind].every((value, index) => value === identity[kind][index]))
                 continue;
             const definition = enemySurfaceFields('placement').find(field => field.editor.control === kind)!;
-            const angles = kind === 'rotation' ? new Euler().setFromQuaternion(new Quaternion(...transform.rotation)) : null;
-            const value = angles ? [angles.x, angles.y, angles.z].map(angle => (Math.abs(angle) < 1e-8 ? 0 : (angle * 180) / Math.PI)) : transform[kind];
+            const value = kind === 'rotation' ? degreesFromQuaternion(transform.rotation) : transform[kind];
             add(
                 `placement.${part}.${kind}`,
                 `${scope(part)} · ${enemyFieldText(definition)}`,
                 plainText(kind === 'rotation' ? [0, 0, 0] : identity[kind]),
                 plainText(value),
                 'placement:' + kind,
-                () => edit.applyAppearanceTransform(part, {...transform, [kind]: structuredClone(identity[kind])}),
+                () => edit.applyAppearanceTransform(part, {...transform, [kind]: deepCopyForgeJson(identity[kind])}),
                 selected
             );
         }

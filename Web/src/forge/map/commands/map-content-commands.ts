@@ -9,7 +9,7 @@ import {editNativeBlock} from '../map-native-document.ts';
 import {nativeNumber, nativeObjects} from '../map-native-values.ts';
 import {resolveObjectiveContext} from '../map-native-objective-context.ts';
 import {editHsuObjective, editObjectivePlacements} from '../map-native-objective.ts';
-import {zonePositionWeights} from '../map-zone-position.ts';
+import {zonePositions, zonePositionWeights, type ZonePosition} from '../map-zone-position.ts';
 import {zonesNumbered} from '../map-zone-alias.ts';
 import {createTerminalPlacement} from '../map-native-terminal.ts';
 import {deleteTerminalRows} from '../map-terminal-delete.ts';
@@ -40,6 +40,8 @@ import {
     nativeExitRooms,
     setRoomExtraction
 } from '../map-extraction.ts';
+import {roomRoot, tileAt, withResolvedPlacements} from '../map-room-layout.ts';
+import {balanceAssumptions, changePartShare} from '../map-balance-settings.ts';
 import {scanColorsValid} from '../map-scan-appearance.ts';
 import {placementRoomFacts} from '../map-validation-placement.ts';
 import {generationDimensionKey, mapGenerationOptionsSchema, type MapGenerationOptions} from '../map-generation-options.ts';
@@ -62,7 +64,7 @@ import {
     type MapCommand,
     type MapCommandDraft
 } from './map-command-context.ts';
-import {errorMessage} from '../../json.ts';
+import {deepCopyForgeJson, errorMessage} from '../../json.ts';
 
 const position = z.array(z.number().describe('Metres')).min(3).max(3).describe('[x,y,z] in metres inside the room');
 const optionalPosition = position.describe('[x,y,z] in metres inside the room; omitted = keep / room default').optional();
@@ -72,7 +74,8 @@ const optionalYaw = z.number().describe('Degrees around the vertical axis (Unity
 const objectiveSetType: MapCommand = {
     id: 'objective.setType',
     workshop: 'map',
-    summary: 'Replace the objective of a layer (0 main, 1 secondary, 2 overload) with a fresh objective of a native type (0-15).',
+    summary:
+        'Replace the objective of a layer (0 main, 1 secondary, 2 overload) with a fresh objective of a native type (0-15). Everything set on the old one goes with it: texts, events, waves, candidate zones. Layers 1 and 2 exist once a bulkhead door opens them (room_add with door bulkhead builds the layer with its first room and an objective).',
     params: z.strictObject({
         level: levelParam,
         layer: z.literal([0, 1, 2]).describe('Objective layer'),
@@ -94,19 +97,36 @@ interface PlacementArgs {
     level?: string;
     layer: 0 | 1 | 2;
     chain?: string;
-    groups?: ZoneRef[][];
+    groups?: (ZoneRef | {zone: ZoneRef; where: ZonePosition})[][];
     hsus?: {zone: ZoneRef; count: number}[];
 }
 const objectiveSetPlacements: MapCommand = {
     id: 'objective.setPlacements',
     workshop: 'map',
     summary:
-        "Choose where the objective's devices and items spawn, as Objectives & extraction > Placement saves it. groups: one list of candidate zones per spawned thing (an HSU, a generator, an uplink or download terminal, a carried item, in the objective's own order); the game picks one zone of each list, every zone weighted the same. hsus: for the HSU objective, how many ordinary HSUs each zone gets. Only the given part changes. Zones are ids or zone numbers of the objective's layer.",
+        "Choose where the objective's devices and items spawn, as Objectives & extraction > Placement saves it. groups: one list of candidate zones per spawned thing (an HSU, a generator, an uplink or download terminal, a carried item, in the objective's own order); the game picks one zone of each list, every zone weighted the same. A candidate may say where in the zone the thing goes; left out, a zone already in that list keeps its place and a new one is anywhere. hsus: for the HSU objective, how many ordinary HSUs each zone gets. Only the given part changes. Zones are ids or zone numbers of the objective's layer.",
     params: z.strictObject({
         level: levelParam,
         layer: z.literal([0, 1, 2]).describe('Objective layer'),
         chain: z.string().describe('Chained objective id; omitted = the layer objective').optional(),
-        groups: z.array(z.array(zoneRefParam).min(1)).describe('Candidate zones, one list per spawned thing').optional(),
+        groups: z
+            .array(
+                z
+                    .array(
+                        z.union([
+                            zoneRefParam,
+                            z
+                                .strictObject({
+                                    zone: zoneRefParam,
+                                    where: z.enum(zonePositions).describe('Part of the zone: any, start (near its entrance), middle or end (deepest)')
+                                })
+                                .describe('A zone and the part of it')
+                        ])
+                    )
+                    .min(1)
+            )
+            .describe('Candidate zones, one list per spawned thing')
+            .optional(),
         hsus: z
             .array(z.strictObject({zone: zoneRefParam, count: z.number().int().min(0).describe('Ordinary HSUs in this zone')}))
             .describe('HSU objective only: ordinary HSUs per zone; zones left out get none')
@@ -119,7 +139,7 @@ const objectiveSetPlacements: MapCommand = {
         const project = levelOf(draft, args.level),
             context = {layer: args.layer, ...(args.chain ? {chainId: args.chain} : {})},
             before = createNativeEditingView(project, data),
-            game = structuredClone(before);
+            game = deepCopyForgeJson(before);
         let resolved: ReturnType<typeof resolveObjectiveContext>;
         try {
             resolved = resolveObjectiveContext(game, data, context);
@@ -146,16 +166,18 @@ const objectiveSetPlacements: MapCommand = {
                 );
             return game.bindings.zones[found[0]!.id]!.index;
         };
-        const groups = args.groups?.map((group, at) => group.map((zone, index) => indexOf(zone, `args.groups.${at}.${index}`))),
+        const placed = (Array.isArray(resolved.reference?.ZonePlacementDatas) ? resolved.reference.ZonePlacementDatas : []).map(row => nativeObjects(row)),
+            groups = args.groups?.map((group, at) =>
+                group.map((entry, index) => {
+                    const {zone, where} = typeof entry === 'object' ? entry : {zone: entry, where: undefined},
+                        LocalIndex = indexOf(zone, `args.groups.${at}.${index}`),
+                        kept = placed[at]?.find(row => nativeNumber(row.LocalIndex) === LocalIndex && !nativeNumber(row.DimensionIndex));
+                    return {DimensionIndex: 0, LocalIndex, Weights: where || !kept?.Weights ? zonePositionWeights(where ?? 'any') : kept.Weights};
+                })
+            ),
             hsus = args.hsus?.map((row, at) => ({zoneIndex: indexOf(row.zone, `args.hsus.${at}.zone`), count: row.count}));
         try {
-            if (groups)
-                editObjectivePlacements(
-                    game,
-                    data,
-                    context,
-                    groups.map(group => group.map(LocalIndex => ({DimensionIndex: 0, LocalIndex, Weights: zonePositionWeights('any')})))
-                );
+            if (groups) editObjectivePlacements(game, data, context, groups);
             if (hsus) {
                 if (nativeNumber(resolved.objective.Type) !== 0) throw new CommandFailure('BAD_ARGS', 'hsus is for the HSU objective (type 0)', 'args.hsus');
                 editHsuObjective(game, data, context, {hsuPlacements: hsus});
@@ -174,7 +196,7 @@ const objectiveSetPlacements: MapCommand = {
 /** 区域里加一台终端：区域菜单、终端列表与 `terminal.add` 共用这一次原生编辑。返回终端序号。 */
 export function addZoneTerminal(project: MapProject, zoneId: string, data: NativeGameData): number {
     const before = createNativeEditingView(project, data),
-        draft = structuredClone(before);
+        draft = deepCopyForgeJson(before);
     const binding = draft.bindings.zones[zoneId];
     if (!binding) throw Error(t('map.changedProject'));
     const layoutId = draft.bindings.layouts[binding.layoutId]?.id;
@@ -252,7 +274,7 @@ const terminalRemove: MapCommand = {
             zone = zoneOf(project, args.zone);
         if (!nativeObjects(zone.nativeFields.TerminalPlacements)[args.index]) throw notFound('Terminal ' + args.index, 'index');
         const before = createNativeEditingView(project, data),
-            edit = structuredClone(before);
+            edit = deepCopyForgeJson(before);
         deleteTerminalRows(edit, data, args.zone, args.command === undefined ? [args.index] : [args.index, args.command]);
         Object.assign(project, submitNativeEdit(project, before, edit, data));
     }
@@ -310,7 +332,7 @@ const enemyUseWork: MapCommand = {
     id: 'enemy.useWork',
     workshop: 'map',
     summary:
-        "Put one of the player's enemy works, or a community enemy, into a zone as its random enemies, as the enemy workshop's 'use in level' does: it adds a random enemy rule of count of that enemy to the zone (a rule of it already there takes the count instead). With rule, it switches that rule to this enemy instead, as the rule's enemy picker does, and adds nothing. Without zone it only brings the enemy into the level (behaviors and waves can then pick it) and adds no rule. The work goes into the level, so its export carries it; the result's enemy is its data block id.",
+        "Put one of the player's enemy works, or a community enemy, into a zone as its random enemies, as the enemy workshop's 'use in level' does: it adds a random enemy rule of count of that enemy to the zone (a rule of it already there takes the count instead). With rule, it switches that rule to this enemy instead, as the rule's enemy picker does, and adds nothing. Without zone it only brings the enemy into the level (behaviors and waves can then pick it) and adds no rule; an enemy the level already has is updated to the newest version of its work that way, and everything that uses it follows (the fix for an outdated enemy in forge.check). The work goes into the level, so its export carries it; the result's enemy is its data block id.",
     params: z.strictObject({
         level: levelParam,
         zone: z.string().describe('Zone id; omitted = only bring the enemy into the level, no random enemy rule').optional(),
@@ -754,22 +776,26 @@ const generationSet: MapCommand = {
     id: 'generation.set',
     workshop: 'map',
     summary:
-        'Replace the generation options of one room, zone, dimension ("main" or dimension id) or room connection; null or {} returns it to native generation.',
+        'Change the generation options of one room, zone, dimension ("main" or dimension id) or room connection. Only the given fields change; clear takes fields back to native generation; with neither, everything of the target goes back to native. Returns its options.',
     params: z.strictObject({
         level: levelParam,
         scope: z.enum(generationScopes).describe('What the options apply to'),
         target: z.string().describe('Room, zone or dimension id'),
-        options: generationOptionsParam
+        options: generationOptionsParam,
+        clear: z.array(z.string().describe('A field of options')).describe('Fields to take back to native generation').optional()
     }),
     example: {scope: 'zones', target: '<zone id>'},
-    run: (draft, args: {level?: string; scope: (typeof generationScopes)[number]; target: string; options?: Record<string, unknown>}) => {
+    run: (draft, args: {level?: string; scope: (typeof generationScopes)[number]; target: string; options?: Record<string, unknown>; clear?: string[]}) => {
         const project = levelOf(draft, args.level);
         if (args.scope === 'rooms' || args.scope === 'connections') roomOf(project, args.target, 'target');
         else if (args.scope === 'zones') zoneOf(project, args.target, 'target');
         else if (args.target !== generationDimensionKey(null) && !project.native?.dimensions.some(row => row.id === args.target))
             throw notFound('Dimension ' + args.target, 'target');
-        setGenerationOptions(project, args.scope, args.target, args.options);
+        const current = project.generation?.[args.scope]?.[args.target] as Record<string, unknown> | undefined,
+            kept = args.options || args.clear ? Object.fromEntries(Object.entries(current ?? {}).filter(([key]) => !args.clear?.includes(key))) : {};
+        setGenerationOptions(project, args.scope, args.target, {...kept, ...args.options});
         if (args.scope !== 'dimensions') draft.focus?.(args.level, {type: args.scope === 'zones' ? 'zone' : 'room', id: args.target});
+        return {options: project.generation?.[args.scope]?.[args.target] ?? null};
     }
 };
 /** 写一个对象的生成选项：空值去掉，整份经模式校验；改完没有任何选项时整块去掉。 */
@@ -785,6 +811,115 @@ export function setGenerationOptions(project: MapProject, scope: (typeof generat
     if (Object.keys(next).length) project.generation = next as MapGenerationOptions;
     else delete project.generation;
 }
+/** 不再固定一间房的格位：它的转向、高度与各块种子记进生成选项，格位由生成规则推。 */
+export function releaseRoomTile(project: MapProject, roomId: string): void {
+    const target = project.rooms.find(row => row.id === roomId);
+    if (!target?.tile) return;
+    const options = (project.generation ??= {}),
+        value = ((options.rooms ??= {})[roomId] ??= {});
+    value.rotation ??= {mode: 'absolute', yaw: target.tile.rotation};
+    value.height ??= target.tile.altitude;
+    value.areaSeeds ??= target.tile.areaSeeds?.map(value => ({mode: 'fixed', type: 'uint32', value}));
+    project.generation = clean(options) as MapGenerationOptions;
+    delete target.tile;
+}
+const roomSetPosition: MapCommand = {
+    id: 'room.setPosition',
+    workshop: 'map',
+    summary:
+        "Pin a room to an exact spot of the level (the generation options' fixed position), or release it so the generator finds its place. Only this room moves, its connections are not re-fitted: forge.check says when a doorway no longer meets. To move a room to another exit with the rooms behind it use room_reattach; for its height room_setAltitude.",
+    params: z.strictObject({
+        level: levelParam,
+        room: z.string().describe('Room id'),
+        x: z.number().describe('East-west position of the room origin in metres (level/rooms at)').optional(),
+        z: z.number().describe('North-south position in metres').optional(),
+        rotation: z.number().describe('Degrees around the vertical axis; most doorways only meet at multiples of 90').optional(),
+        release: z.literal(true).describe('Take the fixed position off').optional()
+    }),
+    example: {room: '<room id>', x: 64, z: 128},
+    run: (draft, args: {level?: string; room: string; x?: number; z?: number; rotation?: number; release?: true}, env) => {
+        const project = levelOf(draft, args.level),
+            room = roomOf(project, args.room);
+        if (args.release) {
+            if (args.x !== undefined || args.z !== undefined || args.rotation !== undefined)
+                throw new CommandFailure('BAD_ARGS', 'release does not go with a position', 'release');
+            releaseRoomTile(project, room.id);
+        } else {
+            const tile = room.tile ?? withResolvedPlacements(project, env.profileOf).rooms.find(row => row.id === room.id)?.tile ?? {x: 0, z: 0, rotation: 0},
+                [x, , z] = roomRoot(tile);
+            room.tile = deepCopyForgeJson(tileAt(args.x ?? x, args.z ?? z, args.rotation ?? tile.rotation, tile));
+        }
+        draft.focus?.(args.level, {type: 'room', id: room.id, roomId: room.id});
+        if (!room.tile) return {fixed: false};
+        const [x, y, z] = roomRoot(room.tile);
+        return {fixed: true, at: [x, y, z], rotation: room.tile.rotation};
+    }
+};
+// ---- 平衡假设 ----
+interface BalanceArgs {
+    level?: string;
+    accuracy?: number;
+    distance?: number;
+    players?: number;
+    meleeShare?: number;
+    sentryShare?: number;
+    specialShare?: number;
+    zones?: {zone: string; melee: number | null}[];
+    hits?: {enemy: string; part: string; share: number}[];
+}
+const shareParam = z.number().min(0).max(1);
+const balanceSet: MapCommand = {
+    id: 'balance.set',
+    workshop: 'map',
+    summary:
+        'Change what the ammo estimate (map_read "balance") assumes about how the team plays, as the balance page does. It only changes the estimate, nothing in the game. Shares are 0 to 1.',
+    params: z.strictObject({
+        level: levelParam,
+        accuracy: shareParam.describe('Share of bullets that hit').optional(),
+        distance: z.number().min(0).max(1000).describe('Fighting distance in metres').optional(),
+        players: z.number().int().min(1).max(4).describe('Players').optional(),
+        meleeShare: shareParam.describe('Share of kills by melee, which cost no ammo').optional(),
+        sentryShare: shareParam.describe('Share of kills by sentries (tool ammo)').optional(),
+        specialShare: shareParam.describe('Share of the shot kills made with the special weapon').optional(),
+        zones: z
+            .array(z.strictObject({zone: z.string().describe('Zone id'), melee: shareParam.nullable().describe('Melee share there; null = the level value')}))
+            .describe('Zones with a melee share of their own')
+            .optional(),
+        hits: z
+            .array(
+                z.strictObject({
+                    enemy: z.string().describe('Enemy key (map_read "balance" assumptions.hitShares)'),
+                    part: z.string().describe('Body part id listed there'),
+                    share: shareParam.describe('Share of the hits that land there; the other parts share the rest as they did')
+                })
+            )
+            .describe('Where the bullets that hit land')
+            .optional()
+    }),
+    example: {accuracy: 0.6, meleeShare: 0.5},
+    run: (draft, args: BalanceArgs) => {
+        const project = levelOf(draft, args.level),
+            {level: _level, zones, hits, ...given} = args,
+            next = {...deepCopyForgeJson(balanceAssumptions(project.balance)), ...given};
+        for (const [index, row] of (zones ?? []).entries()) {
+            zoneOf(project, row.zone, `zones[${index}].zone`);
+            if (row.melee === null) delete next.zoneMeleeShare[row.zone];
+            else next.zoneMeleeShare[row.zone] = row.melee;
+        }
+        for (const [index, row] of (hits ?? []).entries()) {
+            const parts = next.hitShares[row.enemy];
+            if (!parts || !Object.hasOwn(parts, row.part)) throw notFound(`Body part ${row.part} of ${row.enemy}`, `hits[${index}]`);
+            try {
+                next.hitShares[row.enemy] = changePartShare(parts, row.part, row.share);
+            } catch (error) {
+                throw new CommandFailure('BAD_ARGS', errorMessage(error), `hits[${index}].share`);
+            }
+        }
+        project.balance = next;
+        const {hitShares: _hits, ...rest} = next;
+        return rest;
+    }
+};
 export function clean(value: unknown): unknown {
     if (Array.isArray(value)) return value.map(clean);
     if (value && typeof value === 'object')
@@ -823,5 +958,7 @@ export const contentCommands: readonly MapCommand[] = [
     extractionUseRoom,
     extractionUseElevator,
     generationSet,
+    roomSetPosition,
+    balanceSet,
     ...waveCommands
 ];

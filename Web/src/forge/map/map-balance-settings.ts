@@ -3,7 +3,7 @@
 import {builtinEnemyPresets, builtinEnemyNativeIds} from '../enemy/enemy-defaults.ts';
 import type {EnemyPreset} from '../enemy/enemy-presets.ts';
 import {weakspotHitPreset} from '../combat/weakspot-assumption.ts';
-import {isFiniteNumber, isRecord} from '../json.ts';
+import {deepCopyForgeJson, isFiniteNumber, isRecord} from '../json.ts';
 type BalanceHitShares = Record<string, Record<string, number>>;
 const nativeModels: Record<string, EnemyPreset> = Object.fromEntries(
     builtinEnemyPresets.map(preset => ['type:' + builtinEnemyNativeIds[preset.id]![0], preset])
@@ -52,12 +52,12 @@ export function balanceAssumptions(value: unknown, models: Record<string, EnemyP
     const source = isRecord(value) ? value : {},
         defaults = defaultBalanceAssumptions;
     const pick = <K extends keyof MapBalanceAssumptions>(key: K, valid: (v: unknown) => boolean): MapBalanceAssumptions[K] =>
-        valid(source[key]) ? (source[key] as MapBalanceAssumptions[K]) : structuredClone(defaults[key]);
+        valid(source[key]) ? (source[key] as MapBalanceAssumptions[K]) : deepCopyForgeJson(defaults[key]);
     const zones = isRecord(source.zoneMeleeShare)
         ? Object.fromEntries(Object.entries(source.zoneMeleeShare).filter((entry): entry is [string, number] => share(entry[1])))
         : {};
     if (source.hitShares !== undefined && hitShareIssues(source.hitShares).length) throw Error('Invalid body-part hit shares');
-    const hitShares = structuredClone((source.hitShares ?? {}) as BalanceHitShares);
+    const hitShares = deepCopyForgeJson((source.hitShares ?? {}) as BalanceHitShares);
     for (const [key, preset] of Object.entries({...nativeModels, ...models})) {
         const parts = hitShares[key] ?? defaultPartShares(preset);
         if (Object.keys(parts).length !== preset.parts.length || preset.parts.some(part => !Object.hasOwn(parts, part.id)))

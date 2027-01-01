@@ -1,0 +1,12 @@
+{
+  "enemies": ["striker", "big-striker", "tank", "scout", "mother", "shadow"],
+  "weapons": ["gear-8e9f3af3e4e6", "gear-e7ebe47f9330", "gear-14a7b236a798", "gear-eb8ae0c50300", "gear-2fbf1ddfaca4", "gear-7ff4dbc333e6"],
+  "sounds": [
+    "event:B3:scout_detect_scream",
+    "event:B3:tank_distant_roar",
+    "event:B5:reactor_startup",
+    "event:B5:elevator_depart",
+    "event:B5:bulkhead_door_4m_open",
+    "event:B1:music_start"
+  ]
+}

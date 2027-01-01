@@ -64,7 +64,9 @@ internal static partial class CompiledMapGenerator
         // Prepare every set, but acquire each bundle exactly once through the native async queue.
         var waits = new List<FrozenResourceSet>?[5]; int queued = 0;
         var sets = new List<FrozenResourceSet>();
-        foreach (uint id in run.LevelProgram.RequiredResourceSets)
+        var required = new HashSet<uint>(run.LevelProgram.RequiredResourceSets);
+        foreach (var (_, scene) in NativeScenes(run)) required.Add(scene.DimensionResourceSetID);
+        foreach (uint id in required)
         {
             var set = (ComplexResourceSetDataBlock)NativeDataBlockTables.RequireBlock("ComplexResourceSet", id);
             var bundle = (int)set.ComplexType switch
@@ -157,7 +159,7 @@ internal static partial class CompiledMapGenerator
         {
             removedNativeJobs = removed,
             retainedJobs = retained.Count,
-            frozenSets = run.LevelProgram.RequiredResourceSets.Length,
+            frozenSets = required.Count,
             queuedBundles = queued,
             extraBundles
         });

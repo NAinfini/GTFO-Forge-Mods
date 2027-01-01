@@ -1,6 +1,7 @@
 import {useSyncExternalStore} from 'react';
 import {isRecord, isFiniteNumber} from '../../forge/json.ts';
 import {createListeners} from '../../forge/lib/listeners.ts';
+import {settingStorage} from './setting-storage.ts';
 
 const preferenceKey = 'gtfo-forge-preferences';
 export interface Preferences {
@@ -45,7 +46,7 @@ function parsePreferences(value: unknown): Preferences {
 }
 function read() {
     try {
-        return parsePreferences(JSON.parse(globalThis.localStorage?.getItem(preferenceKey) || 'null'));
+        return parsePreferences(JSON.parse(settingStorage()?.getItem(preferenceKey) || 'null'));
     } catch {
         return {...defaultPreferences};
     }
@@ -57,7 +58,7 @@ export const onPreferencesChange = listeners.subscribe;
 export function setPreference(key: keyof Preferences, value: unknown) {
     const next = parsePreferences({...current, [key]: value});
     // Persist before publishing: quota/privacy errors must not look like a saved setting.
-    localStorage.setItem(preferenceKey, JSON.stringify(next));
+    settingStorage()?.setItem(preferenceKey, JSON.stringify(next));
     current = next;
     listeners.emit();
 }

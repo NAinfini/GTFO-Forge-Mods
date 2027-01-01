@@ -59,11 +59,19 @@ internal sealed class MapStateActions : IDisposable
     // The confirmed show/hide switches; `Enabled` is "shown".
     private readonly List<ObjectStateEntry> _visibilityEntries = new();
     private readonly HashSet<(string Target, int Revision, string Exception)> _doorApplyFailures = new();
-    private int _doorRevision;
+    // The active flag each switched part held before this machine's first write. The first four parts are a door's, in
+    // the order of Parts("all"); a door's originals follow its own status (DoorStateChanging).
+    private const int DoorParts = 4, SwitchPart = 4, VisibilityPart = 5;
+    private readonly NativeOriginals<(string Target, int Part), (bool Active, long LifeEpoch)> _originals = new("state");
+    private IntPtr _releasedLocks;
+    // Frames an unresolved object waits before the next attempt (the terminal ledger's pace); a new write resets it.
+    private const int RetryFrames = 15;
+    private int _doorRevision, _retryIn;
     private bool _doorPendingReported, _disposed;
-    // The door replay is event-driven: it runs when an entry is written or restored, when the world changes, while a
-    // door is still unbound or unreadable (retried each tick), and from the door's own OnDoorState postfix.
+    // The replay is event-driven: it runs when an entry is written or restored, when the world changes, while an object
+    // is still unbound or unreadable, and from the door's own OnDoorState postfix.
     private bool _doorDirty;
+    [WorldBound("a new number makes the next frame bind the recorded doors and points again")]
     private long _doorEpoch = -1;
 
     /// <summary>One authored door policy. Null means Forge does not own that part; a value is the absolute state
@@ -160,6 +168,7 @@ internal sealed class MapStateActions : IDisposable
             return Refused(ResultCode.MapStateUnsupportedRecipient);
         var result = Run(() =>
         {
+            _originals.Take((target.Id, VisibilityPart), (root.activeSelf, target.LifeEpoch));
             if (root.activeSelf == show) return MapActionOutcome.AlreadyInState(ResultCode.Committed);
             root.SetActive(show);
             return MapActionOutcome.Issued(ResultCode.Committed);
@@ -192,6 +201,7 @@ internal sealed class MapStateActions : IDisposable
         {
             if (interaction != "all") return Refused(ResultCode.MapStateInteractionPart);
             if (!CanRecordObject(target.Id)) return Refused(ResultCode.DoorInteractionLedgerFull);
+            TakeTrigger(target);
             var objectResult = Run(() => VanillaWorldObjects.Interaction(target.WorldEpoch,
                 target.Id.Substring(EntityKinds.MapObject.Length + 1), enable));
             if (objectResult.Status == Status.Succeeded) RecordObject(target, enable);
@@ -203,6 +213,7 @@ internal sealed class MapStateActions : IDisposable
             // The reference is the right kind and this world holds no point behind it.
             if (_interactionPoints(target) is not { } point) return Refused(ResultCode.StaleEntity);
             if (!CanRecordObject(target.Id)) return Refused(ResultCode.DoorInteractionLedgerFull);
+            _originals.Take((target.Id, SwitchPart), (point.IsActive, target.LifeEpoch));
             var pointResult = Run(() => Switch(point, enable), () => !point.WasCollected && point.IsActive == enable);
             if (pointResult.Status == Status.Succeeded) RecordObject(target, enable);
             return pointResult;
@@ -212,7 +223,7 @@ internal sealed class MapStateActions : IDisposable
         if (_doors(target) is { } door)
         {
             if (!CanRecordDoor(target.Id)) return Refused(ResultCode.DoorInteractionLedgerFull);
-            var doorResult = Run(() => SwitchDoor(door, interaction, enable), () => DoorMatches(door, interaction, enable));
+            var doorResult = Run(() => SwitchDoor(target, door, interaction, enable), () => DoorMatches(door, interaction, enable));
             if (doorResult.Status == Status.Succeeded) RecordDoor(target, door, interaction, enable);
             return doorResult;
         }
@@ -291,7 +302,7 @@ internal sealed class MapStateActions : IDisposable
 
     /// <summary>Switch only the named parts through their native active flag. Validate the complete recipient
     /// before entering any setter; never move interactions or replay a cached level placement.</summary>
-    private MapActionOutcome SwitchDoor(LG_SecurityDoor door, string interaction, bool enable)
+    private MapActionOutcome SwitchDoor(EntityReference target, LG_SecurityDoor door, string interaction, bool enable)
     {
         var locks = door.m_locks?.TryCast<LG_SecurityDoor_Locks>();
         if (locks == null || locks.WasCollected) return MapActionOutcome.Refused(ResultCode.DoorInteractionUnreadable);
@@ -300,6 +311,7 @@ internal sealed class MapStateActions : IDisposable
         var wrote = false;
         foreach (var part in parts)
             if (part == null || part.WasCollected) return MapActionOutcome.Refused(ResultCode.DoorInteractionUnreadable);
+        TakeDoor(target, locks, interaction);
         foreach (var part in parts)
         {
             // All requested parts were validated before any write.
@@ -336,13 +348,15 @@ internal sealed class MapStateActions : IDisposable
         int index = entries.FindIndex(held => held.Target == target.Id);
         if (index < 0) entries.Add(entry); else entries[index] = entry;
         _doorPendingReported = false;
-        _doorDirty = true;
+        Replay();
         _doorState.Changed();
     }
 
     /// <summary>A rebuilt interaction point or placed model starts in its authored state; the confirmed switches are
     /// replayed over it.</summary>
-    internal void Reapply() => _doorDirty = true;
+    internal void Reapply() => Replay();
+
+    private void Replay() { _doorDirty = true; _retryIn = 0; }
 
     private void RecordDoor(EntityReference target, LG_SecurityDoor door, string interaction, bool enabled)
     {
@@ -367,7 +381,7 @@ internal sealed class MapStateActions : IDisposable
         };
         if (index < 0) _doorEntries.Add(entry); else _doorEntries[index] = entry;
         _doorPendingReported = false;
-        _doorDirty = true;
+        Replay();
         _doorState.Changed();
     }
 
@@ -474,7 +488,7 @@ internal sealed class MapStateActions : IDisposable
         _visibilityEntries.AddRange(visibility);
         _doorRevision = Math.Max(_doorRevision, revision);
         _doorPendingReported = false;
-        _doorDirty = true;
+        Replay();
         Frame();
     }
 
@@ -495,17 +509,22 @@ internal sealed class MapStateActions : IDisposable
         _ => throw new FormatException("door-interaction-state-boolean")
     };
 
-    /// <summary>Rebinds each logical door in this world and enforces only the parts Forge owns. It runs only when
-    /// something changed (an entry written or restored, a new world) or while a door is still pending; a later
-    /// native OnDoorState that derived a different local active flag is repaired by <see cref="DoorStateChanged"/>.
+    /// <summary>Hands back what the record no longer names, then rebinds each logical door in this world and enforces
+    /// only the parts Forge owns. It runs only when something changed (an entry written or restored, a new world) or,
+    /// every <see cref="RetryFrames"/> frames, while an object is still pending; a later native OnDoorState that derived
+    /// a different local active flag is repaired by <see cref="DoorStateChanged"/>.
     /// The walk is bounded and allocates only when a new world requires a logical address to be rebound.</summary>
     internal void Frame()
     {
         if (_disposed) return;
         long epoch = _kernel.WorldEpoch;
-        if (!_doorDirty && _doorEpoch == epoch) return;
+        if (_doorEpoch == epoch)
+        {
+            if (!_doorDirty) return;
+            if (_retryIn > 0) { _retryIn--; return; }
+        }
         _doorEpoch = epoch;
-        bool complete = true;
+        bool complete = _originals.Return(Held, PutBack);
         string? pendingTarget = null;
         foreach (var entry in _doorEntries)
         {
@@ -555,6 +574,7 @@ internal sealed class MapStateActions : IDisposable
             {
                 var root = _visibility(new EntityReference(entry.Target, _kernel.WorldEpoch, entry.LifeEpoch));
                 if (root == null) { complete = false; pendingTarget ??= entry.Target; continue; }
+                _originals.Take((entry.Target, VisibilityPart), (root.activeSelf, entry.LifeEpoch));
                 if (root.activeSelf != entry.Enabled) root.SetActive(entry.Enabled);
             }
             catch (Exception error)
@@ -565,39 +585,119 @@ internal sealed class MapStateActions : IDisposable
             }
         }
         _doorDirty = !complete;
+        if (!complete) _retryIn = RetryFrames;
         if (complete) _doorPendingReported = false;
         else if (!_doorPendingReported)
         {
             _doorPendingReported = true;
-            try { _report("map." + DoorLedgerPendingCode + ": " + pendingTarget); }
+            try { _report("map." + DoorLedgerPendingCode + ": " + (pendingTarget ?? "restored")); }
             catch (Exception reportError) { MapLog.Contained("map-state.door-pending-report", reportError); }
         }
     }
 
-    /// <summary>The door's own OnDoorState ran (after the game's body): replays the authored policy on that door
-    /// only. An entry whose door is not bound yet is left to the pending retry.</summary>
+    private bool Held((string Target, int Part) key)
+    {
+        if (key.Part >= DoorParts)
+            return (key.Part == VisibilityPart ? _visibilityEntries : _objectEntries).Exists(entry => entry.Target == key.Target);
+        return _doorEntries.Find(entry => entry.Target == key.Target) is { } door && Owned(door, key.Part) != null;
+    }
+
+    private static bool? Owned(DoorStateEntry entry, int part) => part switch
+    { 0 => entry.Open, 1 => entry.UseKey, 2 => entry.Hacking, _ => entry.CustomMessage };
+
+    /// <summary>Writes one original back; false while its object is not in this world.</summary>
+    private bool PutBack((string Target, int Part) key, (bool Active, long LifeEpoch) original)
+    {
+        try
+        {
+            if (key.Part == SwitchPart) return ApplyObjectState(new ObjectStateEntry(key.Target, original.LifeEpoch, original.Active, 0));
+            var target = new EntityReference(key.Target, _kernel.WorldEpoch, original.LifeEpoch);
+            if (key.Part == VisibilityPart)
+            {
+                if (_visibility(target) is not { } root) return false;
+                if (root.activeSelf != original.Active) root.SetActive(original.Active);
+                return true;
+            }
+            if (_doors(target)?.m_locks?.TryCast<LG_SecurityDoor_Locks>() is not { WasCollected: false } locks) return false;
+            var part = Parts(locks, "all")![key.Part];
+            if (!Readable(part, original.Active)) return false;
+            Write(part, original.Active);
+            return true;
+        }
+        catch (Exception error) { MapLog.Contained("map-state.put-back", error); return false; }
+    }
+
+    private void TakeDoor(EntityReference target, LG_SecurityDoor_Locks locks, string interaction)
+    {
+        var parts = Parts(locks, "all")!;
+        int first = interaction switch { "use_key" => 1, "hacking" => 2, "custom_message" => 3, _ => 0 };
+        int last = interaction == "all" ? DoorParts - 1 : first;
+        for (int index = first; index <= last; index++) _originals.Take((target.Id, index), (parts[index]!.IsActive, target.LifeEpoch));
+    }
+
+    private void TakeTrigger(EntityReference target)
+    {
+        if (_originals.Missing((target.Id, SwitchPart))
+            && VanillaWorldObjects.TryResolve(target.WorldEpoch, target.Id.Substring(EntityKinds.MapObject.Length + 1), out var component, out _)
+            && component is LG_InteractWorldEventTrigger interact)
+            _originals.Take((target.Id, SwitchPart), (interact.IsActive, target.LifeEpoch));
+    }
+
+    /// <summary>The door's own OnDoorState is about to run. Most statuses write all four parts and a few write one or
+    /// none, so the originals go back first: what the parts hold after the game's body is then the game's alone.</summary>
+    internal void DoorStateChanging(LG_SecurityDoor_Locks locks)
+    {
+        _releasedLocks = IntPtr.Zero;
+        if (_disposed || BoundTo(locks) is not { } entry) return;
+        var parts = Parts(locks, "all")!;
+        for (int index = 0; index < DoorParts; index++)
+            if (Owned(entry, index) != null && parts[index] is { WasCollected: false } part
+                && _originals.TryGet((entry.Target, index), out var original)) Write(part, original.Active);
+        _releasedLocks = locks.Pointer;
+    }
+
+    private DoorStateEntry? BoundTo(LG_SecurityDoor_Locks locks)
+    {
+        foreach (var entry in _doorEntries)
+            if (entry.Door is { WasCollected: false } door && door != null
+                && door.m_locks?.TryCast<LG_SecurityDoor_Locks>() is { } owned && owned.Pointer == locks.Pointer) return entry;
+        return null;
+    }
+
+    /// <summary>The door's own OnDoorState ran (after the game's body): keeps what the game derived as the parts'
+    /// originals and replays the authored policy on that door only. An entry whose door is not bound yet is left to the
+    /// pending retry.</summary>
     internal void DoorStateChanged(LG_SecurityDoor_Locks locks)
     {
         if (_disposed || _doorEntries.Count == 0) return;
+        bool released = _releasedLocks != IntPtr.Zero && _releasedLocks == locks.Pointer;
+        _releasedLocks = IntPtr.Zero;
         foreach (var entry in _doorEntries)
         {
             try
             {
                 var door = entry.Door;
-                if (door is not { WasCollected: false } || door == null) { _doorDirty = true; continue; }
+                if (door is not { WasCollected: false } || door == null) { Replay(); continue; }
                 var owned = door.m_locks?.TryCast<LG_SecurityDoor_Locks>();
                 if (owned == null || owned.Pointer != locks.Pointer) continue;
-                if (!ApplyDoorState(door, entry)) _doorDirty = true;
+                if (released)
+                {
+                    var parts = Parts(owned, "all")!;
+                    for (int index = 0; index < DoorParts; index++)
+                        if (Owned(entry, index) != null && parts[index] is { WasCollected: false } part)
+                            _originals.Retake((entry.Target, index), (part.IsActive, entry.LifeEpoch));
+                }
+                if (!ApplyDoorState(door, entry)) Replay();
             }
             catch (Exception error)
             {
-                _doorDirty = true;
+                Replay();
                 MapLog.Contained("map-state.door-apply", error);
             }
         }
     }
 
-    private static bool ApplyDoorState(LG_SecurityDoor door, DoorStateEntry entry)
+    private bool ApplyDoorState(LG_SecurityDoor door, DoorStateEntry entry)
     {
         var locks = entry.Locks;
         if (locks is not { WasCollected: false } || locks == null)
@@ -609,6 +709,9 @@ internal sealed class MapStateActions : IDisposable
             || !Readable(locks.m_intOpenDoor, entry.Open) || !Readable(locks.m_intUseKeyItem, entry.UseKey)
             || !Readable(locks.m_intHack, entry.Hacking) || !Readable(locks.m_intCustomMessage, entry.CustomMessage))
             return false;
+        var parts = Parts(locks, "all")!;
+        for (int index = 0; index < DoorParts; index++)
+            if (Owned(entry, index) != null) _originals.Take((entry.Target, index), (parts[index]!.IsActive, entry.LifeEpoch));
         Write(locks.m_intOpenDoor, entry.Open);
         Write(locks.m_intUseKeyItem, entry.UseKey);
         Write(locks.m_intHack, entry.Hacking);
@@ -638,10 +741,15 @@ internal sealed class MapStateActions : IDisposable
     {
         var target = new EntityReference(entry.Target, _kernel.WorldEpoch, entry.LifeEpoch);
         if (entry.Target.StartsWith(EntityKinds.MapObject + ":" + VanillaWorldObjects.Prefix, StringComparison.Ordinal))
-            return VanillaWorldObjects.IsCurrent(target) && VanillaWorldObjects.Interaction(_kernel.WorldEpoch,
+        {
+            if (!VanillaWorldObjects.IsCurrent(target)) return false;
+            TakeTrigger(target);
+            return VanillaWorldObjects.Interaction(_kernel.WorldEpoch,
                 entry.Target.Substring(EntityKinds.MapObject.Length + 1), entry.Enabled).Commit
                 is MapActionCommit.Issued or MapActionCommit.AlreadyInState;
+        }
         if (_interactionPoints(target) is not { WasCollected: false } point) return false;
+        _originals.Take((entry.Target, SwitchPart), (point.IsActive, entry.LifeEpoch));
         if (point.IsActive != entry.Enabled) point.SetActive(entry.Enabled);
         return point.IsActive == entry.Enabled;
     }
@@ -655,6 +763,8 @@ internal sealed class MapStateActions : IDisposable
         _doorRevision = 0;
         _doorPendingReported = false;
         _doorDirty = false;
+        _retryIn = 0;
+        _originals.Clear();
         _doorEpoch = -1;
     }
 

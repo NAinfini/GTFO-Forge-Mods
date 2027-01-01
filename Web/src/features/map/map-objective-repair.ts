@@ -7,7 +7,7 @@ import {taskRoleObjective} from './map-task-context.ts';
 import {t} from '../../shared/i18n/i18n.ts';
 
 export type ObjectiveRepair = {label: string; field?: string} & (
-    | {kind: 'task' | 'placement' | 'allocation' | 'settings' | 'waves'}
+    | {kind: 'task' | 'placement' | 'allocation' | 'settings' | 'waves' | 'timing'}
     | {kind: 'device'; device: 'generator' | 'terminal'}
     | {kind: 'room'; room: 'reactor' | 'hsu-activation'}
 );
@@ -20,6 +20,7 @@ export function objectiveRepair(issue: MapObjectiveIssue, language: string): Obj
         label = (key: string, params: Record<string, unknown> = {}) => t('mapNativeChecks.fix.' + key, params, language);
     if (['native-data-loading', 'completion-unverified', 'sequence-source-unverified'].includes(code)) return null;
     if (code === 'missing' || code === 'type') return {kind: 'task', label: label('chooseTask')};
+    if (code.startsWith('event-')) return {kind: 'timing', label: label('eventTiming')};
     if (code === 'reactor-room' || code === 'hsu-activation-room') {
         const room = code === 'reactor-room' ? 'reactor' : 'hsu-activation';
         return {kind: 'room', room, label: label('addRoom', {room: label('room.' + room)})};

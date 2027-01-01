@@ -12,7 +12,7 @@ import {InlineNotice} from '../../shared/ui/inline-notice.tsx';
 import {notify} from '../../shared/ui/toast.tsx';
 import {failureText} from '../../shared/api/community-resources.ts';
 import {errorDetails} from '../../shared/lib/error-details.ts';
-import {editorsHere} from '../../shared/desktop-host.ts';
+import {editorsHere, workshopOmits} from '../../shared/desktop-host.ts';
 import {openEditorPath, tr, type PreviewDialogProps} from './community-parts.tsx';
 
 export function CommunityPreviewDialog({item, published, downloadable = true, onClose}: PreviewDialogProps) {
@@ -130,9 +130,11 @@ export function CommunityPreviewDialog({item, published, downloadable = true, on
                     <section className="grid gap-1.5" data-community-package-dependencies="">
                         <div className="flex items-center justify-between gap-3">
                             <h3 className="m-0 text-ui font-semibold text-fg-1">{tr('dependencies')}</h3>
-                            <a className="text-ui-sm text-accent underline" href="/install">
-                                {tr('howToInstall')}
-                            </a>
+                            {!workshopOmits('install') && (
+                                <a className="text-ui-sm text-accent underline" href="/install">
+                                    {tr('howToInstall')}
+                                </a>
+                            )}
                         </div>
                         {pack.dependencies.length === 0 ? (
                             <p className="m-0 text-ui-sm text-fg-3">{tr('dependenciesNone')}</p>

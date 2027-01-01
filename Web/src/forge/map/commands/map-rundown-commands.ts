@@ -159,7 +159,7 @@ export const levelRemoveImpact = (entry: MapExpedition): ImpactLine[] => [impact
 const levelRemove: MapCommand = {
     id: 'level.remove',
     workshop: 'map',
-    summary: 'Delete a level from the rundown.',
+    summary: 'Delete a level from the rundown. It does not go to the recycle bin; forge.undo brings it back.',
     params: z.strictObject({level: z.string().describe('Level id'), confirm: confirmParam}),
     example: {level: '<level id>'},
     run: (draft, args: {level: string; confirm?: string[]}) => {

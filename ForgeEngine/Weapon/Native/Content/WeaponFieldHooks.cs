@@ -26,7 +26,7 @@ internal static partial class WeaponFieldHooks
         typeof(ItemEquippableSetup), typeof(EnemyScannerSetup), typeof(MineDeployerFirstPersonSetup),
         typeof(MineDeployerInstanceSetup), typeof(SentryGunFirstPersonSetup), typeof(SentryGunInstanceSetup),
         typeof(LockMelterFirstPersonSetup), typeof(GlueGunFieldSetup),
-        typeof(EquipmentWielded), typeof(EquipmentFieldsDestroyed), typeof(SentryArchetypeSelected),
+        typeof(EquipmentFieldsDestroyed), typeof(SentryArchetypeSelected),
         typeof(SentryDetectionSetupScope), typeof(SentryFiringSetupScope),
         typeof(FogRepellerInstanceStart), typeof(InteractTimedSelected)
     });
@@ -92,18 +92,18 @@ internal static class EquipmentFieldsReady
     private static void Ready(ItemEquippable item, bool ran) => WeaponFieldHooks.Apply(WeaponFeature.Equipment, item);
 }
 
-/// <summary>The package's one patch on the wield body, shared by its two readers in the order they ran when they were
-/// two classes: the reload flag the base body left (ReloadState, only when the body ran), then the authored fields
-/// (Equipment). Each reader keeps its own feature gate, so a withdrawn feature leaves the other one running.</summary>
-[HarmonyPatch(typeof(ItemEquippable), nameof(ItemEquippable.OnWield))]
+/// <summary>The wield body's two readers: the reload flag it left (ReloadState, only when the body ran), then the
+/// authored fields (Equipment). Each keeps its own feature gate, so a withdrawn feature leaves the other one running.
+/// ForgeCore patches the body once (<c>GameHooks.ItemWielded</c>); this runs after every other patch of it.</summary>
 internal static class EquipmentWielded
 {
-    [HarmonyPostfix, HarmonyPriority(Priority.Last)]
-    private static void Postfix(ItemEquippable __instance, bool __runOriginal)
+    internal static void Subscribe() => ForgeCore.GameHooks.ItemWielded.After(Wielded);
+
+    private static void Wielded(ItemEquippable item, bool ran)
     {
-        if (__runOriginal)
-            ReloadInventoryHooks.Guard(WeaponFeature.ReloadState, static (reload, item) => ReloadInventoryHooks.FlagRead(reload, item), __instance);
-        WeaponFieldHooks.Apply(WeaponFeature.Equipment, __instance);
+        if (ran)
+            ReloadInventoryHooks.Guard(WeaponFeature.ReloadState, static (reload, wielded) => ReloadInventoryHooks.FlagRead(reload, wielded), item);
+        WeaponFieldHooks.Apply(WeaponFeature.Equipment, item);
     }
 }
 
@@ -267,6 +267,7 @@ internal static partial class WeaponNativeHooks
     {
         SentryFieldsReady.Subscribe();
         EquipmentFieldsReady.Subscribe();
+        EquipmentWielded.Subscribe();
     }
 }
 
@@ -296,9 +297,10 @@ internal sealed partial class WeaponNativeSession
         var session = Current;
         if (session == null || session.Inert) return null;
         var world = session._kernel.WorldEpoch;
+        var begun = WorldNumbers.Begun;
         var generation = session._contentGeneration;
         return () => ReferenceEquals(Current, session) && !session.Inert
-            && session._kernel.WorldEpoch == world && session._contentGeneration == generation;
+            && session._kernel.WorldEpoch == world && WorldNumbers.Begun == begun && session._contentGeneration == generation;
     }
 }
 

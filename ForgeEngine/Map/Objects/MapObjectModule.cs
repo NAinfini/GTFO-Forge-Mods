@@ -97,6 +97,10 @@ internal sealed partial class MapObjectModule : IDisposable
         if (currentLevel != null) { _zoneSource.CurrentLevel = Level; _interactionPoints.CurrentLevel = Level; }
     }
 
+    /// <summary>The game is recalling a stored state (a checkpoint restore, a migration, a late join). Its state callbacks then repeat what
+    /// already happened: they are remembered and never published as a change.</summary>
+    public Func<bool> Recalling { get; init; } = static () => false;
+
     /// <summary>Registers this half on the one Map provider definition. The definition is composed by the
     /// caller that knows both halves — the game-bound session — because one registration has to declare every
     /// Map entity namespace and the runtime accepts exactly one provider of one; this half only adds its own
@@ -383,7 +387,7 @@ internal sealed partial class MapObjectModule : IDisposable
         // Nothing is listening on this binding: the kernel would answer `no-consumer` for the very event this
         // call is about to build, so the event value is never built. The state above is still recorded, because a
         // fact observed while nobody listened is a fact this module has already reported.
-        if (Unsubscribed(gate)) return false;
+        if (Unsubscribed(gate) || Recalling()) return false;
         raised = registration.BeginEvent(gate!);
         return true;
     }

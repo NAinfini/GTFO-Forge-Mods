@@ -65,9 +65,17 @@ internal sealed class WaveResourceSession : IDisposable
             () => session.Relay.Capture(session._now()), session.RestoreRelay);
         session._lifecycle = registration.ObserveLifecycle(value =>
         {
-            if (value.IsMigration) { session.Registry.FollowEpoch(runtime.WorldEpoch); return; }
+            if (value.IsMigration)
+            {
+                session.Registry.FollowEpoch(runtime.WorldEpoch);
+                if (session._frameEpoch == value.PreviousWorldEpoch) session._frameEpoch = runtime.WorldEpoch;
+                if (session._restoredWorld == value.PreviousWorldEpoch) session._restoredWorld = runtime.WorldEpoch;
+                return;
+            }
             if (value.Kind is RuntimeLifecycleKind.WorldChanged or RuntimeLifecycleKind.CheckpointRestored)
                 session.Registry.ChangeEpoch(runtime.WorldEpoch);
+            // The number that begins may be one these frames already carry.
+            if (value.Kind == RuntimeLifecycleKind.WorldChanged) session._frameEpoch = long.MinValue;
             // A new world forgets the record; a checkpoint restore has just put the stored one back.
             // The restored record is carried into the one world change that follows its restore; a later world
             // (the level entered again before the owed starts were planned) starts from an empty record.

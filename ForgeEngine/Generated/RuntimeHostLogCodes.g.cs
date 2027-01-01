@@ -28,7 +28,9 @@ partial class RuntimeHostLogCodes
     public const string Session = "net.session";
     /// <summary>[trace] 客机收到的一个变量体：已应用或已丢弃（values.phase、reason、body、bytes）</summary>
     public const string Variables = "net.variables";
-    /// <summary>[info] 内核进入一个世界纪元（phase moved），或客机进入会话时从房主的编号重新计数（phase restarted）（values.phase、epoch、reason）；客机先建关、跟随房主编号被拒时 phase moved 的 reason 为 level-kept：内核开新世界，关卡与正在进行的生成保留</summary>
+    /// <summary>[info] 换主机后，新主机接过原主机才有的一张账；values.key 为账名（forge.map.placed-enemies 定点敌人与随机规则敌人，forge.player.damage-rules 玩家减伤，forge.player.attribute-modifiers 玩家属性修改），values.rows 为接过的内容</summary>
+    public const string HostLedger = "net.host-ledger";
+    /// <summary>[info] 内核进入一个世界纪元（phase moved），或客机进入会话时从房主的编号重新计数（phase restarted）（values.phase、epoch、reason）；客机先建关、跟随房主编号被拒时 phase moved 的 reason 为 level-kept：内核开新世界，关卡与正在进行的生成保留；换主机时 reason 为 host-migration（接上原房主的状态）或 host-migration-own-state（没有原房主的镜像，从本机状态接着跑）</summary>
     public const string WorldEpoch = "net.world-epoch";
     /// <summary>[info] 运行端接收计划集合的汇总；values.level 为关卡键（启动建索引时为 index，未选关为 none），files 为本关读入的文件数，plans 为计划数，waitedMs 为等待后台读取的毫秒数，elapsedMs 为采纳耗时；不表示计划已触发或游戏验收</summary>
     public const string PlanAdopted = "plan.adopted";

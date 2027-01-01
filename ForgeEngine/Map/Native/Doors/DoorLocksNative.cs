@@ -50,17 +50,21 @@ internal sealed class DoorLocksNative : IDisposable
                 throw new InvalidDataException("The door-lock prompt record is malformed.");
             next.Add(entry.Name, entry.Value.EnumerateArray().Select(flag => flag.GetBoolean()).ToArray());
         }
+        // A door the record no longer names is back to none of its conditions met, and its prompt says so again.
+        var written = _remaining.Keys.Union(next.Keys).ToHashSet(StringComparer.Ordinal);
         _remaining.Clear();
         foreach (var pair in next) _remaining.Add(pair.Key, pair.Value);
         var level = LevelIdentity.Read();
-        foreach (var row in _rows.Where(row => row.Level == level && _remaining.ContainsKey(RemainingKey(row)))) ApplyPrompt(row);
+        foreach (var row in _rows.Where(row => row.Level == level && written.Contains(RemainingKey(row)))) ApplyPrompt(row);
     }
+    /// <summary>A new expedition starts with every condition open.</summary>
+    internal void BeginWorld() { _remaining.Clear(); _promptFrames.Clear(); }
     // Writes the recorded prompt into the door if it is built and still waiting; a door built later reads the record in Built.
     private void ApplyPrompt(DoorLockRow row)
     {
         var door = DoorObservation.ByAddress(row.Door); var locks = door?.m_locks?.TryCast<LG_SecurityDoor_Locks>();
         if (door?.LastStatus != eDoorStatus.Closed_LockedWithNoKey || locks == null) return;
-        locks.m_lockedWithNoKeyInteractionText = TextCardValue.FromRendered(Prompt(row, _remaining[RemainingKey(row)])); locks.UpdateText();
+        locks.m_lockedWithNoKeyInteractionText = TextCardValue.FromRendered(Prompt(row)); locks.UpdateText();
     }
     private DoorLockRow? Row(MapObjectReference address)
     {
@@ -160,7 +164,7 @@ internal sealed class DoorLocksNative : IDisposable
     internal void Built(LG_SecurityDoor door)
     {
         if (Row(door) is not { KeyPuzzle: not null } row) return;
-        door.SetupAsLockedNoKey(TextCardValue.FromRendered(Prompt(row, _remaining.GetValueOrDefault(RemainingKey(row)) ?? new bool[row.Conditions.Count])));
+        door.SetupAsLockedNoKey(TextCardValue.FromRendered(Prompt(row)));
     }
     internal MapActionOutcome? Unlock(LG_SecurityDoor door, MapObjectReference address)
     {
@@ -204,8 +208,9 @@ internal sealed class DoorLocksNative : IDisposable
             MapLog.Record(RuntimeLogLevel.Info, DoorLocksCodes.Completed, "Native key card insertion completed.", RuntimeLogValue.Of("door", row.Door.ToString()), RuntimeLogValue.Of("condition", row.KeyConditionId));
     }
     /// <summary>The door's prompt: the template with the conditions still open, then the key card when the door takes one.</summary>
-    private static string Prompt(DoorLockRow row, bool[] values)
+    private string Prompt(DoorLockRow row)
     {
+        var values = _remaining.GetValueOrDefault(RemainingKey(row)) ?? new bool[row.Conditions.Count];
         var open = new List<string>();
         for (int i = 0; i < row.Conditions.Count; i++) if (!values[i]) open.Add(row.Conditions[i].Label);
         if (row.KeyPuzzle.HasValue) open.Add(row.KeyLabel);

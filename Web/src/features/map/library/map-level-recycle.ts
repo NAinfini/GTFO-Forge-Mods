@@ -73,7 +73,7 @@ export function levelRecycleSource(state: MapState): RecycleBinSource {
             const bin = await openRecycleBin();
             try {
                 const row = await bin.get(trashId);
-                if (row?.kind === kind && isRecord(row.payload) && row.payload.rundownKey === key) await bin.remove(trashId);
+                if (row?.kind === kind && isRecord(row.payload) && row.payload.rundownKey === key) await bin.purge(trashId);
             } finally {
                 bin.close();
             }

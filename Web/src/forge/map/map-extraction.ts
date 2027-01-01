@@ -8,7 +8,7 @@
  *  后两种都写进 `forge/extraction-point.forge`，每关一行。
  *
  *  撤离扫描只开放半径和颜色，二者存在撤离（`room` 或 `point`）上，导出时同时写进撤离文档和该关撤离扫描的覆盖行
- *  （`map-scan-coverage.ts`），所以半径只有这一份来源。撤离默认放主要层；放在次要层或附加层不拦，只提示还没在游戏里验证过。 */
+ *  （`map-scan-coverage.ts`），所以半径只有这一份来源。撤离默认放主要层，次要层与附加层也能放。 */
 import {formatVersion} from '../forge-version.ts';
 import {mapPluginFolder} from './map-plugin-folder.ts';
 import {finiteSingle} from './map-room-point.ts';
@@ -23,7 +23,7 @@ import {placementPose} from '../room/room-placement.ts';
 import {isExtractionRoom} from './map-placement.ts';
 import type {MapProject, MapScanColor} from './map-types.ts';
 import {t} from '../../shared/i18n/i18n.ts';
-import {isRecord, jsonFileText} from '../json.ts';
+import {isRecord, jsonFileText, deepCopyForgeJson} from '../json.ts';
 
 /** 画布与导出共用房间身份检查；点可在空中或井内，Area 由作者身份决定。 */
 export function extractionRoomLocatable(rooms: readonly PlacementRoomFacts[], roomId: string): boolean {
@@ -250,7 +250,7 @@ export function extractionDocument(levels: readonly ExtractionLevel[]): Extracti
             if (!found || !isExtractionRoom(found)) throw Error(t('mapExtraction.roomNoNativeExit', {room: found?.name ?? exit.roomId}));
             points.push({
                 level: level.reference,
-                room: structuredClone(room.locator),
+                room: deepCopyForgeJson(room.locator),
                 mode: 'room',
                 ...(exit.radius === undefined ? {} : {radius: exit.radius})
             });
@@ -265,7 +265,7 @@ export function extractionDocument(levels: readonly ExtractionLevel[]): Extracti
         if (point.position.some(axis => Math.abs(axis) > nativeSingleMax)) throw Error(t('mapProject.extraction_position'));
         points.push({
             level: level.reference,
-            room: structuredClone(room.locator),
+            room: deepCopyForgeJson(room.locator),
             areaId,
             position: [...point.position],
             yaw_u: yaw,

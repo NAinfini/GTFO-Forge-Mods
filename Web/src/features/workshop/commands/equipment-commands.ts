@@ -27,8 +27,8 @@ import {
 import {wholeGunAttachment, type WholeGun} from '../../../forge/equipment/whole-gun.ts';
 import type {GunVector} from '../../../forge/equipment/gun-hold.ts';
 import {changeEquipmentType, equipmentDomain, equipmentNameSchema} from '../../../forge/equipment/equipment-authoring.ts';
-import {attachBehavior, emptyBehaviorLibrary, removeBehavior, replaceBehaviorDocument} from '../../../forge/behavior-library.ts';
-import type {GraphDocument} from '../../../forge/graph-document.ts';
+import {attachBehavior, behaviorDocument, emptyBehaviorLibrary, removeBehavior, replaceBehaviorDocument} from '../../../forge/behavior-library.ts';
+import {behaviorHostMisfit, behaviorHostMisfitParams, behaviorHostMisfitText, type GraphDocument} from '../../../forge/graph-document.ts';
 import {weaponProfileChecks} from '../../../forge/equipment/weapon-profiles.ts';
 import {identityModelTransform, type ModelPartAppearance} from '../../../forge/composed-model.ts';
 import type {ModelAttachmentSource} from '../../../forge/model-assembly.ts';
@@ -42,7 +42,9 @@ import {addWeaponModelAttachment, withReplacedPart, withWeaponModelAttachment} f
 import {withGearSurface} from '../workshop-surfaces.ts';
 import {addWeaponProfile, weaponProfilesFull, withProfiles} from '../workshop-profiles.tsx';
 import {weaponPropertyProfileLimit} from '../../../forge/weapon/weapon-property-profiles.ts';
-import {errorMessage, jsonEqual} from '../../../forge/json.ts';
+import {deepCopyForgeJson, errorMessage, jsonEqual} from '../../../forge/json.ts';
+import {behaviorSources} from '../../logic/behavior-source.ts';
+import type {BehaviorSource} from '../../logic/behavior-sources.ts';
 import type {WorkshopSlot, WorkshopState} from '../workshop-types.ts';
 import {
     editItem,
@@ -129,8 +131,12 @@ const setNumber = setter(
     'equipment.setNumber',
     'number',
     'value',
-    z.number().describe('The number as the inspector shows it: magazine size and reload time as in the game, animation times in seconds, angles in degrees'),
-    'Change a number setting (damage, fire rate, magazine, reload, spread, sway, melee timing, tool values, recoil, gunfire noise, pickup amount...).',
+    z
+        .number()
+        .describe(
+            'The number in the unit equipment_fields gives (magazine size and reload time as in the game, animation times in seconds, angles in degrees). Its range there says whether it must be whole, the least and most it takes, and what the vanilla items use'
+        ),
+    'Change a number setting (damage, fire rate, magazine, reload, spread, sway, melee timing, tool values, recoil, gunfire noise, pickup amount...). Values outside the vanilla range are allowed.',
     {field: 'stat:Damage', value: 4}
 );
 const setSwitch = setter('equipment.setSwitch', 'switch', 'on', z.boolean().describe('On or off'), 'Turn an on/off setting on or off.', {
@@ -141,7 +147,7 @@ const setChoice = setter(
     'equipment.setChoice',
     'choice',
     'option',
-    z.string().describe('The option value from equipment_fields'),
+    z.string().describe('An option value of that setting from equipment_fields (equipment_options lists them all)'),
     'Pick one option of a choice setting (fire mode, ammo type, crosshair, melee swing style, borrowed sound or muzzle flash, equipment slot...).',
     {field: 'equipmentType', option: 'special'}
 );
@@ -178,10 +184,20 @@ const setColor = setter(
     {field: 'native:FlashlightSettings:color', color: '#FF8800'}
 );
 
+/** Whether this weapon has the thing a part:, pose: or surface: id names. */
+function weaponHas(env: EquipmentCommandEnv, state: WorkshopState, target: string): boolean {
+    if (target === 'item') return true;
+    const extra = extraIdOf(target),
+        template = templateOf(env.catalog, state);
+    if (extra) return !!state.extraParts?.some(row => row.id === extra);
+    return !!(template && templateSlots(env.catalog, template).some(row => row.key === target));
+}
 /** Puts back one thing: a setting, a change listed in equipment_read changes (part:, pose:, surface:, borrow:flashlight, fireNoise...), or everything. */
 function resetOne(env: EquipmentCommandEnv, state: EquipmentProject, id: string): EquipmentProject {
     const own = fields(env, state).find(row => row.id === id);
     if (own) return own.reset();
+    const model = /^(?:pose|surface):(model:.*)$/.exec(id)?.[1];
+    if (model && !state.modelAttachments?.some(row => row.id === model)) throw objectNotFound('fields');
     if (isConsumableProject(state)) {
         if (id === 'all') {
             const {amount: _amount, terminalItemShortName: _name, toolFields: _tools, modelAttachments: _models, ...rest} = state;
@@ -211,8 +227,12 @@ function resetOne(env: EquipmentCommandEnv, state: EquipmentProject, id: string)
     const changes = weaponChanges(env.catalog, state, env.original(state));
     const matched = id === 'all' ? changes : changes.filter(change => change.target.field === id || change.id === id);
     if (!matched.length) {
-        if (id === 'all' || /^(part|pose|surface):/.test(id) || id === 'surface') return state;
-        throw fieldNotFound('fields');
+        if (id === 'all' || id === 'surface') return state;
+        const target = /^(?:part|pose|surface):(.*)$/.exec(id)?.[1];
+        if (target === undefined) throw fieldNotFound('fields');
+        // The thing is there and still as it was; anything else names nothing on this item.
+        if (!weaponHas(env, state, target)) throw objectNotFound('fields');
+        return state;
     }
     return matched.reduce((next, change) => change.reset(next), state);
 }
@@ -235,10 +255,12 @@ const setPartCommand: EquipmentCommand = {
     id: 'equipment.setPart',
     workshop: 'equipment',
     summary:
-        'Swap the part in a slot (sight, magazine, stock, barrel...) or of an added part for another one of the same slot. Parts change the look and some values (a magazine keeps the capacity players see).',
+        'Swap the part in a slot (sight, magazine, stock, barrel...) or of an added part for another one of the same slot, or leave a slot empty. Parts change the look and some values (a magazine keeps the capacity players see).',
     params: z.strictObject({
         target: z.string().describe('A slot key such as sight, or extra:<id>'),
-        part: z.string().describe('Part key from equipment_parts')
+        part: z
+            .string()
+            .describe('Part key from equipment_parts, or none for an empty slot (slots only; an added part is taken off with equipment_removeObjects)')
     }),
     example: {target: 'sight', part: 'sight_3'},
     run: (draft, args, env) => {
@@ -249,13 +271,15 @@ const setPartCommand: EquipmentCommand = {
         if (extra && !current) throw objectNotFound();
         const slotKey = current ? partFor(env.catalog, current.part)?.slot : target;
         const slot = slotOf(env, state, slotKey ?? '', 'target');
-        if (!visualParts(env.catalog, slot).some(part => part.key === args.part))
+        const none = args.part === 'none';
+        if (none && current) throw new CommandFailure('BAD_ARGS', 'An added part cannot be empty; take it off with equipment_removeObjects', 'part');
+        if (!none && !visualParts(env.catalog, slot).some(part => part.key === args.part))
             throw new CommandFailure('NOT_FOUND', 'That part does not fit this slot; equipment_parts lists the ones that do', 'part');
         const part = String(args.part);
         editItem(draft, () =>
             current
                 ? withExtraPart(state, current.id, row => ({...row, part}))
-                : keepMagazine(env.catalog, state, {...state, parts: {...state.parts, [slot.key]: part}})
+                : keepMagazine(env.catalog, state, {...state, parts: {...state.parts, [slot.key]: none ? null : part}})
         );
         return {target};
     }
@@ -275,7 +299,9 @@ const setPoseCommand: EquipmentCommand = {
         children: z
             .array(
                 z.strictObject({
-                    path: z.string().describe('The piece inside the part, from the part model root: names joined by /, e.g. Magazine/Spring (at most 8 names)'),
+                    path: z
+                        .string()
+                        .describe('The piece inside the part, from the part model root: names joined by /, as equipment_pieces lists them (at most 8 names)'),
                     position: vector('Position in metres'),
                     rotation: vector('Rotation in degrees about X, Y and Z'),
                     scale: vector('Scale per axis; 0 is refused'),
@@ -406,8 +432,7 @@ const setPoseCommand: EquipmentCommand = {
     }
 };
 
-/** The look written over a part's own: given fields replace, the rest stay (with 
-eplace, the rest go back to the part's own); nothing left is no look. */
+/** The look written over a part's own: given fields replace, the rest stay (with `replace`, the rest go back to the part's own); nothing left is no look. */
 function mergedLook(current: ModelPartAppearance | undefined, args: Record<string, unknown>): ModelPartAppearance | undefined {
     if (args.replace === true) current = undefined;
     const tint = args.tint as [number, number, number] | undefined,
@@ -474,13 +499,15 @@ const addModelCommand: EquipmentCommand = {
     id: 'equipment.addModel',
     workshop: 'equipment',
     summary:
-        "Attach a model from the model library (a vanilla model id) or one of the player's saved models (work:<id>) to the item. It starts at the item's root; move it with equipment.setPose and hang it on a part with equipment.setHost.",
+        "Attach a model from the model library (a vanilla model id) or one of the player's saved models (work:<id>) to the item. It starts at the item's root; move it with equipment_setPose and hang it on a part with equipment_setHost.",
     params: z.strictObject({
-        source: z.string().describe('A model id from equipment_models, or work:<id> for a saved model').optional(),
+        source: z.string().describe('Needed: a model id from equipment_models, or work:<id> for a saved model').optional(),
         picked: z.record(z.string(), z.unknown()).describe("The model the page's model picker chose, instead of source").optional()
     }),
     example: {source: 'work:model:1234'},
     prepare: async (args, env) => {
+        if (args.picked === undefined && !args.source)
+            throw new CommandFailure('BAD_ARGS', 'Give source: a model id from equipment_models, or work:<id> for a saved model', 'source');
         const library = await env.library();
         if (args.picked !== undefined) {
             const reason = modelSourcePlacementReason(args.picked as ModelAttachmentSource, library);
@@ -488,7 +515,7 @@ const addModelCommand: EquipmentCommand = {
             return args.picked as ModelAttachmentSource;
         }
         return resolveModelSource(
-            String(args.source ?? ''),
+            String(args.source),
             library,
             async key => (await env.works()).find(model => model.reference.id === key),
             'search equipment_models'
@@ -612,7 +639,7 @@ const setReplacesCommand: EquipmentCommand = {
     id: 'equipment.setReplaces',
     workshop: 'equipment',
     summary:
-        'Let an attached model stand in for one vanilla part of the gun (that part is no longer drawn; the model hangs on it and keeps its position, angle and size), or for the whole gun (root: the vanilla parts and other models are hidden and both hands hold the model, see equipment.setWholeGun). A part is replaced by one model at most; none stops replacing.',
+        'Let an attached model stand in for one vanilla part of the gun (that part is no longer drawn; the model hangs on it and keeps its position, angle and size), or for the whole gun (root: the vanilla parts and other models are hidden and both hands hold the model, see equipment_setWholeGun). A part is replaced by one model at most; none stops replacing.',
     params: z.strictObject({
         object: z.string().describe('model:<id>'),
         part: z.string().describe('root for the whole gun, the slot key of an installed part such as front or mag, or none')
@@ -637,7 +664,7 @@ const setWholeGunCommand: EquipmentCommand = {
     id: 'equipment.setWholeGun',
     workshop: 'equipment',
     summary:
-        "Fine-tune the hands on the model that replaces the whole gun (equipment.setReplaces with part root) and set its own fact points. The hands stay on the model's own RightHand and LeftHand sockets and the vanilla hold of this gun's parts (its front part); the right and left offset/angle are the only per-gun hand fine-tune. Muzzle, sight, shell eject and flashlight left out stay at the vanilla gun's.",
+        "Fine-tune the hands on the model that replaces the whole gun (equipment_setReplaces with part root) and set its own muzzle, sight, shell and flashlight points, in the model's own coordinates, metres. Give only what changes; what is left out stays, and with replace it is dropped: a point goes back to the vanilla gun's, a hand to the model's own RightHand or LeftHand socket. equipment_read parts shows the points now.",
     params: z.strictObject({
         muzzle: vector('Where bullets leave the model'),
         sight: vector('The point that sits at the screen centre when aiming'),
@@ -646,17 +673,21 @@ const setWholeGunCommand: EquipmentCommand = {
         rightOffset: vector("Moves the right hand's touch point along the hand, metres"),
         leftOffset: vector("Moves the left hand's touch point along the hand, metres"),
         rightAngle: z.number().describe('Turns the right hand about the barrel, degrees').optional(),
-        leftAngle: z.number().describe('Turns the left hand about the barrel, degrees').optional()
+        leftAngle: z.number().describe('Turns the left hand about the barrel, degrees').optional(),
+        replace: z.boolean().describe('Points and hands left out are dropped instead of staying; alone it drops them all').optional()
     }),
     example: {rightOffset: [0, 0.01, 0], rightAngle: 3},
     run: (draft, args) => {
         const state = weaponOf(draft, 'muzzle');
         if (!wholeGunAttachment(state.modelAttachments ?? []))
-            throw new CommandFailure('INVALID', 'No model replaces the whole gun; use equipment.setReplaces with part root first', 'muzzle');
-        const point = (key: string) => (args[key] === undefined ? undefined : ([...(args[key] as number[])] as GunVector));
+            throw new CommandFailure('INVALID', 'No model replaces the whole gun; use equipment_setReplaces with part root first');
+        if (!Object.keys(args).length) throw new CommandFailure('BAD_ARGS', 'Give a point, a hand offset or angle, or replace');
+        const kept: WholeGun = (args.replace === true ? undefined : state.wholeGun) ?? {};
+        const given = (key: string) => (args[key] === undefined ? undefined : ([...(args[key] as number[])] as GunVector));
+        const point = (key: 'muzzle' | 'sight' | 'shellEject' | 'flashlight') => given(key) ?? kept[key];
         const hand = (side: 'right' | 'left') => {
-            const offset = point(side + 'Offset'),
-                angle = args[side + 'Angle'] as number | undefined;
+            const offset = given(side + 'Offset') ?? kept.adjust?.[side]?.offset,
+                angle = (args[side + 'Angle'] as number | undefined) ?? kept.adjust?.[side]?.angle;
             return offset?.some(Boolean) || angle ? {...(offset?.some(Boolean) ? {offset} : {}), ...(angle ? {angle} : {})} : undefined;
         };
         const right = hand('right'),
@@ -681,12 +712,13 @@ const setPartPointsCommand: EquipmentCommand = {
     id: 'equipment.setPartPoints',
     workshop: 'equipment',
     summary:
-        "Say where the muzzle, the left hand and the sight are on the model that replaces one vanilla part (equipment.setReplaces with a part, such as a barrel on front), in the model's own coordinates, metres. A point left out stays where the vanilla gun has it; none clears them. One model of a gun can carry these points.",
+        "Say where the muzzle, the left hand and the sight are on the model that replaces one vanilla part (equipment_setReplaces with a part, such as a barrel on front), in the model's own coordinates, metres. Give only what changes; a point left out stays, and with replace it goes back to where the vanilla gun has it. One model of a gun can carry these points: naming another one moves them to it, starting empty. equipment_read parts shows the points now.",
     params: z.strictObject({
         object: z.string().describe('model:<id>'),
         muzzle: vector('Where bullets leave the model'),
         leftHand: vector('Where the left palm touches the model'),
-        sight: vector('The point that sits at the screen centre when aiming')
+        sight: vector('The point that sits at the screen centre when aiming'),
+        replace: z.boolean().describe('Points left out go back to the vanilla gun instead of staying; alone it clears them all').optional()
     }),
     example: {object: 'model:1', muzzle: [0, 0, 0.32]},
     run: (draft, args) => {
@@ -695,8 +727,11 @@ const setPartPointsCommand: EquipmentCommand = {
             row = state.modelAttachments?.find(item => item.id === object);
         if (!row) throw objectNotFound('object');
         if (row.replaces === undefined || row.replaces === 'BaseItem')
-            throw new CommandFailure('INVALID', 'That model replaces no single part; use equipment.setReplaces with a part first', 'object');
-        const point = (key: string) => (args[key] === undefined ? undefined : ([...(args[key] as number[])] as GunVector));
+            throw new CommandFailure('INVALID', 'That model replaces no single part; use equipment_setReplaces with a part first', 'object');
+        if (!args.muzzle && !args.leftHand && !args.sight && args.replace !== true)
+            throw new CommandFailure('BAD_ARGS', 'Give muzzle, leftHand, sight or replace');
+        const kept = args.replace !== true && state.partPoints?.attachment === object ? state.partPoints : undefined;
+        const point = (key: 'muzzle' | 'leftHand' | 'sight') => (args[key] === undefined ? kept?.[key] : ([...(args[key] as number[])] as GunVector));
         const muzzle = point('muzzle'),
             leftHand = point('leftHand'),
             sight = point('sight'),
@@ -714,7 +749,7 @@ const setFollowNodeCommand: EquipmentCommand = {
     id: 'equipment.setFollowNode',
     workshop: 'equipment',
     summary:
-        'Under a model that replaces the whole gun, keep another attached model shown and moving with the vanilla gun node it hangs on (equipment.setHost), for a bolt or magazine that moves on reload. Off hides it with the vanilla gun.',
+        'Under a model that replaces the whole gun, keep another attached model shown and moving with the vanilla gun node it hangs on (equipment_setHost), for a bolt or magazine that moves on reload. Off hides it with the vanilla gun.',
     params: z.strictObject({object: z.string().describe('model:<id>'), follow: z.boolean().describe('Keep it shown and following')}),
     example: {object: 'model:2', follow: true},
     run: (draft, args) => {
@@ -736,21 +771,61 @@ const addProfileCommand: EquipmentCommand = {
     id: 'equipment.addProfile',
     workshop: 'equipment',
     summary:
-        "Add a shooting preset: a named set of eight numbers (shot delay, spreads, cone, recoil) that starts from the weapon's current values. Then change its name and numbers with equipment_fields ids profile:<id>:... and equipment.setText / equipment.setNumber.",
-    params: z.strictObject({}),
-    example: {},
-    run: (draft, _args, env) => {
+        "Add a shooting preset: a named set of eight numbers (shot delay, spreads, cone, recoil) that starts from the weapon's current values. Returns its object id (profile:<id>); equipment_fields section profiles lists its numbers, for equipment_setText and equipment_setNumber.",
+    params: z.strictObject({name: z.string().describe('Name of the preset; left out, the next free default name').optional()}),
+    example: {name: 'Overheated'},
+    run: (draft, args, env) => {
         const state = weaponOf(draft, 'profile'),
             template = templateOf(env.catalog, state);
         if (!template) throw objectNotFound();
         if (weaponProfilesFull(state)) throw new CommandFailure('INVALID', `A weapon has at most ${weaponPropertyProfileLimit} presets`);
         const before = new Set((state.propertyProfiles ?? []).map(row => row.id));
         editItem(draft, () => addWeaponProfile(env.catalog, template, state));
-        const added = (draft.document as WorkshopState).propertyProfiles?.find(row => !before.has(row.id));
-        return {profile: added?.id};
+        const added = (draft.document as WorkshopState).propertyProfiles!.find(row => !before.has(row.id))!,
+            object = 'profile:' + added.id;
+        if (args.name !== undefined) {
+            const name = field(env, draft, object + ':name', 'text');
+            editItem(draft, () => name.set(args.name));
+        }
+        return {object};
     }
 };
 
+/** 种类不对等、挂上也不会运行的行为在写入前就拒绝；还没接动作的照样能挂，检查与导出拦它。 */
+function assertBehaviorFits(state: EquipmentProject, document: GraphDocument, path: string) {
+    const misfit = behaviorHostMisfit(document, {kind: equipmentDomain(state)});
+    if (misfit && misfit.code !== 'no-action')
+        throw new CommandFailure('INVALID', behaviorHostMisfitText(behaviorHostMisfitParams(misfit, document, state.name)), path);
+}
+const mountBehaviorCommand: EquipmentCommand = {
+    id: 'equipment.mountBehavior',
+    workshop: 'equipment',
+    summary:
+        'Hang a behavior on the item (when something happens with it, do something), as the + of its behavior panel does: an official template with its values filled in, one the player saved in the behavior workshop, one published in the community, or a blank one. It is added as a copy of its own. Returns the mount id: equipment_openBehavior opens it for editing. Refused with the reason when the behavior does not fit this kind of item.',
+    params: z.strictObject({
+        from: z.enum(behaviorSources).describe('template (official), saved (the player’s own), community or blank'),
+        id: z
+            .string()
+            .describe('Template or saved behavior id from equipment_behaviors, or a published behavior id from site_community; not for blank')
+            .optional(),
+        values: z
+            .record(z.string(), z.string().describe('JSON text of the value, such as 5, true or [1,0,0]; a word may be given bare'))
+            .describe('template only: its values by value id, as equipment_behaviors lists them; the ones marked needed must be given')
+            .optional()
+    }),
+    example: {from: 'blank'},
+    prepare: (args, env, draft) => env.behaviorToMount(draft.document, args as unknown as BehaviorSource),
+    run: (draft, _args, _env, document: GraphDocument) => {
+        const existing = draft.document.behaviors?.references.find(row => row.behavior === document.id);
+        if (existing) throw new CommandFailure('INVALID', 'The item already carries this behavior as mount ' + existing.id, 'id');
+        const mount = crypto.randomUUID();
+        editItem(draft, state => ({
+            ...state,
+            behaviors: attachBehavior(state.behaviors ?? emptyBehaviorLibrary(), document, equipmentDomain(state), mount)
+        }));
+        return {mount};
+    }
+};
 const attachBehaviorCommand: EquipmentCommand = {
     id: 'equipment.attachBehaviorDocument',
     workshop: 'equipment',
@@ -761,6 +836,7 @@ const attachBehaviorCommand: EquipmentCommand = {
         const document = args.document as GraphDocument;
         if (!document || typeof document !== 'object' || typeof document.id !== 'string')
             throw new CommandFailure('BAD_ARGS', 'document is not a behavior', 'document');
+        assertBehaviorFits(draft.document, document, 'document');
         editItem(draft, state => ({
             ...state,
             behaviors: attachBehavior(state.behaviors ?? emptyBehaviorLibrary(), document, equipmentDomain(state), String(args.mount))
@@ -778,19 +854,31 @@ const replaceBehaviorCommand: EquipmentCommand = {
         const document = args.document as GraphDocument;
         if (!document || typeof document !== 'object' || typeof document.id !== 'string')
             throw new CommandFailure('BAD_ARGS', 'document is not a behavior', 'document');
-        editItem(draft, state => (state.behaviors ? {...state, behaviors: replaceBehaviorDocument(state.behaviors, document)} : state));
+        if (!draft.document.behaviors?.definitions.some(row => row.document.id === document.id))
+            throw new CommandFailure('NOT_FOUND', 'The item carries no behavior ' + document.id + '; hang it with equipment_mountBehavior', 'document');
+        editItem(draft, state => ({...state, behaviors: replaceBehaviorDocument(state.behaviors!, document)}));
         return {behavior: document.id};
     }
 };
 const removeBehaviorsCommand: EquipmentCommand = {
     id: 'equipment.removeBehaviors',
     workshop: 'equipment',
-    summary: 'Take behaviors off the item by mount id.',
-    params: z.strictObject({mounts: z.array(z.string().describe('A mount id')).min(1).describe('Mount ids')}),
+    summary:
+        'Take behaviors off the item by mount id. The stages of the vanilla flow stay with the item: to undo what was added to one, open it (equipment_openBehavior) and remove its cards.',
+    params: z.strictObject({
+        mounts: z.array(z.string().describe('A mount id')).min(1).describe('Mount ids, as behaviors in equipment_read overview lists them')
+    }),
     example: {mounts: ['0c1f2a']},
     run: (draft, args) => {
-        editItem(draft, state => (state.behaviors ? {...state, behaviors: (args.mounts as string[]).reduce(removeBehavior, state.behaviors)} : state));
-        return {removed: (args.mounts as string[]).length};
+        const mounts = [...new Set(args.mounts as string[])];
+        for (const mount of mounts) {
+            const document = behaviorDocument(draft.document.behaviors, mount);
+            if (!document) throw new CommandFailure('NOT_FOUND', 'No behavior ' + mount + ' on this item; equipment_read overview lists them', 'mounts');
+            if (document.nativeHook)
+                throw new CommandFailure('INVALID', mount + ' is a stage of the vanilla flow; open it and remove the added cards instead', 'mounts');
+        }
+        editItem(draft, state => ({...state, behaviors: mounts.reduce(removeBehavior, state.behaviors!)}));
+        return {removed: mounts.length};
     }
 };
 
@@ -805,7 +893,7 @@ const duplicateCommand: EquipmentCommand = {
         for (const object of args.objects as string[]) {
             const row = draft.document.modelAttachments?.find(value => value.id === object);
             if (!row) throw objectNotFound('objects');
-            const {replaces: _replaces, ...rest} = structuredClone(row),
+            const {replaces: _replaces, ...rest} = deepCopyForgeJson(row),
                 id = 'model:' + crypto.randomUUID();
             copies.push(id);
             editItem(draft, state => ({...state, modelAttachments: [...(state.modelAttachments ?? []), {...rest, id}]}));
@@ -818,7 +906,7 @@ const removeCommand: EquipmentCommand = {
     id: 'equipment.removeObjects',
     workshop: 'equipment',
     summary:
-        'Remove added models, added parts or shooting presets from the item. Slot parts cannot be removed; swap them with equipment.setPart or hide them with equipment.setPose.',
+        'Remove added models, added parts or shooting presets from the item. Slot parts cannot be removed; swap them with equipment_setPart or hide them with equipment_setPose.',
     params: z.strictObject({objects: z.array(z.string().describe('An id')).min(1).describe('model:<id>, extra:<id> or profile:<id> ids')}),
     example: {objects: ['model:1']},
     run: (draft, args) => {
@@ -865,6 +953,7 @@ export const equipmentCommands = createCommandRegistry<EquipmentCommandDraft, Eq
     addProfileCommand,
     duplicateCommand,
     removeCommand,
+    mountBehaviorCommand,
     attachBehaviorCommand,
     replaceBehaviorCommand,
     removeBehaviorsCommand

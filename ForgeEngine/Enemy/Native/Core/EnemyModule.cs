@@ -174,7 +174,7 @@ internal sealed partial class EnemyModule : IDisposable
     }
 
     internal readonly IForgeEngine _kernel;
-    private readonly Func<bool> _canExecute;
+    private readonly Func<bool> _canExecute, _canPresent;
     private readonly Func<EnemyAgent, EntityReference, RuntimeEntitySnapshot?>? _observe;
     private readonly EnemyPoseReader? _pose;
     private readonly Func<EnemyAgent, uint?>? _enemyType;
@@ -210,13 +210,14 @@ internal sealed partial class EnemyModule : IDisposable
     internal bool StaggerObserved => _staggeredGate.HasSubscribers;
 
     internal EnemyModule(IForgeEngine kernel, RuntimeLogLevel logLevel,
-        Func<bool> canExecute,
+        Func<bool> canExecute, Func<bool> canPresent,
         Func<EnemyAgent, EntityReference, RuntimeEntitySnapshot?>? observe = null, Func<EnemyAgent, uint?>? enemyType = null,
         EnemyHookAvailability? hooks = null, EnemyPoseReader? pose = null)
     {
         _kernel = kernel ?? throw new ArgumentNullException(nameof(kernel));
         _hooks = hooks ?? EnemyHookAvailability.Complete;
         _canExecute = canExecute ?? throw new ArgumentNullException(nameof(canExecute));
+        _canPresent = canPresent ?? throw new ArgumentNullException(nameof(canPresent));
         _observe = observe;
         _pose = pose;
         _enemyType = enemyType;
@@ -322,6 +323,7 @@ internal sealed partial class EnemyModule : IDisposable
             CreateActionGates();
             CreateAbilityGates();
             _waveFacts = new EnemyWaveFacts(_kernel, _registration, () => CanObserveFacts, Log, ReferenceOf, _hooks.WithdrawnBindings);
+            _waveWorlds = WorldNumbers.Register(_waveFacts.Retire);
             RegisterMigration();
             _lifecycle = _registration.ObserveLifecycle(value =>
             {
@@ -406,16 +408,16 @@ internal sealed partial class EnemyModule : IDisposable
     }
 
     /// <summary>The gate the provider's one `presentation` handler passes on the machine that presents it: the
-    /// registration, the startup state and the gameplay flag, without the master flag. The host decides the step
-    /// and dispatches it to the players it addressed; the machine that runs the handler is a recipient, so being
-    /// the master is not a condition of presenting.</summary>
+    /// registration, the startup state and the engine's presentation gate. The host decides the step and dispatches
+    /// it to the players it addressed; the machine that runs the handler is a recipient, so neither the master flag
+    /// nor the host's gameplay gate is a condition of presenting.</summary>
     internal bool CanPresent
     {
         get
         {
             CheckThread();
             return IsRegistered && _kernel.StartupState is not (RuntimeStartupState.Failed or RuntimeStartupState.Stopped)
-                && _canExecute();
+                && _canPresent();
         }
     }
     internal void ClearWorld() => ClearWorld(releaseInstanceAppearance: true);
@@ -457,11 +459,13 @@ internal sealed partial class EnemyModule : IDisposable
         });
         _holders.Clear();
         _identityRefusals.Clear();
+        _waitingFog.Clear();
         Step(ClearEnemyAttributes);
         // A failed native restore keeps its receiver in the entity table, so a later attempt (Dispose retries) is real work.
         bool actionsCleared = Step(ClearActionState);
         if (actionsCleared) Step(ClearActionLives);
         Step(ClearVolumeState);
+        Step(RemoveEveryMarker);
         Step(_sounds.ClearWorld); Step(_actions.ClearWorld); Step(() => ClearModels()); Step(ClearNativePhases);
         if (actionsCleared) _entities.Clear();
         _candidateRoster = null;
@@ -532,6 +536,7 @@ internal sealed partial class EnemyModule : IDisposable
             catch (Exception error) { failures.Add(error); }
         }
         Cleanup(_lifecycle.Dispose);
+        Cleanup(() => _waveWorlds?.Dispose());
         Cleanup(DetachNodeFamily);
         Cleanup(DisposeActionFamilies);
         // A failed exact-receiver cleanup retains the entity table for a later Dispose attempt. Clearing it here
@@ -678,14 +683,15 @@ internal sealed partial class EnemyModule : IDisposable
     internal void ReleaseDeadEnemy(EnemyAgent? enemy)
     {
         CheckThread();
-        // Both ledgers empty is the common death: nothing to release, and no native member is read to find that out.
-        if (_enemyAttributes.Count == 0 && _actionStates.Count == 0) return;
+        // Every ledger empty is the common death: nothing to release, and no native member is read to find that out.
+        if (_enemyAttributes.Count == 0 && _actionStates.Count == 0 && _batches.Count == 0) return;
         if (enemy == null || enemy.Alive || !_entities.TryGetValue(enemy.GlobalID, out var entry)
             || entry.EnemyPointer != enemy.Pointer) return;
         try
         {
             ForgetEnemyAttributes(entry.Reference);
             RemoveReceiverActionStates(enemy);
+            ForgetMarksOf(entry.Reference);
         }
         catch (Exception error) { Log.Exception(RuntimeLogLevel.Error, EnemyLogCodes.TickPumpFailed, error); }
     }

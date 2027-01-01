@@ -20,23 +20,14 @@ import {Switch} from '../../shared/ui/switch.tsx';
 import {notify, showUndoToast} from '../../shared/ui/toast.tsx';
 import {toneInk, toneSoft} from '../../shared/visual/tone.ts';
 import type {JsonValue} from '../../forge/contracts.ts';
-import {
-    automaticEnemySpawnSpace,
-    createDraft,
-    draftValue,
-    isEdited,
-    prototypeById,
-    type EnemyDraft,
-    type ProfilePrototype
-} from '../../forge/enemy/enemy-editor-model.ts';
-import {ABILITIES_ID, agentAbilityName, enemyReference, sourceEnemyId, sourceUsesAbility} from '../../forge/enemy/enemy-authoring-fields.ts';
+import {draftValue, isEdited, type EnemyDraft, type ProfilePrototype} from '../../forge/enemy/enemy-editor-model.ts';
+import {ABILITIES_ID, agentAbilityName, enemyReference, sourceEnemyId} from '../../forge/enemy/enemy-authoring-fields.ts';
 import type {NativeEnemyAbility} from '../../forge/enemy/enemy-authoring-reference.ts';
 import {
     ATTACK_FORM_VALUES,
     attackCardOf,
     attackForm,
     attackSlotValues,
-    attackSlotVanilla,
     attackStartingRow,
     type EnemyAttackSectionRef
 } from '../../forge/enemy/enemy-attack-forms.ts';
@@ -55,12 +46,12 @@ import {
     attackPickedRow,
     attackPickerCategories,
     attackPickerItems,
+    attackSlotOption,
     FORM_LOOK,
     toggleAbilityCondition,
     type AttackFace
 } from './enemy-ability-options.ts';
 import {
-    compareEnemySpawnSpace,
     enemySpawningAbilityKind,
     krakenSpawnDefault,
     vanillaSpawnEnemies,
@@ -68,7 +59,7 @@ import {
     type EnemySpawnChoice,
     type EnemySpawningAttack
 } from '../../forge/enemy/enemy-spawning.ts';
-import type {SpawnRequirements} from '../../forge/spawn-space.ts';
+import {spawnFits} from './enemy-spawn-space.ts';
 import {jsonEqual} from '../../forge/json.ts';
 
 /** 一种能力槽的图标与颜色：近战红、远程与警报黄、防御与侦测蓝、治疗与刷小怪绿、强化同伴紫。只在不知道是哪种攻击形式时用。 */
@@ -237,9 +228,7 @@ function abilityFieldRows(work: EnemyEdit, index: number): AbilityFieldRow[] {
                         value={String(current.AbilityType)}
                         items={attackSlotValues().map(slot => ({
                             value: String(slot),
-                            label: attackSlotVanilla(current.AbilityPrefab, slot)
-                                ? abilitySlotLabel(slot)
-                                : abilitySlotLabel(slot) + ' · ' + t('enemy.attackPick.needsTest')
+                            label: attackSlotOption(current.AbilityPrefab, slot)
                         }))}
                         onValueChange={next => change({AbilityType: Number(next)})}
                     />
@@ -322,8 +311,7 @@ export function AbilitiesSection({work}: {work: EnemyEdit}) {
         return () => window.clearTimeout(timer);
     }, [flash]);
     if (!parameter) return null;
-    const label = parameterLabel(parameter),
-        source = ownEnemy(work);
+    const label = parameterLabel(parameter);
     const rows = (Array.isArray(draftValue(work.draft, parameter)) ? draftValue(work.draft, parameter) : []) as unknown as NativeEnemyAbility[];
     const originals = (work.draft.baseValues[ABILITIES_ID] ?? parameter.value ?? []) as unknown as NativeEnemyAbility[];
     const commit = (next: NativeEnemyAbility[]) => work.applyNativeEdit(ABILITIES_ID, next as unknown as JsonValue);
@@ -420,7 +408,6 @@ export function AbilitiesSection({work}: {work: EnemyEdit}) {
                                 >
                                     <span className={cn('flex min-w-0 items-center gap-1 text-ui', !row.Enabled && 'line-through decoration-fg-4')}>
                                         <span className="min-w-0 truncate font-medium">{attackName(row)}</span>
-                                        <AbilityUnverifiedMarker source={source} ability={row} />
                                     </span>
                                     <span className="flex min-w-0 items-center gap-1 text-label text-fg-3 tabular-nums" data-ability-cooldown={row.Cooldown}>
                                         {form && <span className="min-w-0 shrink truncate">{attackFormLabel(form)} ·</span>}
@@ -459,7 +446,7 @@ export function AbilityAddDialog({work}: {work: EnemyEdit}) {
     const parameter = work.parameter(ABILITIES_ID);
     const ownId = ownEnemy(work),
         rows = draftAbilities(work.draft, work.currentPrototype());
-    const categories = useMemo(() => attackPickerCategories(), [language]); // eslint-disable-line react-hooks/exhaustive-deps
+    const categories = useMemo(() => attackPickerCategories(ownId), [ownId, language]); // eslint-disable-line react-hooks/exhaustive-deps
     const items = useMemo(() => attackPickerItems({ownId, current: rows, face: enemyFaces(work)}), [ownId, rows, work.sources, language]); // eslint-disable-line react-hooks/exhaustive-deps
     if (!parameter) return null;
     const add = (item: {id: string}) => {
@@ -581,7 +568,6 @@ function AbilitySettings({work, index}: {work: EnemyEdit; index: number}) {
                     <span className="flex min-w-0 flex-1 items-center gap-1.5">
                         <span className="min-w-0 truncate text-ui font-medium text-fg-1">{form ? attackFormLabel(form) : attackName(current)}</span>
                         {about && <FieldHelp text={about} />}
-                        <AbilityUnverifiedMarker source={source} ability={current} withLabel />
                     </span>
                 </div>
                 {fields.filter(field => field.id === 'enabled' || field.id === 'cooldown' || field.id === 'slot').map(field => field.render())}
@@ -600,11 +586,6 @@ function AbilitySettings({work, index}: {work: EnemyEdit; index: number}) {
         </PanelBody>
     );
 }
-const completeSpace = (draft: EnemyDraft, prototype: ProfilePrototype): SpawnRequirements | undefined => {
-    if (draft.spawnRequirements) return draft.spawnRequirements;
-    const automatic = automaticEnemySpawnSpace(prototype, draft);
-    return automatic && automatic.height !== null ? {...automatic, height: automatic.height, navProfile: '', requiredTags: [], excludedTags: []} : undefined;
-};
 /** 出生空间检查的一行：跟在「刷什么」下面，说明哪些敌人放不进母体的出生位置；不是页面横幅。 */
 function SpaceNote({result, names}: {result: 'different' | 'unknown' | 'compatible'; names: string}) {
     const warn = result !== 'compatible';
@@ -676,31 +657,7 @@ function SpawningAttackSettings({work, ability, abilityIndex}: {work: EnemyEdit;
     const native = kind === 'kraken' ? krakenSpawnDefault(ability.AbilityPrefab, waveIndex) : undefined,
         nativeBirthCount =
             kind === 'birthing' ? getEnemyBirthReference().birthAbilities.find(row => row.prefab === ability.AbilityPrefab)?.childrenPerBirth : undefined;
-    const parent = completeSpace(work.draft, work.currentPrototype());
-    const vanillaSpace = (enemyId: number) => {
-        const prototype = work.sources.profile.prototypes.find(row => row.variants.some(variant => variant.enemyIdText === String(enemyId)));
-        const variant = prototype?.variants.find(row => row.enemyIdText === String(enemyId));
-        if (!prototype || !variant) return 'unknown' as const;
-        const child = createDraft({profile: work.sources.profile, prototypeId: prototype.id, variant, id: 'spawn-space', now: 0});
-        return compareEnemySpawnSpace(parent, completeSpace(child, prototype));
-    };
-    let spaces: {name: string; result: 'unknown' | 'different' | 'compatible'}[] = [];
-    if (attack?.choice.kind === 'enemy') {
-        const target = attack.choice.enemy;
-        if (target.kind === 'draft') {
-            const child = drafts.find(row => row.id === target.draftId),
-                prototype = child && prototypeById(work.sources.profile, child.prototypeId);
-            spaces = [{name: target.name, result: child && prototype ? compareEnemySpawnSpace(parent, completeSpace(child, prototype)) : 'unknown'}];
-        } else {
-            spaces = [{name: target.name, result: vanillaSpace(target.enemyId)}];
-        }
-    } else if (attack?.choice.kind === 'group') {
-        const groupId = attack.choice.groupId,
-            group = vanillaSpawnGroups().find(row => row.id === groupId);
-        spaces = group?.members.length
-            ? group.members.map(row => ({name: enemyBlockName(String(row.id), work.sources.profile), result: vanillaSpace(row.id)}))
-            : [{name: attack.choice.name, result: 'unknown'}];
-    }
+    const spaces = spawnFits(work.draft, work.currentPrototype(), attack, drafts, work.sources.profile);
     const spaceResults: {result: 'different' | 'unknown' | 'compatible'; names: string}[] = (['different', 'unknown'] as const).flatMap(result => {
         const names = spaces.filter(row => row.result === result).map(row => row.name);
         return names.length ? [{result, names: names.join(t('enemy.listSeparator'))}] : [];
@@ -767,30 +724,5 @@ function SpawningAttackSettings({work, ability, abilityIndex}: {work: EnemyEdit;
             )}
             {attack && spaceResults.map(row => <SpaceNote key={row.result} result={row.result} names={row.names} />)}
         </div>
-    );
-}
-
-/** 列表与检查器共用的来源核对标记：原版这只敌人没有这种能力时一个小提醒。 */
-function AbilityUnverifiedMarker({
-    source,
-    ability,
-    withLabel
-}: {
-    source: string;
-    ability: Pick<NativeEnemyAbility, 'AbilityType' | 'AbilityPrefab'>;
-    withLabel?: boolean;
-}) {
-    if (sourceUsesAbility(source, ability)) return null;
-    return (
-        <span
-            role="img"
-            aria-label={t('enemy.abilityUnverified')}
-            title={t('enemy.abilityUnverified')}
-            data-ability-unverified=""
-            className={cn('flex shrink-0 items-center gap-1 text-ui-sm text-warn', withLabel && 'rounded-full bg-warn-soft px-1.5')}
-        >
-            <TriangleAlert aria-hidden="true" className="size-3.5" />
-            {withLabel && t('enemy.attackPick.needsTest')}
-        </span>
     );
 }

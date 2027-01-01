@@ -46,6 +46,7 @@ internal sealed class InteractionPointJudge
     private readonly Func<InteractionPoint, bool> _enabled;
     private readonly Dictionary<(string Point, ulong Session), Hold> _holds = new();
     private readonly List<(string Point, ulong Session)> _due = new();
+    [WorldBound("a hold in progress was judged by the previous host; the player presses again")]
     private long _heldWorld = long.MinValue;
 
     /// <summary>Finishes that came before their hold's duration ran out and wait for <see cref="Tick"/> to publish them.</summary>

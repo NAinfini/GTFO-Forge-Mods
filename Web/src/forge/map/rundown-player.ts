@@ -7,7 +7,7 @@ import {t} from '../../shared/i18n/i18n.ts';
 // resources.assets 只读解码）改这些值，整表写成 `GameData_PlayerDataBlock_bin.json`：MTFO 按整表替换。
 // 字段拼写已按 `catalog/native/native-schema.json` 的 `types.Player` 核对；晃动、呼吸音效、对话冷却
 // 这些表现字段不做。每个字段有基本 / 高级层级（来自可见投影），Vector3 与景深按分量写成 `camPosDefault.x` 这样的路径。
-import {assertForgeJson, isRecord, isFiniteNumber} from '../json.ts';
+import {assertForgeJson, isRecord, isFiniteNumber, deepCopyForgeJson} from '../json.ts';
 import {defineDataResource} from '../lib/data-resource.ts';
 import type {PublishedMapControl} from './map-field-projection.ts';
 import type {NativeDataFile} from './map-native-types.ts';
@@ -216,7 +216,7 @@ export function exportRundownPlayerFile(player: RundownPlayerValues | undefined,
     if (!values || !Object.keys(values).length) return null;
     const source = data.Player;
     if (!source) throw Error(t('authoringMessages.rundownPlayer.vanilla_playerdatablock_data_is_missing_b0e8e1'));
-    const file = structuredClone(source),
+    const file = deepCopyForgeJson(source),
         block = file.Blocks.find(row => row.persistentID === 1);
     if (!block) throw Error(t('authoringMessages.rundownPlayer.vanilla_playerdatablock_is_missing_bb2f31'));
     for (const [path, value] of Object.entries(values)) {

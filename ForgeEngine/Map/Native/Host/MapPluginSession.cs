@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using ForgeEngine.Framework;
 using ForgeEngine.GameBindings;
 using Player;
@@ -156,7 +157,7 @@ internal sealed partial class MapPluginSession : IDisposable
     internal string? LastFault { get; private set; }
     internal string? LastReporterFailure { get; private set; }
     internal MapPluginSession(IForgeEngine kernel, IPlayerDirectory players, Action<string> report)
-    { _kernel = kernel; _players = players; _report = report; }
+    { _kernel = kernel; _players = players; _report = report; _followed = WorldFollow.Register(FollowStamps); }
 
     /// <summary>The native targets this session's declaration pass refused and the features they took down.</summary>
     internal MapHookAvailability Hooks { get; private set; } = MapHookAvailability.Complete;
@@ -210,7 +211,8 @@ internal sealed partial class MapPluginSession : IDisposable
                 EnemyAddressMatcher = (address, subject) => session.Placements?.EnemyMatches(address, subject) == true,
                 // Weapon's level-sentry table is the one record of which spawned sentry an authored address became.
                 LevelSentryMatcher = (address, subject) => ForgeWeapon.Native.WeaponNativeSession.Current?.Adapter.LevelSentries.Matches(address, subject),
-                SpawnRules = session.SpawnRules!.Registry
+                SpawnRules = session.SpawnRules!.Registry,
+                Recalling = static () => ForgeCore.Checkpoint.Recalling
             };
             // The one registration is created before every half, because the handle is what a half publishes
             // through and one registration has to declare all of their rows at once. Each entry of the definition
@@ -280,6 +282,7 @@ internal sealed partial class MapPluginSession : IDisposable
                         MapLabels.Clear();
                         session._recipientPresentation?.Clear();
                         session.MapState?.ClearDoorState();
+                        session._doorLocks?.BeginWorld();
                         session._doorTerminal?.BeginWorld();
                     }
                     else if (value.Kind == RuntimeLifecycleKind.CheckpointRestored)
@@ -297,6 +300,7 @@ internal sealed partial class MapPluginSession : IDisposable
                             foreach (var enemy in ForgeCore.Enemies.Live) if (enemy != null) live.Add(enemy);
                             placements.RebindEnemiesAfterCheckpoint(live);
                         }, "fixed enemy checkpoint rebind");
+                        session.SpawnRules?.CheckpointRestored();
                     }
                     admissionCompleted = true;
                 }
@@ -312,6 +316,7 @@ internal sealed partial class MapPluginSession : IDisposable
             // registration exists: every half built below may already write through it.
             MapLog.Attach(session.MapObjects.Registration);
             session._recipientPresentation = new MapRecipientPresentationState(kernel, players);
+            session._placedEnemies = new HostCarriedRows(kernel, session.MapObjects.Registration, "forge.map.placed-enemies", session.CapturePlacedEnemies);
             // What native parts reported before the registration existed, then one explicit record per withdrawn
             // feature: the package starts, and every plan or authored row that needed a withdrawn feature is refused.
             MapReport.Flush();
@@ -340,7 +345,8 @@ internal sealed partial class MapPluginSession : IDisposable
             {
                 // The scan value row reads through the game-bound half: the module owns the shape and the table,
                 // and this is the one reader that can read a native scan into them.
-                ScanStateReader = LevelObjectObservation.ReadScanState
+                ScanStateReader = LevelObjectObservation.ReadScanState,
+                Recalling = static () => ForgeCore.Checkpoint.Recalling
             };
             session.MapObjects.LevelObjects = session.Levels;
             session.LevelEvents = new LevelEventModule(kernel, session.MapObjects.Registration, report);
@@ -563,6 +569,8 @@ internal sealed partial class MapPluginSession : IDisposable
         if (interiorDoors != null) DomainSession.Cleanup(interiorDoors.Dispose, errors);
         // The placements hold the documents they read and nothing of the registration, but they go with the other
         // halves so a session that is released releases every table it read.
+        var placedEnemies = _placedEnemies; _placedEnemies = null;
+        if (placedEnemies != null) DomainSession.Cleanup(placedEnemies.Dispose, errors);
         var placements = Placements; Placements = null;
         if (placements != null) DomainSession.Cleanup(placements.Dispose, errors);
         var spawnRules = SpawnRules; SpawnRules = null;
@@ -737,33 +745,46 @@ internal sealed partial class MapPluginSession : IDisposable
             "group " + group + " threw " + error.GetType().Name + ": " + error.Message,
             RuntimeLogValue.Quote("group", group), RuntimeLogValue.Quote("exception", error.GetType().Name));
 
-    private long _tuningEpoch = -1, _tuningPendingEpoch = -1;
+    private long _tuningEpoch = -1;
+    [WorldBound("names the world whose numbers never became ready, for the report")]
+    private long _tuningPendingEpoch = -1;
     private long _sentryEpoch = -1;
+    private readonly IDisposable _followed;
+
+    private void FollowStamps(long from, long to)
+    {
+        // Only the machine that wrote the wave numbers holds them; a new host has not, and writes them on its next frame.
+        if (_tuningEpoch == from) _tuningEpoch = to;
+        if (_sentryEpoch == from) _sentryEpoch = to;
+    }
 
     /// <summary>A host migration keeps the level, so nothing built in it is cleared, destroyed or placed again: every
-    /// table stamped with the old world number moves to the new one. The new host also marks the once-per-world work
-    /// (sentries, global wave numbers) done, because the previous host already did it.</summary>
+    /// table stamped with the old world number moves to the new one (<see cref="WorldFollow"/>). The new host also marks the level's sentries
+    /// spawned, because the previous host's spawn replicated them.</summary>
     private void FollowMigration(RuntimeLifecycleEvent value)
     {
         var to = value.Current.WorldEpoch;
         if (value.PreviousWorldEpoch is not { } from) return;
-        CompiledMapGenerator.FollowWorld(from, to);
-        GeneratorObservation.Follow(from, to);
-        ExtractionObservation.Follow(from, to);
-        VanillaWorldObjects.Follow(from, to);
-        FogRepellerObservation.Follow(from, to);
-        GeneratorPlacementBuild.Follow(from, to);
-        FixedFunctionPoints.Follow(from, to);
-        KeyPlacementAudit.FollowWorld(from, to);
-        WorldEventFacts.Current?.Follow(from, to);
-        Placements?.FollowWorld(from, to);
-        SpawnRules?.FollowWorld(from, to);
-        _interiorDoors?.Follow(from, to);
-        ScanCoverage?.FollowWorld(from, to);
-        LightColorFades.FollowWorld(from, to);
-        ObjectiveText?.FollowWorld(from, to);
-        _tuningEpoch = _sentryEpoch = to;
+        WorldFollow.Move(from, to);
+        _sentryEpoch = to;
         ObserveGenerationWorld(to, stopped: false);
+    }
+
+    // The enemies the host placed or registered: which author id and which random rule each one belongs to.
+    private HostCarriedRows? _placedEnemies;
+
+    private JsonElement CapturePlacedEnemies() => RuntimeJson.From(new
+    {
+        placed = (Placements?.EnemyRows() ?? Array.Empty<object>()).ToArray(),
+        ruled = (SpawnRules?.EnemyRows() ?? Array.Empty<object>()).ToArray()
+    });
+
+    private void FollowPlacedEnemies()
+    {
+        SpawnRules?.Frame();
+        if (_placedEnemies == null || !_placedEnemies.TryTake(out var rows)) return;
+        Placements?.AdoptEnemies(rows.GetProperty("placed"));
+        SpawnRules?.AdoptEnemies(rows.GetProperty("ruled"));
     }
 
     private float _clockTime = -1f;
@@ -805,6 +826,7 @@ internal sealed partial class MapPluginSession : IDisposable
             TryOptionalPlayerService(static s => s.ExtractionMoves?.Frame(), "extraction-move-frame");
             TryOptionalPlayerService(static s => s._successScreen?.TickLanguage(), "success-title-language");
             _interiorDoors?.Frame();
+            FollowPlacedEnemies();
             SpawnLevelSentries();
             TryOptionalPlayerService(static s => s._clock?.Frame(), "map-clock-player-presentation");
         }
@@ -1052,6 +1074,7 @@ internal sealed partial class MapPluginSession : IDisposable
     }
 
     private DomainWorkPhases? _work, _tickWork;
+    [WorldBound("says once per world that a frame step failed")]
     private long _frameFailureEpoch = -1;
     private int _timedPostFactoryFrameGeneration;
 
@@ -1064,7 +1087,10 @@ internal sealed partial class MapPluginSession : IDisposable
         _work = new DomainWorkPhases("forge.map.frame", 1, MapObjects!.Registration, _kernel, Frame);
         _tickWork = new DomainWorkPhases("forge.map.tick", 1, MapObjects!.Registration, _kernel, Tick, perTick: true);
         MapCamera.Attach();
+        ForgeCore.GameEvents.StateChanged += GameStateChanged;
     }
+
+    private void GameStateChanged() => Run(Placements, static placements => placements.PlaceDueEnemies(), "fixed enemy placement");
 
     private DomainWorldObservation? _arrivals;
 
@@ -1178,11 +1204,13 @@ internal sealed partial class MapPluginSession : IDisposable
         // Cancel write-capable startup before a later cleanup can throw and leave the callback live.
         var contentStartup = ContentStartupRegistration; ContentStartupRegistration = null;
         if (contentStartup != null) DomainSession.Cleanup(contentStartup.Dispose, errors);
+        DomainSession.Cleanup(_followed.Dispose, errors);
         var work = _work; _work = null;
         if (work != null) DomainSession.Cleanup(work.Dispose, errors);
         var tickWork = _tickWork; _tickWork = null;
         if (tickWork != null) DomainSession.Cleanup(tickWork.Dispose, errors);
         DomainSession.Cleanup(MapCamera.Detach, errors);
+        ForgeCore.GameEvents.StateChanged -= GameStateChanged;
         var arrivals = _arrivals; _arrivals = null;
         if (arrivals != null) DomainSession.Cleanup(arrivals.Dispose, errors);
         var endpointLifecycle = _endpointLifecycle; _endpointLifecycle = null;

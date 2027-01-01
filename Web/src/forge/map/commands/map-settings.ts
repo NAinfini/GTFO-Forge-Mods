@@ -1,6 +1,6 @@
 import {getLanguage, hasMessage, t} from '../../../shared/i18n/i18n.ts';
 import {CommandFailure} from '../../lib/page-commands.ts';
-import {mapControl, mapControlHelp, mapControlText, mapFields, mapGroupProps} from '../map-fields.ts';
+import {mapControl, mapControlHelp, mapControlText, mapFields, mapGroupProps, mapRoomControls} from '../map-fields.ts';
 import type {PublishedMapField as MapField} from '../map-field-projection.ts';
 import {nativeClassFieldsOf, nativeEnum, nativeField, nativeReferenceTarget} from '../native-schema.ts';
 import {blockFor} from '../map-native-lookup.ts';
@@ -27,14 +27,14 @@ import type {NativeDataBlock, NativeGameData} from '../map-native-types.ts';
 import type {JsonValue} from '../../contracts.ts';
 import {zoneTitle} from '../map-zone-alias.ts';
 import {notFound, zoneOf} from './map-command-context.ts';
-import {errorMessage} from '../../json.ts';
+import {deepCopyForgeJson, errorMessage} from '../../json.ts';
 import {officialEnemyType} from '../map-enemy-mounts.ts';
 import {fixedEnemyTypeLabel} from '../map-fixed-placement.ts';
 import {nativeItemName} from '../../equipment/native-item-name.ts';
 import {scanPresetLabels} from '../map-scan-names.ts';
 import {objectFieldControl, objectFieldLookup, objectSchemaRows} from '../object-field-paths.ts';
 import {rundownDecidedUnlockFields} from '../rundown-unlock.ts';
-import {authorText} from '../../text-resource.ts';
+import {authorText, authorTextBlank, isTextResource, readTextResource, type AuthorText} from '../../text-resource.ts';
 import {mapAuthoringLanguage} from '../map-authoring-language.ts';
 
 /** The numbers, switches, choices, texts and lists the player edits on the map workshop's panels, as one list the assistant can read and set.
@@ -76,8 +76,10 @@ export interface MapSetting {
     /** Catalogue names, for settings whose control is shared or missing. */
     names?: {zh: string; en: string};
     item?: ListItem;
-    /** A text the game shows in the player's language (a level-scope localized text): written as a text resource. */
+    /** A text the game shows in the player's language (a localized text of the level or an objective): written as a text resource. */
     localized?: boolean;
+    /** Unit of the field itself, for a control that names none. */
+    unit?: string;
 }
 export interface SettingTarget {
     zone?: string;
@@ -117,7 +119,6 @@ const fogKeys: Readonly<Record<string, string>> = {
     fogLowDensity: 'lowDensity',
     fogHeight: 'height',
     fogLowRange: 'lowRange',
-    fogToxic: 'toxic',
     infectionRate: 'infectionPerSecond',
     fogFlowSpeed: 'flowSpeed',
     fogPatchSize: 'patchSize'
@@ -177,14 +178,17 @@ export function mapSettings(): readonly MapSetting[] {
                       : null);
         if (!kind) return;
         const {kind: _kind, control: _control, ...rest} = setting;
+        const min = meta.min ?? field.min,
+            max = meta.max ?? field.max;
         rows.push({
             ...rest,
             id: field.id.replace(/^map\./, ''),
             kind,
             control,
             integer: field.type === 'integer' || meta.integer === true,
-            ...(meta.min !== undefined ? {min: meta.min} : {}),
-            ...(meta.max !== undefined ? {max: meta.max} : {})
+            ...(field.unit ? {unit: field.unit} : {}),
+            ...(typeof min === 'number' ? {min} : {}),
+            ...(typeof max === 'number' ? {max} : {})
         });
     };
     for (const field of fields) {
@@ -203,11 +207,8 @@ export function mapSettings(): readonly MapSetting[] {
                 });
             continue;
         }
-        const fog = field.editor.controls
-            .map(control => fogKeys[control.replace('map-environment-panel.', '')])
-            .find(key => key && field.block === 'FogSettings');
         if (field.block === 'FogSettings') {
-            const control = field.editor.controls.find(row => row.startsWith('map-environment-panel.'));
+            const control = field.editor.controls.find(row => row.replace('map-environment-panel.', '') in fogKeys);
             if (field.path === 'DensityNoiseDirection')
                 add(field, {
                     scope: 'fog',
@@ -218,7 +219,7 @@ export function mapSettings(): readonly MapSetting[] {
                     control: 'map-environment-panel.fogFlowX',
                     names: {zh: field.nameZh, en: field.nameEn}
                 });
-            else if (fog) add(field, {scope: 'fog', block: 'environment', path: [], key: fog, control});
+            else if (control) add(field, {scope: 'fog', block: 'environment', path: [], key: fogKeys[control.replace('map-environment-panel.', '')]!, control});
             continue;
         }
         if (field.block === 'Dimension') {
@@ -255,13 +256,43 @@ export function mapSettings(): readonly MapSetting[] {
             if (item) add(field, {scope: scoped, block: field.block, path, kind: 'list', item, names: {zh: field.nameZh, en: field.nameEn}});
             continue;
         }
-        add(field, {scope: scoped, block: field.block, path, ...enumOf(field, field.block, path)});
+        // A text of the game's text table: the author's own words, as the panels write them, not a pick among vanilla text ids.
+        if (nativeField(field.block, path)?.kind === 'localizedText') add(field, {scope: scoped, block: field.block, path, kind: 'text', localized: true});
+        else add(field, {scope: scoped, block: field.block, path, ...enumOf(field, field.block, path)});
+    }
+    // Objective settings the panels show that the field catalogue has no entry for (phase hints, countdown titles, the timed terminal
+    // sequence, when the exit waves and effects run): the control itself names the native field.
+    const listed = new Set(rows.map(row => row.id));
+    for (const control of mapRoomControls()) {
+        const path = control.path,
+            id = 'WardenObjective.' + path;
+        if (!path || !/^(objective(Text)?|hsu|reactor)\./.test(control.key) || listed.has(id)) continue;
+        const native = nativeField('WardenObjective', [path]);
+        if (!native || native.kind === 'list') continue;
+        const {min, max} = control,
+            base = {id, scope: 'objective' as const, block: 'WardenObjective', path: [path], control: control.key};
+        if (native.kind === 'localizedText') rows.push({...base, kind: 'text', integer: false, localized: true});
+        else if (native.kind === 'enum') rows.push({...base, kind: 'option', integer: true, enumType: native.type});
+        else if (native.kind === 'scalar' && native.type === 'Boolean') rows.push({...base, kind: 'switch', integer: false});
+        else if (native.kind === 'scalar' && native.type !== 'String')
+            rows.push({...base, kind: 'number', integer: native.type !== 'Single', ...(min !== undefined ? {min} : {}), ...(max !== undefined ? {max} : {})});
+        listed.add(id);
     }
     return (cached = rows);
 }
 /** Environment settings the catalogue has no field for: the start fog colour and the global light. */
 const environmentSettings: readonly MapSetting[] = [
     {id: 'Environment.Fog.color', kind: 'color', scope: 'fog', block: 'environment', path: [], key: 'color', control: 'environment.fogColor', integer: false},
+    {
+        id: 'Environment.Fog.toxic',
+        kind: 'switch',
+        scope: 'fog',
+        block: 'environment',
+        path: [],
+        key: 'toxic',
+        control: 'map-environment-panel.fogToxic',
+        integer: false
+    },
     {id: 'Environment.GlobalLight.enabled', kind: 'switch', scope: 'light', block: 'environment', path: [], key: 'enabled', control: '', integer: false},
     {
         id: 'Environment.GlobalLight.brightness',
@@ -374,9 +405,27 @@ export function settingGroup(setting: MapSetting): string {
 export function settingHelp(setting: MapSetting): string {
     return setting.control && !setting.names && !setting.id.startsWith('Environment.GlobalLight.') ? mapControlHelp(setting.control) : '';
 }
+/** What a number without a unit counts, by the game's own field name: tried in order, the first that fits. */
+const measures: readonly (readonly [RegExp, string])[] = [
+    [/Chance|Prob/, 'chance 0–1'],
+    [/Weight/, 'relative weight'],
+    [/Seed/, 'seed: any whole number, another one gives another result'],
+    [/Multi|Boost|Scale|Pow$|Relative|Blend/, 'factor, 1 = unchanged'],
+    [/Sound/, 'sound event id'],
+    [/Points|Score|Cost|Heat|Population/, 'points'],
+    [/Health/, 'health points'],
+    [/AreaDistance/, 'areas away from the players'],
+    [/Index/, 'index, counted from 0'],
+    [/PerZone$/, 'amount per zone'],
+    [/RampOverTime/, 's']
+];
 export function settingUnit(setting: MapSetting): string | undefined {
-    if (!setting.control) return undefined;
-    const unit = mapControl(setting.control).unit;
+    if (setting.kind !== 'number' || !setting.control) return undefined;
+    const unit =
+        mapControl(setting.control).unit ??
+        setting.unit ??
+        measures.find(([name]) => name.test(setting.path.at(-1) ?? setting.key ?? ''))?.[1] ??
+        (setting.integer ? 'how many' : undefined);
     const key = unit && ({s: 'seconds', m: 'meters', 'm/s': 'metersPerSecond', '°': 'degrees'} as Record<string, string>)[unit];
     return unit ? (key && hasMessage('map.player.unit.' + key) ? t(('map.player.unit.' + key) as never) : unit) : undefined;
 }
@@ -449,7 +498,7 @@ export function settingChoices(
 }
 
 // ---- Locating the thing a setting is on ----
-const clone = <T>(value: T): T => structuredClone(value);
+const clone = <T>(value: T): T => deepCopyForgeJson(value);
 export function at(root: unknown, path: readonly string[]): unknown {
     let value = root;
     for (const key of path) {
@@ -566,6 +615,7 @@ export function checkFieldValue(
         enumType?: string;
         refType?: string;
         control?: string;
+        localized?: boolean;
     },
     value: unknown,
     project: MapProject,
@@ -582,6 +632,10 @@ export function checkFieldValue(
     }
     if (field.kind === 'text') {
         const limit = field.control ? mapControl(field.control).maxLength : undefined;
+        if (field.localized)
+            return isTextResource(value)
+                ? (readTextResource(value) as unknown as JsonValue)
+                : checkFieldValue({...field, localized: false}, value, project, data, path);
         if (typeof value !== 'string') throw new CommandFailure('BAD_ARGS', 'value must be text', path);
         if (limit && value.length > limit) throw new CommandFailure('BAD_ARGS', 'At most ' + limit + ' characters', path);
         return value;
@@ -661,11 +715,14 @@ export function editContainer<T>(
     return result;
 }
 
-/** A command value in the level record's own form, as the "more settings" editors write it: a localized text as a text resource in the
- *  authoring language, a colour as 0–1 channels keeping the alpha, a vector as its x/y/z keeping any w. */
-function levelValue(setting: MapSetting, value: JsonValue, current: unknown): JsonValue {
+/** A command value in the native record's own form, as the panels write it: a localized text as a text resource in the authoring
+ *  language (no words = no text), a colour as 0–1 channels keeping the alpha, a vector as its x/y/z keeping any w. */
+function nativeValue(setting: MapSetting, value: JsonValue, current: unknown): JsonValue {
     const record = current !== null && typeof current === 'object' && !Array.isArray(current) ? (current as Record<string, JsonValue>) : {};
-    if (setting.localized) return authorText(value as string, mapAuthoringLanguage()) as unknown as JsonValue;
+    if (setting.localized)
+        return authorTextBlank(value as unknown as AuthorText)
+            ? 0
+            : (authorText(value as unknown as AuthorText, mapAuthoringLanguage()) as unknown as JsonValue);
     if (setting.kind === 'color') {
         const hex = value as string;
         return {
@@ -690,6 +747,8 @@ export function writeSetting(setting: MapSetting, project: MapProject, data: Nat
             const next: Record<string, unknown> = {...custom, [setting.key!]: value};
             if (setting.key === 'toxic' && value === true && project.environment.fog.infectionPerSecond <= 0)
                 next.infectionPerSecond = defaultInfectionPerSecond;
+            // A rate does nothing in fog that is not toxic.
+            if (setting.key === 'infectionPerSecond' && (value as number) > 0) next.toxic = true;
             project.environment.fog = next as unknown as typeof project.environment.fog;
             break;
         }
@@ -731,7 +790,7 @@ export function writeSetting(setting: MapSetting, project: MapProject, data: Nat
         case 'level':
             editContainer(setting, project, data, target, root => {
                 const current = at(root, setting.path);
-                setAt(root, setting.path, levelValue(setting, value, current));
+                setAt(root, setting.path, nativeValue(setting, value, current));
             });
             break;
         default: {
@@ -742,7 +801,7 @@ export function writeSetting(setting: MapSetting, project: MapProject, data: Nat
                 data,
                 target,
                 root => {
-                    setAt(root, setting.path, value);
+                    setAt(root, setting.path, nativeValue(setting, value, at(root, setting.path)));
                 },
                 out
             );

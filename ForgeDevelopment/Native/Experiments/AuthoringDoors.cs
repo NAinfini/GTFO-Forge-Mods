@@ -19,6 +19,7 @@ internal static class AuthoringDoors
     internal static string Open(string json)
     {
         var found = Collect(json);
+        if (found.Count == 0) throw new InvalidOperationException("drive.doors-none-in-radius");
         foreach (var door in found)
         {
             var security = door.Door.TryCast<LG_SecurityDoor>();

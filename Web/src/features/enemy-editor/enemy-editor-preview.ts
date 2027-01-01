@@ -44,6 +44,7 @@ import {createModelGlowRenderer} from '../../shared/render/model-glow.ts';
 import type {EnemyModelHost} from '../../forge/model-assembly.ts';
 import type {Hit, Point, ViewportAction} from '../../shared/ui/viewport-input/actions.ts';
 import {buildHitMesh} from '../../forge/model-hit-mesh.ts';
+import type {WorkShot} from '../../shared/render/work-capture.ts';
 import {settled} from '../../forge/storage/transaction-settle.ts';
 import {
     applyEnemyAttachmentPivot,
@@ -879,8 +880,8 @@ export function mountEnemyPreview(
             box.expandByPoint(vertex);
         }
     }
-    function selectedRegionBounds() {
-        const targets = selectedRegion ? selectable.get(selectedRegion) : null;
+    function selectedRegionBounds(region = selectedRegion) {
+        const targets = region ? selectable.get(region) : null;
         if (!targets?.length) return null;
         const box = new engine.THREE.Box3(),
             vertex = new engine.THREE.Vector3();
@@ -1105,6 +1106,71 @@ export function mountEnemyPreview(
     };
     // 最近一次加载：截图要等舞台上是当前这份草稿的样子。
     let loading: Promise<void> = Promise.resolve();
+    const whenLoaded = async () => {
+        for (;;) {
+            const pending = loading;
+            await settled(pending); // 这次加载的失败由发起 show 的调用方报告；这里只等它落定
+            if (pending === loading) return;
+        }
+    };
+    // 高亮是换材质画的，不是场景里的东西：它跟着辅助物一起藏时，这个空物体的可见性说明这张图要不要高亮。
+    let highlightSwitch: Object3D | undefined;
+    /** 截图从哪个场景画（卡片图与看图命令共用）：和屏幕上同一个场景，辅助物藏起时高亮也不画。 */
+    const shotStage = (): Omit<WorkShot, 'subject' | 'direction'> | null => {
+        const now = view;
+        if (disposed || !now || !root) return null;
+        const {renderer, scene} = now,
+            overlay = (highlightSwitch ??= new engine.THREE.Object3D());
+        return {
+            renderer,
+            scene,
+            camera: now.camera,
+            hide: [overlay, ...(transform ? [transform.getHelper()] : []), ...(pivotBox ? [pivotBox] : [])],
+            render: (camera, width, height, pixels) => {
+                if (!overlay.visible) {
+                    hoverHighlight?.clear();
+                    selectedHighlight?.clear();
+                }
+                try {
+                    for (const row of deformed) placeDeformedPreviewPart(row);
+                    for (const pose of skinPoses) pose.apply();
+                    if (glowVisible && glowRenderer) return glowRenderer.capture(camera, width, height, pixels);
+                    const target = new engine.THREE.WebGLRenderTarget(width, height);
+                    target.texture.colorSpace = renderer.outputColorSpace;
+                    try {
+                        renderer.setRenderTarget(target);
+                        renderer.clear(true, true, true);
+                        renderer.render(scene, camera);
+                        renderer.readRenderTargetPixels(target, 0, 0, width, height, pixels);
+                    } finally {
+                        target.dispose();
+                    }
+                } finally {
+                    if (!overlay.visible) paintHighlights();
+                }
+            }
+        };
+    };
+    /** 一处东西在画面里占的范围（世界坐标）：一个区域、一个挂上的部件，或一根骨骼和它下面的一段；null 是整只连同距离环。没画出来时是 null。 */
+    const drawnBounds = (what: {region: EnemyPreviewRegion} | {attachment: string} | {bone: EnemyModelHost} | null): Box3 | null => {
+        if (!root) return null;
+        root.updateWorldMatrix(true, true);
+        const box = new engine.THREE.Box3();
+        if (!what) {
+            box.setFromObject(root, true);
+            if (rings) box.expandByObject(rings);
+        } else if ('region' in what) return selectedRegionBounds(what.region);
+        else if ('attachment' in what) {
+            const node = modelRoots.get(what.attachment);
+            if (node) box.setFromObject(node, true);
+        } else {
+            const nodes = [...sourceRoots.values()].flatMap(source => resolveRigidPreviewPath(source, what.bone.childPath, what.bone.childIndices) ?? []);
+            for (const node of nodes) node.traverse(child => box.expandByPoint(child.getWorldPosition(new engine.THREE.Vector3())));
+            // Bones are points: the flesh around them is about this thick.
+            if (nodes.length) box.expandByScalar(0.15);
+        }
+        return box.isEmpty() ? null : box;
+    };
 
     const applyTransform = (node: Object3D, value: ResourceTransform) => {
         const display = previewTransform(value);
@@ -1632,32 +1698,32 @@ export function mountEnemyPreview(
         },
         /** 卡片预览图（U-STORAGE-UI）：等正在加载的来源落定，斜前方取景整只，不带选中、悬停与线框。舞台上没有模型时是 null。 */
         async capture(): Promise<Blob | null> {
-            for (;;) {
-                const pending = loading;
-                await settled(pending); // 这次加载的失败由发起 show 的调用方报告；这里只等它落定
-                if (pending === loading) break;
-            }
+            await whenLoaded();
             const {captureWorkShot, orbitDirection} = await import('../../shared/render/work-capture.ts');
-            const activeView = view,
-                subject = root;
-            if (disposed || !activeView || !subject) return null;
-            hoverHighlight?.clear();
-            selectedHighlight?.clear();
+            const stage = shotStage();
+            if (!stage || !root) return null;
             if (wire) showWire(false);
             try {
-                return captureWorkShot({
-                    renderer: activeView.renderer,
-                    scene: activeView.scene,
-                    camera: activeView.camera,
-                    subject: new engine.THREE.Box3().setFromObject(subject, true),
-                    direction: orbitDirection(0.5, 0.1),
-                    hide: transform ? [transform.getHelper(), ...(pivotBox ? [pivotBox] : [])] : [],
-                    ...(glowVisible && glowRenderer ? {render: glowRenderer.capture} : {})
-                });
+                return captureWorkShot({...stage, subject: new engine.THREE.Box3().setFromObject(root, true), direction: orbitDirection(0.5, 0.1)});
             } finally {
                 if (wire) showWire(true);
-                paintHighlights();
             }
+        },
+        whenLoaded,
+        shotStage,
+        drawnBounds,
+        /** 把镜头带到这个范围。 */
+        frameBounds(box: Box3) {
+            if (!view || !controls) return;
+            engine.frameBox(view, box, controls);
+            loop.invalidate();
+        },
+        /** 现在播的动作、播不播，以及播到第几秒。 */
+        animation: () => ({options: animationOptions, selected: selectedAnimation, playing: animationPlaying, time: animationTime()}),
+        /** 停在动作的这一秒。 */
+        holdAnimationAt(time: number) {
+            setAnimationPlaying(false);
+            seekAnimation(time);
         },
         select,
         setHover,

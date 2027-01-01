@@ -59,7 +59,7 @@ import {MARKER_LAYOUT} from './enemy-page-layout.ts';
 import {MarkerSection, TrackerSection} from './enemy-marker-section.tsx';
 import {appearanceModelName} from './enemy-choice-labels.ts';
 import {leftoverSection, nativeParameter, SectionView} from './enemy-sections.tsx';
-import {jsonEqual} from '../../forge/json.ts';
+import {deepCopyForgeJson, jsonEqual} from '../../forge/json.ts';
 
 const toQuaternion = quaternionFromDegrees;
 /** q 与 -q 是同一个朝向。 */
@@ -332,7 +332,7 @@ function PlacementBody({work}: {work: EnemyEdit}) {
             notify(t('enemy.valueRefused', {field: label, reason: t('enemy.refused.zeroScale')}), {type: 'warning', id: 'enemy-number-refused'});
             return;
         }
-        const next = structuredClone(local);
+        const next = deepCopyForgeJson(local);
         if (kind === 'rotation') {
             setTyped({region, angles: value, stamp});
             next.rotation = toQuaternion(value);
@@ -373,8 +373,8 @@ function PlacementBody({work}: {work: EnemyEdit}) {
                                 original={original.map(numberText).join(' / ')}
                                 restoreLabel={t('enemy.restoreField', {field: label})}
                                 onRestore={() => {
-                                    const next = structuredClone(local);
-                                    next[kind] = structuredClone(identity[kind]) as never;
+                                    const next = deepCopyForgeJson(local);
+                                    next[kind] = deepCopyForgeJson(identity[kind]) as never;
                                     if (kind === 'rotation') setTyped(null);
                                     write(next);
                                 }}

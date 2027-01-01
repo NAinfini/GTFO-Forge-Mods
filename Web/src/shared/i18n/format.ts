@@ -1,4 +1,4 @@
-import {languageTag} from './i18n.ts';
+import {languageTag, t} from './i18n.ts';
 
 const formats = new Map<string, Intl.NumberFormat>();
 
@@ -24,3 +24,8 @@ export function formatBytes(bytes: number): string {
     }
     return formatNumber(bytes, {maximumFractionDigits: unit && bytes < 10 ? 1 : 0}) + ' ' + byteUnits[unit];
 }
+/** 一段声音多长：一分钟以内写成秒（十秒以内带一位小数，再短也不写成 0），更长的写成分:秒。 */
+export const formatSeconds = (value: number) =>
+    value < 60
+        ? t('common.seconds', {value: value < 10 ? Math.max(0.1, value).toFixed(1) : Math.round(value)})
+        : `${Math.floor(value / 60)}:${String(Math.floor(value % 60)).padStart(2, '0')}`;

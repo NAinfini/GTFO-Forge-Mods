@@ -14,6 +14,8 @@ export interface CommandError {
     path?: string;
     index?: number;
     impact?: readonly {code: string; text: string}[];
+    /** What a refused export has to fix first, each with the calls that do it. */
+    problems?: readonly object[];
 }
 export type CommandErrorCode =
     | 'BAD_REQUEST'
@@ -123,7 +125,7 @@ export function argsProblem(schema: ParamSchema, value: unknown, path: string): 
     return {path: at, message: at + ': ' + issue.message};
 }
 /** `{"$result":n}` / `{"$result":n,"key":"roomId"}`：取这一批第 n 条（从 0 数）的结果或结果里的一个字段。 */
-function resolveReferences(value: unknown, results: readonly unknown[], path: string): unknown {
+export function resolveReferences(value: unknown, results: readonly unknown[], path: string): unknown {
     if (Array.isArray(value)) return value.map((row, index) => resolveReferences(row, results, path + '[' + index + ']'));
     if (!value || typeof value !== 'object') return value;
     const record = value as Record<string, unknown>;

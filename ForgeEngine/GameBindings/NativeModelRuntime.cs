@@ -550,7 +550,14 @@ internal static class NativeModelRuntime
     {
         lock (Gate)
         {
-            if (instance.Length != 0) { RemoveInstance(owner + "\0" + instance); return; }
+            if (instance.Length != 0)
+            {
+                // Surfaces painted for a piece of this instance ("instance\0piece") end with it.
+                foreach (var piece in SurfaceCopies.Keys.Where(key => key.StartsWith(owner + "\0" + instance + "\0", StringComparison.Ordinal)).ToArray())
+                    RemoveInstance(piece);
+                RemoveInstance(owner + "\0" + instance);
+                return;
+            }
             string prefix = owner + "\0";
             foreach (var key in Copies.Keys.Concat(SurfaceCopies.Keys).Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).ToArray())
                 RemoveInstance(key);

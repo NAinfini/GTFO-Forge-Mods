@@ -25,6 +25,8 @@ const OWN_MARGIN = 0.3;
 const ELEVATIONS_FRONT = [25, 38, 15, 52];
 const ELEVATIONS_RING = [34, 20, 50, 66, 12, 80];
 const DISTANCE_SCALES = [1, 1.4, 2];
+/** Tried when a wall or ceiling is in the way at every full distance: the camera moves into the room and shows less around the object. */
+const CLOSER_SCALES = [0.6, 0.35, 0.2];
 const AZIMUTH_STEPS = 16;
 
 const rad = THREE.MathUtils.degToRad;
@@ -107,16 +109,18 @@ function chooseFocusCamera(input: FocusInput): FocusChoice {
         own = sight.clone().expandByScalar(OWN_MARGIN);
     let best: FocusChoice | null = null,
         tried = 0;
-    search: for (const direction of candidateDirections(preferred)) {
-        const base = fitDistance(box, center, direction, fov, aspect);
-        for (const scale of DISTANCE_SCALES) {
-            const position = center.clone().addScaledVector(direction, base * scale);
-            tried++;
-            const blocked = blockedSamples(points, position, occluders, own);
-            if (!best || blocked < best.blocked) best = {position, target: center, blocked, samples: points.length, tried};
-            if (blocked === 0) break search;
+    search: for (const scales of [DISTANCE_SCALES, CLOSER_SCALES])
+        for (const direction of candidateDirections(preferred)) {
+            const base = fitDistance(box, center, direction, fov, aspect),
+                nearest = fitDistance(sight, center, direction, fov, aspect);
+            for (const scale of scales) {
+                const position = center.clone().addScaledVector(direction, Math.max(base * scale, nearest));
+                tried++;
+                const blocked = blockedSamples(points, position, occluders, own);
+                if (!best || blocked < best.blocked) best = {position, target: center, blocked, samples: points.length, tried};
+                if (blocked === 0) break search;
+            }
         }
-    }
     return {...best!, tried};
 }
 

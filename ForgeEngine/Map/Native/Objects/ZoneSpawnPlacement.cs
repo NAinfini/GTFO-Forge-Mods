@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using AIGraph;
+using ForgeEngine.Framework;
 using LevelGeneration;
 using UnityEngine;
 
@@ -20,7 +21,10 @@ internal static class ZoneSpawnPlacement
     private const int PerArea = 4, Rounds = 4;
 
     private static readonly Dictionary<IntPtr, int> Spawned = new();
+    [WorldBound("a new host starts its own count of what it spreads over a zone")]
     private static long _epoch = long.MinValue;
+    private static readonly IDisposable Reused = WorldNumbers.Register(Retire);
+    private static void Retire(long world) { if (_epoch == world) _epoch = WorldNumbers.None; }
     private static readonly List<AIG_CourseNode> Open = new();
     private static readonly List<(Vector3 Position, Quaternion Rotation)> Pool = new();
     internal static bool TryPick(EnvironmentZone address, LG_Zone zone, uint enemyId, long worldEpoch,

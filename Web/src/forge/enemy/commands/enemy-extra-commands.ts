@@ -25,9 +25,17 @@ import {
     type EnemySpawnChoice,
     type EnemySpawningAttack
 } from '../enemy-spawning.ts';
-import {notFound, replaceDraft, type EnemyAttachmentFit, type EnemyCommand, type EnemyCommandEnv} from './enemy-command-context.ts';
-import {applyLookArgs, quaternionOf} from './enemy-look-commands.ts';
-import {errorMessage} from '../../json.ts';
+import {
+    enemyBehaviorSources,
+    notFound,
+    replaceDraft,
+    type EnemyAttachmentFit,
+    type EnemyBehaviorSource,
+    type EnemyCommand,
+    type EnemyCommandEnv
+} from './enemy-command-context.ts';
+import {applyLookArgs, checkLookArgs, lookClearParam, quaternionOf, type LookArgs} from './enemy-look-commands.ts';
+import {deepCopyForgeJson, errorMessage} from '../../json.ts';
 import type {EnemySkinBinding, Vector3} from '../enemy-skin-link.ts';
 import {withSkinOffset} from '../enemy-skin-binding.ts';
 import {duplicatedAttachment, newAttachment, replacedAttachment, withDeform, withoutDeform} from '../enemy-attachment-edit.ts';
@@ -167,7 +175,7 @@ const setMaterialFloat: EnemyCommand = {
         name: z.string().describe('Material number name, exactly as enemy_look materialFloats lists it'),
         value: z.number().describe('The new value')
     }),
-    example: {name: '_GlowStrength', value: 1},
+    example: {name: '_GlueAmount', value: 0.5},
     run: (draft, args: {name: string; value: number}, env) => {
         const supported = env.materialFloats();
         if (!supported.some(entry => entry.name === args.name))
@@ -250,7 +258,7 @@ function checkHost(env: {hostChoices(): readonly {value: string; label: string}[
         );
 }
 const replaceAttachment = (appearance: EnemyAppearance, id: string, change: (row: EnemyModelAttachment) => EnemyModelAttachment) => {
-    appearance.attachments = (appearance.attachments ?? []).map(row => (row.id === id ? change(structuredClone(row)) : row));
+    appearance.attachments = (appearance.attachments ?? []).map(row => (row.id === id ? change(deepCopyForgeJson(row)) : row));
 };
 const checkTransform = (transform: ResourceTransform) => {
     try {
@@ -303,7 +311,7 @@ const addModelPart: EnemyCommand = {
             env.editAppearance(draft, appearance => {
                 appearance.attachments = [
                     ...(appearance.attachments ?? []),
-                    newAttachment(id, structuredClone(prepared.source), structuredClone(prepared.host), structuredClone(prepared.fit), prepared.skin)
+                    newAttachment(id, deepCopyForgeJson(prepared.source), deepCopyForgeJson(prepared.host), deepCopyForgeJson(prepared.fit), prepared.skin)
                 ];
             })
         );
@@ -348,12 +356,12 @@ const moveModelPart: EnemyCommand = {
             draft,
             env.editAppearance(draft, appearance =>
                 replaceAttachment(appearance, args.part, row => {
-                    const transform = structuredClone(row.transform);
+                    const transform = deepCopyForgeJson(row.transform);
                     if (args.position) transform.position = args.position as unknown as ResourceTransform['position'];
                     if (args.rotation) transform.rotation = quaternionOf(args.rotation);
                     if (args.scale) transform.scale = args.scale as unknown as ResourceTransform['scale'];
                     checkTransform(transform);
-                    const moved = {...row, ...(host ? {host: structuredClone(host)} : {}), transform};
+                    const moved = {...row, ...(host ? {host: deepCopyForgeJson(host)} : {}), transform};
                     return host && (args.host ?? 'whole') !== 'whole' && moved.deform ? withoutDeform(moved) : moved;
                 })
             )
@@ -366,10 +374,10 @@ const setModelPartHit: EnemyCommand = {
     id: 'enemy.setModelPartHit',
     workshop: 'enemy',
     summary:
-        'Decide how shots treat a model part. Every part takes shots on its own surface, shown or invisible. type: normal (plain damage), armor (takes less) or weakpoint (takes more); a part can have its own health, be breakable and show cracks as it loses health. multiplier is the damage factor of armor or a weak point; health in hit points; crackAt the remaining-health percentages (strictly decreasing, 1 to 99, at most four) where a crack stage appears. replaces names the original body part this model stands in for: that part is taken out (not drawn, no shadow, no more shots); none puts it back. A value left out keeps its current value.',
+        'Decide how shots treat a model part. Every part takes shots on its own surface, shown or invisible. type: normal (plain damage), armor (takes less) or weakpoint (takes more); a part can have its own health, be breakable and show cracks as it loses health. multiplier is the damage factor of armor or a weak point (1 = plain damage); health in hit points; crackAt the remaining-health percentages (strictly decreasing, 1 to 99, at most four) where a crack stage appears. replaces names the original body part this model stands in for: that part is taken out (not drawn, no shadow, no more shots); none puts it back. A value left out keeps its current value.',
     params: z.strictObject({
         part: partParam,
-        type: z.enum(hitTypes).describe('How shots treat the part'),
+        type: z.enum(hitTypes).describe('How shots treat the part').optional(),
         multiplier: z.number().min(0).describe('Damage factor of armor or a weak point').optional(),
         health: z.number().min(0.001).describe('Hit points of this part').optional(),
         breakable: z.boolean().describe('true = it can be destroyed').optional(),
@@ -378,25 +386,37 @@ const setModelPartHit: EnemyCommand = {
             .max(maximumCrackStages)
             .describe('Remaining-health percentages where cracks appear; empty = no cracks')
             .optional(),
-        replaces: z.enum(replaceChoices).describe('The original body part this model stands in for, or none').optional()
+        replaces: z.enum(replaceChoices).describe('The original body part this model stands in for, or none').optional(),
+        clear: z
+            .array(z.enum(['multiplier', 'health']).describe('A number'))
+            .describe('Numbers to take off again: health then follows the part it sits on, multiplier the value the game gives that part')
+            .optional()
     }),
     example: {part: 'model:1', type: 'armor'},
     run: (
         draft,
         args: {
             part: string;
-            type: HitType;
+            type?: HitType;
             multiplier?: number;
             health?: number;
             breakable?: boolean;
             crackAt?: number[];
             replaces?: (typeof replaceChoices)[number];
+            clear?: ('multiplier' | 'health')[];
         },
         env
     ) => {
         const row = attachmentOf(draft, args.part),
-            current = row.hit;
-        if (args.type === 'normal' && args.multiplier !== undefined) throw new CommandFailure('BAD_ARGS', 'A normal part has no damage factor', 'multiplier');
+            current = row.hit,
+            type = args.type ?? current?.type ?? 'normal',
+            clear = args.clear ?? [];
+        if (Object.keys(args).length === 1)
+            throw new CommandFailure('BAD_ARGS', 'Give at least one of type, multiplier, health, breakable, crackAt, replaces, clear', 'type');
+        if (type === 'normal' && args.multiplier !== undefined)
+            throw new CommandFailure('BAD_ARGS', 'A normal part has no damage factor; give type armor or weakpoint too', 'multiplier');
+        const both = clear.find(key => args[key] !== undefined);
+        if (both) throw new CommandFailure('BAD_ARGS', both + ' is both set and cleared', 'clear');
         const crackAt = args.crackAt ?? current?.crackAt ?? [];
         if (crackAt.length > maximumCrackStages || crackAt.some((stage, index) => !(stage > 0 && stage < 100) || (index > 0 && stage >= crackAt[index - 1]!)))
             throw new CommandFailure(
@@ -405,10 +425,10 @@ const setModelPartHit: EnemyCommand = {
                 'crackAt'
             );
         const hit: EnemyModelHit = {
-            type: args.type,
-            health: args.health ?? current?.health ?? null,
+            type,
+            health: clear.includes('health') ? null : (args.health ?? current?.health ?? null),
             breakable: args.breakable ?? current?.breakable ?? false,
-            multiplier: args.type === 'normal' ? null : (args.multiplier ?? current?.multiplier ?? null),
+            multiplier: type === 'normal' || clear.includes('multiplier') ? null : (args.multiplier ?? current?.multiplier ?? null),
             crackAt: [...crackAt]
         };
         replaceDraft(
@@ -421,7 +441,7 @@ const setModelPartHit: EnemyCommand = {
                 })
             )
         );
-        return {part: args.part, type: args.type};
+        return {part: args.part, type};
     }
 };
 
@@ -436,22 +456,22 @@ const setModelPartLook: EnemyCommand = {
         glowColor: colorTriple('Glow colour: red, green, blue, 0 to 1'),
         glowBrightness: z.number().min(0).describe('Glow strength, 1 = normal').optional(),
         invisible: z.boolean().describe('true: not drawn but still casts its shadow and still takes hits; false: shown').optional(),
+        clear: lookClearParam,
         reset: z.boolean().describe("true = remove the part's own colour and glow").optional()
     }),
     example: {part: 'model:1', tint: [1, 0.3, 0.3]},
-    run: (draft, args: {part: string; tint?: number[]; glowColor?: number[]; glowBrightness?: number; invisible?: boolean; reset?: boolean}, env) => {
+    run: (draft, args: {part: string} & LookArgs, env) => {
         attachmentOf(draft, args.part);
-        if (args.reset !== true && args.tint === undefined && args.glowColor === undefined && args.glowBrightness === undefined && args.invisible === undefined)
-            throw new CommandFailure('BAD_ARGS', 'Give tint, glowColor, glowBrightness, invisible or reset', 'tint');
+        checkLookArgs(args);
         replaceDraft(
             draft,
             env.editAppearance(draft, appearance =>
                 replaceAttachment(appearance, args.part, row => {
                     const {appearance: old, ...rest} = row;
                     if (args.reset === true) return rest;
-                    const look: ModelPartAppearance = structuredClone(old ?? {});
+                    const look: ModelPartAppearance = deepCopyForgeJson(old ?? {});
                     applyLookArgs(look, args);
-                    return {...rest, appearance: look};
+                    return Object.keys(look).length ? {...rest, appearance: look} : rest;
                 })
             )
         );
@@ -484,7 +504,7 @@ const replaceModelPart: EnemyCommand = {
                 replaceAttachment(appearance, args.part, row =>
                     replacedAttachment(
                         row,
-                        {source: structuredClone(source), hitMesh: structuredClone(fit.hitMesh), skin, whole: structuredClone(whole)},
+                        {source: deepCopyForgeJson(source), hitMesh: deepCopyForgeJson(fit.hitMesh), skin, whole: deepCopyForgeJson(whole)},
                         next => env.deformRefusal(next) !== null
                     )
                 )
@@ -595,17 +615,23 @@ const mountBehavior: EnemyCommand = {
     id: 'enemy.mountBehavior',
     workshop: 'enemy',
     summary:
-        'Give the enemy a behavior (a trigger: when something happens, do something): from the official templates (from template, id from enemy_behaviors) or one the player saved in the behavior workshop (from saved, id from enemy_behaviors). It is added as a copy tied to this enemy; it fails with the reason when the behavior does not fit an enemy. Behaviors of community packages cannot be added here.',
+        'Give the enemy a behavior (a trigger: when something happens, do something): from the official templates (from template, id from enemy_behaviors) one the player saved in the behavior workshop (from saved, id from enemy_behaviors), one published to the community (from community, id from site_community with workshop behavior) or a new empty one (from blank, no id). It is added as a copy tied to this enemy; it fails with the reason when the behavior does not fit an enemy. Edit it with enemy_openBehavior, which takes the returned mount id.',
     params: z.strictObject({
-        from: z.enum(['template', 'saved']).describe('template = an official template, saved = one the player saved'),
-        id: z.string().describe('Template id or saved behavior key, as enemy_behaviors lists it')
+        from: z
+            .enum(enemyBehaviorSources)
+            .describe('template = an official template, saved = one the player saved, community = a published one, blank = a new empty one'),
+        id: z.string().describe('Template id or saved behavior key from enemy_behaviors, or the id of a published behavior; not used with blank').optional(),
+        values: z
+            .record(z.string(), z.string())
+            .describe('For a template: its values as JSON text by the value id enemy_behaviors lists; what is left out keeps the default of the template')
+            .optional()
     }),
     example: {from: 'template', id: 't-enemy-attack-bleed'},
-    prepare: async (args: {from: 'template' | 'saved'; id: string}, env, draft) => env.behaviorToMount(draft, args.from, args.id),
+    prepare: async (args: {from: EnemyBehaviorSource; id?: string; values?: Record<string, string>}, env, draft) => env.behaviorToMount(draft, args),
     run: (draft, _args, env, document: GraphDocument) => {
         const library = draft.behaviors ?? emptyBehaviorLibrary();
         const existing = library.references.find(row => row.behavior === document.id);
-        if (existing) return {behavior: existing.id};
+        if (existing) return {behavior: existing.id, alreadyMounted: true};
         const id = crypto.randomUUID();
         replaceDraft(draft, {...draft, behaviors: attachBehavior(library, document, 'enemy', id), updatedAt: env.now()} as EnemyDraft);
         return {behavior: id};

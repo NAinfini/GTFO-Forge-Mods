@@ -124,19 +124,6 @@ export function objectiveSummary(entries: ResolvedObjectiveContext[], target: Ob
     return {...base, type: block.Type ?? null, name: block.name || typeName(block.Type) || '', referenceValid: true};
 }
 
-function nativeTerminalSelectionIssues(layouts: NativeDataBlock[]): NativeIssue[] {
-    return layouts.flatMap(layout =>
-        nativeObjects(layout.Zones)
-            .filter(zone => zone.TurnOffAlarmOnTerminal === true && isRecord(zone.TerminalPuzzleZone) && zone.TerminalPuzzleZone.SeedType === 0)
-            .map(zone => ({
-                code: 'terminal-shutoff-selection-unverified',
-                severity: 'warning' as const,
-                layoutId: layout.persistentID,
-                zoneIndex: typeof zone.LocalIndex === 'number' ? zone.LocalIndex : undefined,
-                message: translate('mapNativeChecks.alarmTerminalFixedUnverified', {zone: zoneText(layout, zone)})
-            }))
-    );
-}
 /** 门的开法，隔离门检查、锁死门卡死检查与撤离可达性读同一份：原版事件按目标门分好（`openersByDoor`），行为图与多条件门锁
  *  会开的门（`door/<维>/<层>/<区>/security`），各层的隔离门拓扑。
  *  隔离门的开法（build 20403457 静态反编译，`map-bulkhead-topology.ts`）：有 DC 的门处于控制器锁（`eDoorStatus` 15），
@@ -188,9 +175,7 @@ export function inspectNativeContent(
     dependencies: NativeDependency[],
     lookup: (type: string, id: number) => NativeDataBlock | undefined
 ): NativeIssue[] {
-    const issues: NativeIssue[] = nativeTerminalSelectionIssues(
-        dependencies.filter((entry: {type: string}) => entry.type === 'LevelLayout').map(entry => entry.block)
-    );
+    const issues: NativeIssue[] = [];
     const add = (code: string, message: string, where: IssueLocation = {}, severity: 'error' | 'warning' = 'error'): void => {
         issues.push({code, severity, message, ...where});
     };
@@ -456,8 +441,7 @@ export function inspectNativeContent(
             continue;
         }
         const puzzle = nativeNumber(nativeObject(zone.ProgressionPuzzleToEnter)?.PuzzleType) ?? 0;
-        if (puzzle !== 3) add('bulkhead-door-lock-unverified', translate('mapNativeChecks.bulkheadDoorLockUnverified', {zone: label}), where, 'warning');
-        else if (!events.length && !behaviorDoors.has(`door/0/${layer}/${index}/security`))
+        if (puzzle === 3 && !events.length && !behaviorDoors.has(`door/0/${layer}/${index}/security`))
             add('bulkhead-door-no-opener', translate('mapNativeChecks.bulkheadDoorNoOpener', {zone: label}), where, 'warning');
     }
     for (const [name, layerIndex, id, layer] of layers) {
@@ -504,8 +488,6 @@ export function inspectNativeContent(
             const target = resolveZone(targetLayout, placement);
             if (target === null)
                 add('layer-zone-missing', translate('mapNativeChecks.zoneMissing', {subject}), {layoutId: targetLayout?.persistentID ?? id, ...owner});
-            else if (target === undefined)
-                add('layer-static-zone-unverified', translate('mapNativeChecks.zoneStaticUnverified', {subject}), {layoutId: id, ...owner}, 'warning');
         };
         for (const [index, placement] of nativeObjects(layer?.BulkheadDoorControllerPlacements).entries())
             checkReference(layout, {LocalIndex: placement?.ZoneIndex}, translate('mapNativeChecks.subject.bulkheadController', {layer: name, n: index + 1}));
@@ -796,8 +778,6 @@ export function inspectNativeContent(
                         location,
                         'warning'
                     );
-                else if (target === undefined)
-                    add('static-terminal-unverified', translate('mapNativeChecks.objectiveTerminalStatic', {objective: prefix}), where, 'warning');
             }
         }
     }

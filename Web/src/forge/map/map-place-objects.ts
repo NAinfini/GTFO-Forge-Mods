@@ -1,5 +1,6 @@
 /** 把一件对象写进工程的唯一实现：放置面板、拖放与地图命令（`commands/map-place-commands.ts`）都调这里，
  *  名字、默认值、成组写入（交互点连同它的外观模型）只有一份。调用方负责事务（`MapState.change` 或命令草稿）。 */
+import {deepCopyForgeJson} from '../json.ts';
 import {t} from '../../shared/i18n/i18n.ts';
 import type {TextResourceContract} from '../text-resource.ts';
 import type {ModelAttachmentSource} from '../model-assembly.ts';
@@ -67,7 +68,7 @@ export function addImageBoard(
     if (picture.kind === 'upload') {
         const upload = picture.image;
         project.images = (project.images ?? []).filter(row => row.reference.id !== upload.reference.id);
-        project.images.push(structuredClone(upload));
+        project.images.push(deepCopyForgeJson(upload));
     }
     return model;
 }
@@ -129,7 +130,7 @@ export function addSentry(
 /** 房间里放一个场景扫描（原版扫描预设），返回扫描摆放的作者 id。 */
 export function addSceneScan(project: MapProject, data: NativeGameData, roomId: string, scanId: number, position: number[]): string {
     const view = createNativeEditingView(project, data),
-        draft = structuredClone(view);
+        draft = deepCopyForgeJson(view);
     const id = placeSceneScan(project, draft, data, roomId, scanId, position);
     Object.assign(project, submitNativeEdit(project, view, draft, data));
     return id;

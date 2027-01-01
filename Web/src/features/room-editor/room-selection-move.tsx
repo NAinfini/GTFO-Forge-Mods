@@ -6,8 +6,8 @@ import {PanelSection} from '../../shared/ui/panel-section.tsx';
 import {PropertyRow, PropertyText} from '../../shared/ui/property-row.tsx';
 import {notify} from '../../shared/ui/toast.tsx';
 import {useRoomLiveTransforms, roomPoseFormat} from './room-live-transform.ts';
-import {moverCount, moversCentre, shiftMovers, type Movers} from './room-selection-shift.ts';
-import {roomCommandFailureText, runRoomSteps, transformSteps} from './room-command-run.ts';
+import {moverCount, moversCentre, type Movers} from './room-selection-shift.ts';
+import {roomCommandFailureText, runRoomSteps} from './room-command-run.ts';
 
 /**
  * 多选或成组时的整体位置：这批对象原点的中心，填一个新中心，每件按同一个差平移。
@@ -23,14 +23,9 @@ export function SelectionMove({context, movers, decorationKey}: {context: Editor
         if (!base) return;
         const offset = next.map((value, axis) => value - base[axis]!) as [number, number, number];
         if (offset.every(value => value === 0)) return;
-        let steps;
-        try {
-            steps = transformSteps(context.latest(), shiftMovers(context.latest(), movers, offset));
-        } catch {
-            notify(t('roomEditorPage.transformRejected'), {id: 'room-transform'});
-            return;
-        }
-        const run = runRoomSteps(context, steps, {merge: 'selection-move'});
+        const run = runRoomSteps(context, [{command: 'room.moveParts', args: {parts: [...movers.pieces, ...movers.decorations], offset}}], {
+            merge: 'selection-move'
+        });
         if (run && !run.ok) notify(roomCommandFailureText(run, 'roomEditorPage.transformRejected'), {id: 'room-transform'});
     };
     return (

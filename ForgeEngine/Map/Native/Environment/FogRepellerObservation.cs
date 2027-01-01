@@ -10,6 +10,7 @@ internal static class FogRepellerObservation
 {
     private static readonly Dictionary<string, HeavyFogRepellerGlobalState> Placed = new(StringComparer.Ordinal);
     private static long _world = long.MinValue;
+    private static readonly IDisposable Followed = WorldFollow.Register(Follow);
     internal static void Clear() { Placed.Clear(); _world = long.MinValue; }
 
     /// <summary>A host migration keeps the level and what was built in it: the table moves to the new world number.</summary>

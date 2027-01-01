@@ -43,7 +43,7 @@ export function entryNeedsShaft(entry: {sourcePrefab?: string; sourceArea?: unkn
 
 export function roomTemplateSource(template: NativeRoomTemplate): MapProject {
     if (template.project) {
-        const project = structuredClone(template.project);
+        const project = deepCopyForgeJson(template.project);
         return project;
     }
     // 只用来判定能不能放的临时工程：固定 id，不消耗随机数。
@@ -51,14 +51,14 @@ export function roomTemplateSource(template: NativeRoomTemplate): MapProject {
         raw = template.room;
     if (!raw) throw Error('Room template has no room');
     const room: MapRoom = {
-        ...structuredClone(raw),
+        ...deepCopyForgeJson(raw),
         zoneId: source.zones[0].id,
         tags: [],
-        enemySpawns: structuredClone(raw.enemySpawns ?? []),
-        items: structuredClone(raw.items ?? [])
+        enemySpawns: deepCopyForgeJson(raw.enemySpawns ?? []),
+        items: deepCopyForgeJson(raw.items ?? [])
     };
     if (template.sourcePrefab) room.sourcePrefab = template.sourcePrefab;
-    if (template.sourceArea) room.sourceArea = structuredClone(template.sourceArea);
+    if (template.sourceArea) room.sourceArea = deepCopyForgeJson(template.sourceArea);
     source.rooms = [room];
     source.entryRoomId = room.id;
     source.extraction = null;
@@ -109,7 +109,7 @@ export interface ZoneAddition {
     rule: string;
     newZone: boolean;
 }
-export type RoomPlacement = {project: MapProject; roomId: string; zoneId: string; base: string; newZone: boolean; commit: () => ZoneAddition};
+export type RoomPlacement = {project: MapProject; roomId: string; zoneId: string; newZone: boolean};
 
 /** 加入区域前先写进候选文档，预览和提交因此不会分叉：提交执行的就是预览过的这一次加入。
  *  `roomId` 是模板入口/根锚点的实例 id，不是最后一间房：多 Zone 模板的落位、选中与相对连接都从它开始。 */
@@ -120,25 +120,15 @@ export function prepareRoomPlacement(
     options: {newZone?: NewZoneOptions; defaults?: NativeGameData} = {}
 ): RoomPlacement {
     // 预览与提交读同一份输入：源模板与新建区域参数在这里冻结，调用方之后改它们不会让提交偏离预览。
-    const prepared = structuredClone(source),
-        newZone = options.newZone ? structuredClone(options.newZone) : undefined;
+    const prepared = deepCopyForgeJson(source),
+        newZone = options.newZone ? deepCopyForgeJson(options.newZone) : undefined;
     const candidate = deepCopyForgeJson(project),
         added = addTemplateToZone(candidate, prepared, zoneId, {newZone, defaults: options.defaults});
-    const preview = structuredClone(added);
-    const base = JSON.stringify(project);
     return {
         project: candidate,
         roomId: added.entryRoomId,
         zoneId: added.zoneId,
-        base,
-        newZone: added.newZone,
-        // 提交只接受预览时的那一份目标文档：中途改动说明作者看到的是过期预览，重放会覆盖它。
-        commit: () => {
-            if (JSON.stringify(project) !== base) throw Error(t('authoringMessages.mapPlacement.the_project_changed_since_this_4c797e'));
-            const committed = structuredClone(preview);
-            Object.assign(project, committed.project);
-            return {...committed, project};
-        }
+        newZone: added.newZone
     };
 }
 
@@ -342,7 +332,7 @@ function copyTemplateBlocks(project: MapProject, template: MapProject, values: r
         if (project.native.blocks.some(block => block.id === id)) continue;
         const block = blocks.find(row => row.id === id);
         if (!block) throw Error(t('authoringMessages.mapPlacement.template_references_a_missing_native_022a20'));
-        project.native.blocks.push(structuredClone(block));
+        project.native.blocks.push(deepCopyForgeJson(block));
     }
 }
 /** 模板里的区域引用一次换到目标工程：工程字段与原生 `$ref:'zone'` 用同一张表；连接口的两个 id
@@ -386,7 +376,7 @@ export function addTemplateToZone(
     const kept = (source as CapturedTemplate).outsideReferences;
     if (kept?.length && source.id !== project.id) throw Error(kept[0]);
     const tree = templateTree(source);
-    const candidate = structuredClone(project);
+    const candidate = deepCopyForgeJson(project);
     let target = zoneId ? candidate.zones.find(zone => zone.id === zoneId) : undefined,
         created = false;
     // 新区域和它的入口门在候选文档里一次建出：区域与门都属于这次加入，`base` 因此只是传入工程。
@@ -439,7 +429,7 @@ export function addTemplateToZone(
     if (rootZone.light !== undefined) {
         if (target.light !== undefined && JSON.stringify(target.light) !== JSON.stringify(rootZone.light))
             throw Error(t('authoringMessages.mapPlacement.the_target_zone_already_has_457e90'));
-        target.light = structuredClone(rootZone.light);
+        target.light = deepCopyForgeJson(rootZone.light);
     }
     // 模板根区域并进目标区域：小门的锁同灯光一样不静默覆盖；根区域入口门的安装设置随它的门一起不进来。
     const weakLock = rootZone.doorBuild?.weakLock;
@@ -454,7 +444,7 @@ export function addTemplateToZone(
     for (const budget of rootZone.enemies) target.enemies.push(budget);
     // 补给策略走既有路径：新建区继承；既有区不静默覆盖，其余原生字段随合并保留。
     copyTemplateSupplies(candidate, target, {...template, zones: [rootZone]}, created || freshZone);
-    Object.assign(target.nativeFields, structuredClone(rootZone.nativeFields));
+    Object.assign(target.nativeFields, deepCopyForgeJson(rootZone.nativeFields));
     for (const zone of template.zones)
         if (zone !== rootZone) {
             zone.layoutId = target.layoutId;

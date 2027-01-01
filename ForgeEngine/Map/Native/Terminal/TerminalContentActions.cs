@@ -166,6 +166,7 @@ internal sealed class TerminalContentActions
         }
         try
         {
+            ledger.KeepCommand(key, request.Number, interpreter);
             interpreter.AddCommand((TERM_Command)request.Number, request.Name, TextCardValue.FromRendered(rendered),
                 Rule(request.Rule), new Il2CppSystem.Collections.Generic.List<WardenObjectiveEventData>());
         }
@@ -395,6 +396,7 @@ internal sealed class TerminalContentActions
                             FileContent = TextCardValue.FromRendered(rendered, TerminalLogReading.IdFor(request.Name))
                         };
                         if (request.Sound >= 0) data.AttachedAudioFile = (uint)request.Sound;
+                        ledger.KeepLog(key, terminal, request.Name);
                         terminal.AddLocalLog(data, true);
                         if (FindLog(terminal, request.Name) is not { } added || !LogMatches(added, rendered, request.Sound)
                             || !terminal.IsLogVisible(request.Name))
@@ -411,6 +413,7 @@ internal sealed class TerminalContentActions
                         int sound = doomed.AttachedAudioFile == 0u ? -1 : (int)doomed.AttachedAudioFile;
                         if (!ledger.HasRoomFor(ledger.HoldsLog(key, request.Name)))
                             return Refused(ResultCode.TerminalLedgerFull);
+                        ledger.KeepLog(key, terminal, request.Name);
                         terminal.RemoveLocalLog(request.Name);
                         if (Holds(terminal, request.Name)) return Unknown(ResultCode.TerminalContentWriteUnconfirmed);
                         ledger.RecordLog(key, request.Name, body, sound, false, true);
@@ -431,6 +434,7 @@ internal sealed class TerminalContentActions
                             ledger.RecordLog(key, request.Name, content, audio, visible, false);
                             return Issued(ResultCode.TerminalContentLogPresentRecorded);
                         }
+                        ledger.KeepLog(key, terminal, request.Name);
                         terminal.SetLogVisible(request.Name, visible);
                         if (terminal.IsLogVisible(request.Name) != visible)
                             return Unknown(ResultCode.TerminalContentVisibilityUnconfirmed);

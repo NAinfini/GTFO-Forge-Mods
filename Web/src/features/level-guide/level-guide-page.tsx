@@ -66,7 +66,7 @@ export default function LevelGuidePage() {
             }
         />
     );
-    const loading = <PageLoading label={t('levelGuide.loading')} className="my-9 flex-none" />;
+    const loading = <PageLoading label={t('levelGuide.loading')} className="flex-none" />;
     let body: React.ReactNode;
     if (index.isError) body = failure(() => void index.refetch());
     else if (!index.data) body = loading;

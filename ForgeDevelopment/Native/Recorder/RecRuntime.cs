@@ -40,7 +40,8 @@ internal static class RecRuntime
     { _prepareCollection = prepare; _startCapture = capture; _stopCollection = stop; }
     private const int LevelReadMilliseconds = 250;
     private const int RenewRetryMilliseconds = 5000;
-    private static long _nextLevelRead, _nextRenew;
+    private const int CapCheckMilliseconds = 60000;
+    private static long _nextLevelRead, _nextRenew, _nextCapCheck;
     private static string _lastLevel = "";
     private static long _lastEpoch = long.MinValue;
     private static bool _ticking, _starting, _stopRequested;
@@ -413,6 +414,13 @@ internal static class RecRuntime
             RecHotkeys.Poll();
             var now = Environment.TickCount64;
             if (_renewal != null || RecSession.BudgetNear && now >= _nextRenew) RenewNearBudget(now);
+            if (_renewal == null && now >= _nextCapCheck && RecSession.Directory.Length != 0)
+            {
+                _nextCapCheck = now + CapCheckMilliseconds;
+                RecRetention.EnforceInBackground(Path.Combine(BepInEx.Paths.BepInExRootPath, "ForgeReports"), RecSession.Directory,
+                    RuntimeDiagnostics.ProcessSessionId, Settings.RecorderReportsMaxGiB.Value * 1024L * 1024 * 1024,
+                    message => Plugin.PluginLog.LogInfo(message));
+            }
             // The world epoch is read every frame. The level key is a native string that becomes a new managed string on
             // every read, so it is read when the epoch moved or LevelReadMilliseconds have passed, not every frame.
             var epoch = RecTime.WorldEpoch;
@@ -516,7 +524,8 @@ internal static class RecRuntime
 
     private static IEnumerable<string> TraceFiles()
     {
-        var sourceDirectory = Path.Combine(Path.GetDirectoryName(typeof(RecRuntime).Assembly.Location) ?? ".", "probes", RecTracer.ConfigFolder);
+        // The development folder holds the packaged profiles (mirrored at startup) and the author's own.
+        var sourceDirectory = Path.Combine(DevelopmentPaths.Root, RecTracer.ConfigFolder);
         var files = RecTraceProfiles.Discover(sourceDirectory, failure =>
         {
             Plugin.PluginLog.LogError("development.trace-profile-refused file=" + failure.Relative + " code="
@@ -641,7 +650,7 @@ internal static class RecRuntime
             json.WriteString("slot", RecTime.Slot);
             json.WriteString("gameVersion", RecUnity.GameVersion);
             json.WriteString("unityVersion", RecUnity.UnityVersion);
-            json.WriteNumber("budgetBytes", Settings.RecorderBudgetGiB.Value * 1024L * 1024 * 1024);
+            json.WriteNumber("budgetBytes", Settings.PartBudgetBytes);
             json.WriteNumber("segmentBytes", Settings.RecorderSegmentMiB.Value * 1024L * 1024);
             // The tracer's report lists every patch and refusal and outgrows the record budget once installed (a renewed session
             // starts with it whole); it is kept as its own document, which the session's "patches" record points at.

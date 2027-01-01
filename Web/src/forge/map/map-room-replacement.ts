@@ -1,6 +1,7 @@
 /** A replacement changes one template, never the authored room or edge identities.
  * Analysis is read-only. Commit rechecks the complete mapping and builds a detached
  * project before the editor's single undoable transaction adopts it. */
+import {deepCopyForgeJson} from '../json.ts';
 import {isStartRoom, isStartTemplate} from './map-placement.ts';
 import {roomTitleById} from './map-room-title.ts';
 import {dimensionRootPrefab, dimensionRootRoom, staticDimensionZone} from './map-dimension-root.ts';
@@ -408,7 +409,7 @@ function lockedReplacementGeometry(roomId: string, prepared: RoomReplacementPrep
         throw Error('replacement-template-mismatch' satisfies RoomReplacementReason);
     // Re-materialize from the locked record, never from caller-supplied geometry. Default part identities follow the room they land in.
     const bindings = prepared.room.bindings,
-        kept = bindings && !defaultRoomPartBindings(prepared.room.id, record, bindings) ? structuredClone(bindings) : undefined;
+        kept = bindings && !defaultRoomPartBindings(prepared.room.id, record, bindings) ? deepCopyForgeJson(bindings) : undefined;
     const geometry = linkMapRoom({id: roomId, name: prepared.room.name, zoneId: prepared.room.zoneId}, record, prepared.roomLibrary, kept);
     // An authored room goes into the game only as a part list; its doorways are its own exits.
     if (local && !record.document.build) throw Error('replacement-template-mismatch' satisfies RoomReplacementReason);
@@ -432,7 +433,8 @@ function installGeometry(next: MapProject, roomId: string, geometry: MapRoom, ar
     if (old && room.name === old.document.name) room.name = geometry.name;
     const templateFields = ['size', 'items', 'sourcePrefab', 'sourceArea', 'reference', 'bindings', 'overrides', 'connectors', 'build', 'origin'] as const;
     for (const key of templateFields) Reflect.deleteProperty(room, key);
-    for (const key of templateFields) if (key !== 'origin' && Object.hasOwn(geometry, key)) Reflect.set(room, key, structuredClone(Reflect.get(geometry, key)));
+    for (const key of templateFields)
+        if (key !== 'origin' && Object.hasOwn(geometry, key)) Reflect.set(room, key, deepCopyForgeJson(Reflect.get(geometry, key)));
     // This instance now uses the selected locked geometry, not its previous published pack.
 }
 export function applyRoomReplacement(
@@ -461,7 +463,7 @@ export function applyRoomReplacement(
     )
         throw Error('replacement-choice-invalid' satisfies RoomReplacementReason);
     const geometry = lockedReplacementGeometry(roomId, prepared, candidate, profileOf),
-        next = structuredClone(project);
+        next = deepCopyForgeJson(project);
     installGeometry(next, roomId, geometry, archive);
     const room = next.rooms.find(row => row.id === roomId)!;
     room.tile = {...room.tile!, rotation: selected.rotation};
@@ -558,7 +560,7 @@ export function applyRoomUpgrade(
         return {project: applyRoomReplacement(project, roomId, prepared, candidate, profileOf, undefined, archive), released: []};
     const incident = [...kept.map(row => row.childRoomId), ...releasedRooms];
     const geometry = lockedReplacementGeometry(roomId, prepared, candidate, profileOf),
-        next = structuredClone(project);
+        next = deepCopyForgeJson(project);
     installGeometry(next, roomId, geometry, archive);
     for (const childId of incident) {
         const row = next.rooms.find(value => value.id === childId)!,
@@ -609,7 +611,7 @@ export function analyzeRoomBatchReplacement(
     if (!ids.size || ids.size !== changes.length || roomConnectionIssues(project).length) throw Error('replacement-connection-invalid');
     // Replaced parts are discarded by the same locked geometry installation.
     // Do not copy their old expanded meshes just to immediately overwrite them.
-    const next = structuredClone({...project, rooms: project.rooms.map(room => (ids.has(room.id) ? {...room, items: []} : room))}),
+    const next = deepCopyForgeJson({...project, rooms: project.rooms.map(room => (ids.has(room.id) ? {...room, items: []} : room))}),
         profiles = new Map<string, RoomDoorProfile>();
     for (const change of changes) {
         const room = project.rooms.find(row => row.id === change.roomId);

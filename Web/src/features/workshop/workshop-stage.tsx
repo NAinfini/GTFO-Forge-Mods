@@ -24,7 +24,7 @@ import {createPreviewLoop, bindPreviewPreferences} from '../../shared/render/pre
 import {modelLoader} from '../../shared/render/model-loader.ts';
 import {ViewportCamera} from '../../shared/render/viewport-camera.ts';
 import {WebGLUnavailableError, watchWebGLContext} from '../../shared/render/webgl-error.ts';
-import {captureWorkShot, orbitDirection} from '../../shared/render/work-capture.ts';
+import {captureWorkShot, orbitDirection, type WorkShot} from '../../shared/render/work-capture.ts';
 import {onLanguageChange, t} from '../../shared/i18n/i18n.ts';
 import {applyPartPoses, assemble, disposeAssembly, exportAssembly, readPartPose, type FailedPart} from './workshop-model.ts';
 import {isConsumableProject, type EquipmentProject} from '../../forge/equipment/workshop-data.ts';
@@ -97,8 +97,8 @@ export interface StageStatus {
 export interface StageHandle {
     /** Frames the whole assembly again. */
     center(): void;
-    /** Frames the selected part, or the whole assembly when nothing is selected. */
-    frame(): void;
+    /** Frames the box, else the selected part, or the whole assembly when nothing is selected. */
+    frame(box?: Box3): void;
     /** Assembles again, so parts whose model could not be read are read once more. */
     retryParts(): void;
     /** Moves the camera to one of the authored comparison views. */
@@ -108,6 +108,12 @@ export interface StageHandle {
     /** The assembly's card picture (U-STORAGE-UI): a side view once the current parts are on stage, without the
      *  selection, handle, highlight or wireframe. Null when there is nothing to show. */
     capture(): Promise<Blob | null>;
+    /** What a picture of the stage is drawn from, as it stands on screen; null while nothing is assembled. */
+    shot(): Omit<WorkShot, 'subject' | 'direction'> | null;
+    /** World bounds of a part, added part or model as drawn, of the whole assembly for null; null when it has nothing drawn. */
+    bounds(slot: string | null): Box3 | null;
+    /** Resolves once the current parts are on stage (or could not be put there). */
+    settled(): Promise<void>;
 }
 
 export const noticeText = (notice: WorkshopNotice) => (typeof notice === 'string' ? notice : t(notice.key, notice.params));
@@ -152,6 +158,13 @@ function wrapperFor(root: Root | null, slot: string | null): Object3D | null {
         });
     return found;
 }
+const modelFor = (root: Root | null, id: string) => {
+    let found: Object3D | null = null;
+    root?.traverse(node => {
+        if (node.userData.modelAttachment === id) found = node;
+    });
+    return found as Object3D | null;
+};
 /** Frames the selected part's own visible meshes; parts attached to it have their own box. */
 function frameSelection(engine: Engine, wrapper: Object3D | null) {
     const box = engine.selection.box.makeEmpty(),
@@ -253,7 +266,9 @@ function placeAim(engine: Engine, aim: WeaponAimPose) {
     const camera = view.camera;
     camera.position.set(0, 0, 0);
     camera.up.set(0, 1, 0);
-    camera.lookAt(0, 0, 1);
+    // The orbit controls turn the camera to their target on every draw.
+    controls.target.set(0, 0, 1);
+    camera.lookAt(controls.target);
     camera.fov = aim.fov;
     camera.near = 0.02;
     camera.far = 20;
@@ -735,6 +750,14 @@ export const WorkshopStage = React.forwardRef<StageHandle, StageProps>(function 
         if (current) highlightPart(current, highlightedSlot);
     }, [highlightedSlot]);
 
+    /** Waits for the assembly on stage; one started meanwhile is waited for too. */
+    async function settled() {
+        for (let current = engine.current; current; ) {
+            const pending = current.assembling;
+            await pending;
+            if (engine.current !== current || current.assembling === pending) break;
+        }
+    }
     React.useImperativeHandle(
         ref,
         () => ({
@@ -742,9 +765,13 @@ export const WorkshopStage = React.forwardRef<StageHandle, StageProps>(function 
                 const current = engine.current;
                 if (current?.root && current.ready) centerAssembly(current);
             },
-            frame() {
+            frame(box) {
                 const current = engine.current;
-                if (current?.root && current.ready) frameSelected(current);
+                if (!current?.root || !current.ready) return;
+                if (box) {
+                    current.controls.frame(box);
+                    current.draw();
+                } else frameSelected(current);
             },
             retryParts() {
                 setReload(value => value + 1);
@@ -788,13 +815,30 @@ export const WorkshopStage = React.forwardRef<StageHandle, StageProps>(function 
                     });
                 }
             },
+            settled,
+            shot() {
+                const current = engine.current;
+                return current?.root && current.ready
+                    ? {
+                          renderer: current.view.renderer,
+                          scene: current.view.scene,
+                          camera: current.view.camera,
+                          hide: [current.selection, current.transform.getHelper()],
+                          ...(current.glowVisible ? {render: current.glow.capture} : {})
+                      }
+                    : null;
+            },
+            bounds(slot) {
+                const current = engine.current,
+                    object = current?.ready ? (slot === null ? current.root : (wrapperFor(current.root, slot) ?? modelFor(current.root, slot))) : null;
+                if (!object) return null;
+                object.updateWorldMatrix(true, true);
+                const box = new Box3().setFromObject(object);
+                return box.isEmpty() ? null : box;
+            },
             async capture() {
-                // A save right after a part change arrives before the new assembly is built; wait for the one on stage to settle.
-                for (let current = engine.current; current; ) {
-                    const pending = current.assembling;
-                    await pending;
-                    if (engine.current !== current || current.assembling === pending) break;
-                }
+                // A save right after a part change arrives before the new assembly is built.
+                await settled();
                 const current = engine.current;
                 if (!current?.root || !current.ready || current.aim) return null;
                 clearHighlight(current);

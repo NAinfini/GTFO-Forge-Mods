@@ -33,7 +33,7 @@ import {
 } from '../../forge/equipment/weapon-native-tables.ts';
 import {baseClipSize, baseReloadTime, keepMagazineValues, weaponCalculationContext} from './weapon-context.ts';
 import {gameClipSize} from './weapon-calculator.ts';
-import {borrowedSummary, handShapeOptions, withoutBorrow} from './workshop-borrow.tsx';
+import {flashlightCookie, flashlightCookieOptions, handShapeOptions, withoutBorrow} from './workshop-borrow.tsx';
 import {gunOwnHands, withHandShape} from '../../forge/equipment/gun-hand-shapes.ts';
 import {originalRecoil} from './workshop-recoil.tsx';
 import {partFor, slotLabel} from './workshop-parts.tsx';
@@ -446,13 +446,13 @@ export function weaponChanges(catalog: WorkshopCatalog, state: WorkshopState, or
                 reset: current => withHandShape(current, side, undefined)
             });
     }
-    const cookie = borrowedSummary(catalog, template, state).find(row => row.what === t('workshop.borrow.flashlight'));
-    if (cookie)
+    const cookie = flashlightCookie(catalog, template, state);
+    if (cookie && cookie.current !== cookie.original)
         list.push({
             id: 'borrow-flashlight',
             target: {object: null, field: 'borrow:flashlight'},
-            label: cookie.what,
-            value: cookie.from,
+            label: t('workshop.borrow.flashlight'),
+            value: flashlightCookieOptions(catalog, template, state).find(row => row.value === cookie.current)?.label ?? cookie.current,
             original: template.name,
             reset: current => withoutBorrow(current, 'flashlight')
         });

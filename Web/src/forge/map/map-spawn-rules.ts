@@ -147,6 +147,18 @@ export function mapEnemyRules(project: Pick<MapProject, 'zones' | 'randomRuleAtt
     }
     return rules;
 }
+/** 把一条区域敌人行整行换到另一个区域：编号、伴随敌人和挂着的行为都跟着走。 */
+export function moveZoneEnemies(project: Pick<MapProject, 'zones'>, id: string, zoneId: string): void {
+    const from = project.zones.find(zone => zone.enemies.some(row => row.id === id)),
+        to = project.zones.find(zone => zone.id === zoneId);
+    if (!from || !to) throw Error('Random enemy row or zone does not exist');
+    if (from === to) return;
+    const [row] = from.enemies.splice(
+        from.enemies.findIndex(entry => entry.id === id),
+        1
+    );
+    to.enemies.push(row!);
+}
 /** 设「共 N 只、其中 K 只挂行为」；`null` 回到不限（生成的每一只都挂）。 */
 export function setEnemyRuleAttached(project: MapProject, ruleId: string, setting: {count: number; attached: number} | null): void {
     if (!mapEnemyRules(project).some(rule => rule.id === ruleId)) throw Error('Random enemy rule does not exist');

@@ -19,7 +19,7 @@ internal sealed class EnemyLookProfile
     internal IReadOnlyList<EnemyPartLook> PartLooks { get; set; } = Array.Empty<EnemyPartLook>();
     internal IReadOnlyList<EnemyPulseProfile> Pulses { get; set; } = Array.Empty<EnemyPulseProfile>();
     internal EnemyMarkerProfile? Marker { get; set; }
-    /// <summary>`AllowMarkingOnHibernate`: the spawn clears the life's scanner sound index, as EEC does.</summary>
+    /// <summary>`AllowMarkingOnHibernate`: the spawn clears the life's scanner sound index.</summary>
     internal bool AllowMarkingOnHibernate { get; set; }
     /// <summary>The colour this type's propagated wake-up fades to, in place of the game's one static colour.</summary>
     internal float[]? PropagateWakeupColor { get; set; }
@@ -34,7 +34,7 @@ internal sealed class EnemyLookProfile
     internal bool HasLifeState => Pulses.Count != 0 || Marker != null || PropagateWakeupColor != null;
 
     /// <summary>Whether the kernel tick has anything to advance for a life of this look.</summary>
-    internal bool IsTicked => Pulses.Count != 0 || Marker?.Blink != null;
+    internal bool IsTicked => Pulses.Count != 0 || Marker is { BlinkIn: true } or { Blink: not null };
 
     internal bool IsEmpty => !HasMaterialPass && !HasPartLooks && !HasLifeState && !AllowMarkingOnHibernate;
 }
@@ -54,23 +54,15 @@ internal sealed class EnemyMarkerProfile
     internal EnemyMarkerIcon Icon { get; set; }
 }
 
-/// <summary>`Blink` with its window: blinks run for `min(Duration, the type's TagTime)` seconds after the marker is
-/// placed, the first at 0.4 s plus one draw from `[MinDelay, MaxDelay)`, each next one a further draw later — EEC's
-/// schedule. The reader guarantees `0 &lt;= MinDelay &lt; MaxDelay` and a positive duration.</summary>
+/// <summary>`Marker.Blink`, checked by the reader: `0 &lt;= MinDelay &lt; MaxDelay` and a positive duration, in seconds.</summary>
 internal sealed class EnemyMarkerBlink
 {
-    internal const float FirstOffset = 0.4f;
-
     internal EnemyMarkerBlink(float duration, float minDelay, float maxDelay)
     { Duration = duration; MinDelay = minDelay; MaxDelay = maxDelay; }
 
     internal float Duration { get; }
     internal float MinDelay { get; }
     internal float MaxDelay { get; }
-
-    /// <summary>One delay drawn deterministically from the enemy id and the blink's number.</summary>
-    internal float Delay(ushort enemyId, int counter)
-        => MinDelay + (float)ForgeCore.DeterministicRandom.Unit(enemyId, 0x40000000u | (uint)counter) * (MaxDelay - MinDelay);
 }
 
 /// <summary>A colour written as text: `#RRGGBB`/`RRGGBB`/`#RRGGBBAA` (0..1 per channel), or three or four finite
@@ -111,152 +103,6 @@ internal static class EnemyColorText
         color = parsed;
         return true;
     }
-}
-
-/// <summary>One cached step of a glow pattern: how many pattern characters it lasts and the progression from the
-/// default glow towards the pulse colour. A negative progression is a delay, which writes nothing.</summary>
-internal readonly struct EnemyGlowStep
-{
-    internal EnemyGlowStep(int length, float progression) { Length = length; Progression = progression; }
-    internal int Length { get; }
-    internal float Progression { get; }
-    internal bool IsDelay => Progression < 0f;
-}
-
-/// <summary>
-/// The EEC glow pattern (`PulseEffectData.CachePattern`, ExtraEnemyCustomization @34af773c), step for step:
-/// `0`–`9` are progressions 0.0–0.9, `f` is 1, `-` is a delay and `+` holds the previous step one character longer.
-/// A value closes the running step; a delay closes a running value and extends a running delay; the last step is
-/// closed at the end. Where EEC skips an unknown character silently this reader refuses it by name, and it refuses
-/// a leading `+` (EEC throws), an empty pattern and a pattern of one step (EEC's routine plays nothing for it).
-/// </summary>
-internal static class EnemyGlowPattern
-{
-    internal static bool TryParse(string? text, out EnemyGlowStep[] steps, out string error)
-    {
-        steps = Array.Empty<EnemyGlowStep>();
-        if (string.IsNullOrEmpty(text)) { error = "the pattern is empty"; return false; }
-        var list = new List<EnemyGlowStep>();
-        int length = 0;
-        float progression = 0f;
-        for (int position = 0; position < text.Length; position++)
-        {
-            char character = text[position];
-            float value;
-            if (character is >= '0' and <= '9') value = (character - '0') / 10f;
-            else if (character == 'f') value = 1f;
-            else if (character == '-')
-            {
-                if (length > 0 && progression >= 0f) { list.Add(new EnemyGlowStep(length, progression)); length = 0; progression = 0f; }
-                if (length > 0 && progression < 0f) length++;
-                else { length = 1; progression = -1f; }
-                continue;
-            }
-            else if (character == '+')
-            {
-                if (length == 0) { error = "`+` at position 1 has no step before it to hold"; return false; }
-                length++;
-                continue;
-            }
-            else
-            {
-                error = "character `" + character + "` at position " + (position + 1).ToString(CultureInfo.InvariantCulture)
-                    + " is not one of 0-9, f, - or +";
-                return false;
-            }
-            if (length > 0) list.Add(new EnemyGlowStep(length, progression));
-            length = 1;
-            progression = value;
-        }
-        if (length > 0) list.Add(new EnemyGlowStep(length, progression));
-        if (list.Count < 2) { error = "the pattern has one step, and a one-step pattern never pulses"; return false; }
-        steps = list.ToArray();
-        error = string.Empty;
-        return true;
-    }
-}
-
-/// <summary>The agent modes a pulse plays in: EEC's `AgentModeTarget` flags, which are not the game's own
-/// `Agents.AgentMode` numbering.</summary>
-[Flags]
-internal enum EnemyModeTarget
-{
-    None = 0,
-    Off = 1,
-    Hibernate = 2,
-    Agressive = 4,
-    Scout = 8,
-    Patrolling = 16,
-    All = Off | Hibernate | Agressive | Scout | Patrolling
-}
-
-internal static class EnemyModeTargets
-{
-    /// <summary>A comma- or bar-separated list of mode names with EEC's aliases (`dead` for off, `combat` for
-    /// agressive, `hibernation`/`hibernating`/`sleeping` for hibernate, `scoutpatrolling` for scout), matched without
-    /// case, plus `All`; or the whole flag number. `None` and an unknown name are refused by name, because a pulse
-    /// that targets no mode never plays.</summary>
-    internal static bool TryParse(string? text, int? number, out EnemyModeTarget target, out string error)
-    {
-        target = EnemyModeTarget.None;
-        error = string.Empty;
-        if (number is int flags)
-        {
-            if (flags <= 0 || flags > (int)EnemyModeTarget.All) { error = "flag number " + flags.ToString(CultureInfo.InvariantCulture) + " names no mode"; return false; }
-            target = (EnemyModeTarget)flags;
-            return true;
-        }
-        if (string.IsNullOrWhiteSpace(text)) { error = "no mode is named"; return false; }
-        foreach (string raw in text.Split(',', '|'))
-        {
-            string name = raw.Trim().ToLowerInvariant();
-            switch (name)
-            {
-                case "off": case "dead": target |= EnemyModeTarget.Off; break;
-                case "agressive": case "combat": target |= EnemyModeTarget.Agressive; break;
-                case "hibernate": case "hibernation": case "hibernating": case "sleeping": target |= EnemyModeTarget.Hibernate; break;
-                case "scout": case "scoutpatrolling": target |= EnemyModeTarget.Scout; break;
-                case "patrolling": target |= EnemyModeTarget.Patrolling; break;
-                case "all": target |= EnemyModeTarget.All; break;
-                default: error = "mode `" + raw.Trim() + "` is not Off, Hibernate, Agressive, Scout, Patrolling or All"; return false;
-            }
-        }
-        return true;
-    }
-
-    /// <summary>The flag for one game mode, by the game's own `Agents.AgentMode` value (Off 0, Agressive 1,
-    /// Patrolling 2, Scout 3, Hibernate 4).</summary>
-    internal static EnemyModeTarget OfGameMode(int mode) => mode switch
-    {
-        0 => EnemyModeTarget.Off,
-        1 => EnemyModeTarget.Agressive,
-        2 => EnemyModeTarget.Patrolling,
-        3 => EnemyModeTarget.Scout,
-        4 => EnemyModeTarget.Hibernate,
-        _ => EnemyModeTarget.None
-    };
-}
-
-/// <summary>One `PulseEffects` entry, checked: the cached steps, the whole cycle's length in seconds, the colour
-/// the steps lerp towards, the modes it plays in and EEC's three switches (which default to off, the value an
-/// EEC entry deserialised without them has).</summary>
-internal sealed class EnemyPulseProfile
-{
-    internal EnemyPulseProfile(EnemyGlowStep[] steps, float duration, float[] color, EnemyModeTarget target)
-    { Steps = steps; Duration = duration; Color = color; Target = target; }
-
-    internal EnemyGlowStep[] Steps { get; }
-    /// <summary>The whole pattern's length in seconds; one pattern character lasts `Duration / Steps.Length`,
-    /// exactly as EEC divides it.</summary>
-    internal float Duration { get; }
-    internal float[] Color { get; }
-    internal EnemyModeTarget Target { get; }
-    internal bool AlwaysPulse { get; set; }
-    internal bool KeepOnDead { get; set; }
-    internal bool RandomizeTime { get; set; }
-
-    /// <summary>EEC's own step delay: the cycle divided by the number of cached steps (not characters).</summary>
-    internal float StepSeconds => Duration / Steps.Length;
 }
 
 /// <summary>One `MaterialSets` entry's property writes, checked: the material it finds by name among the type's

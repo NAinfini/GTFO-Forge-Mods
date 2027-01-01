@@ -7,6 +7,7 @@ import type {SaveState} from '../document.ts';
 import {useEditor, useEditorShellInternals} from '../use-editor.ts';
 import type {RecycleBinSource, WorkRemoval} from '../../ui/recycle-bin.tsx';
 import type {ShellExports} from '../export-run.ts';
+import type {AssistantView} from './assistant-view.ts';
 import type {AssistantToolResult, AssistantWorkshop} from './assistant-workshop.ts';
 
 /** What the page offers `window.forge` right now: the open work (an editor's assistant, with the shell's edit hold) and the start page of a
@@ -31,6 +32,8 @@ export interface StartChoice {
     id: string;
     name: string;
     detail?: string;
+    /** Why the stored work cannot be read: it cannot be opened, only deleted (site_delete). */
+    unreadable?: string;
 }
 /** A workshop's works and starting points, read without its page being open. */
 export interface AssistantCatalog {
@@ -54,6 +57,17 @@ let contentCatalog: (() => Promise<ContentCatalogReader>) | null = null;
 /** The app wires the content catalog in (loaded only when asked). */
 export const setAssistantContentCatalog = (next: typeof contentCatalog) => {
     contentCatalog = next;
+};
+/** The manual site_manual reads: with nothing named, what there is; else one topic, example or lesson (null: no such). */
+export type ManualReader = (pick: {topic?: string; example?: string; lesson?: string}, signal?: AbortSignal) => Promise<object | null>;
+let manual: (() => Promise<ManualReader>) | null = null;
+/** The app wires the manual in (loaded only when asked). */
+export const setAssistantManual = (next: typeof manual) => {
+    manual = next;
+};
+export const assistantManual = async (): Promise<ManualReader> => {
+    if (!manual) throw Error('The assistant manual is not wired');
+    return manual();
 };
 export const assistantContentCatalog = async (kind: SiteCatalogKind, signal?: AbortSignal) => {
     if (!contentCatalog) throw Error('The assistant content catalog is not wired');
@@ -118,6 +132,8 @@ export interface AssistantPage {
     data(): unknown;
     /** Runs one of this page's tools. Never throws. opens: the tool moved the page to a new work of that workshop, which the turn edits next. */
     run(call: {name: string; input: Record<string, unknown>}, signal: AbortSignal): Promise<AssistantToolResult & {opens?: SiteWorkshop}>;
+    /** What the page shows in 3D, for the view tools while no work is open; left out while it shows none. */
+    view?: AssistantView;
 }
 let page: AssistantPage | null = null;
 export const currentPage = () => page;
@@ -131,7 +147,10 @@ export function useAssistantPage(entry: AssistantPage) {
             page: id,
             summary: () => latest.current.summary(),
             data: () => latest.current.data(),
-            run: (call, signal) => latest.current.run(call, signal)
+            run: (call, signal) => latest.current.run(call, signal),
+            get view() {
+                return latest.current.view;
+            }
         };
         page = own;
         changed();

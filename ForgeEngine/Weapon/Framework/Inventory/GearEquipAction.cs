@@ -90,7 +90,7 @@ internal sealed class GearEquipAction
     private readonly Action<string> _report;
     // The world each open (player, slot) request was made in. Entries are removed when the row settles; a request whose
     // world ended is dropped by the kernel unanswered and is ignored here by its world.
-    private readonly Dictionary<(string Player, GearSlot Slot), long> _open = new();
+    private readonly Dictionary<(string Player, GearSlot Slot), (long World, long Begun)> _open = new();
 
     public GearEquipAction(IGearEquipPort port, Action<string> report)
     {
@@ -125,7 +125,7 @@ internal sealed class GearEquipAction
 
         var key = (recipient.Id, slot);
         // One open request per player and slot; a request of a world that has ended no longer holds the slot.
-        if (_open.TryGetValue(key, out var openWorld) && openWorld == context.WorldEpoch)
+        if (_open.TryGetValue(key, out var openWorld) && openWorld == (context.WorldEpoch, WorldNumbers.Begun))
             return Refuse(rows, recipient, ResultCode.EquipGearBusy, slot, before);
 
         // The window is counted in ticks of the running world. A world that never reported its rate is refused by
@@ -148,7 +148,7 @@ internal sealed class GearEquipAction
         }
         if (assets.State == GearAssetState.Loading)
         {
-            _open[key] = context.WorldEpoch;
+            _open[key] = (context.WorldEpoch, WorldNumbers.Begun);
             var confirmAfterLoad = Math.Min(confirmTicks, RuntimeKernel.MaximumOwnerDeferralTicks - loadTicks);
             try
             {
@@ -172,7 +172,7 @@ internal sealed class GearEquipAction
         // The game builds the gear after the request returns, so the row is not settled here: the holder's kernel asks
         // `Settle` once per advance while this request is open and sends the one result when the slot shows the gear
         // or the window ends. The host's graph continues through `next` only then.
-        _open[key] = context.WorldEpoch;
+        _open[key] = (context.WorldEpoch, WorldNumbers.Begun);
         try { return context.DeferOwnerResult(confirmTicks, new Pending(this, recipient, target, key, 0, confirmTicks, sentCall: 0), SettleSent); }
         catch (RuntimeContractException)
         {

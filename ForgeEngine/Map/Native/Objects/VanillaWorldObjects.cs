@@ -72,6 +72,7 @@ internal static class VanillaWorldObjects
     private static readonly HashSet<string> Ambiguous = new(StringComparer.Ordinal);
     private static readonly JsonSerializerOptions JsonOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private static long _epoch;
+    private static readonly IDisposable Followed = WorldFollow.Register(Follow);
 
     internal static void Clear()
     {

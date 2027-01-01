@@ -93,7 +93,7 @@ internal sealed class ClientWeaponReport : IDisposable
     /// <summary>How long a swing report waits for its damage packet; one that outlives it is dropped, so a swing that never produced a
     /// hit cannot mark the next one.</summary>
     private const long MeleeChargedLifetimeMs = 2000;
-    private long _world = -1;
+    private long _world = -1, _begun;
     private float _progressAt;
     private bool _notSentReported;
     // The firing body in progress on this client.
@@ -383,7 +383,7 @@ internal sealed class ClientWeaponReport : IDisposable
 
     private int Head(Kind kind, byte slot)
     {
-        if (_world != _kernel.WorldEpoch) { _world = _kernel.WorldEpoch; Forget(); }
+        if (Entered(_kernel.WorldEpoch)) Forget();
         _writer.Flush();
         var start = (int)_buffer.Length;
         _writer.Write((byte)kind);
@@ -412,7 +412,7 @@ internal sealed class ClientWeaponReport : IDisposable
     internal void Tick()
     {
         if (_buffer.Length == 0) return;
-        if (_world != _kernel.WorldEpoch) { _world = _kernel.WorldEpoch; Forget(); return; }
+        if (Entered(_kernel.WorldEpoch)) { Forget(); return; }
         Flush();
     }
 
@@ -433,6 +433,14 @@ internal sealed class ClientWeaponReport : IDisposable
         if (reason == null || _notSentReported) return;
         _notSentReported = true;
         _log.Reason(RuntimeLogLevel.Error, WeaponLogCodes.FactUnpublished, reason);
+    }
+
+    /// <summary>Whether a world was entered since the last record: a rejoin brings the number of the level before.</summary>
+    private bool Entered(long world)
+    {
+        if (_world == world && _begun == WorldNumbers.Begun) return false;
+        _world = world; _begun = WorldNumbers.Begun;
+        return true;
     }
 
     private void Forget()
@@ -459,7 +467,7 @@ internal sealed class ClientWeaponReport : IDisposable
     {
         if (!_session.Adapter.Authoritative()) return Refused("not-authoritative");
         if (request.WorldEpoch != _kernel.WorldEpoch) return Refused("stale-world");
-        if (_world != request.WorldEpoch) { _world = request.WorldEpoch; Forget(); }
+        if (Entered(request.WorldEpoch)) Forget();
         var sender = Level.PlayerByLookup(request.SenderSession);
         if (sender == null || _session.Adapter.OwnerOf(sender) is not { } source) return Refused("sender-not-player");
         if (request.Payload.Length == 0) return Refused("invalid-payload");
@@ -626,7 +634,7 @@ internal sealed class ClientWeaponReport : IDisposable
         EntityReference? target = null;
         if (hits > 0)
         {
-            var code = Admit(from, point, reached, through, item, out var impact);
+            var code = Admit(sender, equipment, from, point, reached, through, item, out var impact);
             if (code != null) return code;
             target = impact.Target;
         }
@@ -651,7 +659,7 @@ internal sealed class ClientWeaponReport : IDisposable
         if (!ForgeCore.Vec.Finite(point) || !ForgeCore.Vec.Finite(normal) || OriginOf(sender, shot) is not { } eye) return "invalid-payload";
         if (Held(sender, slot) is not { } item || _session.Adapter.CurrentEntityOf(item) is not { } equipment) return "no-slot-gear";
         if (Distance(eye, sender.EyePosition) > OriginDrift) return "origin-drift";
-        var code = Admit(eye, point, reached, through, item, out var impact);
+        var code = Admit(sender, equipment, eye, point, reached, through, item, out var impact);
         if (code != null) return code;
         if (_session.Combat.HitReported(source, equipment, shot, impact, point, normal, eye, through, start, end)) published++;
         return null;
@@ -659,10 +667,13 @@ internal sealed class ClientWeaponReport : IDisposable
 
     /// <summary>The checks a reported impact must pass, against what the host itself can read. Static geometry does not lag, so the sight line
     /// runs from the client's reported eye (itself checked against the replicated one) rather than from where the host last saw the sender.
-    /// A piercing weapon's shot may legally reach past geometry: its claim is held against the host's copy of that weapon.</summary>
-    private string? Admit(Vector3 eye, Vector3 point, Reached reached, bool through, ItemEquippable item, out EquipmentNativeAdapter.RayImpact impact)
+    /// A piercing weapon's shot may legally reach past geometry: its claim is held against the host's copy of that weapon. An enemy behind a
+    /// wall stands only under a wall-piercing shot rule this host itself sent for that weapon (<see cref="WeaponShotRules.Grants"/>).</summary>
+    private string? Admit(PlayerAgent sender, EntityReference equipment, Vector3 eye, Vector3 point, Reached reached, bool through,
+        ItemEquippable item, out EquipmentNativeAdapter.RayImpact impact)
     {
         impact = default;
+        Enemies.EnemyAgent? enemy = null;
         var reach = item.TryCast<Weapon>() is { } gun && float.IsFinite(gun.MaxRayDist) ? Math.Max(MaximumReach, gun.MaxRayDist) : MaximumReach;
         if (Distance(eye, point) > reach) return "out-of-range";
         if (reached.Agent != 0)
@@ -671,6 +682,7 @@ internal sealed class ClientWeaponReport : IDisposable
             impact = _session.Adapter.ImpactOn(agent, reached.Limb);
             if (impact.Target == null) return "target-kind";
             if (Distance(point, agent.Position) > TargetDrift) return "target-drift";
+            enemy = agent.TryCast<Enemies.EnemyAgent>();
         }
         else if (reached.MapObject is { } target)
         {
@@ -684,7 +696,8 @@ internal sealed class ClientWeaponReport : IDisposable
         if (length <= SightBackoff) return null;
         var keep = (float)((length - SightBackoff) / length);
         var end = new Vector3(eye.x + (point.x - eye.x) * keep, eye.y + (point.y - eye.y) * keep, eye.z + (point.z - eye.z) * keep);
-        return Physics.Linecast(eye, end, LayerManager.MASK_WORLD, QueryTriggerInteraction.Ignore) ? "no-line-of-sight" : null;
+        if (!Physics.Linecast(eye, end, LayerManager.MASK_WORLD, QueryTriggerInteraction.Ignore)) return null;
+        return enemy != null && WeaponShotRules.Current?.Grants(sender, equipment, enemy) == true ? null : "no-line-of-sight";
     }
 
     private static Vector3 ReadVector(BinaryReader reader) => new(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Agents;
 using AIGraph;
 using Enemies;
@@ -30,15 +31,16 @@ internal sealed partial class WeaponNativeSession
 
     static partial void NativeShotAttach(RuntimeModuleHandle registration)
     {
+        WeaponShotRules.Current?.Bind(registration);
         WeaponBulletProjectiles.Current?.Bind(registration);
     }
 
     static partial void NativeShotLifecycle(RuntimeLifecycleEvent value)
     {
         WeaponHolderChannel.ObserveFireLifecycle(value);
-        if (value.Kind is RuntimeLifecycleKind.WorldChanged or RuntimeLifecycleKind.CheckpointRestored
-            || value.Current.StartupState is RuntimeStartupState.Failed or RuntimeStartupState.Stopped
-            || value.Current.IsHost == false)
+        // A client holds the switches the host sent it and a host migration keeps them, so neither puts them back.
+        if (value.Kind is RuntimeLifecycleKind.WorldChanged or RuntimeLifecycleKind.CheckpointRestored && !value.IsMigration
+            || value.Current.StartupState is RuntimeStartupState.Failed or RuntimeStartupState.Stopped)
             if (WeaponDebugSwitchSource.Current is { } switches && !switches.RestoreAll(out var code))
                 Current?._report("weapon.debug-switch-restore-failed code=" + code);
         WeaponShotRules.Current?.Observe(value);
@@ -120,6 +122,7 @@ internal sealed class WeaponShotRules
         internal EnemyAgent? AimEnemy;
         internal long ExpiryTick;
         internal bool AimReported, PierceReported, BudgetReported;
+        internal Miss Missed;
     }
 
     private readonly IForgeEngine _kernel;
@@ -127,6 +130,9 @@ internal sealed class WeaponShotRules
     private readonly EquipmentNativeAdapter _adapter;
     private readonly Func<bool> _canExecute;
     private readonly WeaponLog _log;
+    private RuntimeModuleHandle? _registration;
+    // The tick from which a rule this host sent can still stand: every machine drops its rules at a world boundary and a reload.
+    private long _since;
     private readonly Rule[] _rules = new Rule[Capacity];
     private readonly CourseGraph _graph = new();
     private readonly AIG_CourseNode?[] _queue = new AIG_CourseNode?[ReachQueue];
@@ -204,6 +210,8 @@ internal sealed class WeaponShotRules
         Current = new WeaponShotRules(kernel, players, adapter, canExecute, log);
         return Current;
     }
+
+    internal void Bind(RuntimeModuleHandle registration) => _registration = registration;
 
     internal static void Detach()
     {
@@ -284,6 +292,7 @@ internal sealed class WeaponShotRules
         slot.AimEnemy = aimEnemy;
         slot.ExpiryTick = expiry;
         slot.AimReported = slot.PierceReported = slot.BudgetReported = false;
+        slot.Missed = Miss.None;
         if (_log.Logs(RuntimeLogLevel.Info))
             _log.Write(RuntimeLogLevel.Info, WeaponLogCodes.ShotRule, new RuntimeLogFacts
             {
@@ -301,6 +310,8 @@ internal sealed class WeaponShotRules
     /// checkpoint reload or a runtime that stopped ends every rule, because the weapons they named went with it.</summary>
     internal void Observe(RuntimeLifecycleEvent value)
     {
+        if (value.Kind is RuntimeLifecycleKind.WorldChanged or RuntimeLifecycleKind.CheckpointRestored)
+            _since = value.Current.SimulationTick;
         if (_live == 0 && !Firing) return;
         if (value.Kind == RuntimeLifecycleKind.TickAdvanced)
         {
@@ -548,6 +559,42 @@ internal sealed class WeaponShotRules
         return true;
     }
 
+    /// <summary>Why a ray that reached world geometry stayed a wall hit; each is reported once per rule.</summary>
+    [Flags]
+    internal enum Miss : byte
+    {
+        None = 0, NoShooterArea = 1, NoEnemyOnLine = 2, EnemyWithoutArea = 4, Unreachable = 8, ReachBudget = 16, ProbeLimit = 32
+    }
+
+    private static string Name(Miss miss) => miss switch
+    {
+        Miss.NoShooterArea => "no-shooter-area",
+        Miss.EnemyWithoutArea => "enemy-without-area",
+        Miss.Unreachable => "unreachable",
+        Miss.ReachBudget => "reach-budget",
+        Miss.ProbeLimit => "probe-limit",
+        _ => "no-enemy-on-line"
+    };
+
+    /// <summary>A wall that stood although the rule pierces walls, at info: a level author reads which enemy the line held and which
+    /// doors the walk could not cross.</summary>
+    private void NotPierced(Rule rule, Miss miss)
+    {
+        if ((rule.Missed & miss) != 0) return;
+        rule.Missed |= miss;
+        if (!_log.Logs(RuntimeLogLevel.Info)) return;
+        _log.Write(RuntimeLogLevel.Info, WeaponLogCodes.ShotRule, new RuntimeLogFacts
+        {
+            Entity = rule.Equipment.Id,
+            Values = new[]
+            {
+                RuntimeLogValue.Of("phase", "not-pierced"), RuntimeLogValue.Of("reason", Name(miss)),
+                RuntimeLogValue.Of("walls", rule.Parameters.Walls.ToString()),
+                RuntimeLogValue.Quote("blocked", miss == Miss.Unreachable ? _graph.Blocked() : "")
+            }
+        });
+    }
+
     /// <summary>
     /// One pierced ray. The game's own cast runs first on the weapon's own mask; a hit on a damageable body in the
     /// open is the answer as it stands. A hit on anything else is where the wall policy acts: the same line (the
@@ -566,7 +613,7 @@ internal sealed class WeaponShotRules
         var shooterWeapon = rule.WeaponObject;
         var shooter = shooterWeapon == null ? null : shooterWeapon.Owner;
         var shooterNode = shooter == null ? null : shooter.CourseNode;
-        if (shooterNode == null) return true;
+        if (shooterNode == null) { NotPierced(rule, Miss.NoShooterArea); return true; }
 
         var point = landed.point;
         var dx = point.x - origin.x;
@@ -586,10 +633,12 @@ internal sealed class WeaponShotRules
         var travelled = 0f;
         var skipped = IntPtr.Zero;
         var answered = false;
+        var miss = Miss.NoEnemyOnLine;
+        var probes = 0;
         RaycastHit found = default;
         try
         {
-            for (var probe = 0; probe < MaximumProbes; probe++)
+            for (; probes < MaximumProbes; probes++)
             {
                 var remaining = limit - travelled;
                 if (remaining <= 0f) break;
@@ -604,7 +653,8 @@ internal sealed class WeaponShotRules
                 var enemy = EquipmentNativeAdapter.Climb(ray.collider).Enemy;
                 if (enemy != null && enemy.Pointer != skipped && enemy.Alive)
                 {
-                    var reach = Reach(shooterNode, enemy.CourseNode, rule.Parameters.Walls);
+                    var enemyNode = enemy.CourseNode;
+                    var reach = Reach(shooterNode, enemyNode, rule.Parameters.Walls);
                     if (reach == ShotReach.Reachable)
                     {
                         ray.distance = travelled + ray.distance;
@@ -612,6 +662,7 @@ internal sealed class WeaponShotRules
                         answered = true;
                         break;
                     }
+                    miss = enemyNode == null ? Miss.EnemyWithoutArea : reach == ShotReach.Budget ? Miss.ReachBudget : Miss.Unreachable;
                     if (reach == ShotReach.Budget && !rule.BudgetReported)
                     {
                         rule.BudgetReported = true;
@@ -643,13 +694,17 @@ internal sealed class WeaponShotRules
                 data.rayHit = landed;
             }
         }
-        if (!answered) return true;
+        if (!answered)
+        {
+            NotPierced(rule, probes == MaximumProbes && miss == Miss.NoEnemyOnLine ? Miss.ProbeLimit : miss);
+            return true;
+        }
         data.rayHit = found;
         if (!rule.PierceReported)
         {
             rule.PierceReported = true;
-            if (_log.Logs(RuntimeLogLevel.Trace))
-                _log.Write(RuntimeLogLevel.Trace, WeaponLogCodes.ShotRulePierced, new RuntimeLogFacts
+            if (_log.Logs(RuntimeLogLevel.Info))
+                _log.Write(RuntimeLogLevel.Info, WeaponLogCodes.ShotRulePierced, new RuntimeLogFacts
                 {
                     Entity = rule.Equipment.Id,
                     Values = new[] { RuntimeLogValue.Of("walls", rule.Parameters.Walls.ToString()), RuntimeLogValue.Of("distance", (double)found.distance) }
@@ -658,10 +713,49 @@ internal sealed class WeaponShotRules
         return true;
     }
 
+    /// <summary>Host only: whether the rule this host sent for the client's weapon lets its ray pass walls to this enemy. The rule, its
+    /// remaining time and the reachability are all read here, so a client cannot claim a hit through a wall by itself. A refusal is
+    /// logged with its reason: the client's own shot looked like a hit to its player.</summary>
+    internal bool Grants(PlayerAgent sender, EntityReference equipment, EnemyAgent enemy)
+    {
+        var reason = Refusal(sender, equipment, enemy);
+        if (reason == null) return true;
+        if (_log.Logs(RuntimeLogLevel.Info))
+            _log.Write(RuntimeLogLevel.Info, WeaponLogCodes.ShotRule, new RuntimeLogFacts
+            {
+                Entity = equipment.Id,
+                Values = new[]
+                {
+                    RuntimeLogValue.Of("phase", "refused"), RuntimeLogValue.Of("reason", reason),
+                    RuntimeLogValue.Quote("blocked", reason == Name(Miss.Unreachable) ? _graph.Blocked() : "")
+                }
+            });
+        return false;
+    }
+
+    private string? Refusal(PlayerAgent sender, EntityReference equipment, EnemyAgent enemy)
+    {
+        if (_registration == null || _players.SessionOf(sender.Owner) is not { } session) return "no-rule";
+        if (sender.CourseNode is not { } node) return Name(Miss.NoShooterArea);
+        if (!_registration.TryIssuedOwnerCommand(ShotRuleContract.BindingId, session, ShotRuleContract.EquipmentPort, equipment, _since,
+                out var issued, out var parameters)
+            || !ShotRuleContract.TryRead(parameters, out var rule, out _) || rule.Walls == ShotRuleWalls.Block) return "no-rule";
+        // The holder counts the duration from the tick the command reached it, and its report travels back: one second covers both.
+        if (issued.Inputs.TryGetProperty(ShotRuleContract.DurationPort, out var duration) && duration.TryGetInt64(out var ticks)
+            && _kernel.CurrentTick - issued.SimulationTick > ticks + _kernel.TicksPerSecond) return "expired";
+        var enemyNode = enemy.CourseNode;
+        return Reach(node, enemyNode, rule.Walls) switch
+        {
+            ShotReach.Reachable => null,
+            ShotReach.Budget => Name(Miss.ReachBudget),
+            _ => Name(enemyNode == null ? Miss.EnemyWithoutArea : Miss.Unreachable)
+        };
+    }
+
     private ShotReach Reach(AIG_CourseNode from, AIG_CourseNode? to, ShotRuleWalls walls)
     {
         if (to == null) return ShotReach.Unreachable;
-        _graph.Begin();
+        _graph.Begin(walls == ShotRuleWalls.PierceOpenDoors);
         return ShotRuleContract.Reach<AIG_CourseNode, CourseGraph>(_graph, from, to, walls, _queue);
     }
 
@@ -672,8 +766,27 @@ internal sealed class WeaponShotRules
         private int[] _stamps = new int[256];
         private int _walk;
 
-        internal void Begin()
+        // The portals the last walk could not cross, for the reason a refusal gives.
+        private readonly iLG_Door_Core?[] _blocked = new iLG_Door_Core?[8];
+        private int _blockedCount;
+        private bool _openDoorsOnly;
+
+        /// <summary>The doors the last walk stopped at, as `zone3:Closed`; `door` without a zone, `no-door` for a bare passage.</summary>
+        internal string Blocked() => string.Join(",", _blocked.Take(_blockedCount).Select(Describe));
+
+        private static string Describe(iLG_Door_Core? door)
         {
+            if (door == null) return "no-door";
+            var security = door.TryCast<LG_SecurityDoor>();
+            var zone = security == null || security.LinkedToZoneData == null ? "door" : "zone" + security.LinkedToZoneData.Alias;
+            return zone + ":" + door.LastStatus;
+        }
+
+        internal void Begin(bool openDoorsOnly)
+        {
+            _openDoorsOnly = openDoorsOnly;
+            Array.Clear(_blocked);
+            _blockedCount = 0;
             if (++_walk != int.MaxValue) return;
             Array.Clear(_stamps);
             _walk = 1;
@@ -702,6 +815,7 @@ internal sealed class WeaponShotRules
             traversable = portal.IsTraversable;
             var door = portal.m_door;
             doorOpen = door == null || door.LastStatus is eDoorStatus.Open or eDoorStatus.Destroyed;
+            if ((!traversable || _openDoorsOnly && !doorOpen) && _blockedCount < _blocked.Length) _blocked[_blockedCount++] = door;
             return portal.GetOppositeNode(node);
         }
     }

@@ -183,33 +183,7 @@ function ChooseLevel({work, back, purposes, signal, finish}: UseOptions & {finis
  *  与单按钮形态点下去一样；其余项由调用方自己做（「放进当前关卡」「复制引用」……）。`reason`/`reasonDetail` 同菜单行的规矩。 */
 export type UseInLevelMenuItem = Omit<MenuAction, 'run' | 'danger'> & {run?: () => void | Promise<void>};
 
-// ---- 顶栏里「放进关卡…」的位置 ----
-// 顶栏只有一个「用在哪 N」：同一处工具条里的 UseInLevelButton 不单独占按钮，而是画进 WhereUsed 浮层的底部。
-// 外壳用 PlaceInLevelSlot 包住工坊工具条；按钮挂在工具条里（返回时恢复选中与视角、浮层关上后选关对话框仍在都要它一直在），
-// 只把看得见的那颗按钮通过 portal 放进浮层，浮层关着时不画。
-interface PlaceSlot {
-    host: HTMLElement | null;
-    setHost: (node: HTMLElement | null) => void;
-    claimed: boolean;
-    claim: () => () => void;
-}
-const PlaceSlotContext = createContext<PlaceSlot | null>(null);
-export function PlaceInLevelSlot({children}: {children: ReactNode}) {
-    const [host, setHost] = useState<HTMLElement | null>(null),
-        [claims, setClaims] = useState(0);
-    const claim = useCallback(() => {
-        setClaims(count => count + 1);
-        return () => setClaims(count => count - 1);
-    }, []);
-    const value = useMemo(() => ({host, setHost, claimed: claims > 0, claim}), [host, claims, claim]);
-    return <PlaceSlotContext value={value}>{children}</PlaceSlotContext>;
-}
-/** WhereUsed 浮层底部那一格的 ref；工具条里没有「放进关卡」时是 null（不画分隔线）。 */
-export function usePlaceInLevelHost(): ((node: HTMLElement | null) => void) | null {
-    const slot = useContext(PlaceSlotContext);
-    return slot?.claimed ? slot.setHost : null;
-}
-
+/** 顶栏的「放进关卡…」：排在「用在哪」旁边，不用先点开别的浮层。 */
 export function UseInLevelButton({
     prepare,
     purposes,
@@ -234,9 +208,6 @@ export function UseInLevelButton({
         [busy, setBusy] = useState(false),
         lifetime = useRef<AbortController | null>(null),
         restored = useRef(false);
-    const slot = useContext(PlaceSlotContext),
-        claim = slot?.claim;
-    useEffect(() => claim?.(), [claim]);
     useEffect(() => {
         const own = new AbortController();
         lifetime.current = own;
@@ -301,7 +272,7 @@ export function UseInLevelButton({
                 notify(errorMessage(error), {id: 'use-in-level'});
             }
         };
-        return placed(
+        return (
             <span title={disabledReason} className="inline-flex" tabIndex={disabledReason ? 0 : undefined}>
                 <DropdownMenu>
                     <DropdownMenuTrigger
@@ -321,7 +292,7 @@ export function UseInLevelButton({
             </span>
         );
     }
-    return placed(
+    return (
         <span title={disabledReason} className="inline-flex" tabIndex={disabledReason ? 0 : undefined}>
             <Button variant="ghost" size="sm" data-use-in-level="" disabled={busy || !!disabledReason} onClick={() => void run()}>
                 <MapPinPlus />
@@ -329,9 +300,6 @@ export function UseInLevelButton({
             </Button>
         </span>
     );
-    function placed(button: ReactNode) {
-        return slot ? (slot.host ? createPortal(button, slot.host) : null) : button;
-    }
 }
 export function UseInLevelReturn({back}: {back: string}) {
     return localEditorUrl(back) ? (

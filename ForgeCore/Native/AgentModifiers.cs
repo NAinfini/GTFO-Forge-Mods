@@ -25,34 +25,27 @@ public sealed class ModifierTable
     }
 }
 
-/// <summary>What the game's modifier table holds for one synced modification: the value as submitted, the value the game cached
+/// <summary>What the game's modifier table holds for one modification: the value as submitted, the value the game cached
 /// after its own limits and the time stamp.</summary>
 public readonly record struct ModifierReading(float Original, float Cached, float TimeStamp);
 
-/// <summary>Agent attribute modifiers through the game's own entries, <c>AgentModifierManager.AddSyncedModifierValue</c> and
-/// <c>ClearSyncedModifierChange</c> (the local <c>AddModifierValue</c> and <c>ClearModifierChange</c> while the synced packet
-/// does not exist), for players and enemies alike. A modification is a contribution to the agent's aggregate, so
-/// it is read back after it is added and cleared by its id; this class only calls and reads, the caller decides amounts, caps and
-/// when to clear. Main thread only.</summary>
+/// <summary>Agent attribute modifiers through the game's own entries, <c>AgentModifierManager.AddModifierValue</c> and
+/// <c>ClearModifierChange</c>, for players and enemies alike. They write this machine's table only, and an id names a
+/// modification on this machine only: the game's boosters are written on every machine the same way, and its synced entry sends
+/// through a packet no part of this build ever creates. A caller whose modification must hold on every machine writes it on
+/// each. A modification is a contribution to the agent's aggregate, so it is read back after it is added and cleared by its id;
+/// this class only calls and reads, the caller decides amounts, caps and when to clear. Main thread only.</summary>
 public static class AgentModifiers
 {
     /// <summary>Whether the game's modifier manager exists. Without it neither entry can work.</summary>
     public static bool Ready => AgentModifierManager.Current != null;
-
-    /// <summary>The synced entry sends through a network packet the manager creates in its own setup; the game raises a null
-    /// reference when that packet is missing, which is what every call of the synced entry did in the hand-test logs. While the
-    /// packet is missing the game's local entry, the one its own boosters use on every machine, carries the modification instead.</summary>
-    private static bool Synced => AgentModifierManager.Current?.m_modificationPacket != null;
 
     /// <summary>Adds <paramref name="amount"/> to <paramref name="modifier"/> of <paramref name="agent"/> with no decay and returns
     /// the modification's id, or 0 when the game registered nothing (its ids ran out).</summary>
     public static uint Add(Agent agent, AgentModifier modifier, float amount)
     {
         if (agent == null) throw new ArgumentNullException(nameof(agent));
-        var synced = Synced;
-        var id = synced
-            ? AgentModifierManager.AddSyncedModifierValue(agent, modifier, amount, 0f)
-            : AgentModifierManager.AddModifierValue(agent, modifier, amount, 0f);
+        var id = AgentModifierManager.AddModifierValue(agent, modifier, amount, 0f);
         // This read came with a diagnostic line that is gone; whether the game needs it is not confirmed in game yet.
         AgentModifierManager.ApplyModifier(agent, modifier, 1f);
         return id;
@@ -95,11 +88,6 @@ public static class AgentModifiers
         return true;
     }
 
-    /// <summary>Clears modification <paramref name="id"/> through the entry that added it: the synced one (peers clear it too) or
-    /// the local one.</summary>
-    public static void Clear(uint id)
-    {
-        if (Synced) AgentModifierManager.ClearSyncedModifierChange(id);
-        else AgentModifierManager.ClearModifierChange(id);
-    }
+    /// <summary>Clears modification <paramref name="id"/> from this machine's table; an id the game no longer knows is left alone.</summary>
+    public static void Clear(uint id) => AgentModifierManager.ClearModifierChange(id);
 }

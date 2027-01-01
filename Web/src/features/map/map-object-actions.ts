@@ -1,9 +1,7 @@
-import {deepCopyForgeJson} from '../../forge/json.ts';
 /** 地图对象动作：复制先预览落点，确认后只提交一笔工程事务；Esc 不创建对象。
  * 纯函数只改 store.change 给的工程副本。三维查看只在选中身份仍有效时切换画布。 */
 import {bulkheadKeyItemId, moveFixedEnemy, moveFixedItem} from '../../forge/map/map-fixed-placement.ts';
-import {copyFixedEnemyInto, copyFixedItemInto, copyHostLinks, copyInteractionDeviceInto, copyPlacedModelInto} from '../../forge/map/map-object-copy.ts';
-import {makeTriggerZoneId} from '../../forge/map/map-trigger-zone.ts';
+import {copyFixedEnemyInto, copyFixedItemInto, copyInteractionDeviceInto, copyPlacedModelInto, copyTriggerZoneInto} from '../../forge/map/map-object-copy.ts';
 import {confirmWith, type ConfirmOptions} from '../../shared/ui/alert-dialog.tsx';
 import {interactionAppearance, interactionDeleteExtra, interactionDeviceImpact, removeInteractionDeviceInto} from '../../forge/map/map-place-objects.ts';
 import {newMapObjectIdentity} from '../../forge/map/map-object-identity.ts';
@@ -195,15 +193,11 @@ export async function commitObjectCopy(store: MapState, roomId: string, position
                 const created = copyInteractionDeviceInto(next, source.id);
                 Object.assign(select, moveInteractionDeviceInto(next, created.id, roomId, position));
             } else if (source.type === 'trigger-zone') {
-                const original = next.triggerZones?.find(row => row.id === source.id);
-                if (!original) throw Error(t('mapShell.transferMissing'));
-                const clone = deepCopyForgeJson(original);
-                clone.id = makeTriggerZoneId();
-                clone.roomId = roomId;
-                clone.position = [position[0], position[1], position[2]];
-                next.triggerZones!.push(clone);
-                copyHostLinks(next, 'trigger_zone', original.id, clone.id);
-                Object.assign(select, {id: clone.id, type: 'trigger-zone', roomId});
+                const created = copyTriggerZoneInto(next, source.id),
+                    zone = next.triggerZones!.find(row => row.id === created.id)!;
+                zone.roomId = roomId;
+                zone.position = [position[0], position[1], position[2]];
+                Object.assign(select, created, {roomId});
             }
         },
         {select}

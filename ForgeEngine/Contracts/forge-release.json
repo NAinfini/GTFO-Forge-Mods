@@ -6,7 +6,7 @@
   "releaseIdentity": "Mods/Release/release.json",
   "runtime": {
     "id": "forge.runtime",
-    "version": "1.0.6",
+    "version": "1.1.0",
     "apiVersion": "1.0.0",
     "gameBuild": "20403457"
   },
@@ -35,7 +35,7 @@
   "packages": [
     {
       "packageName": "NAinfini-ForgeEngine",
-      "version": "1.0.6",
+      "version": "1.1.0",
       "pluginGuid": "NAinfini.ForgeEngine",
       "audience": "player",
       "files": [
@@ -76,7 +76,7 @@
         "BepInEx-BepInExPack_GTFO-3.2.4",
         "GTFOModding-GTFO_API-0.6.1",
         "dakkhuza-MTFO-4.6.3",
-        "NAinfini-ForgeCore-1.0.6"
+        "NAinfini-ForgeCore-1.2.3"
       ],
       "bindings": [
         "forge.contract.control.binding.branch",
@@ -442,7 +442,7 @@
     },
     {
       "packageName": "NAinfini-ForgeDevelopment",
-      "version": "1.0.4",
+      "version": "1.0.5",
       "pluginGuid": "NAinfini.ForgeDevelopment",
       "audience": "author",
       "files": [
@@ -493,7 +493,7 @@
       "attachmentKinds": [],
       "dependencies": [
         "GTFOModding-GTFO_API-0.6.1",
-        "NAinfini-ForgeCore-1.0.6"
+        "NAinfini-ForgeCore-1.2.3"
       ],
       "bindings": []
     }
@@ -501,7 +501,7 @@
   "libraries": [
     {
       "packageName": "NAinfini-ForgeCore",
-      "version": "1.2.2",
+      "version": "1.2.3",
       "pluginGuid": "NAinfini.ForgeCore",
       "audience": "player",
       "files": [

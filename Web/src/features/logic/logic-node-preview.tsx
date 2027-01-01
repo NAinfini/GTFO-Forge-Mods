@@ -31,7 +31,8 @@ const blankValue = (port: GraphPort): JsonValue =>
                 : '';
 const namedValue = (value: JsonValue | undefined): string =>
     typeof value === 'string' ? value : value && typeof value === 'object' && !Array.isArray(value) && typeof value.id === 'string' ? value.id : '';
-const fromName = (port: GraphPort, value: string): JsonValue | undefined => {
+/** A sample entity or resource named by its id alone. */
+export const sampleFromName = (port: GraphPort, value: string): JsonValue | undefined => {
     const name = value.trim();
     if (!name) return undefined;
     if (port.type === 'entity') return {id: name, worldEpoch: 1, lifeEpoch: 1};
@@ -85,7 +86,7 @@ function SampleControl({
             value={namedValue(value)}
             placeholder={port.type === 'entity' ? text('simulationObjectName') : undefined}
             spellCheck={false}
-            onChange={event => onChange(fromName(port, event.target.value))}
+            onChange={event => onChange(sampleFromName(port, event.target.value))}
         />
     );
 }

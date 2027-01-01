@@ -4,7 +4,7 @@
   "placeAtPoint": "Place a scan on the floor",
   "placedScan": "Placed scan",
   "position": "Floor position (m): {point}",
-  "floorRequired": "Click a real floor surface in the 3D view. If the floor cannot be read, no scan is placed.",
+  "floorRequired": "A scan stands on the floor of its room; it cannot go where there is no floor.",
   "invalidPlacement": "The scan's room, position or preset cannot be resolved. Choose a valid floor point in its own zone.",
   "createIndependentSceneScan": "Add scan",
   "noUnusedUniquelyMatchedHostChooseA": "No free scan point in this zone's rooms.",

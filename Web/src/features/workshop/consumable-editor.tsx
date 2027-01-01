@@ -251,7 +251,7 @@ export function ConsumableEditor({catalog, store, projectKey}: Props) {
     const [tool, setTool] = React.useState<StageTool>('select');
     const [lifetime] = React.useState(() => new AbortController());
     React.useEffect(() => () => lifetime.abort(), [lifetime]);
-    const equipmentEnv = useEquipmentCommandEnv(catalog, noOriginal, lifetime.signal);
+    const equipmentEnv = useEquipmentCommandEnv(catalog, noOriginal, projectKey, lifetime.signal);
     const source = React.useMemo(() => equipmentDocumentSource(store, projectKey, isConsumableProject), [store, projectKey]);
     const behaviorHost = React.useMemo(() => hostedBehaviorOverlay<ConsumableProject>(), []);
     const triggerHost = React.useMemo(() => equipmentTriggerHost<ConsumableProject>(projectKey), [projectKey, language]);
@@ -330,6 +330,17 @@ export function ConsumableEditor({catalog, store, projectKey}: Props) {
                     signal={lifetime.signal}
                     backup={state => downloadEquipmentBackup(store, projectKey, state)}
                     locate={field => context.locate({object: null, page: 'values', field: field.startsWith('amount:') ? 'amount' : field})}
+                    view={() => ({
+                        stage: () => stageRef.current,
+                        controls: () => ({
+                            page: {
+                                summary: 'The page of the left panel: parts, item settings, triggers or problems',
+                                values: ['outline', 'whole', 'triggers', 'problems'],
+                                get: () => context.mode ?? null,
+                                set: value => context.showLibrary(String(value))
+                            }
+                        })
+                    })}
                 />
             ),
             inspector: context =>

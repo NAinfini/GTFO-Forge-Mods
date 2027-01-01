@@ -2,9 +2,8 @@ using ForgeEngine.Framework;
 
 namespace ForgeMap;
 
-/// <summary>The `forge.action.presentation.interaction_text` row: the one interaction-prompt row of this provider,
-/// which the EOS security-door feature's two stopped rows fold into (`door_interact_text` and `door_text_glitch`,
-/// rulings R1/R2). One capability writes one object's prompt — replace it, wrap it, break it up, or put the game's
+/// <summary>The `forge.action.presentation.interaction_text` row: the one interaction-prompt row of this provider.
+/// One capability writes one object's prompt — replace it, wrap it, break it up, or put the game's
 /// own wording back — so an author never has to name two rows to say "this door reads wrong now".
 ///
 /// The row is a `presentation` tier row, which is the kernel's own tier for "the host owns the decision, the
@@ -12,11 +11,9 @@ namespace ForgeMap;
 /// InteractionMessage`), so every machine has to hold the rule for its own prompt rather than the host holding it
 /// for all of them. The host decides when the step runs; each addressed client writes its own copy.
 ///
-/// The EOS feature's two glitch styles keep their behaviour and lose their names: `style1`/`style2` become the
-/// generic `hex`/`decrypt`, which is what the styles really are. Everything else the feature carried — the
-/// replace text, the prefix and the postfix — is one `text` input and three modes, because the three edits are
-/// mutually exclusive in the prompt the player reads and a request that carried all of them at once would be
-/// three orders for one line of text.
+/// The two glitch styles are named by what they draw: `hex` and `decrypt`. The replace text, the prefix and the
+/// postfix are one `text` input and three modes, because the three edits are mutually exclusive in the prompt the
+/// player reads and a request that carried all of them at once would be three orders for one line of text.
 ///
 /// Nothing here writes door state: a rewritten prompt cannot unlock, open or alarm anything. That is also why the
 /// row declares no `host` authority: a presentation write commits no world state, and the result rows say so.</summary>

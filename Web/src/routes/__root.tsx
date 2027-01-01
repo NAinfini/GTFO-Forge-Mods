@@ -5,12 +5,14 @@ import {preloadPageCode} from '../app/page-code.ts';
 import {preloadDataResources} from '../forge/lib/data-resource.ts';
 import {dataResourcesForPage} from '../forge/lib/data-resource-paths.ts';
 import {pageOfPath} from '../forge/page-routes.ts';
-import {siteOmits} from '../shared/desktop-host.ts';
+import {inWorkshop, siteOmits} from '../shared/desktop-host.ts';
 import {readyLanguageForPage} from '../shared/i18n/i18n.ts';
 
 export const Route = createRootRoute({
     beforeLoad: async ({location, matches, abortController}) => {
-        if (siteOmits(pageOfPath(location.pathname)?.id ?? '')) throw redirect({to: '/', replace: true});
+        const page = pageOfPath(location.pathname)?.id ?? '';
+        if (siteOmits(page)) throw redirect({to: '/', replace: true});
+        if (page === 'install' && inWorkshop()) throw redirect({to: '/settings', hash: 'settings-profile', replace: true});
         preloadPageCode(matches.at(-1)?.routeId, location.pathname, location.searchStr);
         await Promise.all([
             preloadDataResources(dataResourcesForPage(location.pathname, location.searchStr), abortController.signal),

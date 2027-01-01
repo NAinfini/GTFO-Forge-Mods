@@ -9,7 +9,14 @@ import {
     ForgeGraphValidationError,
     forgeGraphCrossTriggerCode,
     forgeGraphDamageDoorAmountCode,
+    forgeGraphDamageInputRangeCode,
+    forgeGraphDamageInputUnsupportedCode,
+    forgeGraphDamageInstigatorCode,
     forgeGraphDamageReceiverKindCode,
+    forgeGraphEffectInputRequiredCode,
+    forgeGraphEffectInputUnsupportedCode,
+    forgeGraphEffectSizeCode,
+    forgeGraphTeleportDestinationCode,
     forgeGraphEffectHandleUncancellableCode,
     forgeGraphHudCombinationCode,
     forgeGraphInputPairConflictCode,
@@ -23,6 +30,7 @@ import {
     forgeGraphOutsideEntryCode,
     forgeGraphProjectileSpeedRequiredCode,
     forgeGraphRecipientRequiredCode,
+    forgeGraphSettingCombinationCode,
     forgeGraphVariableSubjectCode,
     type ForgeGraphIssue
 } from '../../forge/graph.ts';
@@ -42,6 +50,16 @@ export class LogicNotice extends Error {
         this.name = 'LogicNotice';
     }
 }
+
+/** The refusals whose sentences name the receiver and the input. */
+const forgeGraphDamageCodes: ReadonlySet<string> = new Set([
+    forgeGraphDamageReceiverKindCode,
+    forgeGraphDamageDoorAmountCode,
+    forgeGraphDamageInstigatorCode,
+    forgeGraphDamageInputUnsupportedCode,
+    forgeGraphDamageInputRangeCode
+]);
+const forgeGraphEffectCodes: ReadonlySet<string> = new Set([forgeGraphEffectInputRequiredCode, forgeGraphEffectInputUnsupportedCode, forgeGraphEffectSizeCode]);
 
 const graphFailureKeys: Readonly<Record<string, string>> = {
     [graphAudioStopIssueCode]: 'audioStop',
@@ -90,6 +108,13 @@ const graphFailureKeys: Readonly<Record<string, string>> = {
     [forgeGraphMessageEmptyCode]: 'messageEmpty',
     [forgeGraphDamageReceiverKindCode]: 'damageReceiverKind',
     [forgeGraphDamageDoorAmountCode]: 'damageDoorAmount',
+    [forgeGraphDamageInstigatorCode]: 'damageInstigator',
+    [forgeGraphDamageInputUnsupportedCode]: 'damageInput.refused',
+    [forgeGraphDamageInputRangeCode]: 'damageRange',
+    [forgeGraphEffectInputRequiredCode]: 'effectInputRequired',
+    [forgeGraphEffectInputUnsupportedCode]: 'effectInputUnsupported',
+    [forgeGraphEffectSizeCode]: 'effectSize',
+    [forgeGraphTeleportDestinationCode]: 'teleportDestination',
     [forgeGraphEffectHandleUncancellableCode]: 'effectHandleUncancellable',
     [forgeGraphHudCombinationCode]: 'hudCombination',
     [forgeEngineCompileIssueCodes.failure]: 'compile',
@@ -158,13 +183,25 @@ function issueParams(issue: ForgeGraphIssue, document?: GraphDocument): Record<s
         params.consumer = [nodeTerm('type', params.type || 'result'), params.cardinality === 'many' && nodeTerm('cardinality', 'many')]
             .filter(Boolean)
             .join(' · ');
-    if (issue.code === forgeGraphDamageReceiverKindCode || issue.code === forgeGraphDamageDoorAmountCode) {
+    if (forgeGraphDamageCodes.has(issue.code)) {
         const damageName = (kind: string) => t('logic.option.damage_kind.' + kind);
         params.damage = damageName(params.damage ?? '');
         if (params.receiver) params.receiver = entityKindsText([params.receiver as GraphEntityKind]);
         if (params.allowed) params.allowed = params.allowed.split(',').map(damageName).join(t('logic.wiring.kindSeparator'));
         if (params.amounts) params.amounts = params.amounts.split(',').join(t('logic.wiring.kindSeparator'));
+        // The one instigator sentence ends in the damage types that would do without one, when there are any.
+        if (params.problem === 'instigator') params.choice = params.allowed ? t('logic.failure.damageInstigatorChoice', {allowed: params.allowed}) : '';
+        if (params.problem === 'range')
+            params.range =
+                params.above !== undefined
+                    ? t('logic.failure.damageRangeAbove', {min: params.above})
+                    : params.max !== undefined
+                      ? t('logic.failure.damageRangeBetween', {min: params.min ?? '', max: params.max})
+                      : t('logic.failure.damageRangeFrom', {min: params.min ?? ''});
     }
+    if (forgeGraphEffectCodes.has(issue.code)) params.preset = nodeOptionLabel({id: 'preset'}, params.preset ?? '', 'forge.action.presentation.effect_play');
+    if ((forgeGraphDamageCodes.has(issue.code) || forgeGraphEffectCodes.has(issue.code) || issue.code === forgeGraphSettingCombinationCode) && issue.port)
+        params.field = document ? targetLabel(issue, document) : nodeTerm('port', issue.port.id);
     if (issue.code === forgeGraphHudCombinationCode) {
         const option = (field: string, value: string | undefined) => nodeOptionLabel({id: field}, value ?? '', 'forge.action.presentation.hud_value');
         params.value = option(params.field ?? '', params.value);
@@ -270,7 +307,11 @@ function specificLogicErrorMessage(error: unknown, document: GraphDocument | und
         const key =
             issue.code === forgeGraphIssueCodes.nodeOrphan && issue.params.reason === 'unusedOutput'
                 ? 'unusedOutput'
-                : (structureFailureKey(issue) ?? graphFailureKeys[issue.code]);
+                : issue.code === forgeGraphDamageInputUnsupportedCode
+                  ? 'damageInput.' + issue.params.problem
+                  : issue.code === forgeGraphSettingCombinationCode
+                    ? 'settingCombination.' + issue.params.rule
+                    : (structureFailureKey(issue) ?? graphFailureKeys[issue.code]);
         if (!key) return null;
         let result = t('logic.failure.' + key, issueParams(issue, document));
         if (document && issue.node && !located) {

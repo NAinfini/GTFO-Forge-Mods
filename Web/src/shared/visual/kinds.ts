@@ -12,7 +12,6 @@ import {
     Component,
     Crosshair,
     DoorOpen,
-    FileText,
     Flag,
     Gauge,
     GitBranch,
@@ -78,7 +77,6 @@ export const contentLooks = {
     /** 找人：休息室的降落区、找人板与找人帖。 */
     matchmaking: {icon: ArrowDownToLine, tone: 'neutral'},
     settings: {icon: Settings, tone: 'neutral'},
-    docs: {icon: FileText, tone: 'neutral'},
     account: {icon: UserRound, tone: 'neutral'},
     admin: {icon: ShieldCheck, tone: 'neutral'}
 } as const satisfies Record<string, Look>;

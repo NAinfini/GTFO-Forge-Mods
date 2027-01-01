@@ -137,7 +137,7 @@ internal sealed class ScanCoverageRow
     public double? Radius { get; }
     /// <summary>The authored movement route, or null when the row leaves the preset route alone.</summary>
     public ScanRoute? Route { get; }
-    /// <summary>The team-size scan multipliers (EOS `scan.Speed`, which TeamSize was merged into): one factor per
+    /// <summary>The team-size scan multipliers: one factor per
     /// number of players in the scan, 1 to <see cref="ScanCoverage.PlayerSlotLimit"/>, multiplied into the scanner's
     /// own `m_scanSpeeds`; null when the row leaves the preset speeds alone.</summary>
     public IReadOnlyList<double>? TeamSpeeds { get; }

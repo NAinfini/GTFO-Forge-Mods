@@ -29,8 +29,7 @@ import {
 } from '../../forge/room/blank-room-design.ts';
 import {blankRoomDoorProblems, blankRoomDoorWarnings} from '../../forge/room/blank-room-door-fit.ts';
 import {doorwayGround, doorwayGroundTolerance} from '../../forge/room/blank-room-door-height.ts';
-import {doorwayUse, nativeRoomDoorFacts} from '../../forge/room/room-door-match.ts';
-import {plugCapName} from '../../forge/room/room-boundaries.ts';
+import {doorwayUse} from '../../forge/room/room-door-match.ts';
 import {blankRoomPieceEntry, blankRoomPieceRenderBox} from '../../forge/room/blank-room-parts.ts';
 import {formatNumber} from '../../shared/i18n/format.ts';
 import {roomAirWallColors, roomAirWallComponentIds, roomAirWallMode, type RoomAirWallMode} from '../../forge/room/room-air-wall.ts';
@@ -46,7 +45,7 @@ import {blankRoomDoorProblemMessage} from '../../forge/room/room-export-readines
 import type {RoomDocument} from '../../forge/room/room-library-model.ts';
 import {useModelPartNames} from '../../shared/render/model-attachment/model-part-copy.ts';
 import {editBlankRoomDesign} from '../../forge/room/blank-room-document.ts';
-import {roomCommandFailureText, runRoomCommand, runRoomCommandAsync} from './room-command-run.ts';
+import {roomCommandFailureText, roomSealCaps, roomSealName, runRoomCommand, runRoomCommandAsync} from './room-command-run.ts';
 import {roomComponentName} from './room-component-picker.tsx';
 import {roomErrorText} from './room-editor-library.ts';
 import {RoomSurfaceSection} from './room-part-look.tsx';
@@ -119,22 +118,14 @@ function ReasonButton({
 const sealItems = () => {
     let caps: string[] = [];
     try {
-        caps = [...new Set(nativeRoomDoorFacts.get().groups.flatMap(group => group.plugCaps.map(cap => cap.Prefab)))].sort();
+        caps = roomSealCaps();
     } catch {
         caps = [];
     }
     return [
         {value: 'auto', label: t('roomEditorPage.exitSeal.auto')},
         {value: blankRoomSealOpen, label: t('roomEditorPage.exitSeal.open')},
-        ...caps.map(prefab => ({
-            value: prefab,
-            label:
-                plugCapName(prefab) ??
-                prefab
-                    .split('/')
-                    .pop()!
-                    .replace(/\.prefab$/, '')
-        }))
+        ...caps.map(prefab => ({value: prefab, label: roomSealName(prefab)}))
     ];
 };
 /** The exit socket's SubComplex: Automatic (Storage, the tutorial donor's) or one of the game's 13, named as the zone setting names them. */
@@ -445,7 +436,6 @@ export function PieceSettings({context, id, onReplace}: {context: EditorContext<
             {!airWall && (
                 <RoomSurfaceSection
                     look={piece.appearance}
-                    support="not-in-game"
                     field={'piece:' + id}
                     onSeal={seal}
                     onChange={(appearance, merge) => command('room.setLook', {object: id, look: appearance}, merge)}
@@ -458,7 +448,7 @@ export function PieceSettings({context, id, onReplace}: {context: EditorContext<
 // ---- 一个门洞（对外出口、区内门、声音边界） ----
 
 /** 门洞离地的高度：一个输入框，下面写这里的地面在哪、门洞高出或低于地面多少；偏离地面时给一个「贴地」把门洞放回地面。 */
-function ExitHeight({exit, ground, onMove}: {exit: BlankRoomExit; ground: number | null; onMove: (y: number) => unknown}) {
+function ExitHeight({exit, ground, onMove, onGround}: {exit: BlankRoomExit; ground: number | null; onMove: (y: number) => unknown; onGround: () => void}) {
     const y = exit.position[1],
         gap = ground === null ? 0 : y - ground,
         off = ground !== null && Math.abs(gap) > doorwayGroundTolerance;
@@ -483,7 +473,7 @@ function ExitHeight({exit, ground, onMove}: {exit: BlankRoomExit; ground: number
                             gap: metres(Math.abs(gap))
                         })}
                         {off && (
-                            <Button size="sm" variant="secondary" data-exit-snap="" onClick={() => onMove(ground)}>
+                            <Button size="sm" variant="secondary" data-exit-snap="" onClick={onGround}>
                                 {t('roomEditorPage.exitHeight.snap')}
                             </Button>
                         )}
@@ -633,7 +623,12 @@ export function OpeningSettings({context, id}: {context: EditorContext<RoomDocum
                             </p>
                         </div>
                     </PropertyRow>
-                    <ExitHeight exit={exit} ground={doorwayGround(design, exit)} onMove={y => movePose('position', [exit.position[0], y, exit.position[2]])} />
+                    <ExitHeight
+                        exit={exit}
+                        ground={doorwayGround(design, exit)}
+                        onMove={y => movePose('position', [exit.position[0], y, exit.position[2]])}
+                        onGround={() => command('room.setDoor', {door: exit.id, onGround: true})}
+                    />
                     <PropertyRow label={t('roomEditorPage.exitSeal')}>
                         <SelectField
                             inline

@@ -7,7 +7,7 @@
  *  带路线的块在导出时必须恰好被一个宿主引用，否则拒绝。`puzzle` 是作者块 id，数值编号每次编译从
  *  `game.bindings.blocks[puzzle].id` 现取。 */
 import {formatVersion} from '../forge-version.ts';
-import {jsonEqual, jsonFileText} from '../json.ts';
+import {jsonEqual, jsonFileText, deepCopyForgeJson} from '../json.ts';
 import {mapPluginFolder} from './map-plugin-folder.ts';
 import {finiteSingle} from './map-room-point.ts';
 import {blockFor, nativeDataBlock} from './map-native-lookup.ts';
@@ -168,7 +168,7 @@ export function setScanCoverage(project: MapProject, game: NativeGameDocument, d
     if (problems.length) throw Error(problems.join('\n'));
     project.scanCoverage = [
         ...(project.scanCoverage ?? []).filter(entry => entry.puzzle !== puzzle),
-        ...(rows.length ? [{puzzle, rows: structuredClone(rows)}] : [])
+        ...(rows.length ? [{puzzle, rows: deepCopyForgeJson(rows)}] : [])
     ];
 }
 
@@ -383,7 +383,7 @@ function extractionScanRows(level: ScanCoverageLevel): ScanCoveragePackageRow[] 
             coverage: point.radius === undefined ? 'preset' : 'radius',
             ...(point.radius === undefined ? {} : {radius: point.radius}),
             players: {rule: 'any'},
-            ...(point.colors ? {colors: structuredClone(point.colors)} : {})
+            ...(point.colors ? {colors: deepCopyForgeJson(point.colors)} : {})
         });
     });
     return rows;
@@ -396,7 +396,7 @@ function scanCoverageDocument(levels: readonly ScanCoverageLevel[]): ScanCoverag
     for (const level of levels) {
         const problems = scanCoverageProblems(level);
         if (problems.length) throw Error(t('mapProject.scan_coverage_refused', {level: level.project.name || level.id, problems: problems.join('; ')}));
-        const entries = structuredClone(level.project.scanCoverage ?? []);
+        const entries = deepCopyForgeJson(level.project.scanCoverage ?? []);
         const exitPuzzles = new Set((level.game.blocks.WardenObjective ?? []).map(block => nativeNumber(block.ChainedPuzzleAtExit)));
         // Every custom scan has an explicit unlimited default, including newly added rounds with no other overrides.
         for (const authored of level.project.native?.blocks ?? []) {
@@ -432,7 +432,7 @@ function scanCoverageDocument(levels: readonly ScanCoverageLevel[]): ScanCoverag
                 const pose = level.rooms.get(point.roomId);
                 if (!pose) throw Error(t('mapProject.scan_coverage_route_room', {block: entry.puzzle, room: point.roomId}));
                 const p_u = [...point.position] as [number, number, number];
-                return {locator: structuredClone(pose.locator), p_u};
+                return {locator: deepCopyForgeJson(pose.locator), p_u};
             };
             for (const row of entry.rows) {
                 if (scans.length >= mapScanCoverageMaximumRows) throw Error(t('mapProject.scan_coverage_limit', {limit: mapScanCoverageMaximumRows}));
@@ -458,8 +458,8 @@ function scanCoverageDocument(levels: readonly ScanCoverageLevel[]): ScanCoverag
                     ...(row.text === undefined ? {} : {text: row.text}),
                     ...(row.teamSpeeds === undefined ? {} : {teamSpeeds: [...row.teamSpeeds] as [number, number, number, number]}),
                     ...(row.movement === undefined ? {} : {movement: row.movement}),
-                    players: structuredClone(row.players ?? nativeScanPlayers(types[row.component])),
-                    ...(row.colors === undefined ? {} : {colors: structuredClone(row.colors)}),
+                    players: deepCopyForgeJson(row.players ?? nativeScanPlayers(types[row.component])),
+                    ...(row.colors === undefined ? {} : {colors: deepCopyForgeJson(row.colors)}),
                     ...(row.shape === undefined ? {} : {shape: {...row.shape}})
                 });
             }

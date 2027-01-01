@@ -11,8 +11,9 @@ import {
     thunderstoreWebsiteValid,
     type StoredPackIdentity
 } from '../content-identity.ts';
-import {defaultPackageName} from './map-package-name.ts';
+import {defaultPackageName, shortCode} from './map-package-name.ts';
 import {groupExpeditionsByTier} from './map-rundown.ts';
+import {trialTeam} from './trial-package.ts';
 import type {TextLanguage} from '../text-resource.ts';
 
 const description = (rundown: Pick<MapRundown, 'name' | 'description'>) => (rundown.description?.trim() || rundown.name).slice(0, 250);
@@ -48,9 +49,6 @@ interface RundownPackageInfo {
     exportedVersion: string | undefined;
     /** 作者、安装包名、版本都合格时的完整身份；否则 null。 */
     identity: StoredPackIdentity | null;
-    /** 本地工坊「直接热加载」装进本机档案用的身份：版本沿用上次导出的（没导出过用这次要写的），不算一次导出、不占版本号；
-     *  作者或安装包名不合格时 null。 */
-    reloadIdentity: StoredPackIdentity | null;
 }
 
 export function rundownPackageInfo(rundown: MapRundown): RundownPackageInfo {
@@ -75,20 +73,6 @@ export function rundownPackageInfo(rundown: MapRundown): RundownPackageInfo {
                   ...(exportedVersion ? {exportedVersion} : {})
               }
             : null;
-    const reloadVersion = exportedVersion ?? (exportVersionAllowed(version, undefined) ? version : null);
-    const reloadIdentity: StoredPackIdentity | null =
-        thunderstoreTeamPattern.test(author) && contentPackNamePattern.test(name) && reloadVersion
-            ? {
-                  team: author,
-                  name,
-                  entry: 'rundown',
-                  version: reloadVersion,
-                  displayName: rundown.name,
-                  description: description(rundown),
-                  extraDependencies,
-                  ...(exportedVersion ? {exportedVersion} : {})
-              }
-            : null;
     const menuMode = settings.menuMode ?? 'slot';
     return {
         menuMode,
@@ -105,8 +89,31 @@ export function rundownPackageInfo(rundown: MapRundown): RundownPackageInfo {
         extraDependencies,
         version,
         exportedVersion,
-        identity,
-        reloadIdentity
+        identity
+    };
+}
+
+export const isTrialPackage = (identity: Pick<StoredPackIdentity, 'team'>) => identity.team === trialTeam;
+const trialContentId = /^(ForgeLocal-Work_[0-9a-f]{8})\//;
+/** 这件作品用本机名试装过的那个包（`ForgeLocal-Work_…`），没有就是 undefined。 */
+export const trialPackageOf = (rundown: MapRundown): string | undefined =>
+    Object.keys(rundown.contentIds ?? {}).flatMap(id => trialContentId.exec(id)?.[1] ?? [])[0];
+/** 本地工坊「装进游戏」（试装）用的身份，不要作者填团队名：没填时是 `ForgeLocal-Work_<作品短码>`，填了用正式的那一个。
+ *  一件作品的试装包一直是同一个包：用本机名试装过的，号表里留着它的行，以后填了团队名、改了作品名，试装仍用原来的本机名，
+ *  游戏档案里不会出现两份抢同一个主菜单位置。版本沿用上次导出的，不算一次导出，也不写回作品。 */
+export function trialPackageIdentity(rundown: MapRundown, documentId: string): StoredPackIdentity {
+    const info = rundownPackageInfo(rundown),
+        before = trialPackageOf(rundown);
+    const formal = !before && thunderstoreTeamPattern.test(info.author) && contentPackNamePattern.test(info.name);
+    return {
+        team: formal ? info.author : trialTeam,
+        name: formal ? info.name : (before?.slice(trialTeam.length + 1) ?? 'Work_' + shortCode(documentId)),
+        entry: 'rundown',
+        version: info.exportedVersion ?? (exportVersionAllowed(info.version, undefined) ? info.version : nextExportVersion(undefined)),
+        displayName: info.displayName,
+        description: info.description,
+        extraDependencies: info.extraDependencies,
+        ...(info.exportedVersion ? {exportedVersion: info.exportedVersion} : {})
     };
 }
 

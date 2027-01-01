@@ -67,7 +67,8 @@ export async function runDestination<D>(
     editorCheck: (document: D) => readonly EditorProblem[],
     signal: AbortSignal,
     onEdit: (change: (document: D) => D) => void,
-    identity?: PackIdentityInput
+    identity?: PackIdentityInput,
+    onProgress?: (progress: ExportProgress) => void
 ): Promise<ExportOutcome> {
     const target = definition.destinations[destination];
     if (!target) return {ok: false, code: 'UNAVAILABLE', message: 'This work is not exported to ' + destination};
@@ -95,7 +96,7 @@ export async function runDestination<D>(
             preparePackDraft(draft, itemName, domain);
             savePackDraft(draft);
         }
-        return {ok: true, receipt: await runExport(definition, target, document, null, onEdit)};
+        return {ok: true, receipt: await runExport(definition, target, document, null, onEdit, onProgress)};
     } catch (error) {
         return {ok: false, code: 'FAILED', message: errorMessage(error)};
     }

@@ -736,17 +736,19 @@ internal static class GameHud
     }
 
     /// <summary>The stamina read-out (<see cref="GameHudPart.Stamina"/>) has no renderers to switch off: while hidden, the game's stamina
-    /// update does not run (a warning loop already running is told to end) and no new low-stamina warning starts: the game
-    /// starts its warning only from inside UpdateStamina (StartStaminaWarning is inlined there and has no caller of its own).</summary>
+    /// update does not run and no new low-stamina warning starts (the game starts its warning only from inside UpdateStamina;
+    /// StartStaminaWarning is inlined there and has no caller of its own). A warning already looping is a coroutine the flag
+    /// does not stop, so the update runs once with a full bar and takes the game's own stop.</summary>
     [PatchGroup(PatchGroup.HudHides)]
     [HarmonyPatch(typeof(PUI_LocalPlayerStatus), nameof(PUI_LocalPlayerStatus.UpdateStamina))]
     private static class StaminaUpdate
     {
-        private static bool Prefix(PUI_LocalPlayerStatus __instance)
+        private static bool Prefix(PUI_LocalPlayerStatus __instance, ref float __0)
         {
             if ((Hidden & GameHudPart.Stamina) == GameHudPart.None) return true;
-            if (__instance.m_staminaWarningLooping) __instance.m_staminaWarningLooping = false;
-            return false;
+            if (!__instance.m_staminaWarningLooping) return false;
+            __0 = 1f;
+            return true;
         }
     }
 

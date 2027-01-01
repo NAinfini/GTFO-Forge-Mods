@@ -1,5 +1,6 @@
 import {t} from '../../i18n/i18n.ts';
 import {errorMessage} from '../../../forge/json.ts';
+import {recentErrors} from '../../lib/recent-errors.ts';
 import type {PackIdentityInput} from '../export-run.ts';
 import {currentLink, currentPage, waitFor, type AssistantLink, type AssistantStarter, type StartChoice} from './assistant-host.ts';
 import {textOf, toolDone, toolFailed, toolRefused, type AssistantToolResult} from './assistant-workshop.ts';
@@ -41,6 +42,16 @@ const poll = async <T>(read: () => T | Promise<T>, done: (value: T) => boolean, 
 /** The page's callback may not be ready the moment it arrives (its list is still reading): ask again for about two seconds. */
 const ready = <T>(read: () => T | null, signal: AbortSignal) => poll(read, value => value !== null, signal, 20, 100);
 const added = async (host: LibraryHost, before: ReadonlySet<string>) => (await host.works()).filter(row => !before.has(row.id));
+
+/** Listens to the errors the page shows its reader from now on: the reason of an action that only answers with a notice. */
+const noticesFrom = () => {
+    const before = new Set(recentErrors());
+    return () =>
+        recentErrors()
+            .filter(row => !before.has(row))
+            .map(row => row.message)
+            .join('\n');
+};
 
 const unsupported = (text: string, what: string) => toolRefused('UNAVAILABLE', what, text, t('assistant.site.unsupported'));
 const bytesOf = (base64: string): Uint8Array<ArrayBuffer> | null => {
@@ -102,7 +113,8 @@ export async function runLibraryTool(name: string, input: Record<string, unknown
         const text = t('assistant.site.duplicate', {workshop: label});
         const found = await host.locate(input.work, text);
         if (isRefusal(found)) return out(found);
-        const before = new Set((await host.works()).map(row => row.id));
+        const before = new Set((await host.works()).map(row => row.id)),
+            notices = noticesFrom();
         let made: boolean;
         try {
             made = await poll(
@@ -118,12 +130,12 @@ export async function runLibraryTool(name: string, input: Record<string, unknown
         if (!made) return out(unsupported(text, 'This workshop has no copy for its works.'));
         const copies = await poll(
             () => added(host, before),
-            rows => rows.length > 0,
+            rows => rows.length > 0 || !!notices(),
             signal,
             30,
             100
         );
-        if (!copies.length) return out(toolRefused('FAILED', 'No copy appeared; a notice on the page says why.', text), true);
+        if (!copies.length) return out(toolRefused('FAILED', notices() || 'No copy appeared.', text), true);
         return out(
             toolDone(
                 {duplicated: true, workshop: host.workshop, from: found.work.id, copy: copies[0]},
@@ -139,12 +151,13 @@ export async function runLibraryTool(name: string, input: Record<string, unknown
         const start = await host.start(text, true);
         if (isRefusal(start)) return out(start);
         const before = new Set((await host.works()).map(row => row.id));
+        const notices = noticesFrom();
         const file = new File([bytes], textOf(input.name).trim() || 'import.forge');
         if (!(await ready(() => (start.importFile?.(file) ? true : null), signal))) return out(unsupported(text, 'This workshop takes no file here.'));
         // The restore may ask the player a question (a different version of a work already there), so it is given time.
         const imported = await poll(
             () => added(host, before),
-            rows => rows.length > 0,
+            rows => rows.length > 0 || !!notices(),
             signal,
             100,
             300
@@ -153,7 +166,7 @@ export async function runLibraryTool(name: string, input: Record<string, unknown
             return out(
                 toolRefused(
                     'FAILED',
-                    'No work was added: the file was refused (a notice on the page says why), the work is already there, or the player has not answered the page yet.',
+                    notices() || 'No work was added: the work is already there, or the player has not answered the question on the page yet.',
                     text
                 ),
                 true
@@ -245,8 +258,7 @@ export async function runLibraryTool(name: string, input: Record<string, unknown
             );
         const title = link.workshop.title();
         if (publish) {
-            if (!link.shell.exports.has('community'))
-                return out(unsupported(text, 'This workshop publishes from the community page: its export window has no community step.'), true);
+            if (!link.shell.exports.has('community')) return out(unsupported(text, 'The export window of this work has no community step.'), true);
             link.shell.exports.open('community');
             return out(
                 toolDone(

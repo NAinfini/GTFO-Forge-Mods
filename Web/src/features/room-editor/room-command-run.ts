@@ -1,15 +1,15 @@
 import type {EditorContext} from '../../shared/editor/definition.ts';
 import type {CommandStep} from '../../forge/lib/page-commands.ts';
 import {runPageCommand, runPageCommandAsync, runPageSteps, type PageCommandRun, type PageRunOptions} from '../../shared/editor/page-command-run.ts';
-import type {ResourceTransform} from '../../forge/resource-contracts.ts';
 import {t} from '../../shared/i18n/i18n.ts';
 import {roomCommands} from '../../forge/room/commands/room-commands.ts';
 import type {RoomCommandEnv} from '../../forge/room/commands/room-command-context.ts';
 import {roomComponentById} from '../../forge/room/room-component-catalog.ts';
+import {plugCapName} from '../../forge/room/room-boundaries.ts';
+import {nativeRoomDoorFacts} from '../../forge/room/room-door-match.ts';
 import type {RoomDocument} from '../../forge/room/room-library-model.ts';
 import {RoomPlacementError} from '../../forge/room/room-placement.ts';
 import {roomErrorText} from './room-editor-library.ts';
-import {jsonEqual} from '../../forge/json.ts';
 import {loadModelPartsLibrary} from '../../forge/model-parts-library.ts';
 import {loadComposedModel} from '../../shared/storage/composed-models.ts';
 import {resolveModelSource} from '../../shared/editor/model-source-picker.tsx';
@@ -17,7 +17,23 @@ import {resolveModelSource} from '../../shared/editor/model-source-picker.tsx';
 // 房间工坊的命令怎么在页面里执行：界面上的按钮、视口里的拖放与聊天助手都经这一处，在作品的最新样子上执行一条命令，
 // 成功就作为一笔撤销写进作品，失败什么都不改。
 
+/** Measures attached models on what the open editor's 3D view drew; the editor hands it in. */
+let modelBox: RoomCommandEnv['modelBox'] = () => null;
+export function setRoomModelBox(next: RoomCommandEnv['modelBox'] | null) {
+    modelBox = next ?? (() => null);
+}
+/** The vanilla caps that can close a doorway nothing connects to. */
+export const roomSealCaps = (): string[] => [...new Set(nativeRoomDoorFacts.get().groups.flatMap(group => group.plugCaps.map(cap => cap.Prefab)))].sort();
+export const roomSealName = (prefab: string) =>
+    plugCapName(prefab) ??
+    prefab
+        .split('/')
+        .pop()!
+        .replace(/\.prefab$/, '');
+
 export const roomCommandEnv: RoomCommandEnv = {
+    modelBox: models => modelBox(models),
+    sealCaps: roomSealCaps,
     component: id => roomComponentById.get(id),
     modelSource: async id => resolveModelSource(id, await loadModelPartsLibrary(), key => loadComposedModel(key).catch(() => undefined), 'search room_models')
 };
@@ -63,33 +79,6 @@ export function hostFirst(parts: readonly {id: string; host?: string}[]): (a: st
             return count;
         };
     return (a, b) => depth(a) - depth(b);
-}
-/** The commands that take `before` to `after` where objects only moved, turned or resized (a teleport, a mirror, a snap, a multi-drag):
- *  a piece by room.movePart, an attached model by room.setTransform. */
-export function transformSteps(before: RoomDocument, after: RoomDocument): CommandStep[] {
-    const steps: CommandStep[] = [],
-        same = (a: unknown, b: unknown) => jsonEqual(a, b);
-    const pieces = new Map((before.build?.parts ?? []).map(piece => [piece.id, piece]));
-    for (const piece of after.build?.parts ?? []) {
-        const old = pieces.get(piece.id);
-        if (old && !(same(old.position, piece.position) && same(old.rotation, piece.rotation) && same(old.scale, piece.scale)))
-            steps.push({
-                command: 'room.movePart',
-                args: {part: piece.id, position: [...piece.position], rotation: [...piece.rotation], scale: [...piece.scale]}
-            });
-    }
-    // 每条 room.movePart 都会带着挂在该件上的零件一起走：挂载件排在宿主前面就会先到位再被宿主带第二遍。宿主先、挂载件后，
-    // 挂载件最后一步写下的绝对位置才是最终位置。
-    const hostFirstOrder = hostFirst(before.build?.parts ?? []);
-    steps.sort((a, b) => hostFirstOrder(String(a.args?.part), String(b.args?.part)));
-    const placed = (id: string, local: ResourceTransform) =>
-        steps.push({command: 'room.setTransform', args: {object: id, position: [...local.position], rotation: [...local.rotation], scale: [...local.scale]}});
-    const models = new Map((before.modelAttachments ?? []).map(row => [row.id, row.transform]));
-    for (const row of after.modelAttachments ?? []) {
-        const old = models.get(row.id);
-        if (old && !same(old, row.transform)) placed(row.id, row.transform);
-    }
-    return steps;
 }
 /** Why a command failed, in the author's language: the original error when a domain function threw it, else the generic sentence. */
 export function roomCommandFailureText(run: Extract<RoomCommandRun, {ok: false}>, fallbackKey: string): string {

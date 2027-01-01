@@ -1,5 +1,6 @@
 import {getLanguage, t} from '../../shared/i18n/i18n.ts';
 import {blankStart, type AssistantCatalog} from '../../shared/editor/assistant/assistant-host.ts';
+import {errorMessage} from '../../forge/json.ts';
 import {preloadDataResources} from '../../forge/lib/data-resource.ts';
 import {logicHomeDataResources} from '../../forge/lib/data-resource-paths.ts';
 import {templateCopy} from '../../forge/template-library.ts';
@@ -14,7 +15,11 @@ export const catalog: AssistantCatalog = {
     works: async () => {
         const store = await openGraphDocumentStore();
         try {
-            return (await readLogicWorkHeads(store)).filter(row => row.readError === undefined).map(row => ({id: row.key, name: behaviorDisplayName(row)}));
+            return (await readLogicWorkHeads(store)).map(row => ({
+                id: row.key,
+                name: behaviorDisplayName(row),
+                ...(row.readError === undefined ? {} : {unreadable: errorMessage(row.readError)})
+            }));
         } finally {
             store.close();
         }

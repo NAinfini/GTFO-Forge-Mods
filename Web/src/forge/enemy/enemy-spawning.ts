@@ -1,6 +1,6 @@
 import {defineDataResource} from '../lib/data-resource.ts';
 import type {JsonValue} from '../contracts.ts';
-import {isRecord, isFiniteNumber} from '../json.ts';
+import {deepCopyForgeJson, isRecord, isFiniteNumber} from '../json.ts';
 import type {NativeEnemyAbility} from './enemy-authoring-reference.ts';
 import type {SpawnRequirements} from '../spawn-space.ts';
 import type {EnemyDraft} from './enemy-editor-model.ts';
@@ -131,7 +131,7 @@ export function withSpawningAttack(
     now: number
 ): EnemyDraft {
     const rows = (draft.spawningAttacks ?? []).filter(row => row.abilityIndex !== abilityIndex || (row.waveIndex ?? 0) !== waveIndex);
-    if (value) rows.push(structuredClone(value));
+    if (value) rows.push(deepCopyForgeJson(value));
     rows.sort((a, b) => a.abilityIndex - b.abilityIndex || (a.waveIndex ?? 0) - (b.waveIndex ?? 0));
     const next = {...draft, updatedAt: now};
     if (rows.length) next.spawningAttacks = rows;
@@ -148,7 +148,7 @@ export function reindexEnemySpawningAttacks(
     const next = (attacks ?? []).flatMap(row => {
         const identity = beforeIds[row.abilityIndex],
             abilityIndex = identity === undefined ? -1 : afterIds.indexOf(identity);
-        return abilityIndex < 0 ? [] : [{...structuredClone(row), abilityIndex}];
+        return abilityIndex < 0 ? [] : [{...deepCopyForgeJson(row), abilityIndex}];
     });
     return next.length ? next : undefined;
 }

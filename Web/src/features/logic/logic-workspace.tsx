@@ -47,7 +47,7 @@ import {
     type WireRepair,
     type WireRepairCandidate
 } from './logic-wiring.ts';
-import {behaviorCommands} from './commands/behavior-commands.ts';
+import {behaviorCommands, pasteOffset} from './commands/behavior-commands.ts';
 import {behaviorHost, createBehaviorEnv} from './commands/behavior-command-context.ts';
 import type {CommandStep} from '../../forge/lib/page-commands.ts';
 import {cardRelations} from './logic-relations.ts';
@@ -79,10 +79,6 @@ import {nodeWidth, nodeHeight, graphNodePosition, placeRepairCards} from './logi
 export {nodeWidth, nodeHeight, portRows, portKind, type PortKind} from './logic-card-geometry.ts';
 const editable = (target: EventTarget | null) => target instanceof Element && !!target.closest('input,select,textarea,[contenteditable=true]');
 export const isEditableTarget = editable;
-const clampPoint = (point: GraphPosition) => ({
-    x: Math.round(Math.max(-99000, Math.min(99000, point.x))),
-    y: Math.round(Math.max(-99000, Math.min(99000, point.y)))
-});
 
 export interface WorkspaceOptions {
     document: GraphDocument;
@@ -329,9 +325,9 @@ export function useLogicWorkspace({
     }
     const candidate = (capability: CapabilityDefinition, held: HeldWire): WireMatch =>
         candidateWire(capability, held, document.graph, wiring.execution, 'Node_candidate');
-    /** The whole graph in view, never closer than 100%. */
-    function fitGraph() {
-        void flow.fitView({padding: 0.12, maxZoom: 1, minZoom: 0.1});
+    /** The whole graph, or these cards, in view, never closer than 100%. */
+    function fitGraph(ids?: readonly string[]) {
+        void flow.fitView({padding: 0.12, maxZoom: 1, minZoom: 0.1, ...(ids ? {nodes: ids.map(id => ({id}))} : {})});
     }
     /** The middle of what the stage shows, in graph space. */
     function viewCentre(): GraphPosition {
@@ -608,9 +604,8 @@ export function useLogicWorkspace({
     /** Cards dragged or nudged together land in one edit. */
     function moveNodes(moved: Record<string, GraphPosition>) {
         if (disabled || !Object.keys(moved).length) return;
-        update(next => {
-            for (const [id, position] of Object.entries(moved)) next.layout.nodes[id] = clampPoint(position);
-        }, 'move-selection');
+        const cards = Object.entries(moved).map(([node, {x, y}]) => ({node, x, y}));
+        runCommands([{command: 'behavior.moveCards', args: {cards}}], 'move-selection');
     }
     function nudge(dx: number, dy: number) {
         moveNodes(
@@ -622,37 +617,36 @@ export function useLogicWorkspace({
             )
         );
     }
+    const bendsOf = (key: string) => document.layout.reroutes?.[key] ?? [];
+    function setBends(key: string, points: readonly GraphPosition[]) {
+        const edge = document.graph.edges.find(row => graphEdgeKey(row) === key);
+        if (edge) runCommands([{command: 'behavior.setBends', args: {from: edge.from, to: edge.to, points: points.map(({x, y}) => ({x, y}))}}]);
+    }
     /** A bend goes into the hop of the wire the caller found nearest, so the wire keeps its course. */
     function addBend(key: string, point: GraphPosition, hop: number) {
         if (disabled) return;
-        const points = document.layout.reroutes?.[key] ?? [];
+        const points = bendsOf(key);
         if (points.length >= graphRerouteBudget) {
             onError(new LogicNotice(shell('bendBudget', {count: String(graphRerouteBudget)})));
             return;
         }
-        update(next => {
-            next.layout.reroutes = {...next.layout.reroutes, [key]: [...points.slice(0, hop), clampPoint(point), ...points.slice(hop)]};
-        });
+        setBends(key, [...points.slice(0, hop), point, ...points.slice(hop)]);
         setSelectedEdge(key);
         setSelectedBend({edge: key, index: hop});
     }
     function moveBend(key: string, index: number, point: GraphPosition) {
         if (disabled) return;
-        update(next => {
-            const points = [...next.layout.reroutes![key]];
-            points[index] = clampPoint(point);
-            next.layout.reroutes = {...next.layout.reroutes, [key]: points};
-        });
+        setBends(
+            key,
+            bendsOf(key).map((row, at) => (at === index ? point : row))
+        );
     }
     function removeBend(key: string, index: number) {
         if (disabled) return;
-        update(next => {
-            const reroutes = {...next.layout.reroutes},
-                points = (reroutes[key] ?? []).filter((_, at) => at !== index);
-            if (points.length) reroutes[key] = points;
-            else delete reroutes[key];
-            next.layout.reroutes = reroutes;
-        });
+        setBends(
+            key,
+            bendsOf(key).filter((_, at) => at !== index)
+        );
         setSelectedBend(null);
     }
     /** The same arrangement the official templates are written with, as one undoable edit; bend points drawn for the old places go with it.
@@ -676,12 +670,7 @@ export function useLogicWorkspace({
     function paste(fragment: GraphDocument, at?: GraphPosition) {
         if (disabled) return;
         try {
-            const corners = Object.values(fragment.layout.nodes),
-                offset =
-                    at && corners.length
-                        ? {x: Math.round(at.x - Math.min(...corners.map(row => row.x))), y: Math.round(at.y - Math.min(...corners.map(row => row.y)))}
-                        : undefined;
-            const result = pasteGraphNodes(withClipboardModules(document, fragment), fragment, freshId, offset);
+            const result = pasteGraphNodes(withClipboardModules(document, fragment), fragment, freshId, pasteOffset(fragment, at));
             onChange(result.document);
             select(result.nodes);
         } catch (error) {

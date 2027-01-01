@@ -321,7 +321,7 @@ export function MapAddCatalog({store, category, onChoose}: {store: MapState; cat
         }))
     );
     const drag = (entry: PaletteEntry) => (event: DragEvent<HTMLButtonElement>) => {
-        setPaletteDrag({entry, mode: paletteEntryModes(store, entry)[0] ?? 'fixed'});
+        setPaletteDrag({entry, modes: paletteEntryModes(store, entry)});
         event.dataTransfer.setData(PALETTE_DRAG, entry.id);
         event.dataTransfer.effectAllowed = 'copy';
         startDragPreview(event);

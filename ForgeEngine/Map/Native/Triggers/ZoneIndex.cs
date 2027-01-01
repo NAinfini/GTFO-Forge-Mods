@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using ForgeEngine.Framework;
 using LevelGeneration;
 
 namespace ForgeMap.Native;
@@ -79,6 +80,8 @@ internal sealed class ZoneIndex
     }
 
     private static ZoneIndex? Cached;
+    private static readonly IDisposable Reused = WorldNumbers.Register(Retire);
+    private static void Retire(long world) { if (Cached?._epoch == world) Cached = null; }
 
     /// <summary>Whether this table was built from a level that could be enumerated at all. Every read of a table
     /// that was not answers "no coordinates", which is the honest reading outside a level; a caller that must

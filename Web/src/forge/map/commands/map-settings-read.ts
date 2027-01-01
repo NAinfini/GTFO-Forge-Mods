@@ -1,10 +1,11 @@
 import {mapControl, mapControlChoices} from '../map-fields.ts';
 import {createNativeEditingView} from '../map-native-authoring.ts';
-import {nativeString} from '../map-native-values.ts';
+import {nativeNumber, nativeString} from '../map-native-values.ts';
+import {nativeTextResource} from '../map-native-text.ts';
 import {zoneTitle} from '../map-zone-alias.ts';
 import {listObjectiveContexts} from '../map-native-objective-context.ts';
 import {dimensionWarpSettings} from '../map-system-objects.ts';
-import type {MapProject} from '../map-types.ts';
+import type {MapProject, NativeBlock} from '../map-types.ts';
 import type {NativeGameData} from '../map-native-types.ts';
 import {toolOfKind} from './map-setting-commands.ts';
 import {
@@ -88,7 +89,6 @@ const matches = (setting: MapSetting, words: string[]) => {
 export function readSettings(project: MapProject, data: NativeGameData, input: {query: string; limit?: number; offset?: number} & SettingTarget): unknown {
     const query = input.query.trim().toLowerCase(),
         limit = input.limit ?? 15;
-    if (query === 'events') return eventCatalog();
     const exact = allSettings().find(row => row.id.toLowerCase() === query);
     const found = exact ? [exact] : allSettings().filter(row => matches(row, query.split(/\s+/).filter(Boolean)));
     if (!query) {
@@ -96,7 +96,7 @@ export function readSettings(project: MapProject, data: NativeGameData, input: {
         for (const row of allSettings()) groups.set(settingGroup(row), (groups.get(settingGroup(row)) ?? 0) + 1);
         return {
             groups: [...groups].map(([name, count]) => ({name, settings: count})),
-            hint: 'Search with part of a name, a group name or an id. Search "events" for the event effect types.'
+            hint: 'Search with part of a name, a group name or an id. Effects that run when something happens are not settings: map_read "catalog/events".'
         };
     }
     const rows = found.slice(0, limit).map(setting => {
@@ -104,6 +104,7 @@ export function readSettings(project: MapProject, data: NativeGameData, input: {
         let current: unknown, applies: string | undefined;
         try {
             current = readSetting(setting, project, data, target).value ?? null;
+            if (setting.localized) current = nativeTextResource(createNativeEditingView(project, data), data, current)?.texts ?? null;
         } catch {
             applies = needs(setting) ?? undefined;
         }
@@ -121,6 +122,7 @@ export function readSettings(project: MapProject, data: NativeGameData, input: {
             ...(limited(setting.min) ? {min: setting.min} : {}),
             ...(limited(setting.max) ? {max: setting.max} : {}),
             ...(setting.kind === 'number' && setting.integer ? {whole: true} : {}),
+            ...(setting.localized ? {localized: true} : {}),
             ...(choices?.total
                 ? {
                       options:
@@ -137,21 +139,23 @@ export function readSettings(project: MapProject, data: NativeGameData, input: {
             ...(applies === undefined ? {current: setting.kind === 'list' ? listView(setting, current, project, data) : current} : {})
         };
     });
-    return {total: found.length, settings: rows, ...(exact ? {targets: targetsOf(exact, project, data)} : {})};
+    return {total: found.length, settings: rows, ...(exact ? {targets: targetsOf(exact, project, data, input.offset ?? 0, input.limit ?? 40)} : {})};
 }
-function targetsOf(setting: MapSetting, project: MapProject, data: NativeGameData): unknown {
+function targetsOf(setting: MapSetting, project: MapProject, data: NativeGameData, offset: number, limit: number): unknown {
     switch (setting.scope) {
         case 'zone':
         case 'supply':
             return {zones: project.zones.map(zone => ({id: zone.id, name: zoneTitle(project, zone.id)}))};
         case 'block': {
-            const view = createNativeEditingView(project, data),
-                rows = new Map<number, string>();
-            for (const block of [...(data[setting.block]?.Blocks ?? []), ...(view.blocks[setting.block] ?? [])])
-                rows.set(block.persistentID, nativeString(block.name) ?? '');
+            const row = (block: NativeBlock) => ({id: nativeNumber(block.persistentID), name: nativeString(block.name) ?? ''}),
+                own = (createNativeEditingView(project, data).blocks[setting.block] ?? []).map(row),
+                vanilla = (data[setting.block]?.Blocks ?? []).map(row).filter(({id}) => !own.some(block => block.id === id)),
+                next = offset + limit;
             return {
-                blocks: [...rows].slice(0, 60).map(([id, name]) => ({id, name})),
-                total: rows.size,
+                levelBlocks: own,
+                blocks: vanilla.slice(offset, next),
+                total: vanilla.length,
+                ...(next < vanilla.length ? {nextOffset: next} : {}),
                 ...(setting.block === 'ExpeditionBalance' ? {note: "Omit block to edit the level's own balance"} : {})
             };
         }
@@ -169,14 +173,4 @@ function targetsOf(setting: MapSetting, project: MapProject, data: NativeGameDat
         default:
             return {};
     }
-}
-function eventCatalog() {
-    return {
-        eventTypes: mapControlChoices('native.eventType').map(row => ({type: Number(row.value), name: row.label})),
-        tools: 'event_add (type, when, zone or layer), event_set (field, number or on), event_remove',
-        when: {
-            zone: ['approachDoor', 'unlockDoor', 'doorScanStart', 'doorScanDone', 'terminalAlarmOff', 'trigger', 'bossDeath'],
-            objective: ['elevatorLand', 'activate', 'win', 'exitTrigger', 'timedRoundStart', 'timedRoundDone', 'timedRoundFail', 'reactorWave (with wave)']
-        }
-    };
 }

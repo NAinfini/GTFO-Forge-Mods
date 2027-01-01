@@ -172,6 +172,7 @@ internal sealed partial class AgentModifierAdapter
                 receipt = new(Status.Failed, Commit.Unknown, ResultCode.NativeCommitException, 0);
             }
             reported = receipt.Amount;
+            if (receipt.Commit != Commit.None) LedgerChanged();
             row = Row(receipt.Status, receipt.Commit, receipt.Code);
             return receipt.Commit == Commit.Confirmed ? Written.Committed
                 : receipt.Commit == Commit.Unknown ? Written.Unknown : Written.Rejected;
@@ -298,6 +299,7 @@ internal sealed partial class AgentModifierAdapter
         if (failure == null)
         {
             written.AddRange(taken);
+            LedgerChanged();
             row = Row(recipientPartial ? Status.Partial : Status.Succeeded, Commit.Confirmed, ResultCode.Committed);
             return Written.Committed;
         }
@@ -313,6 +315,7 @@ internal sealed partial class AgentModifierAdapter
         // What did land stays filed under the handle, so a cancel, the effect's end, the life's end or the
         // world's still releases it.
         written.AddRange(taken);
+        LedgerChanged();
         row = Row(Status.Failed, Commit.Unknown, failure);
         return Written.Unknown;
     }

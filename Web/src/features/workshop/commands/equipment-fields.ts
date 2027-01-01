@@ -6,7 +6,7 @@ import {t} from '../../../shared/i18n/i18n.ts';
 import {CommandFailure} from '../../../forge/lib/page-commands.ts';
 import {changeEquipmentType, cleanEquipmentDescription} from '../../../forge/equipment/equipment-authoring.ts';
 import {consumableAmount, itemProjectBase, type ConsumableProject} from '../../../forge/equipment/consumable-data.ts';
-import {fireNoisePaths, hasFireNoise, originalFireNoise, withFireNoiseDefault} from '../../../forge/equipment/weapon-fire-noise.ts';
+import {fireNoiseBlock, fireNoisePaths, hasFireNoise, originalFireNoise, withFireNoiseDefault} from '../../../forge/equipment/weapon-fire-noise.ts';
 import {hasThermalSight, thermalSightDefaults} from '../../../forge/equipment/weapon-thermal-sight.ts';
 import {withFlashlightMount} from '../../../forge/equipment/flashlight-mount.ts';
 import {nativeNumberProblem, weaponField, weaponFieldText, weaponOptionText} from '../../../forge/equipment/weapon-fields.ts';
@@ -55,6 +55,7 @@ import {
     statValueProblem,
     statVisible,
     validateState,
+    vanillaStatRanges,
     type EquipmentProject
 } from '../../../forge/equipment/workshop-data.ts';
 import {wwiseEventId} from '../../../forge/wwise-event-id.ts';
@@ -75,7 +76,7 @@ import {
     TOOL_ITEM_FIELDS,
     templateOf
 } from '../weapon-editing.ts';
-import {borrowRowsPresent, handShapeOptions, withoutBorrow} from '../workshop-borrow.tsx';
+import {borrowRowsPresent, flashlightCookie, flashlightCookieOptions, handShapeOptions, withCookie, withoutBorrow} from '../workshop-borrow.tsx';
 import {gunOwnHands, isGunHandShape, withHandShape} from '../../../forge/equipment/gun-hand-shapes.ts';
 import {
     HIDDEN_NATIVE_FIELDS,
@@ -95,6 +96,13 @@ import type {WorkshopCatalog, WorkshopState, WorkshopTemplate} from '../workshop
 import {isFiniteNumber, jsonEqual} from '../../../forge/json.ts';
 
 export type EquipmentFieldKind = 'number' | 'switch' | 'choice' | 'text' | 'sounds' | 'color';
+/** What a number setting takes, in the unit it is shown in. `min` and `max` are refused beyond; `vanilla` is what the game's own items use, a reference only. */
+export interface EquipmentFieldRange {
+    whole?: true;
+    min?: number;
+    max?: number;
+    vanilla?: {min?: number; max?: number};
+}
 /** One setting as the inspector shows it. `set` and `reset` return the whole item with that one setting changed. */
 export interface EquipmentField {
     id: string;
@@ -103,6 +111,7 @@ export interface EquipmentField {
     kind: EquipmentFieldKind;
     options?: readonly {value: string; label: string}[];
     unit?: string;
+    range?: EquipmentFieldRange;
     value: unknown;
     original: unknown;
     changed: boolean;
@@ -134,6 +143,10 @@ const finish = (draft: Draft): EquipmentField => ({
     changed: !same(draft.value, draft.original),
     reset: draft.reset ?? (() => draft.set(draft.original))
 });
+/** The usual range of a field definition in the unit shown (`scale` = shown per stored unit). */
+const usual = (min: number | null | undefined, max: number | null | undefined, scale = 1): Pick<EquipmentFieldRange, 'vanilla'> =>
+    min == null && max == null ? {} : {vanilla: {...(min == null ? {} : {min: tidy(min * scale)}), ...(max == null ? {} : {max: tidy(max * scale)})}};
+const whole = (is: boolean | undefined): Pick<EquipmentFieldRange, 'whole'> => (is ? {whole: true} : {});
 const lockedText = 'This setting cannot be changed in the game yet';
 
 function nativeSection(key: string): string {
@@ -197,6 +210,7 @@ function toolRows(
                     label,
                     section: 'tools',
                     kind: 'number',
+                    range: field.coneAngle ? {min: 0, max: 360} : {...whole(field.type === 'integer'), ...usual(field.warnMin, field.warnMax)},
                     locked,
                     unit: field.unit,
                     value: shown(stored ?? base),
@@ -249,6 +263,7 @@ function profileRows(catalog: WorkshopCatalog, template: WorkshopTemplate, state
                     label: `${profile.name} · ${weaponProfileFieldLabel(field)}`,
                     section: 'profiles',
                     kind: 'number',
+                    range: whole(weaponProfileFieldInteger(field)),
                     value: profile.values[field],
                     original: vanilla[field] ?? profile.values[field],
                     set: value => {
@@ -272,7 +287,8 @@ function weaponFields(catalog: WorkshopCatalog, state: WorkshopState, original: 
     const template = templateOf(catalog, state);
     if (!template) return [];
     const rows: EquipmentField[] = [];
-    const stats = effectiveStats(template, state.stats);
+    const stats = effectiveStats(template, state.stats),
+        ranges = vanillaStatRanges(catalog, template.kind);
     const now = template.kind === 'weapon' ? weaponCalculationContext(catalog, state, template) : undefined,
         before = template.kind === 'weapon' ? weaponCalculationContext(catalog, original, template) : undefined;
     for (const field of statDefinitions()) {
@@ -287,6 +303,7 @@ function weaponFields(catalog: WorkshopCatalog, state: WorkshopState, original: 
         const kind: EquipmentFieldKind = field.type === 'boolean' ? 'switch' : field.type === 'enum' ? 'choice' : 'number';
         // The same list the inspector offers: a sentry has no semi-burst archetype in the game.
         const options = statOptions(field, template.kind, stats[key])?.map(option => ({value: option.value, label: weaponOptionText(option)}));
+        const range = ranges.get(key);
         rows.push(
             finish({
                 id: 'stat:' + key,
@@ -294,6 +311,7 @@ function weaponFields(catalog: WorkshopCatalog, state: WorkshopState, original: 
                 section: 'stats',
                 kind,
                 unit: field.unit,
+                ...(kind === 'number' ? {range: {...whole(field.step === 1), ...usual(range?.min, range?.max, scale?.now)}} : {}),
                 options,
                 value: scale ? inGame(stats[key], scale.now) : stats[key],
                 original: scale ? inGame(original.stats[key], scale.before) : original.stats[key],
@@ -370,6 +388,7 @@ function weaponFields(catalog: WorkshopCatalog, state: WorkshopState, original: 
                     label: weaponRecoilLabel(field.path),
                     section: 'recoil',
                     kind: 'number',
+                    range: usual(field.warnMin, field.warnMax),
                     value: state.recoil?.[field.path] ?? base,
                     original: base,
                     reset: () => ({...state, recoil: withRecoilValue(state.recoil, field.path, undefined)}),
@@ -390,7 +409,8 @@ function weaponFields(catalog: WorkshopCatalog, state: WorkshopState, original: 
             /* no official baseline: the inspector shows no row either */
         }
         if (base)
-            for (const path of fireNoisePaths)
+            for (const path of fireNoisePaths) {
+                const usualNoise = weaponField('weapon.' + fireNoiseBlock + '.' + path);
                 rows.push(
                     finish({
                         id: 'fireNoise:' + path,
@@ -398,12 +418,14 @@ function weaponFields(catalog: WorkshopCatalog, state: WorkshopState, original: 
                         section: 'stats',
                         kind: 'number',
                         unit: 'm',
+                        range: usual(usualNoise.warnMin, usualNoise.warnMax),
                         value: state.fireNoise?.[path] ?? base[path],
                         original: base[path],
                         reset: () => ({...state, fireNoise: withFireNoiseDefault(state.templateId, state.fireNoise, path, undefined)}),
                         set: value => ({...state, fireNoise: withFireNoiseDefault(state.templateId, state.fireNoise, path, number(value))})
                     })
                 );
+            }
     }
     if (hasThermalSight(template.kind, state.equipmentType)) {
         const without = () => {
@@ -455,6 +477,25 @@ function weaponFields(catalog: WorkshopCatalog, state: WorkshopState, original: 
                     const id = Number(value);
                     if (!options.some(option => option.value === String(id))) throw invalid('Choose one of the listed weapons');
                     return id === template.id ? withoutBorrow(state, key) : {...state, borrow: {...state.borrow, [key]: id}};
+                }
+            })
+        );
+    }
+    const cookie = flashlightCookie(catalog, template, state);
+    if (cookie) {
+        const options = flashlightCookieOptions(catalog, template, state);
+        rows.push(
+            finish({
+                id: 'borrow:flashlight',
+                label: t('workshop.borrow.flashlight'),
+                section: 'flashlight',
+                kind: 'choice',
+                options,
+                value: cookie.current,
+                original: cookie.original,
+                set: value => {
+                    if (!options.some(option => option.value === value)) throw invalid('Choose one of the listed options');
+                    return withCookie(state, value === cookie.original ? undefined : String(value));
                 }
             })
         );
@@ -636,6 +677,7 @@ function nativeField(state: WorkshopState, block: string, field: WeaponNativeFie
                 ...base,
                 kind: 'number',
                 unit: field.frames ? 's' : (field.definition?.unit ?? undefined),
+                range: {...whole(field.integer && !field.frames), ...usual(field.warnMin, field.warnMax, 1 / rate)},
                 value: current,
                 original: shownOriginal,
                 set: value => {
@@ -671,6 +713,7 @@ function consumableFields(catalog: WorkshopCatalog, state: ConsumableProject): E
                     label: equipmentText(end === 'min' ? 'amountMin' : 'amountMax'),
                     section: 'stats',
                     kind: 'number',
+                    range: {whole: true, min: 0},
                     value: amount[end],
                     original: base.amount[end],
                     set: value => {

@@ -104,15 +104,15 @@ export function startBalanceAnalysis(input: BalanceAnalysisInput) {
                         );
                         assertForgeJson(state, 'equipment');
                         return {...identity, state};
-                    } catch {
-                        throw Error(t('map.balanceRequest.equipmentInvalid', {name: item.name}));
+                    } catch (error) {
+                        throw Error(t('map.balanceRequest.equipmentInvalid', {name: item.name}), {cause: error});
                     }
                 });
             const requestInput = {...input, assumptions: {...input.assumptions, equipment}};
             try {
                 assertForgeJson(requestInput, 'balance request');
-            } catch {
-                throw Error(t('map.balanceRequest.invalid'));
+            } catch (error) {
+                throw Error(t('map.balanceRequest.invalid'), {cause: error});
             }
             task = new AbortController();
             const client = new MapCheckClient(task.signal);
@@ -129,15 +129,15 @@ export function startBalanceAnalysis(input: BalanceAnalysisInput) {
                     dispose();
                     try {
                         resolve(readBalanceWorkerResult(result));
-                    } catch {
-                        reject(Error(t('map.balanceRequest.failed')));
+                    } catch (error) {
+                        reject(Error(t('map.balanceRequest.failed'), {cause: error}));
                     }
                 },
-                () => {
+                (error: unknown) => {
                     if (settled) return;
                     settled = true;
                     dispose();
-                    reject(Error(t('map.balanceRequest.failed')));
+                    reject(Error(t('map.balanceRequest.failed'), {cause: error}));
                 }
             );
         } catch (error) {

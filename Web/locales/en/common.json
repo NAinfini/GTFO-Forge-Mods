@@ -84,5 +84,6 @@
   "vanilla.stateUnknownHelp": "These readings have no verified state description; their list position does not identify a game state.",
   "kind.audio": "Audio",
   "basedOn.template": "Based on template “{name}”",
-  "preview": "Preview"
+  "preview": "Preview",
+  "seconds": "{value} s"
 }

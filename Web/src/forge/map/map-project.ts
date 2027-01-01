@@ -23,7 +23,7 @@ import {withDecodedRoomLibrary} from '../room/room-library-model.ts';
 import {budgetEnemyTarget, familyEnemyTypes, familyPopulationType} from './map-enemy-mounts.ts';
 import {getLanguage, t} from '../../shared/i18n/i18n.ts';
 import {importJsonDiagnostics} from './map-gtfo-checks.ts';
-import {assertForgeJson, isImmutableForgeJson} from '../json.ts';
+import {assertForgeJson, isImmutableForgeJson, deepCopyForgeJson} from '../json.ts';
 import {derivedMemo} from '../derived-memo.ts';
 import {validateTeleportAreas} from './map-teleport-areas.ts';
 import {elevatorExtraction, extractionShapeProblems} from './map-extraction.ts';
@@ -63,7 +63,7 @@ import {
 import {errorMessage, isRecord} from '../json.ts';
 import {gameCoordinates, migrateProjectCoordinates} from './map-coordinate-migration.ts';
 
-const clone = <T>(value: T): T => structuredClone(value);
+const clone = <T>(value: T): T => deepCopyForgeJson(value);
 
 export function createMapProject(overrides: Partial<MapProject> = {}): MapProject {
     // 调用方给了 id 就不抽随机数（只读的临时工程不应改变后续 ID 序列）。
@@ -122,7 +122,7 @@ export function validateProject(
         language = getLanguage();
     const reusable = isImmutableForgeJson(project) && (roomLibrary === undefined || isImmutableForgeJson(roomLibrary));
     const known = reusable ? validatedProjects.get(project)?.get(purpose + '\0' + language) : undefined;
-    if (known && known.archive === roomLibrary && (incremental || !known.incremental)) return structuredClone(known.result);
+    if (known && known.archive === roomLibrary && (incremental || !known.incremental)) return deepCopyForgeJson(known.result);
     // 检查与读取只差几条的去向：要检查时一遍同时算出两份。读取只算读取：检查要逐份核对行为卡（大作品要几十秒），读档、打开、存盘不付这份钱。
     const purposes: ValidationPurpose[] = purpose === 'check' ? ['check', 'read'] : [purpose];
     const results = derivedMemo(
@@ -137,7 +137,7 @@ export function validateProject(
             if (!result.valid) continue;
             let rows = validatedProjects.get(project);
             if (!rows) validatedProjects.set(project, (rows = new Map()));
-            rows.set(name + '\0' + language, {archive: roomLibrary, incremental, result: structuredClone(result)});
+            rows.set(name + '\0' + language, {archive: roomLibrary, incremental, result: deepCopyForgeJson(result)});
         }
     return results[purpose]!;
 }

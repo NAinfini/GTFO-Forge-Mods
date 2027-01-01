@@ -7,11 +7,13 @@ import {
     Ellipsis,
     FileUp,
     ListChecks,
+    LoaderCircle,
     Maximize2,
     Minimize2,
     Monitor,
     PanelLeftOpen,
     PanelRightOpen,
+    Play,
     Redo2,
     RefreshCw,
     Undo2,
@@ -25,7 +27,7 @@ import {chordParts} from '../lib/shortcuts.ts';
 import {Button, IconButton} from '../ui/button.tsx';
 import {StatusPage} from '../ui/status-page.tsx';
 import {Kbd, KbdGroup} from '../ui/kbd.tsx';
-import {notify} from '../ui/toast.tsx';
+import {dismiss, notify} from '../ui/toast.tsx';
 import {DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, MenuActionItems} from '../ui/menu.tsx';
 import {PageLoading} from '../ui/loading-state.tsx';
 import {isEditableTarget} from '../ui/viewport-input/use-viewport-input.ts';
@@ -42,9 +44,11 @@ import {DialogShell} from './dialog-shell.tsx';
 import {useDocumentLoad, useSaveState, type EditorDocumentSource, type SaveState} from './document.ts';
 import {useRemovedResourcesNotice} from '../ui/removed-resources.tsx';
 import {SaveIndicator, useEditorLeaveGuard} from './save-state.tsx';
-import {PlaceInLevelSlot} from './use-in-level.tsx';
 import {ExportStepper, exportMenuDestinations, type ExportDestinationId} from './export-stepper.tsx';
 import {runDestination} from './export-run.ts';
+import {ExportReload, installNotice, reloadProblems} from './export-reload.tsx';
+import type {ReloadOutcome} from '../desktop-host.ts';
+import {errorMessage} from '../../forge/json.ts';
 import {PackTestImportDialog} from './pack-test-import.tsx';
 import {useEditorPresence} from './editor-presence.ts';
 import {Slot, useHost} from './editor-slot.tsx';
@@ -478,9 +482,7 @@ function LoadedEditor<D>({definition, initial, className}: {definition: EditorDe
     // ---- 作品与历史 ----
     const [document, setDocument] = React.useState<D>(initial);
     const documentRef = React.useRef(initial);
-    const [history] = React.useState(() =>
-        createEditHistory<D, unknown>(definition.historyMeasure ? {measure: value => definition.historyMeasure!(value as D)} : {})
-    );
+    const [history] = React.useState(() => createEditHistory<D, unknown>());
     const historyStatus = React.useSyncExternalStore(history.subscribe, history.status, history.status);
     const viewport = React.useRef<ViewportRegistration | null>(null);
     const [viewportShortcuts, setViewportShortcuts] = React.useState<ShortcutSection[]>([]);
@@ -499,6 +501,8 @@ function LoadedEditor<D>({definition, initial, className}: {definition: EditorDe
     const [exportOpen, setExportOpen] = React.useState(false);
     // A page command opens the dialog on one destination (site_publish): it starts there, and the author confirms in it.
     const [exportFirst, setExportFirst] = React.useState<ExportDestinationId | undefined>();
+    const [installing, setInstalling] = React.useState(false);
+    const [installAnswer, setInstallAnswer] = React.useState<ReloadOutcome | null>(null);
     const [testImportOpen, setTestImportOpen] = React.useState(false);
     const [shortcutsOpen, setShortcutsOpen] = React.useState(false);
     const [overlay, setOverlay] = React.useState<string | null>(null);
@@ -703,6 +707,62 @@ function LoadedEditor<D>({definition, initial, className}: {definition: EditorDe
             if (opener?.isConnected) opener.focus();
         });
     }, []);
+    // 「装进游戏」（只在本地工坊）：装进上次用的游戏档案，不开窗口，结果写在通知里。还没选过档案、或有必须修改的问题时，
+    // 打开导出窗口的那一项：在那里选档案、点问题去改。
+    const installWaiting = React.useRef(false);
+    const installNow = React.useCallback(async () => {
+        const id = 'install-game',
+            reload = definitionRef.current.export.destinations.reload;
+        if (!reload?.ready || installWaiting.current) return;
+        const unapplied = saveInputs.prepare();
+        if (unapplied) return void notify(unapplied.message!, {id, title: t('editorShell.installFailed')});
+        const openDialog = () => {
+            setExportFirst('reload');
+            setExportOpen(true);
+        };
+        installWaiting.current = true;
+        setInstalling(true);
+        try {
+            if (!(await reload.ready())) return openDialog();
+            const {export: definition, check} = definitionRef.current;
+            const outcome = await runDestination(
+                definition,
+                'reload',
+                documentRef.current,
+                check,
+                new AbortController().signal,
+                change => void editRef.current(change),
+                undefined,
+                ({steps, step}) =>
+                    notify([reload.effect?.(documentRef.current), steps[step]].filter(Boolean).join('\n'), {
+                        type: 'info',
+                        id,
+                        title: t('editorShell.installing'),
+                        timeout: 60000
+                    })
+            );
+            if (!outcome.ok) {
+                dismiss(id);
+                if (outcome.code === 'BLOCKED') openDialog();
+                else if (outcome.code === 'WAITING') notify(outcome.message, {type: 'info', id});
+                else notify(outcome.message, {id, title: t('editorShell.installFailed')});
+                return;
+            }
+            const {type, title, message, detail} = installNotice(outcome.receipt);
+            const answer = outcome.receipt.reload;
+            notify(message, {
+                type,
+                id,
+                title,
+                action: detail && answer ? {label: t('editorShell.exportSeeProblems'), onClick: () => setInstallAnswer(answer)} : undefined
+            });
+        } catch (error) {
+            notify(errorMessage(error), {id, title: t('editorShell.installFailed')});
+        } finally {
+            installWaiting.current = false;
+            setInstalling(false);
+        }
+    }, [saveInputs]);
     const reveal = React.useCallback(
         (area: 'viewport' | 'inspector' | 'check') => {
             if (area === 'check') openCheck();
@@ -739,6 +799,16 @@ function LoadedEditor<D>({definition, initial, className}: {definition: EditorDe
     const panel = definition.bottomPanel?.(context) ?? null;
     const dock = useDock(kind, panel);
     dockRef.current = dock;
+    const dockFolded = React.useRef(false);
+    React.useEffect(() => {
+        if (definition.placing && dockRef.current?.open) {
+            dockFolded.current = true;
+            dockRef.current.setOpen(false);
+        } else if (!definition.placing && dockFolded.current) {
+            dockFolded.current = false;
+            dockRef.current?.setOpen(true);
+        }
+    }, [definition.placing]);
 
     // The viewport reads these through a ref: save follows the pending save input, so listing it would give every viewport a new context after each edit.
     const actions = React.useRef({undo, redo, save, source});
@@ -843,6 +913,18 @@ function LoadedEditor<D>({definition, initial, className}: {definition: EditorDe
             });
         own.push(
             {id: `editor.${kind}.check`, label: t('common.check'), group: work, run: openCheck},
+            ...(definition.export.destinations.reload
+                ? [
+                      {
+                          id: `editor.${kind}.install`,
+                          label: t('editorShell.destination.reload'),
+                          group: work,
+                          shortcuts: ['F5'],
+                          inFields: true,
+                          run: () => void installNow()
+                      }
+                  ]
+                : []),
             {id: `editor.${kind}.export`, label: t('common.action.export'), group: work, run: () => setExportOpen(true)},
             ...(hasLeft ? [{id: `editor.${kind}.left`, label: t('editorShell.toggleLeft'), group: view, shortcuts: ['['], run: toggleLeft}] : []),
             {id: `editor.${kind}.inspector`, label: t('editorShell.toggleInspector'), group: view, shortcuts: [']'], run: toggleInspector},
@@ -889,6 +971,7 @@ function LoadedEditor<D>({definition, initial, className}: {definition: EditorDe
         redo,
         save,
         openCheck,
+        installNow,
         hasLeft,
         toggleLeft,
         toggleInspector,
@@ -939,6 +1022,7 @@ function LoadedEditor<D>({definition, initial, className}: {definition: EditorDe
     const librarySearch = definition.librarySearch?.(context);
     const packTest = definition.export.packTest;
     const exportExtras = definition.exportMenu?.(context) ?? [];
+    const exportVariant = definition.export.destinations.reload ? 'outline' : 'default';
     const phone = tier === 'phone';
     React.useLayoutEffect(() => {
         if (phone) tool?.cancel();
@@ -1314,7 +1398,7 @@ function LoadedEditor<D>({definition, initial, className}: {definition: EditorDe
                         {/* 手机只读：工坊动作（用在哪、放进关卡、已改）都是改作品的入口，不画。 */}
                         {definition.toolbar && !phone && (
                             <div data-slot="editor-toolbar" className="flex min-w-0 shrink items-center gap-1 overflow-x-auto [scrollbar-width:none]">
-                                <PlaceInLevelSlot>{definition.toolbar(context)}</PlaceInLevelSlot>
+                                {definition.toolbar(context)}
                             </div>
                         )}
                         {checkPanel && (
@@ -1330,12 +1414,29 @@ function LoadedEditor<D>({definition, initial, className}: {definition: EditorDe
                                 {!compact && t('common.check')}
                             </Button>
                         )}
-                        {/* 手机只读：导出与「⋯」里的导出、试装都不画。主按钮是一个分裂按钮：主体打开导出，
-                            右边的下拉直接打开同一个导出确认并选好那一项（下载安装包、发布到社区、下载备份）。 */}
+                        {definition.export.destinations.reload && !phone && (
+                            <Button
+                                size="sm"
+                                data-slot="editor-install"
+                                title={[t('editorShell.destination.reload') + ' (F5)', definition.export.destinations.reload.effect?.(document)]
+                                    .filter(Boolean)
+                                    .join('\n')}
+                                aria-label={compact ? t('editorShell.destination.reload') : undefined}
+                                disabled={installing || definition.export.destinations.reload.loading !== undefined}
+                                disabledReason={installing ? undefined : definition.export.destinations.reload.loading}
+                                onClick={() => void installNow()}
+                            >
+                                {installing ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <Play />}
+                                {!compact && t(installing ? 'editorShell.installing' : 'editorShell.destination.reload')}
+                            </Button>
+                        )}
+                        {/* 手机只读：导出与「⋯」里的导出、试装都不画。导出是一个分裂按钮：主体打开导出，
+                            右边的下拉直接打开同一个导出确认并选好那一项（下载安装包、发布到社区、下载备份）。有「装进游戏」时它是次按钮。 */}
                         {!phone && (
                             <span data-slot="editor-export-group" className="inline-flex">
                                 <Button
                                     size="sm"
+                                    variant={exportVariant}
                                     data-slot="editor-export"
                                     className="rounded-r-none"
                                     onClick={() => setExportOpen(true)}
@@ -1349,8 +1450,8 @@ function LoadedEditor<D>({definition, initial, className}: {definition: EditorDe
                                         render={
                                             <IconButton
                                                 size="icon-sm"
-                                                variant="default"
-                                                className="rounded-l-none border-l-primary-ink/30"
+                                                variant={exportVariant}
+                                                className={cn('rounded-l-none', exportVariant === 'default' ? 'border-l-primary-ink/30' : '-ml-px')}
                                                 label={t('editorShell.exportMenu')}
                                                 data-slot="editor-export-menu"
                                                 icon={<ChevronDown />}
@@ -1369,7 +1470,7 @@ function LoadedEditor<D>({definition, initial, className}: {definition: EditorDe
                                                         setExportOpen(true);
                                                     }}
                                                 >
-                                                    {t('editorShell.destination.' + id)}
+                                                    {t(id === 'reload' ? 'editorShell.installElsewhere' : 'editorShell.destination.' + id)}
                                                 </DropdownMenuItem>
                                             ))}
                                     </DropdownMenuContent>
@@ -1445,6 +1546,25 @@ function LoadedEditor<D>({definition, initial, className}: {definition: EditorDe
                         onLocate={locateProblem}
                         onEdit={edit}
                     />
+                    {installAnswer && (
+                        <DialogShell
+                            open
+                            onOpenChange={() => setInstallAnswer(null)}
+                            title={t('editorShell.destination.reload')}
+                            size="md"
+                            primary={{label: t('editorShell.exportFinish'), onClick: () => setInstallAnswer(null)}}
+                            hideCancel
+                        >
+                            <ExportReload
+                                reload={installAnswer}
+                                problems={reloadProblems(installAnswer, definition.export.reloadLocator?.(document))}
+                                onLocate={problem => {
+                                    setInstallAnswer(null);
+                                    locateProblem(problem);
+                                }}
+                            />
+                        </DialogShell>
+                    )}
                     {packTest && <PackTestImportDialog open={testImportOpen} onOpenChange={setTestImportOpen} />}
                     <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} commands={commands} viewport={viewportShortcuts} />
                     {definition.assistant?.(context)}

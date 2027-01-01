@@ -7,12 +7,14 @@ import type {EnemyActionChoice, EnemyActionSlot} from '../../forge/enemy/enemy-a
 import type {InspectorPageId} from '../../shared/editor/inspector.tsx';
 import type {EditorContext} from '../../shared/editor/definition.ts';
 import {t} from '../../shared/i18n/i18n.ts';
-import {nativeEnemyField} from '../../forge/enemy/enemy-fields.ts';
+import {enemyFieldText, nativeEnemyField} from '../../forge/enemy/enemy-fields.ts';
 import {ENEMY_GROUPS, panelGroup, soundField, type EnemyGroup} from '../../forge/enemy/enemy-groups.ts';
 import type {JsonValue} from '../../forge/contracts.ts';
-import {isRecord, errorMessage, jsonEqual} from '../../forge/json.ts';
+import {deepCopyForgeJson, isRecord, errorMessage, jsonEqual} from '../../forge/json.ts';
 import type {ResourceTransform} from '../../forge/resource-contracts.ts';
+import {enemyAttachmentLimbs} from '../../forge/model-assembly.ts';
 import type {EnemyModelAttachment, EnemyModelHost, EnemyReplaceablePart, ModelAttachmentSource} from '../../forge/model-assembly.ts';
+import type {mountEnemyPreview} from './enemy-editor-preview.ts';
 import type {EnemyAttachmentFit} from '../../forge/enemy/commands/enemy-command-context.ts';
 import {flattenComposedModel, validateModelPartAppearance, type ModelPartAppearance} from '../../forge/composed-model.ts';
 import {validateResourceTransform} from '../../forge/resource-schema.ts';
@@ -49,15 +51,22 @@ import {
     type EnemyRemovablePart,
     type ProfilePrototype
 } from '../../forge/enemy/enemy-editor-model.ts';
-import {abilityGroupsOf, abilitySelectionIds, droppedAbilityGroups, sameAttack, type AbilityUndo} from '../../forge/enemy/enemy-attack-list.ts';
+import {
+    abilityGroupsOf,
+    abilitySelectionIds,
+    droppedAbilityGroups,
+    sameAttack,
+    type AbilityUndo,
+    type AttackReach
+} from '../../forge/enemy/enemy-attack-list.ts';
 import {enemyCommands, runEnemyCommand} from '../../forge/enemy/commands/enemy-commands.ts';
 import type {EnemyCommandEnv} from '../../forge/enemy/commands/enemy-command-context.ts';
 import {CommandFailure, type CommandResult} from '../../forge/lib/page-commands.ts';
 import {loadModelPartsLibrary} from '../../forge/model-parts-library.ts';
 import {listComposedModels} from '../../shared/storage/composed-models.ts';
 import {resolveModelSource} from '../../shared/editor/model-source-picker.tsx';
-import {savedBehaviors} from '../glance/behavior-pickers.tsx';
-import {behaviorTargetProblem} from '../logic/behavior-fit.ts';
+import {behaviorToMount} from '../logic/behavior-sources.ts';
+import {loadAudioNames} from '../audio/audio-names.ts';
 import {vanillaEnemyField, vanillaNativeRow} from '../../forge/vanilla-values.ts';
 import {resolvedMaterialModel, enemyEntryForModel} from './enemy-appearance-resolution.ts';
 import {enemyMaterialProperties} from './enemy-material-properties.ts';
@@ -86,7 +95,7 @@ import {
 } from './enemy-appearance-sources.ts';
 import {ENEMY_PROPORTION_BONES, enemyPartRegion, type EnemyPreviewRegion, type EnemyProportions} from './enemy-editor-hover.ts';
 import {enemyPartIdsFor, type EnemySources, type EnemyWorkspace} from './enemy-workspace.ts';
-import {nativeEnemyLimbs, type NativeEnemyLimbOverride, type NativeEnemyLimbType} from '../../forge/enemy/enemy-native-limbs.ts';
+import {nativeEnemyLimbCount, nativeEnemyLimbs, type NativeEnemyLimbOverride, type NativeEnemyLimbType} from '../../forge/enemy/enemy-native-limbs.ts';
 import {type EnemySpawningAttack} from '../../forge/enemy/enemy-spawning.ts';
 import {enemySourceStamp} from '../../forge/enemy/enemy-source.ts';
 import {bytesToBase64} from '../../forge/base64.ts';
@@ -109,6 +118,18 @@ export function deformRefusalText(refusal: {kind: 'source'} | EnemySkinRefusal):
           : t('enemy.modelAttachment.deformSource');
 }
 
+/** Something published to the community, or the reason it could not be taken. */
+async function fromCommunity<T>(load: () => Promise<T>, what: string, list: string): Promise<T> {
+    try {
+        return await load();
+    } catch (error) {
+        throw new CommandFailure(
+            'NOT_FOUND',
+            'The published ' + what + ' could not be taken (' + errorMessage(error) + '); find one with ' + list + ', from community',
+            'community'
+        );
+    }
+}
 /** The behavior lock of an enemy: its own host, with the way back to the workshop. */
 export const enemyBehaviorLock = (draft: Pick<EnemyDraft, 'id'>, documentKey: string) =>
     hostRequest({kind: 'enemy', ref: draft.id, back: '/enemy-editor?project=' + encodeURIComponent(documentKeyId(documentKey))});
@@ -248,6 +269,8 @@ export interface EnemyUi {
     previewBuilt: () => void;
     /** 新增前从真实预览几何计算一次默认摆放，使可见中心落在所选挂点。 */
     initialAttachmentFit: (source: ModelAttachmentSource) => Promise<EnemyAttachmentFit>;
+    /** 画布上的 3D 预览（看图命令用）；画布没挂上时是 null。 */
+    preview: () => ReturnType<typeof mountEnemyPreview> | null;
     /** 画布把镜头带到这个部件。 */
     flyTo: (attachmentId: string) => void;
     /** 撤销上一笔（「全部还原」后的提示条用）。 */
@@ -457,6 +480,15 @@ export class EnemyEdit {
         if (limb && (this.limbs().length || !this.partOwnsBone(bone))) return limbSelection(limb.id);
         return this.limbs().length ? null : enemyPartForRegion(enemyBoneRegion(bone), this.partIds());
     }
+    /** 部件在行为里的部位编号：原版部位数，加上前面每个部件占的受击块数（套在骨架上的模型每块一个编号）；不受击、没有采集数据时是 null。 */
+    attachmentNumbers(row: EnemyModelAttachment): {first: number; count: number} | null {
+        const base = nativeEnemyLimbCount(this.draft, this.currentPrototype()),
+            rows = this.attachments(),
+            at = rows.findIndex(value => value.id === row.id),
+            count = enemyAttachmentLimbs(row);
+        if (base === null || at < 0 || !count) return null;
+        return {first: base + rows.slice(0, at).reduce((sum, value) => sum + enemyAttachmentLimbs(value), 0), count};
+    }
     /** 采集到的原版肢体（任何有采集数据的敌人）；挂点用它们所在的骨骼。 */
     private hostLimbs() {
         return nativeEnemyLimbs(this.draft, this.currentPrototype());
@@ -659,23 +691,22 @@ export class EnemyEdit {
                     'search enemy_attachments'
                 ),
             attachmentFit: source => this.ui.initialAttachmentFit(source),
-            behaviorToMount: async (draft, from, id) => {
-                const lock = enemyBehaviorLock(draft, this.ui.documentKey);
-                if (!lock) throw new CommandFailure('INVALID', t('enemy.storeUnavailable'), 'id');
-                const target = {host: {kind: 'enemy'} as const, name: draft.name, lock};
-                if (from === 'template') {
-                    const template = forgeTemplates().find(row => row.id === id);
-                    if (!template) throw new CommandFailure('NOT_FOUND', 'No such template; list them with enemy_behaviors', 'id');
-                    const choice = templateChoice(template, target);
-                    if (!choice.document) throw new CommandFailure('INVALID', choice.problem ?? id, 'id');
-                    return choice.document;
-                }
-                const row = (await savedBehaviors(this.ui.signal)).find(entry => entry.key === id);
-                if (!row?.document) throw new CommandFailure('NOT_FOUND', 'No such saved behavior; list them with enemy_behaviors', 'id');
-                const problem = behaviorTargetProblem(row.document, target);
-                if (problem) throw new CommandFailure('INVALID', problem, 'id');
-                return row.document;
+            communitySound: async id => {
+                const {communitySound} = await import('../audio/sound-files.ts');
+                return fromCommunity(() => communitySound(id, this.ui.signal), 'sound ' + id, 'enemy_sounds');
             },
+            communityAnimation: async id => {
+                const {communityAnimation} = await import('../animation/animation-files.ts');
+                return fromCommunity(() => communityAnimation(id, this.ui.signal), 'animation ' + id, 'enemy_actions');
+            },
+            gameSound: async id => (await loadAudioNames()).has('event:' + id),
+            behaviorToMount: (draft, choice) =>
+                behaviorToMount(
+                    {host: {kind: 'enemy'}, name: draft.name, lock: enemyBehaviorLock(draft, this.ui.documentKey)},
+                    choice,
+                    this.ui.signal,
+                    'enemy_behaviors'
+                ),
             choices: id => {
                 const parameter = this.parameter(id);
                 if (!parameter) return null;
@@ -805,7 +836,8 @@ export class EnemyEdit {
         const dropped = droppedAbilityGroups(this.draft, this.currentPrototype(), value);
         const run = this.command('enemy.setAttacks', {attacks: value}, {merge: dropped.length ? undefined : 'native:' + ABILITIES_ID, input: ABILITIES_ID});
         if (!run.ok) return;
-        const written = run.value as {dropped: EnemyAbilityParameterGroup[]; undo: AbilityEditUndo};
+        const written = run.value as {dropped: EnemyAbilityParameterGroup[]; undo: AbilityEditUndo; reach: readonly AttackReach[]};
+        this.noteReach(written.reach);
         if (written.dropped.length)
             notify(
                 t('enemy.abilityParametersCleared', {
@@ -814,6 +846,20 @@ export class EnemyEdit {
                 {id: 'enemy-ability-parameters'}
             );
         return written.undo;
+    }
+    /** 这只敌人自己够不着的攻击：填上来源敌人的原版出手距离。 */
+    fillAttackReach(index: number) {
+        const run = this.command('enemy.fillAttackReach', {index});
+        if (run.ok) this.noteReach((run.value as {reach?: readonly AttackReach[]}).reach ?? []);
+    }
+    private noteReach(reach: readonly Pick<AttackReach, 'field' | 'value'>[]) {
+        for (const {field, value} of reach) {
+            const parameter = this.parameter(field);
+            if (parameter && value)
+                notify(t('enemy.attackReach.filled', {field: enemyFieldText(nativeEnemyField(parameter.id)!), min: value.Min, max: value.Max}), {
+                    id: 'enemy-attack-reach:' + field
+                });
+        }
     }
     /** 撤销删掉的一种攻击方式及随它清掉的参数；攻击列表有新改动时拒绝旧提示，避免覆盖后来主动还原的值。 */
     reinsertAbility(index: number, row: NativeEnemyAbility, undo: AbilityEditUndo): boolean {
@@ -1006,7 +1052,7 @@ export class EnemyEdit {
     /** 撤销删掉的一段脉冲：按原位置插回。 */
     reinsertPulse(index: number, pulse: EnemyGlowPulse) {
         const list = [...(this.draft.appearance?.pulses ?? [])];
-        list.splice(Math.min(index, list.length), 0, structuredClone(pulse));
+        list.splice(Math.min(index, list.length), 0, deepCopyForgeJson(pulse));
         this.command('enemy.setLookList', {list: 'pulses', entries: list});
     }
     /** 材质浮点属性整张表；空表就是不写。 */
@@ -1182,7 +1228,7 @@ export class EnemyEdit {
         this.context.seal();
     }
     updateAttachment(id: string, change: (row: EnemyModelAttachment) => EnemyModelAttachment) {
-        this.setModelAttachments(this.attachments().map(row => (row.id === id ? change(structuredClone(row)) : row)));
+        this.setModelAttachments(this.attachments().map(row => (row.id === id ? change(deepCopyForgeJson(row)) : row)));
     }
     /** 几条攻击一起启用或停用：一笔撤销。 */
     setAbilitiesEnabled(indices: readonly number[], on: boolean) {
@@ -1235,8 +1281,9 @@ export class EnemyEdit {
     }
     /** 写下（或用 undefined 清掉）一个目标自己的颜色与发光；连续拖动合成一笔。 */
     setPartLook(target: EnemyLookTarget, look: ModelPartAppearance | undefined) {
-        if (look) validateModelPartAppearance(look);
-        this.command('enemy.setLookEntry', {entry: 'look', target, ...(look ? {value: look} : {})}, {merge: 'appearance:look:' + target});
+        const kept = look && Object.keys(look).length ? look : undefined;
+        if (kept) validateModelPartAppearance(kept);
+        this.command('enemy.setLookEntry', {entry: 'look', target, ...(kept ? {value: kept} : {})}, {merge: 'appearance:look:' + target});
     }
     /** 部位没有自己的值时沿用的：整只的颜色（`full`）与整只默认发光（亮度按 1 显示）。 */
     wholeLook(): ModelPartAppearance | undefined {
@@ -1257,7 +1304,7 @@ export class EnemyEdit {
     applyStageTransform(target: EnemyStageTarget, value: ResourceTransform) {
         if (target.startsWith('attachment:')) {
             validateResourceTransform(value);
-            this.updateAttachment(target.slice('attachment:'.length), row => ({...row, transform: structuredClone(value)}));
+            this.updateAttachment(target.slice('attachment:'.length), row => ({...row, transform: deepCopyForgeJson(value)}));
         } else this.applyAppearanceTransform(target as EnemyPlacementTarget, value);
     }
 

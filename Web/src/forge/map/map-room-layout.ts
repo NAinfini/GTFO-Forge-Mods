@@ -1041,6 +1041,34 @@ export function exitFits(
     if (!sources.length) note('no-free-exit');
     return {fits, reason: fits.length ? null : ([...reasons].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'no-free-exit')};
 }
+/** 新房间按这个落法接上后，还有几个门洞能往外接：不算接进来的那扇、没标成出口的和门外被别的房间挡住的。
+ *  `candidate` 是判定用的那份 `attachCandidateProfile`，`profile` 是房间自己没加高度的档案。 */
+export function exitsLeftAfter(
+    project: MapProject,
+    profile: RoomDoorProfile,
+    candidate: RoomDoorProfile,
+    {source, fit}: Pick<ExitFit, 'source' | 'fit'>,
+    profileOf: (room: MapRoom) => RoomDoorProfile
+): number {
+    const doorHeight = (value: RoomDoorProfile) => value.doors.find(door => door.id === fit.doorwayId)!.position[1],
+        tile = {...fit.tile, altitude: doorHeight(candidate) - doorHeight(profile)},
+        room = {...source, id: '', tile};
+    return placedExits(profile, tile).exits.filter(
+        exit => exit.doorway.id !== fit.doorwayId && doorwayUse(profile, exit.doorway.id).leadOn && !coveringRoom(project, room, exit, profileOf)
+    ).length;
+}
+/** 没说从哪个门洞接时用哪个（房间选择器与 `room.add` 同一份）：先用上一间用的那个，再按门洞编号取第一个能接的；会让新房间没有出口的
+ *  排在留得下出口的后面。 */
+export function defaultEntrance(
+    {profile, fitDoorways, exitsLeft}: {profile: RoomDoorProfile; fitDoorways: {has(doorwayId: string): boolean}; exitsLeft: (doorwayId: string) => number},
+    last: string | null = null
+): string | undefined {
+    const usable = roomExits(profile)
+            .doors.map(door => door.id)
+            .filter(id => fitDoorways.has(id)),
+        ordered = last && usable.includes(last) ? [last, ...usable.filter(id => id !== last)] : usable;
+    return ordered.find(id => exitsLeft(id) > 0) ?? ordered[0];
+}
 /**
  * 往 `zoneId` 里加一间新房时它要接的前驱：区域已有房间就接它们，空区域接父区域的房间（与 `predecessors` 同一条规则）。
  * 空的顶层区域返回 null：新房间就是这张布局的根，落在原点，不接任何出口。
@@ -1379,16 +1407,16 @@ export function attachDoorwayChoices(
     from: RoomExitAnchor | {zoneId: string; sources: readonly MapRoom[]},
     candidate: RoomDoorProfile,
     profileOf: (room: MapRoom) => RoomDoorProfile
-): {doorways: string[]; reason: string | null} {
+): {doorways: string[]; reason: string | null; fits: ExitFit[]} {
     let verdict: ReturnType<typeof exitFits>;
     if ('sources' in from) verdict = automaticExitFits(project, from.sources, from.zoneId, candidate, profileOf);
     else {
         const source = project.rooms.find(row => row.id === from.roomId);
-        if (!source) return {doorways: [], reason: 'room-unplaced'};
+        if (!source) return {doorways: [], reason: 'room-unplaced', fits: []};
         verdict = exitFits(project, [source], candidate, profileOf, from.doorwayId, from.kind);
     }
     const {fits, reason} = verdict;
-    return {doorways: [...new Set(fits.map(row => row.fit.doorwayId))], reason};
+    return {doorways: [...new Set(fits.map(row => row.fit.doorwayId))], reason, fits};
 }
 
 /** 出口可选门型的固定顺序：门型决定 Zone 归属与是否新建目标层，界面按这一行一行显示。 */

@@ -16,6 +16,8 @@ import {instantiateForgeTemplate, templateCopy, type ForgeTemplate} from '../../
 import {t} from '../../shared/i18n/i18n.ts';
 import {sameHost} from './logic-host.ts';
 import {lockToHost, type LogicHostRequest} from '../../forge/graph-host-lock.ts';
+import {parseMapObjectTarget} from '../../forge/map-object-address.ts';
+import {logicShellText as shell} from './logic-shell-copy.ts';
 import {workStorage} from '../../shared/host-ports.ts';
 
 /** 挂载的对象：判定用的宿主、给作者看的名字，以及它的宿主锁（整关没有锁）。 */
@@ -126,6 +128,38 @@ export function behaviorTargetMisfit(document: GraphDocument, target: BehaviorTa
 }
 export function behaviorTargetProblem(document: GraphDocument, target: BehaviorTarget, lockedName?: string | null): string | null {
     return behaviorTargetMisfit(document, target, lockedName)?.text ?? null;
+}
+
+/** 「挂在哪」逐行判的宿主：整关、地图上常挂行为的几类对象、三类装备、敌人和全体玩家。 */
+const fitHosts: readonly {host: BehaviorMountHost; key: string}[] = [
+    {host: {kind: 'level'}, key: 'level'},
+    ...(['door', 'terminal', 'generator', 'trigger_zone', 'item', 'shuttlebox', 'zone'] as const).map(category => ({
+        host: {kind: 'map', category} as BehaviorMountHost,
+        key: category
+    })),
+    ...(['weapon', 'tool', 'consumable', 'enemy', 'player'] as const).map(kind => ({host: {kind} as BehaviorMountHost, key: kind}))
+];
+const fitHostName = (key: string) => (key === 'level' ? shell('fitLevel') : t('logicShell.hostKind.' + key));
+
+/** 每一类宿主能不能挂、为什么不能、挡住的是哪张卡。 */
+export const behaviorFitRows = (document: GraphDocument) =>
+    fitHosts.map(({host, key}) => {
+        const name = fitHostName(key),
+            misfit = behaviorTargetMisfit(document, {host, name, lock: null});
+        const raw = misfit ? behaviorHostMisfit(document, host) : null,
+            node = raw && (raw.code === 'trigger' || raw.code === 'no-action') ? raw.node : undefined;
+        return {key, name, misfit, node};
+    });
+
+/** 一份已经挂着的行为所在的对象，用来挑能放进它的模板；没有宿主锁的按整关判。 */
+export function behaviorHostTarget(document: GraphDocument, name: string): BehaviorTarget {
+    const host = document.layout.host,
+        category = host?.kind === 'map' ? parseMapObjectTarget(host.ref)?.category : undefined;
+    return {
+        host: host?.kind === 'map' && category ? {kind: 'map', category} : host && host.kind !== 'map' ? {kind: host.kind} : {kind: 'level'},
+        name,
+        lock: host ? {...host, event: {capabilityId: document.graph.nodes.find(node => node.id === host.trigger)!.capabilityId, port: host.port}} : null
+    };
 }
 
 export interface TemplateChoice {

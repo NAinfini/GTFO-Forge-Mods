@@ -15,6 +15,8 @@ internal sealed class EquipmentIdentityIndex
     private readonly int maxActive, maxHistory;
     private long revision;
     internal long WorldEpoch { get; private set; }
+    /// <summary>How many worlds this index started over for; a later world can carry an earlier one's number.</summary>
+    internal long Worlds { get; private set; }
     internal int Count => entries.Count;
     internal int HistoryCount => retiredLives.Count;
     internal EquipmentIdentityIndex(int maxActive, int maxHistory)
@@ -29,7 +31,7 @@ internal sealed class EquipmentIdentityIndex
         Check(worldEpoch >= 0 && worldEpoch <= RuntimeJson.MaxSafeInteger,
             "equipment.stale-world");
         if (worldEpoch == WorldEpoch) return;
-        Clear(); retiredLives.Clear(); WorldEpoch = worldEpoch;
+        Clear(); retiredLives.Clear(); WorldEpoch = worldEpoch; Worlds++;
     }
     internal void Clear() { entries.Clear(); slots.Clear(); }
     internal Entry? Get(EntityReference reference)

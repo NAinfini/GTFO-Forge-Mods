@@ -315,38 +315,46 @@ public static class Enemies
         _nextZonePass = now + ZonePassSeconds;
         for (var i = Zones.Count - 1; i >= 0; i--)
             if (now >= Zones[i].Ends) ZoneEnd(Zones[i]);
-        foreach (var zone in Zones)
+        // By index, and each zone alone: a zone's admit callback that throws or ends a zone must not stop the other zones' pass.
+        for (var i = 0; i < Zones.Count; i++)
         {
-            zone.Pass++;
-            foreach (var found in Near(zone.Centre, zone.Radius))
-            {
-                var enemy = found!;
-                var anim = enemy.Anim;
-                if (anim == null || anim.WasCollected) continue;
-                var locomotion = enemy.Locomotion;
-                if (locomotion != null && locomotion.CurrentStateEnum == ES_StateEnum.StuckInGlue) continue;
-                if (zone.Admit != null && !zone.Admit(enemy)) continue;
-                var key = enemy.Pointer;
-                if (zone.Leases.TryGetValue(key, out var held))
-                {
-                    if (held.Lease.Active) held.Lease.Refresh();
-                    else held.Lease = Slow(enemy, zone.Factor, zone.Owner);
-                }
-                else zone.Leases[key] = held = new SlowZoneLease.Held { Lease = Slow(enemy, zone.Factor, zone.Owner) };
-                held.Pass = zone.Pass;
-                if (held.Lease.Active && held.Lease.ReadBack) zone.SlowedSet.Add(key);
-                else if (!held.Lease.ReadBack) zone.Mismatches++;
-            }
-            ZoneGone.Clear();
-            foreach (var pair in zone.Leases)
-                if (pair.Value.Pass != zone.Pass) ZoneGone.Add(pair.Key);
-            foreach (var key in ZoneGone)
-            {
-                zone.Leases.Remove(key, out var left);
-                left!.Lease.Dispose();
-            }
-            ZoneGone.Clear();
+            var zone = Zones[i];
+            try { PassZone(zone); }
+            catch (Exception error) { Plugin.Logger.ErrorOnce("core-frame-update-failed", "A slow zone of " + zone.Owner + " failed: " + error); }
         }
+    }
+
+    private static void PassZone(SlowZoneLease zone)
+    {
+        zone.Pass++;
+        foreach (var found in Near(zone.Centre, zone.Radius))
+        {
+            var enemy = found!;
+            var anim = enemy.Anim;
+            if (anim == null || anim.WasCollected) continue;
+            var locomotion = enemy.Locomotion;
+            if (locomotion != null && locomotion.CurrentStateEnum == ES_StateEnum.StuckInGlue) continue;
+            if (zone.Admit != null && !zone.Admit(enemy)) continue;
+            var key = enemy.Pointer;
+            if (zone.Leases.TryGetValue(key, out var held))
+            {
+                if (held.Lease.Active) held.Lease.Refresh();
+                else held.Lease = Slow(enemy, zone.Factor, zone.Owner);
+            }
+            else zone.Leases[key] = held = new SlowZoneLease.Held { Lease = Slow(enemy, zone.Factor, zone.Owner) };
+            held.Pass = zone.Pass;
+            if (held.Lease.Active && held.Lease.ReadBack) zone.SlowedSet.Add(key);
+            else if (!held.Lease.ReadBack) zone.Mismatches++;
+        }
+        ZoneGone.Clear();
+        foreach (var pair in zone.Leases)
+            if (pair.Value.Pass != zone.Pass) ZoneGone.Add(pair.Key);
+        foreach (var key in ZoneGone)
+        {
+            zone.Leases.Remove(key, out var left);
+            left!.Lease.Dispose();
+        }
+        ZoneGone.Clear();
     }
 
     internal static void ZoneEnd(SlowZoneLease zone)

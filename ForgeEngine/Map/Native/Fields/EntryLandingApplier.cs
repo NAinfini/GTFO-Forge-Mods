@@ -46,6 +46,9 @@ internal static class EntryLandingApplier
     private static IReadOnlyList<EntryLanding> _rows = Array.Empty<EntryLanding>();
     private static Func<long> _epoch = () => 0;
     private static Pose? _authored;
+    private static readonly IDisposable Followed = WorldFollow.Register(Follow);
+    // The ride object is the same in every level: a pose made under a number that comes back would pass for this level's.
+    private static void Follow(long from, long to) { if (_authored is { } pose && pose.Epoch == from) _authored = to == WorldNumbers.None ? null : pose with { Epoch = to }; }
     private static bool _active;
 
     /// <summary>The end reference pose (<c>Position</c>, <c>Rotation</c>) and the authored party landing point.

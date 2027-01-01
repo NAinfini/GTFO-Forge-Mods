@@ -20,20 +20,22 @@ import {controlEffectGroups, controlEvents, type ControlEventOptions, type Effec
 import {openersByDoor} from '../../../forge/map/map-door-openers.ts';
 import type {ResolvedObjectiveContext} from '../../../forge/map/map-native-objective-context.ts';
 import {objectiveEventTriggers} from '../../../forge/map/map-native-objective.ts';
+import {eventMoments} from '../../../forge/map/map-event-timing.ts';
 import {reactorIssues, reactorTotalSeconds} from '../../../forge/map/map-reactor.ts';
 import {reactorWaveEventText, setReactorWaveEventText} from '../../../forge/map/map-objective-rounds.ts';
-import {appendReactorRound, removeReactorRoundWaves, writeHostWaves, writeNativeWaveList} from '../../../forge/map/map-waves.ts';
-import {
-    type MapWaveHost,
-    reactorWaveListHosts,
-    storedWaveHost,
-    waveListHosts,
-    waveListNativeRows,
-    type WaveListHost
-} from '../../../forge/map/map-wave-data.ts';
+import {appendReactorRound, removeReactorRound, writeHostWaves, writeNativeWaveList} from '../../../forge/map/map-waves.ts';
+import {waveListHosts, type MapWaveHost, type WaveListHost} from '../../../forge/map/map-wave-data.ts';
 import {HostWaveList, waveSummary} from '../level/map-wave-list.tsx';
-import {assignObjectiveWaves, nativeWavePickerRows, resolveWavePickerIds, wavePickerRows} from '../../../forge/map/map-wave-picker.ts';
+import {
+    assignObjectiveWaves,
+    nativeWavePickerRows,
+    objectiveWaveList,
+    resolveWavePickerIds,
+    setObjectiveWaveRows,
+    wavePickerRows
+} from '../../../forge/map/map-wave-picker.ts';
 import type {MapProject, NativeBlock} from '../../../forge/map/map-types.ts';
+import type {JsonValue} from '../../../forge/contracts.ts';
 import {MapFieldHeading} from '../map-info.tsx';
 import {ObjectivePhaseCount} from './map-objective-phase-count.tsx';
 import {Tabs, TabsContent, TabsList, TabsTrigger} from '../../../shared/ui/tabs.tsx';
@@ -55,11 +57,16 @@ type Phase = 'activate' | 'exit';
 type EventPath = (string | number)[];
 const waveKey = {activate: 'WavesOnActivate', exit: 'WavesOnGotoWin'} as const;
 const eventKey = {activate: 'EventsOnActivate', exit: 'EventsOnGotoWin'} as const;
-/** 反应堆一波里效果的三个时机：游戏按事件的 `Trigger` 分别在预热开始、敌潮开始、验证完成时执行。 */
+/** 游戏按事件的 `Trigger` 挑时机执行的两张表：反应堆一波里是预热开始、敌潮开始、验证完成；激活 HSU 是装置开始动、样本插好、样本取出。 */
 const reactorTimings = [
-    [1, 'reactorEffectsWarmup'],
-    [2, 'reactorEffectsWave'],
-    [3, 'reactorEffectsDone']
+    [eventMoments.ReactorWaves.warmup, 'reactorEffectsWarmup'],
+    [eventMoments.ReactorWaves.wave, 'reactorEffectsWave'],
+    [eventMoments.ReactorWaves.verified, 'reactorEffectsDone']
+] as const;
+const hsuTimings = [
+    [eventMoments.ActivateHSU_Events.changed, 'hsuEffectsChanged'],
+    [eventMoments.ActivateHSU_Events.inserted, 'hsuEffectsInserted'],
+    [eventMoments.ActivateHSU_Events.extracted, 'hsuEffectsExtracted']
 ] as const;
 /** 定时终端序列每一轮的三个时机：开始、完成、失败。 */
 const timedPhases = [
@@ -263,27 +270,14 @@ function OtherWaveRows({
 function ObjectiveWaves({store, project, game, data, objective, objectiveId, phase, timing, label, mutate}: PhaseProps) {
     const key = waveKey[phase],
         rows = nativeObjects(objective[key]);
-    const lists = waveListHosts(project, game, {kind: 'objective', type: 'WardenObjective', id: objectiveId, field: key}, rows);
-    const selected = lists.find(row => row.authored) ?? lists[0],
-        host: MapWaveHost = selected?.host ?? {kind: 'objective', type: 'WardenObjective', id: objectiveId, field: key, index: 0};
-    const first = selected?.row,
-        authored = selected?.authored === true;
-    const waves = authored ? wavePickerRows(project, game, data, host) : first ? nativeWavePickerRows(host, [first]) : [];
-    const others = lists.filter(row => row !== selected),
+    const {host, first, others, waves} = objectiveWaveList(project, game, data, objectiveId, key),
         delay = host.delay ?? nativeNumber(first?.SpawnDelay) ?? 0;
     const assign = (draft: NativeEditingDocument, edited: MapProject, ids: string[], patch: {delay?: number} = {}) =>
         assignObjectiveWaves(edited, draft, data, objectiveId, key, ids, patch);
 
     const writeList = (ids: string[], patch: {delay?: number} = {}) => mutate((draft, edited) => assign(draft, edited, ids, patch));
-    // 距离与警报写在这一串展开出来的每一行上（重展开时照第一行抄）。
-    const setRows = (field: string, value: unknown) =>
-        mutate(draft =>
-            editObjective(draft, data, objectiveId, row => {
-                const selected = waveListNativeRows(storedWaveHost(draft, host), nativeObjects(row[key]), !authored, authored);
-                if (!selected.length) throw Error(t('map.changedProject'));
-                for (const entry of selected) entry[field] = value as never;
-            })
-        );
+    const setRows = (field: string, value: JsonValue) =>
+        mutate((draft, edited) => setObjectiveWaveRows(edited, draft, data, objectiveId, key, {[field]: value}));
     return (
         <section className="map-objective-group" data-objective-waves={phase}>
             <HostWaveList
@@ -334,7 +328,7 @@ function ObjectiveWaves({store, project, game, data, objective, objectiveId, pha
 function ObjectiveEffects({phase, objective, ...props}: PhaseProps) {
     const key = eventKey[phase],
         events = nativeObjects(objective[key]);
-    // 游戏按阶段筛选目标事件：新效果带上本表的阶段，否则写成 0 的事件永远不会执行。
+    // 这两张表执行时不看 `Trigger`；新效果照原版的写法带上本表的值。
     return (
         <EffectList
             {...props}
@@ -558,16 +552,16 @@ export function ObjectiveHostEvents(props: EventsProps) {
                       label: phaseName('hsu'),
                       count: effects(hsu),
                       content: (
-                          <EffectList
+                          <MomentEffects
                               {...props}
                               objectiveId={objectiveId}
-                              title={t('mapInspector.hsuActivationEffects')}
+                              timings={hsuTimings}
                               label={t('mapInspector.hsuActivationEffects')}
                               trigger="ActivateHSU_Events"
-                              events={hsu}
-                              paths={hsu.map((_, index) => ['ActivateHSU_Events', index])}
+                              path={['ActivateHSU_Events']}
                               attr="hsu"
-                              write={(row, change) => {
+                              events={hsu}
+                              store={(row, change) => {
                                   row.ActivateHSU_Events = change(nativeObjects(row.ActivateHSU_Events));
                               }}
                           />
@@ -781,28 +775,13 @@ function ReactorWaves(props: EventsProps & {objectiveId: number; zoneName: (inde
             {waves?.length ? (
                 <ol className="map-objective-waves">
                     {waves.map((wave, index) => {
-                        const groups = nativeObjects(wave.EnemyWaves),
-                            other = wave.VerifyInOtherZone === true;
-                        const lists = reactorWaveListHosts(project, game, objectiveId, index, groups),
-                            selected = lists.find(row => row.authored) ?? lists[0];
-                        const host: MapWaveHost = selected?.host ?? {kind: 'reactor', type: 'WardenObjective', id: objectiveId, wave: index, enemy: 0};
-                        const first = selected?.row,
-                            authored = selected?.authored === true,
-                            others = lists.filter(row => row !== selected);
-                        const listWaves = authored ? wavePickerRows(project, game, data, host) : first ? nativeWavePickerRows(host, [first]) : [];
+                        const other = wave.VerifyInOtherZone === true;
+                        const {lists, host, first, others, waves: listWaves} = objectiveWaveList(project, game, data, objectiveId, {round: index});
                         const assign = (draft: NativeEditingDocument, edited: MapProject, ids: string[]) =>
-                            editObjective(draft, data, objectiveId, () => {
-                                const resolved = resolveWavePickerIds(edited, draft, data, listWaves, ids);
-                                if (authored) writeHostWaves(edited, draft, data, host, resolved);
-                                else writeNativeWaveList(edited, draft, data, host, first, resolved);
-                            });
+                            assignObjectiveWaves(edited, draft, data, objectiveId, {round: index}, ids);
                         const writeList = (ids: string[]) => mutate((draft, edited) => assign(draft, edited, ids));
-                        const setGroup = (field: string, value: unknown) =>
-                            editWave(index, row => {
-                                const selected = waveListNativeRows(storedWaveHost(game, host), nativeObjects(row.EnemyWaves), !authored, authored);
-                                if (!selected.length) throw Error(t('map.changedProject'));
-                                for (const entry of selected) entry[field] = value as never;
-                            });
+                        const setGroup = (field: string, value: JsonValue) =>
+                            mutate((draft, edited) => setObjectiveWaveRows(edited, draft, data, objectiveId, {round: index}, {[field]: value}));
                         // The header and the editable list describe the same occurrences. Lowered native rows
                         // can be finite-one carriers or disabled runtime starts, not an enemy-count estimate.
                         const summary = lists
@@ -823,12 +802,7 @@ function ReactorWaves(props: EventsProps & {objectiveId: number; zoneName: (inde
                                         icon={<Trash2 />}
                                         onClick={() =>
                                             mutate((draft, edited) =>
-                                                editObjective(draft, data, objectiveId, row => {
-                                                    const rows = nativeObjects(row.ReactorWaves);
-                                                    rows.splice(index, 1);
-                                                    row.ReactorWaves = rows;
-                                                    removeReactorRoundWaves(edited, draft, objectiveId, index);
-                                                })
+                                                editObjective(draft, data, objectiveId, () => removeReactorRound(edited, draft, objectiveId, index))
                                             )
                                         }
                                     />
@@ -945,6 +919,51 @@ function ReactorWaves(props: EventsProps & {objectiveId: number; zoneName: (inde
     );
 }
 
+/** 一张按 `Trigger` 挑时机的事件表，每个时机一列效果；新加的效果带上所在那一列的时机。 */
+function MomentEffects({
+    timings,
+    label,
+    trigger,
+    path,
+    attr,
+    events,
+    store: storeEvents,
+    ...props
+}: Omit<EventsProps, 'store'> & {
+    objectiveId: number;
+    timings: readonly (readonly [number, string])[];
+    label: string;
+    trigger: string;
+    path: EventPath;
+    attr: string;
+    events: NativeBlock[];
+    store: (objective: NativeDataBlock, change: (rows: NativeBlock[]) => NativeBlock[]) => void;
+}) {
+    return timings.map(([moment, name]) => {
+        const mine = events.flatMap((event, at) => (nativeNumber(event.Trigger) === moment ? [{event, at}] : []));
+        return (
+            <EffectList
+                key={moment}
+                {...props}
+                title={ts(name)}
+                label={label + ' · ' + ts(name)}
+                trigger={`${trigger}/${moment}`}
+                events={mine.map(row => row.event)}
+                paths={mine.map(row => [...path, row.at])}
+                attr={`${attr}:${moment}`}
+                empty={t('mapInspector.reactorEffectsEmpty')}
+                stamp={event => ({...event, Trigger: moment})}
+                write={(row, change) =>
+                    storeEvents(row, rows => [
+                        ...rows.filter(event => nativeNumber(event.Trigger) !== moment),
+                        ...change(rows.filter(event => nativeNumber(event.Trigger) === moment))
+                    ])
+                }
+            />
+        );
+    });
+}
+
 /** 反应堆每一波三个时机上的效果：宿主是反应堆目标，所以列在它的“当……时”，按波次分组；波数在设置里的波次页改。 */
 function ReactorWaveEvents(props: EventsProps & {objectiveId: number}) {
     const waves = nativeObjects(props.objective.ReactorWaves);
@@ -960,35 +979,22 @@ function ReactorWaveEvents(props: EventsProps & {objectiveId: number}) {
                             <header>
                                 <strong>{t('mapInspector.objectiveWaveTitle', {n: index + 1})}</strong>
                             </header>
-                            {reactorTimings.map(([trigger, label]) => {
-                                const all = nativeObjects(wave.Events),
-                                    mine = all.flatMap((event, at) => (nativeNumber(event.Trigger) === trigger ? [{event, at}] : []));
-                                return (
-                                    <EffectList
-                                        key={trigger}
-                                        {...props}
-                                        title={ts(label)}
-                                        label={t('mapInspector.objectiveWaveTitle', {n: index + 1}) + ' · ' + ts(label)}
-                                        trigger={`ReactorWaves/${trigger}`}
-                                        events={mine.map(row => row.event)}
-                                        paths={mine.map(row => ['ReactorWaves', index, 'Events', row.at])}
-                                        attr={`reactor:${index}:${trigger}`}
-                                        empty={t('mapInspector.reactorEffectsEmpty')}
-                                        stamp={event => ({...event, Trigger: trigger})}
-                                        write={(row, change) => {
-                                            const rows = nativeObjects(row.ReactorWaves),
-                                                target = rows[index];
-                                            if (!target) throw Error(t('map.changedProject'));
-                                            const events = nativeObjects(target.Events);
-                                            target.Events = [
-                                                ...events.filter(event => nativeNumber(event.Trigger) !== trigger),
-                                                ...change(events.filter(event => nativeNumber(event.Trigger) === trigger))
-                                            ];
-                                            row.ReactorWaves = rows;
-                                        }}
-                                    />
-                                );
-                            })}
+                            <MomentEffects
+                                {...props}
+                                timings={reactorTimings}
+                                label={t('mapInspector.objectiveWaveTitle', {n: index + 1})}
+                                trigger="ReactorWaves"
+                                path={['ReactorWaves', index, 'Events']}
+                                attr={`reactor:${index}`}
+                                events={nativeObjects(wave.Events)}
+                                store={(row, change) => {
+                                    const rows = nativeObjects(row.ReactorWaves),
+                                        target = rows[index];
+                                    if (!target) throw Error(t('map.changedProject'));
+                                    target.Events = change(nativeObjects(target.Events));
+                                    row.ReactorWaves = rows;
+                                }}
+                            />
                         </li>
                     ))}
                 </ol>

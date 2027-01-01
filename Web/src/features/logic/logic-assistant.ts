@@ -1,5 +1,5 @@
 import {behaviorDisplayName} from '../../forge/behavior-name.ts';
-import {getLanguage, t} from '../../shared/i18n/i18n.ts';
+import {t} from '../../shared/i18n/i18n.ts';
 import {
     afterStepFrames,
     commandRefused,
@@ -14,25 +14,33 @@ import {
 } from '../../shared/editor/assistant/assistant-workshop.ts';
 import {logicErrorMessage} from './logic-errors.ts';
 import type {EditorContext} from '../../shared/editor/definition.ts';
+import {errorMessage} from '../../forge/json.ts';
 import {graphDocumentRegistry, pinGraphBindings, readGraphDocument, type GraphDocument} from '../../forge/graph-document.ts';
 import {nodeCopy, nodeNames, nodeParameterLabel, nodePortLabel} from '../../forge/logic-node-copy.ts';
 import {behaviorAssistantTools} from './commands/behavior-assistant-tools.ts';
 import {behaviorHost, createBehaviorEnv} from './commands/behavior-command-context.ts';
-import {behaviorCommands} from './commands/behavior-commands.ts';
+import {behaviorCommands, repairRows} from './commands/behavior-commands.ts';
 import {
     behaviorProblemRows,
     copiedCards,
     describeCard,
     findCards,
     hostEventRows,
+    layoutRows,
     moduleChangeRows,
     readBehavior,
     summaryOf
 } from './commands/behavior-reads.ts';
 import type {MapProject} from '../../forge/map/map-types.ts';
-import type {GraphResourceKind} from '../../forge/generated/wire.ts';
-import {loadResourceKind} from './resource-data.ts';
-import {savedLevels, vanillaTriggerChoices, vanillaTriggerKind} from './logic-vanilla-world-objects.ts';
+import {CommandFailure} from '../../forge/lib/page-commands.ts';
+import {base64ToBytes} from '../../forge/base64.ts';
+import {currentLink, waitFor} from '../../shared/editor/assistant/assistant-host.ts';
+import {hostedBehaviorKey} from '../../shared/editor/assistant/open-behavior.ts';
+import type {Page} from '../../shared/editor/assistant/assistant-lists.ts';
+import type {WeaponPropertyProfileProject} from '../../forge/weapon/weapon-property-profiles.ts';
+import {objectRows, resourceRows, soundRows, tryCard} from './commands/behavior-lists.ts';
+import {behaviorRemedies} from './behavior-remedies.ts';
+import {behaviorFitRows} from './behavior-fit.ts';
 import {behaviorModuleCopy, isBehaviorModuleCapability} from '../../forge/behavior-module.ts';
 import {editableBehaviorModuleKey} from './behavior-module-store.ts';
 import type {AuthoringLibraryRole} from './logic-library.ts';
@@ -60,6 +68,8 @@ export interface BehaviorAssistantSource {
     workspace(): LogicWorkspaceState | undefined;
     /** The level the behavior is edited in (the map editor's overlay), else null. */
     level(): MapProject | null;
+    /** The weapon the behavior is edited on, whose own profiles its cards can name; else null. */
+    weapon(): WeaponPropertyProfileProject | null;
     /** The behavior as the workshop opened it, else null. */
     baseline(): GraphDocument | null;
 }
@@ -223,7 +233,10 @@ export function createBehaviorAssistant(source: BehaviorAssistantSource): Assist
             case 'behavior_setSound':
             case 'behavior_setVanillaTrigger':
             case 'behavior_useGlobalTarget':
+            case 'behavior_objects':
+                return stepText('objects', {card: textOf(input.node) ? cardName(textOf(input.node)) : nodeCopyName(textOf(input.capability))});
             case 'behavior_vanillaObjects':
+            case 'behavior_tryCard':
                 return stepText(name.slice('behavior_'.length), {card: cardName(textOf(input.node))});
             case 'behavior_insertCard':
                 return stepText('insertCard', {name: nodeCopyName(textOf(input.capability))});
@@ -235,6 +248,8 @@ export function createBehaviorAssistant(source: BehaviorAssistantSource): Assist
                 return stepText('renameModulePort', {name: textOf(input.name)});
             case 'behavior_copyCards':
                 return stepText('copyCards', {count: String(Array.isArray(input.cards) ? input.cards.length : 0)});
+            case 'behavior_addSound':
+                return stepText('addSound', {name: textOf(input.name)});
             case 'behavior_resources':
                 return stepText('resources', {kind: textOf(input.kind)});
             case 'behavior_swapHost':
@@ -245,6 +260,14 @@ export function createBehaviorAssistant(source: BehaviorAssistantSource): Assist
             case 'behavior_sounds':
             case 'behavior_moduleChanges':
             case 'behavior_moduleCopy':
+            case 'behavior_moveCards':
+            case 'behavior_setBends':
+            case 'behavior_useTemplate':
+            case 'behavior_repairs':
+            case 'behavior_fit':
+            case 'behavior_templates':
+            case 'behavior_usedIn':
+            case 'behavior_close':
                 return stepText(name.slice('behavior_'.length));
             default:
                 return stepText('unknown');
@@ -254,21 +277,43 @@ export function createBehaviorAssistant(source: BehaviorAssistantSource): Assist
         const found = graphDocumentRegistry(document()).getCapability(capability);
         return found ? nodeCopy(found).name : stepText('someCard');
     };
+    /** A read's answer, or its refusal in the shape a command's has. */
+    const answered = async (name: string, input: Record<string, unknown>, value: () => unknown): Promise<AssistantToolResult> => {
+        const line = describe(name, input);
+        try {
+            return toolDone(await value(), line);
+        } catch (error) {
+            if (error instanceof CommandFailure)
+                return commandRefused(line, {code: error.code, message: error.message, ...(error.path ? {path: error.path} : {})});
+            throw error;
+        }
+    };
+    const hosted = () => source.key === hostedBehaviorKey(document().id);
+    const remedies = (id: string) => behaviorRemedies(document(), source.level(), id);
     const reads = {
         behavior_findCards: (input: Record<string, unknown>) =>
             toolDone(
-                findCards(document(), textOf(input.query), (textOf(input.role) || undefined) as AuthoringLibraryRole | undefined),
+                findCards(document(), textOf(input.query), (textOf(input.role) || undefined) as AuthoringLibraryRole | undefined, input as Page),
                 describe('behavior_findCards', input)
             ),
         behavior_read: (input: Record<string, unknown>) =>
             toolDone(
-                textOf(input.path) === 'problems' ? {problems: behaviorProblemRows(document())} : readBehavior(document()),
+                input.path === 'problems'
+                    ? {
+                          problems: behaviorProblemRows(document(), source.level()).map(row => {
+                              const fix = remedies(row.id);
+                              return fix.length ? {...row, fix} : row;
+                          })
+                      }
+                    : input.path === 'layout'
+                      ? layoutRows(document())
+                      : readBehavior(document(), source.level()),
                 describe('behavior_read', input)
             ),
         behavior_card: (input: Record<string, unknown>): AssistantToolResult => {
             const line = describe('behavior_card', input);
             if (!textOf(input.node) && !textOf(input.capability)) return toolRefused('BAD_ARGS', 'Give node or capability.', line);
-            const result = describeCard(document(), {node: textOf(input.node) || undefined, capability: textOf(input.capability) || undefined});
+            const result = describeCard(document(), {node: textOf(input.node) || undefined, capability: textOf(input.capability) || undefined}, source.level());
             return result.ok ? toolDone(result.value, line) : commandRefused(line, result.error);
         },
         behavior_hostEvents: (input: Record<string, unknown>) => toolDone(hostEventRows(document()), describe('behavior_hostEvents', input)),
@@ -282,53 +327,85 @@ export function createBehaviorAssistant(source: BehaviorAssistantSource): Assist
                 result = moduleChangeRows(document(), source.baseline());
             return result.ok ? toolDone(result.value, line) : commandRefused(line, result.error);
         },
-        // The same list the editor's resource picker reads for this field (`loadResourceKind`).
-        behavior_resources: async (input: Record<string, unknown>): Promise<AssistantToolResult> => {
-            const line = describe('behavior_resources', input),
-                kind = textOf(input.kind) as GraphResourceKind,
-                node = document().graph.nodes.find(row => row.id === textOf(input.node));
-            if (textOf(input.node) && !node) return toolRefused('NOT_FOUND', `There is no card ${textOf(input.node)}.`, line);
-            const table = await loadResourceKind(kind, {
-                level: source.level() ?? undefined,
-                ...(node ? {capabilityId: node.capabilityId} : {}),
-                ...(textOf(input.port) ? {port: textOf(input.port)} : {})
-            });
-            if (!table) return toolRefused('NOT_FOUND', `There is no list of ${kind} here.`, line);
-            // The picker's own wording of each entry.
-            const {resourceEntryLabel} = await import('./resource-picker-dialog.tsx'),
-                language = getLanguage();
-            const query = textOf(input.query).toLocaleLowerCase(),
-                rows = table.entries
-                    .map(row => ({id: row.id, revision: row.revision, name: resourceEntryLabel(row, kind, language)}))
-                    .filter(row => !query || (row.name + ' ' + row.id).toLocaleLowerCase().includes(query));
-            return toolDone({total: rows.length, resources: rows.slice(0, 60)}, line);
-        },
-        behavior_sounds: async (input: Record<string, unknown>) => {
-            const {listAudioLibrary} = await import('../../shared/storage/audio-library.ts'),
-                library = await listAudioLibrary(),
-                saved = new Set(library.clips.map(row => row.reference.id));
-            return toolDone(
+        behavior_resources: (input: Record<string, unknown>) =>
+            answered('behavior_resources', input, () =>
+                resourceRows(document(), {limit: 60, ...input} as Parameters<typeof resourceRows>[1], {
+                    level: source.level() ?? undefined,
+                    weapon: source.weapon()
+                })
+            ),
+        behavior_objects: (input: Record<string, unknown>) =>
+            answered('behavior_objects', input, () => objectRows(document(), input as unknown as Parameters<typeof objectRows>[1], source.level())),
+        behavior_vanillaObjects: (input: Record<string, unknown>) =>
+            answered('behavior_vanillaObjects', input, () => objectRows(document(), input as unknown as Parameters<typeof objectRows>[1], source.level())),
+        behavior_sounds: (input: Record<string, unknown>) =>
+            answered('behavior_sounds', input, () => soundRows(document(), input as Parameters<typeof soundRows>[1], source.signal)),
+        behavior_tryCard: (input: Record<string, unknown>) =>
+            answered('behavior_tryCard', input, () => tryCard(document(), textOf(input.node), recordOf(input.values) as Record<string, string>)),
+        behavior_repairs: (input: Record<string, unknown>) =>
+            answered('behavior_repairs', input, () => {
+                if (input.node ? input.from || input.to : !input.from || !input.to) throw new CommandFailure('BAD_ARGS', 'Give from and to, or node');
+                return repairRows(document(), input as unknown as Parameters<typeof repairRows>[1]);
+            }),
+        behavior_fit: (input: Record<string, unknown>) =>
+            toolDone(
                 {
-                    sounds: [
-                        ...library.clips.map(row => ({id: row.reference.id, name: row.name, seconds: row.seconds})),
-                        ...(document().audio ?? [])
-                            .filter(row => !saved.has(row.reference.id))
-                            .map(row => ({id: row.reference.id, name: row.name, seconds: row.seconds, carried: true}))
-                    ],
-                    ...(library.unreadable.length ? {unreadable: library.unreadable.length} : {})
+                    items: behaviorFitRows(document()).map(row => ({
+                        kind: row.key,
+                        name: row.name,
+                        fits: !row.misfit,
+                        ...(row.misfit ? {why: row.misfit.text} : {}),
+                        ...(row.node ? {card: row.node} : {})
+                    }))
                 },
-                describe('behavior_sounds', input)
-            );
-        },
-        behavior_vanillaObjects: async (input: Record<string, unknown>): Promise<AssistantToolResult> => {
-            const line = describe('behavior_vanillaObjects', input),
-                node = document().graph.nodes.find(row => row.id === textOf(input.node)),
-                kind = node && vanillaTriggerKind(node.capabilityId);
-            if (!kind) return toolRefused('INVALID', `Card ${textOf(input.node)} does not listen to the game's world objects.`, line);
-            const host = source.level(),
-                choices = vanillaTriggerChoices(kind, host ? [] : await savedLevels(), host);
-            return toolDone({objects: choices.map(row => ({object: row.value, where: row.label}))}, line);
-        },
+                describe('behavior_fit', input)
+            ),
+        behavior_templates: (input: Record<string, unknown>) =>
+            answered('behavior_templates', input, async () =>
+                (await import('./behavior-sources.ts')).templatesFor(document(), !!source.level(), input as Page & {query?: string}, source.signal)
+            ),
+        behavior_usedIn: (input: Record<string, unknown>) =>
+            answered('behavior_usedIn', input, async () => {
+                if (hosted()) throw new CommandFailure('INVALID', 'This behavior belongs to the work it is attached to; behavior_close goes back to it.');
+                return (await import('../where-used/used-in.ts')).usedIn({kind: 'behavior', documentId: document().id});
+            }),
+        behavior_addSound: (input: Record<string, unknown>) =>
+            answered('behavior_addSound', input, async () => {
+                let bytes: ArrayBuffer;
+                try {
+                    bytes = base64ToBytes(textOf(input.file)).buffer;
+                } catch {
+                    throw new CommandFailure('BAD_ARGS', 'file must be the content of the audio file as base64 text', 'file');
+                }
+                try {
+                    const {sound, existing} = await (await import('../audio/sound-files.ts')).addSoundFile(textOf(input.name).trim(), bytes);
+                    return {id: sound.reference.id, name: sound.name, ...(existing ? {alreadyThere: true} : {})};
+                } catch (error) {
+                    throw new CommandFailure('INVALID', 'The sound could not be added: ' + errorMessage(error), 'file');
+                }
+            }),
+        behavior_close: (input: Record<string, unknown>) =>
+            answered('behavior_close', input, async () => {
+                const close = source.context().closeBehavior;
+                if (!hosted() || !close)
+                    throw new CommandFailure('INVALID', 'This behavior is open in its own workshop; there is no work under it to go back to.');
+                close();
+                // The overlay's own signal ends with it, so the wait keeps one of its own.
+                const link = await waitFor(
+                    () => {
+                        const now = currentLink();
+                        return now && now.workshop.documentKey() !== source.key ? now : null;
+                    },
+                    30000,
+                    new AbortController().signal
+                );
+                if (!link)
+                    throw new CommandFailure(
+                        'FAILED',
+                        'The work under the behavior did not answer within 30 seconds; call forge.context() to see what is open'
+                    );
+                return {closed: true, scope: link.workshop.workshop};
+            }),
         behavior_moduleCopy: async (input: Record<string, unknown>): Promise<AssistantToolResult> => {
             const line = describe('behavior_moduleCopy', input),
                 node = document().graph.nodes.find(row => row.id === textOf(input.node));
@@ -366,11 +443,30 @@ export function createBehaviorAssistant(source: BehaviorAssistantSource): Assist
         title: () => behaviorDisplayName(document()),
         // A field the author half typed is settled (it commits when it loses focus) before a page command edits.
         prepare: commitTypedInput,
-        summary: async () => summaryOf(document(), source.context().selection),
+        summary: async () => summaryOf(document(), source.context().selection, source.level()),
         batch: (steps, group) => {
             env.raised = undefined;
             return behaviorCommands.batch(hostFor(group), steps);
         },
+        view: {
+            async focus(objects) {
+                await afterStepFrames(source.signal, 0);
+                const workspace = source.workspace();
+                if (!workspace) return false;
+                if (!objects) {
+                    workspace.fitGraph();
+                    return true;
+                }
+                if (!objects.every(id => workspace.positions.has(id))) return false;
+                if (objects.length === 1) workspace.focusNode(objects[0]!);
+                else {
+                    workspace.select([...objects]);
+                    workspace.fitGraph(objects);
+                }
+                return true;
+            }
+        },
+        remedies: problem => remedies(problem.id),
         backup: () => downloadBehaviorBackup(source.key, document()),
         registry: behaviorAssistantTools.registry,
         run: workshopRun({

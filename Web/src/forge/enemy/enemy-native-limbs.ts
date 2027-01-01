@@ -1,4 +1,4 @@
-import {isRecord} from '../json.ts';
+import {deepCopyForgeJson, isRecord} from '../json.ts';
 import {vanillaEnemyField} from '../vanilla-values.ts';
 import {sourceEnemyId} from './enemy-authoring-fields.ts';
 import {draftModelFile, type EnemyDraft, type ProfilePrototype} from './enemy-editor-model.ts';
@@ -103,7 +103,7 @@ export function setNativeLimbValue(
     const limb = nativeEnemyLimbs(draft, prototype).find(limb => limb.id === id);
     if (!limb) throw Error('native-limb-unavailable');
     const next = {...draft, updatedAt: now},
-        overrides = structuredClone(draft.nativeLimbOverrides ?? {}),
+        overrides = deepCopyForgeJson(draft.nativeLimbOverrides ?? {}),
         own = {...overrides[String(id)]};
     if (field === 'type') {
         if (value === undefined || value === limb.type) delete own.type;

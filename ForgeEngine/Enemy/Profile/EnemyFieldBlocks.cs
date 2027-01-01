@@ -152,8 +152,7 @@ internal sealed class EnemyFieldSet
         switch (element.ValueKind)
         {
             case JsonValueKind.Number:
-                // Both views are kept: a length or a cost is read as a number, while a count or a numeric
-                // mode target (a pulse `Target`) is read as the whole number it is.
+                // Both views are kept: a length or a cost is read as a number, a count as the whole number it is.
                 if (!element.TryGetSingle(out float number)) return default;
                 return element.TryGetInt32(out int integer)
                     ? new EnemyFieldValue(number, integer, null, null, null)
@@ -425,7 +424,7 @@ internal static class EnemyFieldSchema
     ///
     /// The region entries of `ModelRefs`, `MaterialSets` and `Bones` (a `Type`, `From` or `Bone` that names a body
     /// region or a tumor, see <see cref="EnemyRegionEntries"/>) are the region assembly and are claimed here. The
-    /// paths the field table accepts but this build does not write — an EEC attach-point model ref, a material
+    /// paths the field table accepts but this build does not write — an attach-point model ref, a material
     /// swap to a named material (`MaterialSets.To` on a non-region set, and the skin-noise members), the
     /// feeler height spread (the native balancing block's), the scream fog colour and intensity (no
     /// native member), the two effect volumes (behaviour templates), the screamer's detected behaviour, the

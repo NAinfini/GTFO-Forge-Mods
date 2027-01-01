@@ -15,8 +15,8 @@ namespace ForgeMap.Native;
 /// - Opening asks the door's own interaction entry, or its own force entry when the plan chose `force`.
 ///   The interaction entry toggles, so the door's own status decides first: a door that already reads open is
 ///   left alone and reported as the state it is in, never toggled shut by a second open.
-/// - Closing asks the same toggling entry only for a door that reads open. `bypass_policy` is not read: the
-///   interaction entry is the one close entry the game has.
+/// - Closing is asked only for a door that reads open: a weak door through the same toggling entry, a security
+///   door through its synchronized interaction, because its own entry never closes. `bypass_policy` is not read.
 ///
 /// A door's alarm is **not** a row here: the rulings deleted the alarm action, because a door's alarm is the
 /// chained puzzle instance its lock component holds and `forge.action.map.scan_state` already writes that same
@@ -192,8 +192,7 @@ internal sealed class DoorActionCommands
         return Each(context, new DoorMove(false, policy), MoveEntry, Blocks.ActionMapDoorOpen.RowTargetCount);
     }
 
-    /// <summary>Closing. It reads no structural parameter: the door's own interaction entry is the one close
-    /// entry the game has.</summary>
+    /// <summary>Closing. It reads no structural parameter: the game has one close request.</summary>
     private Outcome Close(CommandContext context)
     {
         if (!Authorized()) return Outcome.Rejected(ResultCode.AuthorityOrPhase);

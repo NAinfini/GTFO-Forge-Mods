@@ -1,6 +1,7 @@
 import type {JsonValue} from './contracts.ts';
 import {t} from '../shared/i18n/i18n.ts';
 import {isRecord} from './lib/is-record.ts';
+import {fnv1a32} from './lib/hash.ts';
 
 const jsonErrorKeys = {
     'Non-JSON value': 'unsupportedValue',
@@ -72,6 +73,17 @@ const registerImmutable = (value: object, depth: number) => {
 };
 export function isImmutableForgeJson(value: unknown): boolean {
     return value !== null && typeof value === 'object' && immutableDepth(value) !== undefined;
+}
+
+const digests = new WeakMap<object, string>();
+/** 内容摘要：内容相同就相同，给缓存键与指纹代替整段文本。冻结过的子树只算一次，一间大房间的几万个零件不必每笔编辑重写一遍文本。 */
+export function jsonDigest(value: unknown): string {
+    const known = value !== null && typeof value === 'object' ? digests.get(value) : undefined;
+    if (known) return known;
+    const text = JSON.stringify(value) ?? '',
+        digest = text.length + ':' + fnv1a32(text);
+    if (isImmutableForgeJson(value)) digests.set(value as object, digest);
+    return digest;
 }
 
 /** Isolate editable snapshot branches while retaining JSON subtrees this module

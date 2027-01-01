@@ -1,10 +1,11 @@
 import {t} from '../../shared/i18n/i18n.ts';
 import {deepCopyForgeJson} from '../json.ts';
+import type {JsonValue} from '../contracts.ts';
 import {nativeNumber, nativeObject, nativeObjects} from './map-native-values.ts';
 import type {NativeEditingDocument, NativeGameData} from './map-native-types.ts';
 import type {MapProject, MapWave, NativeBlock} from './map-types.ts';
 import {createWave, nextWaveName, waveForSettingsId, wavesForHost, writeHostWaves, writeNativeWaveList} from './map-waves.ts';
-import {eventWaveGroups, storedWaveHost, waveListHosts, type MapWaveHost} from './map-wave-data.ts';
+import {eventWaveGroups, storedWaveHost, waveListHosts, waveListNativeRows, type MapWaveHost} from './map-wave-data.ts';
 import {blockFor} from './map-native-lookup.ts';
 import {editNativeBlock} from './map-native-document.ts';
 import {waveHostNativeRows} from './map-wave-hosts.ts';
@@ -145,29 +146,66 @@ export function assignScanWaves(
     );
 }
 
-/** 目标一个阶段（启动 `WavesOnActivate`、撤离 `WavesOnGotoWin`）的主波次串：已有作者清单就改清单，原版行第一次改时连行一起收进清单。
- *  目标阶段面板与 `objective.setWaves` 共用。 */
+/** 目标上的一串波次在哪：启动或撤离阶段的列表，或反应堆的第几波（从 0 数）。 */
+export type ObjectiveWavePlace = 'WavesOnActivate' | 'WavesOnGotoWin' | {round: number};
+const placeRows = (objective: NativeBlock, place: ObjectiveWavePlace): NativeBlock[] =>
+    nativeObjects(typeof place === 'string' ? objective[place] : nativeObjects(objective.ReactorWaves)[place.round]?.EnemyWaves);
+
+/** 这一处的主波次串：已有作者清单就是它，否则是第一条原版行；`others` 是不在这一串里的行。 */
+export function objectiveWaveList(project: MapProject, game: NativeEditingDocument, data: NativeGameData, objectiveId: number, place: ObjectiveWavePlace) {
+    const objective = blockFor(game, data, 'WardenObjective', objectiveId);
+    if (!objective) throw Error(t('map.changedProject'));
+    const target: MapWaveHost =
+        typeof place === 'string'
+            ? {kind: 'objective', type: 'WardenObjective', id: objectiveId, field: place}
+            : {kind: 'reactor', type: 'WardenObjective', id: objectiveId, wave: place.round};
+    const lists = waveListHosts(project, game, target, placeRows(objective, place)),
+        selected = lists.find(row => row.authored) ?? lists[0],
+        host: MapWaveHost = selected?.host ?? (typeof place === 'string' ? {...target, index: 0} : {...target, enemy: 0}),
+        first = selected?.row,
+        authored = selected?.authored === true;
+    return {
+        lists,
+        host,
+        first,
+        authored,
+        others: lists.filter(row => row !== selected),
+        waves: authored ? wavePickerRows(project, game, data, host) : first ? nativeWavePickerRows(host, [first]) : []
+    };
+}
+
+/** 改这一处的主波次串：已有作者清单就改清单，原版行第一次改时连行一起收进清单。目标面板与 `objective.setWaves`、`reactorWave.set` 共用。 */
 export function assignObjectiveWaves(
     edited: MapProject,
     draft: NativeEditingDocument,
     data: NativeGameData,
     objectiveId: number,
-    field: 'WavesOnActivate' | 'WavesOnGotoWin',
+    place: ObjectiveWavePlace,
     waveIds: readonly string[],
     patch: {delay?: number} = {}
 ): void {
-    const objective = blockFor(draft, data, 'WardenObjective', objectiveId);
-    if (!objective) throw Error(t('map.changedProject'));
-    const lists = waveListHosts(edited, draft, {kind: 'objective', type: 'WardenObjective', id: objectiveId, field}, nativeObjects(objective[field]));
-    const selected = lists.find(row => row.authored) ?? lists[0],
-        host: MapWaveHost = selected?.host ?? {kind: 'objective', type: 'WardenObjective', id: objectiveId, field, index: 0};
-    const first = selected?.row,
-        authored = selected?.authored === true;
-    const waves = authored ? wavePickerRows(edited, draft, data, host) : first ? nativeWavePickerRows(host, [first]) : [];
+    const {host, first, authored, waves} = objectiveWaveList(edited, draft, data, objectiveId, place);
     editNativeBlock(draft, data, 'WardenObjective', objectiveId, () => {
         const target = {...host, ...(patch.delay !== undefined ? {delay: patch.delay} : {})},
             resolved = resolveWavePickerIds(edited, draft, data, waves, waveIds);
         if (authored) writeHostWaves(edited, draft, data, target, resolved);
         else writeNativeWaveList(edited, draft, data, target, first, resolved);
+    });
+}
+
+/** 距离、警报、出现时机这些写在这一串展开出来的每一行上（重展开时照第一行抄）。 */
+export function setObjectiveWaveRows(
+    edited: MapProject,
+    draft: NativeEditingDocument,
+    data: NativeGameData,
+    objectiveId: number,
+    place: ObjectiveWavePlace,
+    patch: Readonly<Record<string, JsonValue>>
+): void {
+    const {host, authored} = objectiveWaveList(edited, draft, data, objectiveId, place);
+    editNativeBlock(draft, data, 'WardenObjective', objectiveId, objective => {
+        const rows = waveListNativeRows(storedWaveHost(draft, host), placeRows(objective, place), !authored, authored);
+        if (!rows.length) throw Error(t('map.changedProject'));
+        for (const row of rows) Object.assign(row, patch);
     });
 }

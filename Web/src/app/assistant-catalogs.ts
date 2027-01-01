@@ -1,4 +1,4 @@
-import {setAssistantCatalogs, setAssistantContentCatalog} from '../shared/editor/assistant/assistant-host.ts';
+import {setAssistantCatalogs, setAssistantContentCatalog, setAssistantManual} from '../shared/editor/assistant/assistant-host.ts';
 import {getLanguage, readyLanguage} from '../shared/i18n/i18n.ts';
 import {allNamespacesForPage} from '../shared/i18n/namespace-routes.ts';
 
@@ -39,3 +39,4 @@ setAssistantCatalogs({
         )
 });
 setAssistantContentCatalog(() => import('../features/content-catalog/content-catalog.ts').then(module => module.contentCatalog));
+setAssistantManual(() => import('../features/content-catalog/manual.ts').then(module => module.readManual));

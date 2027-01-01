@@ -13,10 +13,21 @@ const MERGE_WINDOW_MS = 1000;
 /** 撤销栈的字节预算；超出时从最旧的一笔开始丢，最近一笔总是保留。 */
 const HISTORY_BUDGET_BYTES = 48 * 1024 * 1024;
 
-/** 一份快照占多少字节：JSON 文本长度按 UTF-16 计。作品快照本身不可变，相邻两笔共享没改的部分，
- *  所以这是上界，不是实际内存。不可变的子树记住自己的长度：一笔编辑只重数换了的那条路径，结果与整份写一遍相同。 */
-export function snapshotBytes(value: unknown): number {
-    return (jsonLength(value) ?? 0) * 2;
+/** 一笔撤销占多少字节：改动前的作品里、改动后已经不用的那部分（JSON 文本长度按 UTF-16 计）。快照不可变，没改的子树
+ *  前后是同一个对象，丢掉这一笔也放不出它们，所以不计。 */
+function supersededBytes(before: unknown, after: unknown): number {
+    if (before === after) return 0;
+    if (before === null || typeof before !== 'object' || after === null || typeof after !== 'object' || Array.isArray(before) !== Array.isArray(after))
+        return (jsonLength(before) ?? 0) * 2;
+    let total = 4;
+    if (Array.isArray(before)) {
+        const next = after as unknown[],
+            kept = new Set(next);
+        for (const [index, item] of before.entries()) if (!kept.has(item)) total += supersededBytes(item, next[index]);
+    } else {
+        for (const key of Object.keys(before)) total += supersededBytes((before as Record<string, unknown>)[key], (after as Record<string, unknown>)[key]);
+    }
+    return total;
 }
 const jsonLengths = new WeakMap<object, number>();
 /** `JSON.stringify(value).length`，写不出时（undefined、函数）是 undefined。 */
@@ -64,7 +75,6 @@ interface HistoryStatus {
 export interface EditHistoryOptions {
     budgetBytes?: number;
     mergeWindowMs?: number;
-    measure?: (value: unknown) => number;
     now?: () => number;
 }
 
@@ -87,7 +97,6 @@ export interface EditHistory<D, V> {
 export function createEditHistory<D, V = unknown>(options: EditHistoryOptions = {}): EditHistory<D, V> {
     const budget = options.budgetBytes ?? HISTORY_BUDGET_BYTES;
     const mergeWindow = options.mergeWindowMs ?? MERGE_WINDOW_MS;
-    const measure = options.measure ?? snapshotBytes;
     const now = options.now ?? (() => Date.now());
     const undo: HistoryEntry<D, V>[] = [],
         redo: HistoryEntry<D, V>[] = [];
@@ -119,10 +128,10 @@ export function createEditHistory<D, V = unknown>(options: EditHistoryOptions = 
                 total -= last.bytes;
                 last.after = after;
                 last.at = at;
-                last.bytes = measure(after);
+                last.bytes = supersededBytes(last.before, after);
                 total += last.bytes;
             } else {
-                const bytes = measure(after);
+                const bytes = supersededBytes(before, after);
                 undo.push({before, after, selection: [...selection], view, merge, group, at, bytes});
                 total += bytes;
             }

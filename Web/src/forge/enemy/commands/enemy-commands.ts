@@ -13,6 +13,7 @@ import {
     type EnemyNumberRule
 } from '../enemy-fields.ts';
 import {ABILITIES_ID} from '../enemy-authoring-fields.ts';
+import {writeAttacks} from '../enemy-attack-list.ts';
 import {isRecord} from '../../json.ts';
 import {
     draftEditableIds,
@@ -150,9 +151,14 @@ const setSwitch: EnemyCommand = {
 const setRange: EnemyCommand = {
     id: 'enemy.setRange',
     workshop: 'enemy',
-    summary: 'Set a field that holds a lowest and a highest value.',
-    params: z.strictObject({field: fieldParam, min: z.number().describe('Lowest value'), max: z.number().describe('Highest value')}),
-    example: {field: 'enemyData.ModelDatas[0].SizeRange', min: 0.9, max: 1.1},
+    summary:
+        'Set a field that holds a lowest and a highest value (enemy_fields kind range); the game picks a value between them. The unit and the limits are what enemy_fields shows for the field.',
+    params: z.strictObject({
+        field: fieldParam,
+        min: z.number().describe('Lowest value, in the unit of the field'),
+        max: z.number().describe('Highest value, in the unit of the field')
+    }),
+    example: {field: 'behavior.ClosestTargetDistance', min: 1, max: 3},
     run: (draft, args: {field: string; min: number; max: number}, env) => {
         editableField(draft, env, args.field, 'range');
         checkNumber(args.field, args.min, 'min');
@@ -166,7 +172,7 @@ const setChoice: EnemyCommand = {
     workshop: 'enemy',
     summary: 'Pick one of the listed options for a choice field of the enemy.',
     params: z.strictObject({field: fieldParam, option: z.string().describe('The option value, exactly as enemy_fields lists it')}),
-    example: {field: 'enemyData.InternalMaterial', option: '1'},
+    example: {field: 'enemyData.InternalMaterial', option: '131072'},
     run: (draft, args: {field: string; option: string}, env) => {
         const parameter = editableField(draft, env, args.field, 'choice');
         const options = env.choices(args.field)!,
@@ -218,7 +224,7 @@ const setGaits: EnemyCommand = {
         field: fieldParam,
         gaits: z.array(z.string().describe('An option value')).min(1).describe('The option values of the walking styles, exactly as enemy_fields lists them')
     }),
-    example: {field: 'movement.AnimationControllers', gaits: ['1', '2']},
+    example: {field: 'movement.AnimationControllers', gaits: ['4', '16']},
     run: (draft, args: {field: string; gaits: string[]}, env) => {
         const parameter = editableField(draft, env, args.field, 'gaits'),
             options = env.choices(args.field) ?? [];
@@ -237,13 +243,17 @@ const setGaits: EnemyCommand = {
 const resetField: EnemyCommand = {
     id: 'enemy.resetField',
     workshop: 'enemy',
-    summary: "Put a field back to the original enemy's value.",
+    summary: "Put a field back to the original enemy's value. enemyData.AI_Abilities puts the whole attack list back.",
     params: z.strictObject({field: fieldParam}),
     example: {field: 'balancing.Health.HealthMax'},
     run: (draft, args: {field: string}, env) => {
-        if (args.field === ABILITIES_ID) throw new CommandFailure('INVALID', 'The attack list cannot be reset here', 'field');
-        if (!env.prototype.parameters.some(row => row.id === args.field)) throw notFound('Field ' + args.field, 'field');
-        replaceDraft(draft, resetParameter(draft, args.field, env.now()));
+        const parameter = env.prototype.parameters.find(row => row.id === args.field);
+        if (!parameter) throw notFound('Field ' + args.field + ' (look fields up with enemy_fields)', 'field');
+        // The attacks carry settings of their own (spawn sources, birthing, pounce and fog values), which go with the attacks that go.
+        const base =
+            args.field === ABILITIES_ID ? writeAttacks(draft, env.prototype, draft.baseValues[ABILITIES_ID] ?? parameter.value ?? [], env.now()).draft : draft;
+        replaceDraft(draft, resetParameter(base, args.field, env.now()));
+        return {field: args.field};
     }
 };
 

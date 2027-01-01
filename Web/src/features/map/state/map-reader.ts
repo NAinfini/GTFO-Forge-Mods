@@ -194,7 +194,7 @@ export function createMapReader(state: MapState) {
         const gear = await state.commandEnv().sentryGear();
         return {vanilla: gear.vanilla.map(row => ({id: row.id, name: row.name})), mine: gear.mine.map(row => ({id: row.key, name: row.name}))};
     };
-    /** The player's equipment works (weapons, tools, consumables, sentries): what rundown_setLoadout, item_setSource and level_useWork take by key. */
+    /** The player's equipment works (weapons, tools, consumables, sentries): what rundown_setLoadout and item_setSource take by key. */
     const equipment = async () =>
         (await state.commandEnv().equipmentWorks()).map(row => ({
             id: row.key,
@@ -349,6 +349,36 @@ export function createMapReader(state: MapState) {
               }))
             : [];
     };
+    /** The native data of the open level as the event commands see it: the project with the game data its panels loaded. */
+    const nativeLevel = async () => {
+        const project = state.doc.project;
+        if (!project?.native) return null;
+        const [{createNativeEditingView}, data] = await Promise.all([import('../../../forge/map/map-native-authoring.ts'), state.commandEnv().gameData()]);
+        return {project, data, game: createNativeEditingView(project, data)};
+    };
+    const events = async () => {
+        const level = await nativeLevel();
+        if (!level) return null;
+        return (await import('../../../forge/map/commands/map-event-effects.ts')).eventCatalog(level.game, level.data);
+    };
+    const levelEvents = async () => {
+        const level = await nativeLevel();
+        if (!level) return [];
+        return (await import('../../../forge/map/commands/map-event-commands.ts')).readLevelEvents(level.project, level.data, state.commandEnv());
+    };
+    const objectiveRounds = async () => {
+        const level = await nativeLevel();
+        if (!level) return [];
+        return (await import('../../../forge/map/commands/map-objective-round-commands.ts')).readObjectiveRounds(level.project, level.game, level.data);
+    };
+    const dialogues = async () => {
+        const level = await nativeLevel();
+        if (!level) return [];
+        const {nativeAudioCatalog} = await import('../../../forge/map/map-native-audio.ts');
+        return nativeAudioCatalog(level.data, level.game).dialogues.map(row => ({id: row.id, name: row.name, ...(row.caption ? {caption: row.caption} : {})}));
+    };
+    const ownSounds = async () =>
+        (await (await import('../../../shared/storage/audio-library.ts')).listAudioLibrary()).clips.map(clip => ({id: clip.reference.id, name: clip.name}));
     const catalogs: Record<MapCatalogName, () => unknown> = {
         rooms: () => rooms(false),
         entries: () => rooms(true),
@@ -367,7 +397,10 @@ export function createMapReader(state: MapState) {
         templates,
         mechanisms,
         objects,
-        waves
+        waves,
+        events,
+        dialogues,
+        ownSounds
     };
     /** A catalog read with the content catalog's words: rows of a kind the content catalog also lists carry its summary and tags, and
      *  `query` / `tags` filter by the same rule as site_catalog (`matchCatalog`: both names, aliases, summary, tag names). A catalog that
@@ -389,9 +422,9 @@ export function createMapReader(state: MapState) {
         const entryOf = (row: Record<string, unknown>): CatalogEntry => {
             const id = String(row.id ?? row.device ?? ''),
                 source = typeof row.source === 'string' ? ['source:' + row.source] : [];
-            // A row that carries its own tags, derived roles and note (rooms, zones) is searched by them too.
-            const own = [...source, ...[row.tags, row.roles].flatMap(list => (Array.isArray(list) ? list.map(String) : []))],
-                note = typeof row.note === 'string' && row.note ? [row.note] : [];
+            // A row that carries its own tags, derived roles, note or category (rooms, zones, objects) is searched by them too.
+            const own = [...source, ...[row.tags, row.roles].flatMap(list => (Array.isArray(list) ? list.filter(tag => typeof tag === 'string') : []))],
+                note = [row.note, row.category].filter((text): text is string => typeof text === 'string' && !!text);
             const known = (row.source === 'mine' ? undefined : families?.get(id)) ?? (families ? undefined : byId.get(id));
             if (known) return {...known, tags: [...new Set([...known.tags, ...own])]};
             const shown = String(row.name ?? id);
@@ -550,6 +583,38 @@ export function createMapReader(state: MapState) {
         }
         return readJson(freeFloorPoints(ground, undefined, 2), '', {depth: 2, ...options});
     };
+    const slots = async (roomId: string, options: ReadOptions) => {
+        const project = levelWithRoom(roomId),
+            room = project?.rooms.find(row => row.id === roomId);
+        if (!project || !room) return roomMissing(roomId, 'slots/' + roomId);
+        const [{ensureNativeRoomSlots}, {mapRoomSlots}] = await Promise.all([import('../map-slot-loader.ts'), import('../../../forge/map/map-room-slots.ts')]);
+        await ensureNativeRoomSlots({...project, rooms: [room]}, state.doc.nativeTemplates);
+        const rows = mapRoomSlots(project, room, state.doc.rundown?.roomLibrary);
+        if (!rows) return roomFailure('The placement slots of this room cannot be read', 'slots/' + roomId);
+        return readJson(
+            rows.map(({roomId: _room, ...row}) => row),
+            '',
+            {depth: 3, ...options}
+        );
+    };
+    const balance = async () => {
+        const {rundown, expeditionId} = state.doc;
+        if (!rundown || !expeditionId) return null;
+        try {
+            return await (await import('../review/map-balance-run.ts')).levelBalance(rundown, expeditionId, await state.commandEnv().gameData(), state.signal);
+        } catch (error) {
+            console.warn('map-read-balance-failed', error);
+            const cause = error instanceof Error && error.cause !== undefined ? ' (' + errorMessage(error.cause) + ')' : '';
+            throw Error(errorMessage(error) + cause, {cause: error});
+        }
+    };
+    const recycledLevels = async () =>
+        (await (await import('../library/map-level-recycle.ts')).levelRecycleSource(state).listTrash()).map(row => ({
+            trash: row.trashId,
+            level: row.id,
+            name: row.name,
+            deletedAt: row.deletedAt
+        }));
     /** One room of a level read for a reader without eyes: its template, the facts of the room (`roomFacts` with this room's own door profile and
      *  areas) as facts and tags, the hand-written note, the areas wave_set and extraction_setArea take, its exits and whether it can hold the extraction. */
     const room = async (roomId: string) => {
@@ -625,6 +690,7 @@ export function createMapReader(state: MapState) {
             return value ? readJson(value, '', {depth: 3, ...options}) : roomMissing(parts[1] ?? '', path);
         }
         if (parts[0] === 'floor') return parts[1] ? floor(parts[1], options) : {ok: false, error: {code: 'BAD_ARGS', message: 'floor/<roomId>', path}};
+        if (parts[0] === 'slots') return parts[1] ? slots(parts[1], options) : {ok: false, error: {code: 'BAD_ARGS', message: 'slots/<roomId>', path}};
         if (parts[0] === 'room') return parts[1] ? room(parts[1]) : {ok: false, error: {code: 'BAD_ARGS', message: 'room/<roomId>', path}};
         const fromProjection = await projected(parts, path, options);
         if (fromProjection) return fromProjection;
@@ -637,6 +703,10 @@ export function createMapReader(state: MapState) {
                 ...options
             });
         if (parts[0] === 'scans') return readJson({scans: await placedScans()}, path, options);
+        if (parts[0] === 'events') return readJson({events: await levelEvents()}, path, {depth: 4, ...options});
+        if (parts[0] === 'objectiveRounds') return readJson({objectiveRounds: await objectiveRounds()}, path, {depth: 5, ...options});
+        if (parts[0] === 'balance') return readJson({balance: await balance()}, path, {depth: 5, ...options});
+        if (parts[0] === 'recycledLevels') return readJson({recycledLevels: await recycledLevels()}, path, {depth: 3, ...options});
         if (parts[0] === 'problems') return readJson({problems: await problems()}, path, options);
         return readJson(root(), path, options);
     };

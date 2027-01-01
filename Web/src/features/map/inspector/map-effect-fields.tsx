@@ -869,12 +869,12 @@ export function MapEffectFields({
                     <SelectField
                         inline
                         label={t('logic.objectiveChoice.layer')}
-                        value={String(value.layer ?? 0)}
+                        value={String(value.doorLayer ?? value.layer ?? 0)}
                         items={levelObjectiveLayerChoices(project).map(row => ({
                             value: String(['main', 'secondary', 'third'].indexOf(row.value)),
                             label: row.label
                         }))}
-                        onValueChange={next => update({layer: Number(next)})}
+                        onValueChange={next => update({layer: Number(next), doorLayer: Number(next)})}
                     />
                 </PropertyRow>
             )}

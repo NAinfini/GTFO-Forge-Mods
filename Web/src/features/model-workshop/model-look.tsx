@@ -68,7 +68,15 @@ export function ModelPartLook({context, env, parts}: {context: Context; env: Mod
             data-model-surface=""
             actions={
                 changed ? (
-                    <Button size="xs" variant="ghost" data-model-surface-reset="" onClick={() => run(lookSteps(primary.appearance, undefined))}>
+                    <Button
+                        size="xs"
+                        variant="ghost"
+                        data-model-surface-reset=""
+                        onClick={() => {
+                            runModelCommand(context, env, 'model.resetLook', {parts: ids, fields: [...FIELDS], everySlot: true});
+                            context.seal();
+                        }}
+                    >
                         {t('modelWorkshop.restoreAll')}
                     </Button>
                 ) : undefined

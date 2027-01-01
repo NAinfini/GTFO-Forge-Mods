@@ -6,7 +6,9 @@ import {consumableBases, hackingToolBase} from '../../forge/equipment/consumable
 import {defaultEquipmentType} from '../../forge/equipment/workshop-data.ts';
 import {equipmentTypeLabel} from './equipment-copy.ts';
 import type {NewProjectOptions} from './new-project.ts';
-import {rowsFromList} from './workshop-rows.ts';
+import {brokenRecordName, rowsFromList} from './workshop-rows.ts';
+import {brokenEquipmentText, readEquipment} from '../../shared/storage/equipment-backup.ts';
+import {localDocumentKey} from '../../shared/storage/equipment-heads.ts';
 import type {WorkshopCatalog} from './workshop-types.ts';
 
 /** 首页模板网格按用途分开；消耗品一栏列原版消耗品，点一件就以它为底。 */
@@ -43,7 +45,11 @@ export const catalog: AssistantCatalog = {
     works: async () => {
         const store = await openLibraryDocuments('weapon', await fetchCatalog());
         try {
-            return rowsFromList(await store.list()).map(row => ({id: row.key, name: row.name}));
+            const [list, {broken}] = await Promise.all([store.list(), readEquipment()]);
+            return [
+                ...rowsFromList(list).map(row => ({id: row.key, name: row.name})),
+                ...broken.map(row => ({id: localDocumentKey(row.id), name: brokenRecordName(row), unreadable: brokenEquipmentText(row)}))
+            ];
         } finally {
             store.close();
         }

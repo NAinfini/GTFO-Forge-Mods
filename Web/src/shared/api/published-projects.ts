@@ -140,8 +140,8 @@ export async function listPublishedProjects(kind: PublishedProjectPickerKind, qu
     return requestJson(endpoints.community + '/shares?' + params, {signal}, readPublishedPage);
 }
 /** Published works of several kinds, newest first, as the community page lists a category (the server takes the kinds comma separated). */
-export async function listCommunityWorks(kinds: readonly ProjectKind[], query = '', signal?: AbortSignal): Promise<Page<Share>> {
-    const params = new URLSearchParams({kind: kinds.join(','), q: query.trim()});
+export async function listCommunityWorks(kinds: readonly ProjectKind[], query = '', signal?: AbortSignal, cursor = ''): Promise<Page<Share>> {
+    const params = new URLSearchParams({kind: kinds.join(','), q: query.trim(), ...(cursor ? {before: cursor} : {})});
     return requestJson(endpoints.community + '/shares?' + params, {signal}, value => readPage(value, readShare));
 }
 async function publicationMetadata(id: string, signal?: AbortSignal) {

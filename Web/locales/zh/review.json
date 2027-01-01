@@ -87,6 +87,7 @@
   "error.actionsInvalid": "这个模型的动作数据不完整，动作暂时不能播放。请刷新页面后重试；仍然不行请联系站点管理员。",
   "error.incompleteBatch": "服务器只送回了一部分模型文件。刷新页面重新载入；一直这样的话，请稍后再试。",
   "error.assetsMissing": "有些模型或贴图服务器上已经没有了，先跳过。刷新页面可以拿到最新的列表。",
+  "error.assetsOffline": "离线时本机的资源包里没有这些模型或贴图，先空着。",
   "error.loadFailed": "加载失败：{error}",
   "filter.button": "筛选",
   "filter.clear": "清除筛选",

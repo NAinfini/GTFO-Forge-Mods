@@ -1,9 +1,8 @@
 import type {ResourceTransform} from '../../forge/resource-contracts.ts';
-import {editBlankRoomDesign} from '../../forge/room/blank-room-document.ts';
 import type {RoomDocument} from '../../forge/room/room-library-model.ts';
 
 // 一批对象整体平移：多选或成组时，右栏的「整体位置」。位置是这批对象原点的中心；填一个新的中心，每件按同一个差平移，相对位置和朝向不变。
-// 拖动「移到这里」和这里的数值输入共用同一份平移。
+// 平移本身是房间命令 room.moveParts。
 
 export interface Movers {
     pieces: readonly string[];
@@ -32,26 +31,4 @@ export function moversCentre(
     }
     if (!points.length) return null;
     return [0, 1, 2].map(axis => points.reduce((sum, point) => sum + point[axis]!, 0) / points.length) as [number, number, number];
-}
-
-/** 把这批对象整体平移 `offset` 米，一次编辑。 */
-export function shiftMovers(document: RoomDocument, movers: Movers, offset: readonly [number, number, number]): RoomDocument {
-    let next = document;
-    const shift = (position: readonly number[]) => position.map((value, axis) => Math.fround(value + offset[axis]!)) as [number, number, number];
-    if (movers.decorations.length) {
-        const ids = new Set(movers.decorations);
-        next = {
-            ...next,
-            modelAttachments: (next.modelAttachments ?? []).map(row =>
-                ids.has(row.id) ? {...row, transform: {...row.transform, position: shift(row.transform.position)}} : row
-            )
-        };
-    }
-    if (movers.pieces.length) {
-        const ids = new Set(movers.pieces);
-        next = editBlankRoomDesign(next, value => {
-            for (const row of value.parts) if (ids.has(row.id)) row.position = shift(row.position);
-        }).document;
-    }
-    return next;
 }

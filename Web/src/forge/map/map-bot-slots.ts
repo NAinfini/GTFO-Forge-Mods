@@ -1,5 +1,5 @@
 import {formatVersion} from '../forge-version.ts';
-import {isRecord, rowListProblems} from '../json.ts';
+import {isRecord, rowListProblems, deepCopyForgeJson} from '../json.ts';
 import type {WorkshopCatalog} from '../equipment/workshop-data.ts';
 import {officialGearCatalog, type OfficialGearSlot} from './rundown-official-equipment.ts';
 import {mapPluginFolder} from './map-plugin-folder.ts';
@@ -43,7 +43,7 @@ export function botSlotProblemText(problem: string): string {
 /** The editor and tutorial builder commit the same complete slot row. No JSON field is edited in the UI. */
 export function setMapBotSlot(project: MapProject, setting: MapBotSlot): void {
     const rows = (project.botSlots ?? []).filter(row => row.slot !== setting.slot);
-    rows.push(structuredClone(setting));
+    rows.push(deepCopyForgeJson(setting));
     const problems = botSlotsProblems(rows);
     if (problems.length) throw Error(problems.map(botSlotProblemText).join('\n'));
     project.botSlots = rows;
@@ -72,7 +72,7 @@ export function collectBotSlotDocuments(levels: readonly {project: MapProject; r
                     if (!gears.some(gear => gear.id === id && gear.slot === slot))
                         throw Error(t('mapLevel.botSlotsGearUnavailable', {slot: t('mapLevel.botSlotsGear.' + slot), id}));
                 }
-            return {level: reference, slots: structuredClone(project.botSlots!)};
+            return {level: reference, slots: deepCopyForgeJson(project.botSlots!)};
         });
     return rows.length ? {[botSlotsDocumentPath]: JSON.stringify({schemaVersion: formatVersion, levels: rows}) + '\n'} : {};
 }

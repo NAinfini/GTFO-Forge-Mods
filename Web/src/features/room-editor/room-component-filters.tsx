@@ -16,7 +16,7 @@ export interface RoomComponentFilterProps {
     onTagsChange: (tags: string[]) => void;
 }
 
-const tagLabel = (tag: (typeof roomComponentTags)[number]) => (tag.nameKey ? t(tag.nameKey) : (tag.nativeName ?? tag.id));
+export const roomTagLabel = (tag: (typeof roomComponentTags)[number]) => (tag.nameKey ? t(tag.nameKey) : (tag.nativeName ?? tag.id));
 const activeTags = (tags: readonly string[]) => roomComponentTags.filter(tag => tags.includes(tag.id));
 
 /** The filter button: one control that opens the tag groups, with the number of active tags on it.
@@ -43,7 +43,7 @@ export function RoomComponentFilterButton({rows, tags, onTagsChange, compact = f
                 >
                     {definitions.map(tag => (
                         <ToggleGroupItem key={tag.id} value={tag.id}>
-                            {tagLabel(tag)}
+                            {roomTagLabel(tag)}
                         </ToggleGroupItem>
                     ))}
                 </ToggleGroup>
@@ -114,10 +114,10 @@ export function RoomComponentFilterChips({tags, onTagsChange, className}: Pick<R
         <div data-room-component-filter-chips="" className={cn('flex min-w-0 flex-wrap items-center gap-1.5', className)}>
             {active.map(tag => (
                 <Badge key={tag.id} size="md" className="gap-0.5 pr-0.5 font-normal">
-                    {tagLabel(tag)}
+                    {roomTagLabel(tag)}
                     <button
                         type="button"
-                        aria-label={t('roomEditorPage.componentPicker.removeFilter', {name: tagLabel(tag)})}
+                        aria-label={t('roomEditorPage.componentPicker.removeFilter', {name: roomTagLabel(tag)})}
                         onClick={() => onTagsChange(tags.filter(id => id !== tag.id))}
                         className="grid size-4 place-items-center rounded-sm text-fg-3 hover:bg-hover hover:text-fg-1"
                     >

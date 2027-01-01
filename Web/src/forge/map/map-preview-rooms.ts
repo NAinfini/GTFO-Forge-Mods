@@ -6,6 +6,7 @@ import {generationPreviewChoice, type GenerationPreview} from './map-generation-
 import {structuralRoomProjection, type RoomSourceContext} from '../room/room-library-sources.ts';
 import {roomIdentity} from '../room/room-library-model.ts';
 import {requireResource} from '../resource-schema.ts';
+import {freezeForgeJson} from '../json.ts';
 
 /** A render projection of the same locked definitions and author overrides. Opening a
  * viewport must not hydrate every instance in the author document: that broadcasts
@@ -30,15 +31,31 @@ export async function mapPreviewRooms(rooms: readonly MapRoom[], resolver: RoomR
     return result;
 }
 
+/** What the viewport expanded last time, by room id. The parts depend on the definition, bindings and overrides only, so a room
+ *  whose name, tile or contents changed is not expanded again. */
+export type ExpandedRooms = Map<string, {from: MapRoom; room: MapRoom}>;
+const partFields = ['size', 'build', 'connectors', 'items', 'bindings', 'overrides', 'sourcePrefab', 'sourceArea'] as const;
+async function expandOnce(room: MapRoom, resolver: RoomResolver | undefined, signal: AbortSignal, expanded: ExpandedRooms): Promise<MapRoom> {
+    if (Array.isArray(room.items)) return room;
+    const kept = expanded.get(room.id);
+    if (kept && (['reference', 'bindings', 'overrides'] as const).every(field => kept.from[field] === room[field]))
+        return {...room, ...Object.fromEntries(partFields.map(field => [field, Reflect.get(kept.room, field) as unknown]))};
+    const [projected] = await mapPreviewRooms([room], resolver, signal);
+    freezeForgeJson(projected.items);
+    expanded.set(room.id, {from: room, room: projected});
+    return projected;
+}
 /** Selected native geometry is a viewport copy: author identities and attachments remain intact. */
 export async function mapGenerationPreviewRooms(
     rooms: readonly MapRoom[],
     bundle: GenerationPreview,
     resolver: RoomResolver | undefined,
     sources: () => Promise<RoomSourceContext>,
-    signal: AbortSignal
+    signal: AbortSignal,
+    expanded: ExpandedRooms
 ): Promise<MapRoom[]> {
     const result: MapRoom[] = [];
+    for (const id of [...expanded.keys()]) if (!rooms.some(room => room.id === id)) expanded.delete(id);
     let source: RoomSourceContext | undefined;
     for (const room of rooms) {
         signal.throwIfAborted();
@@ -47,7 +64,7 @@ export async function mapGenerationPreviewRooms(
             choice = plan && compiled ? generationPreviewChoice(plan, compiled) : null;
         if (compiled && !choice) continue;
         if (!compiled || !choice || choice.resource.index === compiled.resource) {
-            result.push(...(await mapPreviewRooms([room], resolver, signal)));
+            result.push(await expandOnce(room, resolver, signal, expanded));
             continue;
         }
         source ??= await sources();

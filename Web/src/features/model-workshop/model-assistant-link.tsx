@@ -5,6 +5,7 @@ import {useAssistantLink} from '../../shared/editor/assistant/assistant-host.ts'
 import type {EditorContext} from '../../shared/editor/definition.ts';
 import {useModelPartNames} from '../../shared/render/model-attachment/model-part-copy.ts';
 import type {ModelCommandEnv} from './commands/model-command-context.ts';
+import type {ModelStageHandle} from './model-workshop-stage.tsx';
 import {createModelAssistant} from './model-assistant.ts';
 
 /** Hands the open work of the model workshop to the page commands. The shell makes a new context on every change,
@@ -15,18 +16,21 @@ export function ModelAssistantLink({
     signal,
     library,
     names,
-    frame
+    stage,
+    failed
 }: {
     context: EditorContext<ComposedModel>;
     env: ModelCommandEnv;
     signal: AbortSignal;
     library: readonly ModelLibraryEntry[];
     names: (model: ComposedModel) => ReadonlyMap<string, string>;
-    frame: () => void;
+    stage: () => ModelStageHandle | null;
+    /** The parts whose model could not be drawn. */
+    failed: readonly string[];
 }) {
     const naming = useModelPartNames();
-    const latest = React.useRef({context, env, library, names, frame, name: naming.name});
-    latest.current = {context, env, library, names, frame, name: naming.name};
+    const latest = React.useRef({context, env, library, names, stage, failed, name: naming.name});
+    latest.current = {context, env, library, names, stage, failed, name: naming.name};
     const workshop = React.useMemo(
         () =>
             createModelAssistant({
@@ -35,13 +39,14 @@ export function ModelAssistantLink({
                 env: {
                     entry: id => latest.current.env.entry(id),
                     placement: () => latest.current.env.placement(),
-                    box: id => latest.current.env.box(id),
+                    box: part => latest.current.env.box(part),
                     loadWork: id => latest.current.env.loadWork(id)
                 },
                 library: () => latest.current.library,
                 names: model => latest.current.names(model),
                 entryName: entry => latest.current.name(entry),
-                frame: () => latest.current.frame()
+                stage: () => latest.current.stage(),
+                failed: () => latest.current.failed
             }),
         [signal]
     );

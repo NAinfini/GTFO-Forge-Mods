@@ -25,7 +25,7 @@ import {mountViewportHelp} from '../ui/viewport-input/viewport-help.tsx';
 import {clone as cloneSkeleton} from 'three/addons/utils/SkeletonUtils.js';
 import {modelLoader} from './model-loader.ts';
 import {excludeRoomPreviewVolumes} from '../../forge/map/map-room-preview-mesh.ts';
-import {SceneAssetLoadError, reportSceneAssetFailure, type SceneLoadProgress} from './load-progress.ts';
+import {SceneAssetLoadError, logSceneAssetFailure, reportSceneAssetFailure, sceneAssetFailureReason, type SceneLoadProgress} from './load-progress.ts';
 import {zoneLightDraft} from '../../forge/map/map-zone-light.ts';
 import {isFixedTaskObject} from '../../forge/map/map-fixed-task-objects.ts';
 import {mapHoverHighlight, type MapHoverHighlight, type MapHoverTarget} from './map-hover-link.ts';
@@ -34,7 +34,8 @@ import {createObjectPick} from './scene-pick.ts';
 import {createOverlayOcclusion} from './overlay-occlusion.ts';
 import {watchWebGLContext} from './webgl-error.ts';
 import {t, getLanguage} from '../i18n/i18n.ts';
-import {captureWorkShot, orbitDirection} from './work-capture.ts';
+import {captureWorkShot, orbitDirection, withWorkCaptureTarget, type WorkShot} from './work-capture.ts';
+import {shadersReady} from './shader-ready.ts';
 import {mapRoomSlots, type MapRoomSlot} from '../../forge/map/map-room-slots.ts';
 import type {MapFixedEnemy, MapFixedItem, MapProject, MapRoom, MapRoomPart, MapZone, MapScanCoverage} from '../../forge/map/map-types.ts';
 import type {RoomWorldPlacement} from '../../forge/map/map-room-layout.ts';
@@ -69,6 +70,7 @@ import {customImageKey, type CustomImage} from '../../forge/custom-image.ts';
 import {placedModelAttachment, type MapPlacedModel} from '../../forge/map/map-placed-model.ts';
 import {modelAttachmentPreviewAssemblies} from './model-attachment/model-attachment-preview.ts';
 import {paintModelPart} from './model-part-appearance.ts';
+import {markAuthoringOverlay} from './authoring-marker.ts';
 import {createModelGlowRenderer, modelLookGlows} from './model-glow.ts';
 import type {ViewportAction} from '../ui/viewport-input/actions.ts';
 import {modelFile} from '../../forge/asset-paths.ts';
@@ -83,7 +85,7 @@ import {
 } from './map-item-batches.ts';
 import {mapPartMatrix} from '../../forge/map/map-part-matrix.ts';
 import {mapEntryNearest, mapEntryClearance} from './map-entry-probe.ts';
-import {errorMessage} from '../../forge/json.ts';
+import {errorMessage, jsonDigest} from '../../forge/json.ts';
 type VectorTuple = [number, number, number];
 type Disposable = {dispose(): void};
 type MapEntityType =
@@ -304,6 +306,10 @@ export interface MapView {
     livePose(id: string): {position: number[]; yaw: number} | null;
     /** 作品卡片的预览图：斜俯视整关已画出的几何（不含网格、选中框、把手）；场景里还没有几何时为 null。 */
     capture(): Promise<Blob | null>;
+    /** 截图用的场景：与 `capture()` 同一份渲染路径和同一批要藏的辅助物。 */
+    shot(): Omit<WorkShot, 'subject' | 'direction'>;
+    /** 已画出的对象的世界包围盒（null 是整关）；没画出来为 null。 */
+    boundsOf(target: MapViewFocusTarget | null): THREE.Box3 | null;
     dispose(): void;
     getStatus(): MapViewStatus;
     getConnectorIssues(): readonly MapConnectorIssue[];
@@ -1018,7 +1024,11 @@ export function createMapView(
             await load;
         } catch (error) {
             build.failed += count;
-            if (!disposed && build.alive) report({key: 'loadError', detail: {...detail, message: errorMessage(error)}});
+            if (!disposed && build.alive) {
+                const asset = error instanceof SceneAssetLoadError;
+                if (asset) logSceneAssetFailure(error.assetId, error);
+                report({key: 'loadError', detail: {...detail, message: asset ? sceneAssetFailureReason(error) : errorMessage(error)}});
+            }
         } finally {
             build.settled += count;
             if (!disposed && build.alive) {
@@ -1299,7 +1309,7 @@ export function createMapView(
                 sizeAttenuation: false
             })
         );
-        const sprite = new THREE.Sprite(material);
+        const sprite = markAuthoringOverlay(new THREE.Sprite(material));
         sprite.renderOrder = 1000;
         // On-screen height follows the canvas height, so extra tag lines grow the label instead of shrinking its text.
         const pixelHeight = ((kind === 'zone' ? (tags ? 50 : 38) : tags ? 44 : 34) * canvas.height) / (tags ? 96 : 72);
@@ -1323,7 +1333,7 @@ export function createMapView(
         floor.position.y = 0.0125;
         floor.name = `${room.name || room.id} bounding guide`;
         tagPickable(floor, {id: room.id, type: 'room', roomId: room.id});
-        roomRoot.add(floor);
+        roomRoot.add(markAuthoringOverlay(floor));
         const boxGeometry = new THREE.BoxGeometry(w, h, d),
             edgeGeometry = new THREE.EdgesGeometry(boxGeometry);
         boxGeometry.dispose();
@@ -1333,14 +1343,14 @@ export function createMapView(
         );
         bounds.position.y = h / 2;
         bounds.name = 'Room bounding guide';
-        roomRoot.add(bounds);
+        roomRoot.add(markAuthoringOverlay(bounds));
         const markerColor = project.entryRoomId === room.id ? 0x5fd395 : null;
         if (markerColor !== null) {
             const marker = new THREE.Mesh(build.own(new THREE.OctahedronGeometry(0.3)), build.own(new THREE.MeshBasicMaterial({color: markerColor})));
             marker.position.y = h + 0.48;
             marker.name = 'Entry marker';
             tagPickable(marker, {id: room.id, type: 'room', roomId: room.id});
-            roomRoot.add(marker);
+            roomRoot.add(markAuthoringOverlay(marker));
         }
         const compact = makeMetadataLabel(build, 'room', room, {showTags: false});
         compact.position.set(0, h + 1.2, 0);
@@ -1415,7 +1425,7 @@ export function createMapView(
         roomRoot.add(entityRoot);
         const assetId = value.assetId || value.id,
             model = catalog?.get(assetId);
-        if (!model) return Promise.reject(Error(`Low model unavailable: ${assetId}`));
+        if (!model) return Promise.reject(new SceneAssetLoadError(assetId, 'unavailable'));
         return templateFor(model).then((template: THREE.Object3D<THREE.Object3DEventMap>) => {
             const clone = cloneSkeleton(template);
             clone.name = model.name || model.id;
@@ -1508,6 +1518,8 @@ export function createMapView(
                 mesh.visible = partSurface(model) !== 'ceiling' || !placing;
                 pickables.push(mesh);
                 roomRoot.add(mesh);
+                // Starts this part's shaders now, in the background, while the other parts are still decoding.
+                renderer.compile(mesh, camera, scene);
             }
             build.batched += items.length;
             batchedItems += items.length;
@@ -3228,7 +3240,7 @@ export function createMapView(
                         tags: room.tags,
                         size: room.size,
                         build: blankRoomInstanceDesign(room),
-                        items: room.items,
+                        items: jsonDigest(room.items),
                         enemySpawns: room.enemySpawns,
                         fixedItems: room.fixedItems,
                         dimensionLandings: room.dimensionLandings,
@@ -3353,7 +3365,7 @@ export function createMapView(
                 if (signal.aborted) throw error;
                 // Rooms can still be drawn. Each unresolved socket also gets its own model failure below.
                 reportSceneAssetFailure(loadProgress, t('mapRoomViewer.boundaryDoor'), 'low-model-catalog', error);
-                report({key: 'loadError', detail: {id: 'low-model-catalog', message: errorMessage(error)}});
+                report({key: 'loadError', detail: {id: 'low-model-catalog', message: sceneAssetFailureReason(error)}});
             }
         }
         if (disposed || revision !== syncRevision || signal.aborted) return;
@@ -3574,7 +3586,7 @@ export function createMapView(
                     const model = catalog.get(assetId);
                     const load = model
                         ? addItemGroup(value, items, roomRoot, catalog, model, build)
-                        : Promise.reject(Error(`Low model unavailable: ${assetId}`));
+                        : Promise.reject(new SceneAssetLoadError(assetId, 'unavailable'));
                     loads.push(settleLoad(load, build, items.length, {id: items[0].id, assetId}, true));
                 }
                 for (const enemy of value.enemySpawns || []) {
@@ -3642,7 +3654,7 @@ export function createMapView(
                                         reason: 'model',
                                         assetId
                                     });
-                                    report({key: 'loadError', detail: {id: node.name, assetId, message: errorMessage(error)}});
+                                    report({key: 'loadError', detail: {id: node.name, assetId, message: sceneAssetFailureReason(error)}});
                                     reportSceneAssetFailure(loadProgress, plug.room.name + ' · ' + t('mapRoomViewer.boundary' + labelKey), assetId, error);
                                 }
                                 throw error;
@@ -3704,6 +3716,7 @@ export function createMapView(
             invalidate();
             // 留下来的房间可能还有上一轮没装完的加载，一起等。
             await Promise.all([...builds.values()].flatMap(build => build.loads));
+            await shadersReady(renderer);
             if (disposed || revision !== syncRevision) return;
             sceneConnectorIssues = issues();
             for (const model of project.placedModels ?? []) {
@@ -3840,18 +3853,32 @@ export function createMapView(
             return () => void frameListeners.delete(listener);
         },
         setEnvironment,
-        capture() {
+        async capture() {
+            assertWebGLLive(renderer);
+            // Drawing off screen takes its own shaders: they compile in the background before the picture is taken.
+            const target = new THREE.WebGLRenderTarget(1, 1);
+            withWorkCaptureTarget(renderer, target, () => renderer.compile(scene, camera));
+            target.dispose();
+            await shadersReady(renderer);
+            if (disposed) return null;
+            return captureWorkShot({...api.shot(), subject: api.boundsOf(null) ?? new THREE.Box3(), direction: orbitDirection(Math.PI / 4, 1.05)});
+        },
+        shot() {
             assertWebGLLive(renderer);
             scene.updateMatrixWorld(true);
-            return captureWorkShot({
+            return {
                 renderer,
                 scene,
                 camera,
-                subject: new THREE.Box3().setFromObject(content, true),
-                direction: orbitDirection(Math.PI / 4, 1.05),
                 hide: [grid, selectionHelper, placementFootprint, transform.getHelper(), linkBox, ...hoverOutlines.values(), ...keepOuts.objects()],
                 ...(modelGlowVisible() ? {render: glow.capture} : {})
-            });
+            };
+        },
+        boundsOf(target) {
+            scene.updateMatrixWorld(true);
+            if (target) return mapViewFocusBounds(sceneProject, target, entityNodes, roomNodes);
+            const box = new THREE.Box3().setFromObject(content, true);
+            return box.isEmpty() ? null : box;
         },
         livePose(id) {
             const node = entityNodes.get(id),

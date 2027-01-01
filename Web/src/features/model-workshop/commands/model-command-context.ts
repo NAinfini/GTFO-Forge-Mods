@@ -1,6 +1,6 @@
 import {z} from 'zod';
 import {CommandFailure, type AnyPageCommand} from '../../../forge/lib/page-commands.ts';
-import type {ComposedModel} from '../../../forge/composed-model.ts';
+import type {ComposedModel, ComposedModelPart} from '../../../forge/composed-model.ts';
 import type {ModelLibraryEntry} from '../../../forge/model-parts-library.ts';
 import type {PartBox} from '../model-workshop-editing.ts';
 import {errorMessage} from '../../../forge/json.ts';
@@ -15,8 +15,8 @@ export interface ModelCommandEnv {
     entry(id: string): ModelLibraryEntry | undefined;
     /** Where a new part goes when no position is given (beside the selected part, or where the view looks); null without a viewport. */
     placement(): [number, number, number] | null;
-    /** The measured box of a part in the work's frame; null while it is not drawn. */
-    box(id: string): PartBox | null;
+    /** The measured box a part has in the work's frame when it stands like this; null while it is not drawn. */
+    box(part: Pick<ComposedModelPart, 'id' | 'transform'>): PartBox | null;
     loadWork(id: string): Promise<ComposedModel | undefined>;
 }
 export type ModelCommand = AnyPageCommand<ModelCommandDraft, ModelCommandEnv>;

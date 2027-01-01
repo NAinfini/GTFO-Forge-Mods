@@ -47,6 +47,7 @@ import {confirm as confirmAction} from '../../shared/ui/alert-dialog.tsx';
 import {Backdrop, IconTile, ToneBadge} from '../../shared/visual/pieces.tsx';
 import {contentLooks, statusLooks} from '../../shared/visual/kinds.ts';
 import type {Tone} from '../../shared/visual/tone.ts';
+import {editorsHere} from '../../shared/desktop-host.ts';
 
 const tr = (key: string, params?: Record<string, unknown>) => t('account.' + key, params);
 const providerName = (provider?: string) => (provider === 'steam' ? 'Steam' : 'Discord');
@@ -225,9 +226,9 @@ function AccessCard({className}: {className?: string}) {
 }
 
 const perks = [
+    {key: 'Download', ...contentLooks.model},
     {key: 'Share', ...contentLooks.community},
-    {key: 'Lounge', icon: Armchair, tone: 'neutral'},
-    {key: 'Local', ...statusLooks.local}
+    {key: 'Lounge', icon: Armchair, tone: 'neutral'}
 ] as const satisfies readonly {key: string; icon: LucideIcon; tone: Tone}[];
 
 function SignIn({config, result, issue, provider}: {config: SiteConfig; result?: string; issue?: string; provider?: string}) {
@@ -881,7 +882,7 @@ function Works() {
                     title={tr('uploads')}
                     help={tr('uploadsHelp')}
                 />
-                <WorkLink to="/settings" hash="settings-data" icon={FolderOpen} tone="neutral" title={tr('local')} help={tr('localHelp')} />
+                {editorsHere() && <WorkLink to="/settings" hash="settings-data" icon={FolderOpen} tone="neutral" title={tr('local')} help={tr('localHelp')} />}
             </div>
         </Panel>
     );

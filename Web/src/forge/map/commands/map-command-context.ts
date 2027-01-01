@@ -7,7 +7,7 @@ import type {MapProject, MapRoom, NativeMapProject} from '../map-types.ts';
 import type {NativeRoomCatalogTemplate} from '../map-catalog.ts';
 import type {NativeEditingDocument, NativeGameData} from '../map-native-types.ts';
 import {createNativeEditingView, submitNativeEdit, validateNativeAuthoring} from '../map-native-authoring.ts';
-import {errorMessage} from '../../json.ts';
+import {deepCopyForgeJson, errorMessage} from '../../json.ts';
 import type {RoomDoorProfile} from '../../room/room-door-match.ts';
 import type {RoomSourceContext} from '../../room/room-library-sources.ts';
 import type {ImpactLine} from '../map-object-delete.ts';
@@ -20,6 +20,7 @@ import type {AuthoredEnemyVariant} from '../../enemy/enemy-native-blocks.ts';
 import type {MechanismCatalog} from '../../mechanism-library.ts';
 import type {LogicHostRequest} from '../../graph-host-lock.ts';
 import type {GraphDocument} from '../../graph-document.ts';
+import type {CustomSound} from '../../custom-sound.ts';
 
 export type MapCommandTarget = MapSelection | ((project: MapProject) => MapSelection | undefined);
 
@@ -91,6 +92,8 @@ export interface MapCommandEnv {
     modelSource(id: string): Promise<ModelAttachmentSource>;
     /** 读好一间房的地面（场景扫描只能放在地面上）；读不出时抛错。 */
     roomGround(roomId: string): Promise<void>;
+    /** 作者自己音频库里的一段；没有或读不出为 undefined。 */
+    audioClip(id: string): Promise<CustomSound | undefined>;
     /** 官方机关定义和它们的部件模板（页面加载阶段已校验）。 */
     mechanisms(): MechanismCatalog;
 }
@@ -124,6 +127,10 @@ export function zoneOf(project: MapProject, id: string, path = 'zone') {
     const zone = project.zones.find(row => row.id === id);
     if (!zone) throw notFound('Zone ' + id, path);
     return zone;
+}
+/** A wave of the level's wave list, or null for none. */
+export function waveOrNone(project: MapProject, wave: string | null, path: string): void {
+    if (wave !== null && !project.waves?.some(row => row.id === wave)) throw notFound('Wave ' + wave + ' (map_read "level/waves")', path);
 }
 /** 删除类命令的确认：有影响时调用方必须带回同一份影响清单，否则返回 CONFIRM_REQUIRED 和清单。 */
 export function requireConfirmation(impact: readonly ImpactLine[], confirm: unknown): void {
@@ -175,7 +182,7 @@ export function attempt<T>(path: string, work: () => T): T {
 export function nativeEdit<T>(project: MapProject, data: NativeGameData, path: string, edit: (game: NativeEditingDocument) => T): T {
     return attempt(path, () => {
         const before = createNativeEditingView(project, data),
-            game = structuredClone(before);
+            game = deepCopyForgeJson(before);
         const result = edit(game);
         Object.assign(project, submitNativeEdit(project, before, game, data));
         return result;

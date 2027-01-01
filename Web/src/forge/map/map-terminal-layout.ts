@@ -1,3 +1,4 @@
+import {deepCopyForgeJson} from '../json.ts';
 import {requiredNativeObjects} from './map-native-values.ts';
 import type {NativeDataBlock} from './map-native-types.ts';
 import type {NativeBlock} from './map-types.ts';
@@ -15,7 +16,7 @@ export function partitionTerminalCommands(layout: NativeDataBlock): number {
             if (commands.length <= terminalCommandLimit) continue;
             terminal.UniqueCommands = commands.slice(0, terminalCommandLimit);
             for (let offset = terminalCommandLimit; offset < commands.length; offset += terminalCommandLimit) {
-                const copy = structuredClone(terminal);
+                const copy = deepCopyForgeJson(terminal);
                 copy.UniqueCommands = commands.slice(offset, offset + terminalCommandLimit);
                 copy.LocalLogFiles = [];
                 copy.AreaSeedOffset = (typeof terminal.AreaSeedOffset === 'number' ? terminal.AreaSeedOffset : 0) + next.length;

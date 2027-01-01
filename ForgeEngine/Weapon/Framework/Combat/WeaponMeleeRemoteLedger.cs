@@ -41,7 +41,7 @@ internal sealed class MeleeHitLedger
     // queueing the key again, so the order never outgrows the table and eviction never drops a claim just made.
     private readonly Dictionary<ClaimKey, LinkedListNode<Claim>> _claims = new();
     private readonly LinkedList<Claim> _order = new();
-    private long _world = long.MinValue;
+    private long _world = long.MinValue, _begun;
 
     /// <summary>Whether the replicated-damage half may publish a hit whose attacker is described by these two
     /// flags. A bot's swing and this machine's own player's swing are published by the hit entries themselves.</summary>
@@ -54,7 +54,7 @@ internal sealed class MeleeHitLedger
     internal bool TryClaim(EntityReference? source, EntityReference? target, int limb, long tick, long world)
     {
         if (source?.Id == null || target?.Id == null) return false;
-        if (world != _world) Reset(world);
+        if (world != _world || _begun != WorldNumbers.Begun) Reset(world);
         var key = new ClaimKey(source.Id, target.Id, limb);
         if (_claims.TryGetValue(key, out var node))
         {
@@ -85,6 +85,7 @@ internal sealed class MeleeHitLedger
         _claims.Clear();
         _order.Clear();
         _world = world;
+        _begun = WorldNumbers.Begun;
     }
 
     /// <summary>How many claims are live right now, for this slice's own tests and for a diagnostic.</summary>

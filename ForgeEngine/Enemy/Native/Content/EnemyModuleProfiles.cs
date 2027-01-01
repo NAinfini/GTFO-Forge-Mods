@@ -311,9 +311,14 @@ internal static class EnemyNativeProfile
         if (handler.m_supportsInnerGlow == null) handler.InstantiationInitialize();
         if (handler.m_supportsInnerGlow == null) return "glow-surface-missing";
         var rgba = new Color(color[0], color[1], color[2], color.Length > 3 ? color[3] : 1f);
-        appearance.InterpolateGlow(rgba, profile.GlowTransition ?? 0f);
+        appearance.InterpolateGlow(rgba, GlowSeconds(profile.GlowTransition ?? 0f));
         return null;
     }
+
+    /// <summary>A length `InterpolateGlow` can take. The game divides the elapsed time by the running transition's length when the
+    /// next one starts, so a zero followed by another write in the same frame leaves the glow at NaN for good. 0.001 is the length its own
+    /// `ShaderValueAnimator.ResetValues` uses for "at once".</summary>
+    internal static float GlowSeconds(float seconds) => Math.Max(seconds, 0.001f);
 }
 
 /// <summary>
@@ -846,6 +851,21 @@ internal sealed partial class EnemyModule
         var rule = EnemyLimbRules.Build(profile, resolution);
         if (rule == null) EnemyLimbRules.Remove(typeId);
         else EnemyLimbRules.Set(typeId, rule);
+    }
+
+    /// <summary>Says once per enemy type which of its attacks its body cannot do, or can only do without an effect.</summary>
+    internal void ReportAttackGaps(EnemyDataBlock? data, AttackGap gaps)
+    {
+        if (data == null) return;
+        if ((gaps & AttackGap.KrakenHead) != 0)
+            TypeRecord(RuntimeLogLevel.Info, EnemyLogCodes.AttackEffectSkipped, data.persistentID, null, "no-kraken-head",
+                "the Kraken shots of this enemy fire without their charge-up effect: the body has no Kraken head to show it on");
+        if ((gaps & AttackGap.PounceBody) != 0)
+            TypeRecord(RuntimeLogLevel.Error, EnemyLogCodes.AttackUnusable, data.persistentID, null, "pounce-needs-snatcher",
+                "the pounce of this enemy does nothing: only the snatcher's own body can leap; take the attack off or start from a snatcher");
+        if ((gaps & AttackGap.SnatcherOnlyPounces) != 0)
+            TypeRecord(RuntimeLogLevel.Error, EnemyLogCodes.AttackUnusable, data.persistentID, null, "snatcher-only-pounces",
+                "a snatcher never uses the attacks added to it: its body only pounces; take them off or start from another enemy");
     }
 
     /// <summary>One line per enemy type and reason for the prefab phase. The game regenerates prefabs on a data

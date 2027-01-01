@@ -1,9 +1,11 @@
 import {z} from 'zod';
 import {createCommandRegistry, CommandFailure} from '../../lib/page-commands.ts';
 import {roomEditorCommands} from './room-editor-commands.ts';
+import {roomArrangeCommands} from './room-arrange-commands.ts';
+import {roomAirWallComponentIds} from '../room-air-wall.ts';
 import {blankRoomDoorSizes, blankRoomExitTurn, blankRoomSides, type BlankRoomDesign, type BlankRoomDoorSize, type BlankRoomSide} from '../blank-room-design.ts';
 import {t} from '../../../shared/i18n/i18n.ts';
-import {blankRoomGroupPieces, blankRoomOuterGroup, groupBlankRoomPieces, ungroupBlankRoomGroups} from '../blank-room-groups.ts';
+import {blankRoomOuterGroup, groupBlankRoomPieces, ungroupBlankRoomGroups} from '../blank-room-groups.ts';
 import {roomPlacementCategories, roomPlacementMarkerSchema, type RoomPlacementCategory, type RoomPlacementMarker} from '../room-placement-markers.ts';
 import {
     placeMarker,
@@ -24,7 +26,7 @@ import {
     laySegment
 } from '../blank-room-tools.ts';
 import {blankRoomNewPiece, newBlankRoomExit, isRoomDoorRecipe, roomComponentAddReason} from '../room-component-add.ts';
-import {attachBlankRoomPieces, blankRoomAttachedPieces, blankRoomAttachProblem, followBlankRoomHost} from '../blank-room-attach.ts';
+import {attachBlankRoomPieces, blankRoomAttachProblem, followBlankRoomHost} from '../blank-room-attach.ts';
 import {blankRoomPieceEntry, blankRoomPieceRenderBox, blankRoomReplacedPose} from '../blank-room-parts.ts';
 import {copyRoomObjects, removeRoomObjects, renameRoomObject, roomObjectKinds} from '../room-object-edit.ts';
 import {
@@ -36,14 +38,24 @@ import {
     type PlacedPrefabPieces
 } from '../room-component-pieces.ts';
 import {RoomEditRefusal} from '../room-edit-refusal.ts';
-import {designOf, editDesign, notFound, refused, vector, type RoomCommand, type RoomCommandDraft, type RoomCommandEnv} from './room-command-context.ts';
+import {
+    designOf,
+    editDesign,
+    expandGroups,
+    float,
+    notFound,
+    refused,
+    vector,
+    type RoomCommand,
+    type RoomCommandDraft,
+    type RoomCommandEnv
+} from './room-command-context.ts';
 
 // 房间工坊的页面命令：界面按钮、视口里的拖放、删除键与聊天助手调用的是同一份执行。每条命令在作品的副本上改，
 // 改完整体校验（不是合法的房间就整条拒绝，作品不变），一次提交 = 一步撤销。
 
 const sides: readonly string[] = blankRoomSides,
     sizes: readonly string[] = blankRoomDoorSizes;
-const float = (values: readonly number[]) => values.map(value => Math.fround(value)) as [number, number, number];
 const side = z.enum(sides).describe('Compass side of the room: north is -Z, south +Z, east +X, west -X');
 const size = z.enum(sizes).describe('Doorway opening, width x height in metres: 8x4 or 4x4');
 
@@ -83,13 +95,6 @@ function piecesBox(design: BlankRoomDesign, ids: readonly string[]): {min: numbe
         min: [0, 1, 2].map(axis => metres(Math.min(...boxes.map(box => box.min[axis]!)))),
         max: [0, 1, 2].map(axis => metres(Math.max(...boxes.map(box => box.max[axis]!))))
     };
-}
-/** Group ids among `ids` stand for every piece in the group, and with `attached` for what hangs on them too (it moves and copies along);
- *  piece ids stay as they are. */
-function expandGroups(design: BlankRoomDesign, ids: readonly string[], attached = true): string[] {
-    const members = (group: string) =>
-        blankRoomGroupPieces(design, group).flatMap(member => [member, ...(attached ? blankRoomAttachedPieces(design, member) : [])]);
-    return [...new Set(ids.flatMap(id => (design.groups?.some(group => group.id === id) ? members(id) : [id])))];
 }
 
 const laySegmentCommand: RoomCommand = {
@@ -278,11 +283,11 @@ const addPieceCommand: RoomCommand = {
     summary:
         'Place one vanilla component (a prop, a lamp, a wall, a floor tile) at a position. It stands upright the way it does in the game, with its rotation y set to yaw degrees (the same y room.movePart takes: yaw 0 is rotation y 0). A large prefab comes in as one group of single-model pieces, each editable on its own; a prefab that would take the room past its part limit is refused whole. Returns box, the room-space min and max corners (metres) of what was placed: vanilla pivots sit anywhere in the model, and room_components gives the same box for yaw 0 at the origin. A prefab also returns its group id, which room.movePart, room.copyParts and room.groupParts take for the whole group.',
     params: z.strictObject({
-        component: z.string().describe('Component id from the component list'),
+        component: z.string().describe('Component id from room_components'),
         position: vector('Metres x, y, z: room-local, y is up'),
         yaw: z.number().describe("Heading in degrees about the vertical axis, the piece's rotation y; default 0").optional()
     }),
-    example: {component: 'native:example', position: [0, 0, 0]},
+    example: {component: roomAirWallComponentIds.all, position: [0, 0, 0]},
     run: (draft, args, env) => {
         const entry = pieceComponent(env, draft, args.component);
         const sheet = roomComponentExplodes(entry) ? roomComponentPieces(entry) : undefined;
@@ -424,9 +429,9 @@ const replacePartCommand: RoomCommand = {
         'Swap the component of pieces for another one; each replacement takes the place of its piece: turned to stand and face the same way, centred where it stood and on the same base.',
     params: z.strictObject({
         parts: z.array(z.string().describe('Id of a piece')).min(1).describe('Pieces to swap'),
-        component: z.string().describe('Component id from the component list')
+        component: z.string().describe('Component id from room_components')
     }),
-    example: {parts: ['p1'], component: 'native:example'},
+    example: {parts: ['p1'], component: roomAirWallComponentIds.players},
     run: (draft, args, env) => {
         const entry = pieceComponent(env, draft, args.component),
             ids = new Set<string>(args.parts);
@@ -555,15 +560,16 @@ const setMarkerCommand: RoomCommand = {
     id: 'room.setMarker',
     workshop: 'room',
     summary:
-        'Change a placement marker: what it is for (category), where it stands (position; its area follows), which way it faces, or the name of an event marker (same-named events are one group the game picks among). Give any of them.',
+        'Change a placement marker: what it is for (category), where it stands (position: it lands on the floor below as with room.addMarker, and its area follows), which way it faces, or the name of an event marker (same-named events are one group the game picks among). Give any of them. Returns where it stands.',
     params: z.strictObject({
         marker: z.string().describe('Id of a placement marker'),
         category: z.enum(markerCategories).describe('What can stand here; changing to event names it event, away from event drops its name').optional(),
-        position: vector('Metres x, y, z: room-local, y is up', true),
+        position: vector('Metres x, y, z: room-local, y is up; y falls to the floor below', true),
+        exactHeight: z.boolean().describe('true keeps y as given instead of landing the marker on the floor below; default false').optional(),
         ...markerLook
     }),
     example: {marker: 'point-1', facing: 'north'},
-    run: (draft, args: {marker: string; category?: RoomPlacementCategory; position?: number[]} & MarkerLook) => {
+    run: (draft, args: {marker: string; category?: RoomPlacementCategory; position?: number[]; exactHeight?: boolean} & MarkerLook) => {
         const design = designOf(draft),
             found = design.markers?.find(row => row.id === args.marker);
         if (!found) throw notFound('Placement marker ' + args.marker, 'marker');
@@ -572,12 +578,13 @@ const setMarkerCommand: RoomCommand = {
         let next: RoomPlacementMarker = found;
         if (args.category !== undefined) next = roomPlacementWithCategory(next, args.category, roomEventDefaultName);
         if (args.position) {
-            const pose = placementPose(design, args.position);
-            next = {...next, position: float(args.position), ...(pose ? {area: pose.area} : {})};
+            const pose = placementPose(design, args.position, next.category),
+                [x, y, z] = args.position as [number, number, number];
+            next = {...next, position: float([x, args.exactHeight ? y : (pose?.y ?? y), z]), ...(pose ? {area: pose.area} : {})};
         }
         const looked = withMarkerLook(draft, next, args);
         editDesign(draft, design => updateRoomPlacementMarker(design, looked));
-        return {marker: args.marker};
+        return {marker: args.marker, position: looked.position.map(metres)};
     }
 };
 
@@ -663,11 +670,14 @@ const ungroupPartsCommand: RoomCommand = {
 const removePartCommand: RoomCommand = {
     id: 'room.removePart',
     workshop: 'room',
-    summary: 'Delete objects of the room by id: pieces, doorways, placement markers and attached models.',
-    params: z.strictObject({parts: z.array(z.string().describe('Id of an object of the room')).min(1).describe('Objects to delete')}),
+    summary:
+        'Delete objects of the room by id: pieces, groups (every piece in them), doorways, room doors, placement markers and attached models. What hangs on a deleted piece goes with it.',
+    params: z.strictObject({
+        parts: z.array(z.string().describe('Id of a piece, group, doorway, room door, placement marker or attached model')).min(1).describe('Objects to delete')
+    }),
     example: {parts: ['p1']},
     run: (draft, args) => {
-        const ids: string[] = [...new Set<string>(args.parts)],
+        const ids = expandGroups(designOf(draft), args.parts),
             kinds = Object.values(roomObjectKinds(draft.document));
         const missing = ids.find(id => !kinds.some(known => known.has(id)));
         if (missing) throw notFound('Object ' + missing, 'parts');
@@ -701,5 +711,6 @@ export const roomCommands = createCommandRegistry<RoomCommandDraft, RoomCommandE
     renameObjectCommand,
     groupPartsCommand,
     ungroupPartsCommand,
+    ...roomArrangeCommands,
     ...roomEditorCommands
 ]);

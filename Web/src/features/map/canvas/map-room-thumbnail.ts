@@ -259,7 +259,7 @@ async function renderThumbnail(template: RoomThumbnailSource, extraModels: reado
             const partBoxes = partBounds,
                 visibleBoxes = visiblePartBounds;
             if (!partBoxes || !visibleBoxes) throw Error(englishErrorText('authoringMessages.englisherrors.thumbnailGeometry'));
-            // An oblique view shows wall heights. Its frame stays fixed when isolating a part.
+            // An oblique view shows wall heights.
             const center = bounds.getCenter(new THREE.Vector3()),
                 viewDirection = new THREE.Vector3(0.8, 1.2, 1.1).normalize();
             const viewRight = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), viewDirection).normalize(),
@@ -279,7 +279,6 @@ async function renderThumbnail(template: RoomThumbnailSource, extraModels: reado
             planCamera.position.copy(center).addScaledVector(viewDirection, radius * 3 + 50);
             planCamera.lookAt(center);
             planCamera.updateMatrixWorld();
-            group.children.forEach(mesh => (mesh.visible = layout.selectedPart === undefined || mesh.userData.part === layout.selectedPart));
             active.renderer.render(scene, planCamera);
             const project = (point: number[]): [number, number] => {
                 const projected = new THREE.Vector3().fromArray(point).project(planCamera);
@@ -302,21 +301,9 @@ async function renderThumbnail(template: RoomThumbnailSource, extraModels: reado
             output.height = 768;
             const outputContext = output.getContext('2d');
             if (!outputContext) throw Error(englishErrorText('authoringMessages.englisherrors.thumbnailCanvas'));
-            const capture = () => {
-                outputContext.drawImage(active.renderer.domElement, 0, 0, 1024, 768);
-                return output.toDataURL('image/webp', 0.94);
-            };
-            const image = capture(),
-                partImages = layout.captureParts
-                    ? layout.parts.map((_, index) => {
-                          group.children.forEach(mesh => (mesh.visible = mesh.userData.part === index));
-                          active.renderer.render(scene, planCamera);
-                          return capture();
-                      })
-                    : undefined;
+            outputContext.drawImage(active.renderer.domElement, 0, 0, 1024, 768);
             return {
-                image,
-                ...(partImages ? {partImages} : {}),
+                image: output.toDataURL('image/webp', 0.94),
                 parts,
                 doors: layout.doors.map(door => ({...door, point: project(door.position)})),
                 sectionHeight: sectionPlane.constant,

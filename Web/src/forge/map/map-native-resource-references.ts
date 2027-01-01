@@ -2,7 +2,7 @@ import type {GraphResourceKind} from '../generated/wire.ts';
 import type {JsonValue} from '../contracts.ts';
 import {graphDocumentRegistry, resolvedNodeContracts, type GraphDocument} from '../graph-document.ts';
 import {portCardinality, resolveGraphContract} from '../graph-schema.ts';
-import {errorMessage, isRecord} from '../json.ts';
+import {errorMessage, isRecord, deepCopyForgeJson} from '../json.ts';
 import {hashResourceContent} from '../resource-schema.ts';
 import {copyNativeAuthoredValue, stripNativeAuthorIds} from './map-native-codec.ts';
 import {createNativeEditingView, submitNativeEdit} from './map-native-authoring.ts';
@@ -74,7 +74,7 @@ export async function prepareAuthoredScanReferences(project: MapProject, data: N
     }
     if (!selected.size) return project;
     const view = createNativeEditingView(project, data),
-        draft = structuredClone(view);
+        draft = deepCopyForgeJson(view);
     let changed = false;
     for (const id of selected) {
         const zone = project.zones.find(row => row.entryDoorId === id),

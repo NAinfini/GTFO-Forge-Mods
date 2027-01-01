@@ -6,9 +6,9 @@ using SNetwork;
 
 namespace ForgeCore;
 
-/// <summary>Where <see cref="GameEvents"/> hears the game. The host: <c>SNet_Events.OnMasterChanged</c> (the delegate the game's own
-/// <c>SNet_GlobalManager</c> listens on), with the session reset and player join/leave delegates as the other moments the host can
-/// change; each one reads <c>SNet.Master</c> once and tells <see cref="Net"/> to read the session's members. Level end and checkpoint reload: GTFO-API's <c>LevelAPI.OnLevelCleanup</c> and
+/// <summary>Where <see cref="GameEvents"/> hears the game. The host: <see cref="GameHooks.MasterFound"/>
+/// (a session's first host) and <see cref="GameHooks.MasterMigrationFound"/> (the one after a host who left), with the player join/leave delegates
+/// as the other moments the host can change; each one reads <c>SNet.Master</c> once and tells <see cref="Net"/> to read the session's members. Level end and checkpoint reload: GTFO-API's <c>LevelAPI.OnLevelCleanup</c> and
 /// <c>EventAPI.OnCheckpointReached</c> and <c>OnCheckpointReloaded</c>. The language and the local player's death are patches put on the first time something
 /// subscribes (<see cref="LanguageHooks"/>, <see cref="LocalPlayerDownHooks"/>, <see cref="ExpeditionSelectedHooks"/>). The lobby is GTFO-API's
 /// <c>EventAPI.OnGameStateChanged</c>: the game's own <c>GameStateManager.OnGameStateChanged</c> delegate added from a mod never fires
@@ -36,8 +36,6 @@ internal static class GameEventSources
         GameEvents.SeedLobby(State == eGameStateName.Lobby);
         // The game's events are IL2CPP delegates: the system delegate is materialized first and the implicit conversion takes it.
         _session = (Action)ReadMaster;
-        SNet_Events.OnMasterChanged += _session;
-        SNet_Events.OnResetSessionEvent += _session;
         SNet_Events.OnPlayerJoin += _session;
         SNet_Events.OnPlayerLeave += _session;
         // The game's join events run before the session lists a player and none follows, so the member list is read when the session
@@ -46,6 +44,8 @@ internal static class GameEventSources
         GameHooks.SessionPlayerRemoved.After(static (player, _) => Listed(player, false));
         // A new session's host is found after its join events, and a player alone gets no later event: read it here.
         GameHooks.MasterFound.After(static (_, _) => ReadMaster());
+        // The host that follows one who left: SNet.Master names it, and no join event tells. Read before the game goes on to recall its world.
+        GameHooks.MasterMigrationFound.Before(static _ => ReadMaster());
         GameHooks.MasterMigrationFound.After(static (_, _) => GameEvents.NoteMasterMigrated());
         LevelAPI.OnLevelCleanup += static () => { Net.Node!.NoteWorld(NetWorldReason.Cleanup); GameEvents.NoteLevelEnded(); };
         EventAPI.OnCheckpointReached += GameEvents.NoteCheckpointReached;

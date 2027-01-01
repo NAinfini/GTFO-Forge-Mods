@@ -20,6 +20,7 @@ import {zoneContentCommands} from './map-zone-content-commands.ts';
 import {objectCommands} from './map-object-commands.ts';
 import {scanCommands} from './map-scan-commands.ts';
 import {levelCommands} from './map-level-commands.ts';
+import {objectiveRoundCommands} from './map-objective-round-commands.ts';
 import {zoneListCommands} from './map-zone-list-commands.ts';
 import {carryItemCommands} from './map-carry-item-commands.ts';
 
@@ -35,6 +36,7 @@ export const mapCommands = createCommandRegistry<MapCommandDraft, MapCommandEnv>
     ...objectCommands,
     ...scanCommands,
     ...levelCommands,
+    ...objectiveRoundCommands,
     ...dimensionCommands,
     ...contentCommands,
     ...settingCommands,

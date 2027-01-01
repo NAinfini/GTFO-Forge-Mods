@@ -25,10 +25,13 @@ export interface AttachVerdict {
     sizes: string[];
     /** 每个可选入口对应的实际连接尺寸。 */
     fitDoorways: ReadonlyMap<string, string | null>;
+    /** 从这个入口接上以后，还有几个门洞能往外接。 */
+    exitsLeft: (doorwayId: string) => number;
     /** 这间房的对外门洞、房间盒与作者标的入口（点选图用）。 */
     profile: RoomDoorProfile;
 }
 
+export {defaultEntrance} from '../../../forge/map/map-room-layout.ts';
 /** 房间模板每页 24 个：一屏能并排比对的数量，且不必为 200 个以上的模板一次建满 DOM。 */
 export const PAGE_SIZE = 24;
 
@@ -44,6 +47,8 @@ export interface NativeRoomChoice {
     doorKind?: MapRoomConnection['kind'] | null;
     placement?: RoomPlacement | null;
     prepared?: NativeRoomPreparation | null;
+    /** 加完接着从这间新房的空出口再接一间。 */
+    continueFrom?: boolean;
 }
 /** 浏览是只读的：宿主在对话框能显示落点之前把候选准备成严格引用，只有明确的动作提交那份已显示的落点。 */
 export interface NativeRoomPreparation {
@@ -195,11 +200,13 @@ export function templatePrefabName(template: RoomPickerTemplate): string {
             ?.replace(/\.prefab$/i, '') ?? ''
     );
 }
+/** `terrain`：出口所在那间房的地形；门口条件一样时，同一套地形的排在前面。 */
 export function candidateRows(
     all: readonly RoomPickerTemplate[],
     filters: RoomFilterState,
     getVerdict: (template: RoomPickerTemplate) => AttachVerdict | null,
-    levelPrefabs?: ReadonlySet<string> | null
+    levelPrefabs?: ReadonlySet<string> | null,
+    terrain?: string
 ): RoomPickerTemplate[] {
     const tokens = filters.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const role = (template: RoomPickerTemplate) =>
@@ -230,8 +237,8 @@ export function candidateRows(
                 (!filters.generation || roomTemplateFacts(template).generation === filters.generation)
             );
         })
-        .map(template => ({template, rank: doorRank(template, getVerdict)}))
-        .sort((a, b) => b.rank - a.rank || a.template.name.localeCompare(b.template.name))
+        .map(template => ({template, rank: doorRank(template, getVerdict), near: +(!!terrain && template.environment === terrain)}))
+        .sort((a, b) => b.rank - a.rank || b.near - a.near || a.template.name.localeCompare(b.template.name))
         .map(row => row.template);
 }
 export function templatePage(count: number, page: number): {page: number; pages: number; offset: number} {

@@ -618,7 +618,7 @@ public sealed partial class RuntimeKernel
         internal StepInputs Reset()
         {
             if (values != null) Array.Clear(values, 0, values.Length);
-            only = second = default; json = parameters = wireParameters = default;
+            only = second = default; json = wireJson = parameters = wireParameters = default;
             return this;
         }
         internal JsonElement InputAt(int index, bool wire = false)
@@ -644,6 +644,8 @@ public sealed partial class RuntimeKernel
         internal bool Typed => typed;
         /// <summary>The written object: undefined until something asks for it, or the value handed over.</summary>
         private JsonElement json;
+        /// <summary>The same object in the spelling a boundary carries, undefined until something asks for it.</summary>
+        private JsonElement wireJson;
         private readonly bool[]? presentationConstants;
         private JsonElement parameters;
         private JsonElement wireParameters;
@@ -718,7 +720,7 @@ public sealed partial class RuntimeKernel
             staticWireParameters = source.staticWireParameters; typed = source.typed;
             presentationConstants = source.presentationConstants;
             values = source.values == null ? null : (CommandValue[])source.values.Clone();
-            only = source.only; second = source.second; json = source.json;
+            only = source.only; second = source.second; json = source.json; wireJson = source.wireJson;
             parameters = source.parameters;
             wireParameters = source.wireParameters;
             // A row cell names the activation's own region, which the next activation reuses: a frame kept past its
@@ -1119,25 +1121,31 @@ public sealed partial class RuntimeKernel
             }
         }
 
-        internal JsonElement Json
+        internal JsonElement Json => InputDocument(wire: false);
+
+        /// <summary>The inputs as another machine reads them (<see cref="KernelExecutor.ResolveBoundaryStepInputs"/>): an
+        /// enum is its member index here and its member name in <see cref="Json"/>. Whatever leaves this kernel, in a
+        /// command or in a host image, carries this one.</summary>
+        internal JsonElement WireJson => InputDocument(wire: true);
+
+        private JsonElement InputDocument(bool wire)
         {
-            get
+            ref var cached = ref (wire ? ref wireJson : ref json);
+            if (cached.ValueKind != JsonValueKind.Undefined) return cached;
+            if (names.Length == 0) return cached = RuntimeJson.EmptyObject;
+            return cached = RuntimeJson.Write((Frame: this, Wire: wire), static (writer, source) =>
             {
-                if (json.ValueKind != JsonValueKind.Undefined) return json;
-                if (names.Length == 0) return json = RuntimeJson.EmptyObject;
-                return json = RuntimeJson.Write(this, static (writer, frame) =>
+                var frame = source.Frame;
+                writer.WriteStartObject();
+                for (var i = 0; i < frame.names.Length; i++)
                 {
-                    writer.WriteStartObject();
-                    for (var i = 0; i < frame.names.Length; i++)
-                    {
-                        var value = frame.At(frame.DenseInput(frame.offsets![i]));
-                        if (!value.Carried) continue;
-                        writer.WritePropertyName(frame.names[i]);
-                        value.WriteValue(writer);
-                    }
-                    writer.WriteEndObject();
-                });
-            }
+                    var value = frame.At(frame.DenseInput(frame.offsets![i]));
+                    if (!value.Carried) continue;
+                    writer.WritePropertyName(frame.names[i]);
+                    value.WriteValue(writer, source.Wire);
+                }
+                writer.WriteEndObject();
+            });
         }
     }
 }

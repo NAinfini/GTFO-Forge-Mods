@@ -28,8 +28,8 @@
 }
 #map-stage .map-drop-floor-point span {
     position: absolute;
-    top: 34px;
-    bottom: auto;
+    /* 指针右下是拖着的图标，说明放在上面才看得全。 */
+    bottom: 34px;
     left: 50%;
     width: max-content;
     max-width: min(18rem, calc(100vw - 40px));

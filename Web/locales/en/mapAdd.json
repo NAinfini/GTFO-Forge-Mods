@@ -20,9 +20,9 @@
   "chooseAppearance": "Choose an appearance",
   "chooseModel": "Choose from the Model Library",
   "method": "Placement method",
-  "fixed": "Place in a room",
-  "random": "Generate in a zone",
-  "fixedOnly": "Room placement only",
+  "fixed": "Fixed placement",
+  "random": "Random in zone",
+  "fixedOnly": "Fixed placement only",
   "fixedOnlyEnemy": "The game's random zone spawns never pick this enemy; vanilla levels only place it at fixed spots or bring it in with alarms and events. So it can only be placed at a spot in a room.",
   "room": "Room",
   "zone": "Target zone",
@@ -87,5 +87,9 @@
   "carryGrip.left": "Left-hand grip",
   "carryGrip.right": "Right-hand grip",
   "carryDelete": "Delete mission item",
-  "carryInUse": "A level still uses it; remove it there first"
+  "carryInUse": "A level still uses it; remove it there first",
+  "openHelp": "Add something to the selected room or zone",
+  "titleTo": "Add to “{where}”",
+  "titleFixed": "Place at a point in “{where}”",
+  "titleRandom": "Place at random in “{where}”"
 }

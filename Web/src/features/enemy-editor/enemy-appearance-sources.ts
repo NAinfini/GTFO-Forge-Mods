@@ -2,6 +2,7 @@
 //
 // 外观按模型文件路径（原版 ModelFile）记录；外观库的每一项带同一路径（resource.source.assetPath），
 // 所以路径就是两边的连接键。本体模型优先用原型自己的那一项，几个原型共用一个模型时取库里的第一项。
+import {deepCopyForgeJson} from '../../forge/json.ts';
 import {
     ENEMY_LIMB_REGIONS,
     ENEMY_TUMOR_PARTS,
@@ -48,7 +49,7 @@ const isIdentityTransform = (value: ResourceTransform) =>
 
 /** 一个对象自己的预览摆放（整只相对原位，其余相对整只）；没摆过时不动。 */
 export function ownPlacement(appearance: EnemyAppearance | undefined, target: EnemyPlacementTarget): ResourceTransform {
-    return structuredClone(appearance?.placement?.[target] ?? identityTransform());
+    return deepCopyForgeJson(appearance?.placement?.[target] ?? identityTransform());
 }
 
 /**
@@ -140,7 +141,7 @@ export function editEnemyAppearance(
     now: number
 ): EnemyDraft {
     if (!ownModel) return draft;
-    const appearance = structuredClone(draft.appearance ?? {});
+    const appearance = deepCopyForgeJson(draft.appearance ?? {});
     change(appearance, draft);
     const clean = normalizeAppearance(appearance, ownModel);
     if (clean) return setDraftAppearance(draft, clean, ownModel, now);

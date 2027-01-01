@@ -459,18 +459,23 @@ function WeaponToolbar({context}: {context: WeaponContext}) {
     );
 }
 
-/** 顶栏「导出 ▾」里追加的「下载 3D 模型」：要登录、预览装好、没有阻止导出的问题。 */
-function weaponExportMenu(ui: WeaponUi, context: WeaponContext): MenuAction[] {
-    const blocked = context.problems.some(problem => problem.severity === 'blocker');
-    const modelReason = !ui.signedIn
+const exportBlocked = (context: WeaponContext) => context.problems.some(problem => problem.severity === 'blocker');
+/** 现在不能下载 3D 模型的原因：要登录、预览装好、没有阻止导出的问题。菜单和页面命令共用。 */
+const modelBlocked = (ui: WeaponUi, context: WeaponContext) =>
+    !ui.signedIn
         ? t('workshop.menu.reasonSignIn')
         : ui.modelBusy
           ? t('workshop.menu.reasonBusy')
           : ui.stage.busy || !ui.stage.ready
             ? t('workshop.menu.reasonLoading')
-            : blocked
+            : exportBlocked(context)
               ? t('workshop.menu.reasonProblems')
               : undefined;
+
+/** 顶栏「导出 ▾」里追加的「下载 3D 模型」。 */
+function weaponExportMenu(ui: WeaponUi, context: WeaponContext): MenuAction[] {
+    const blocked = exportBlocked(context),
+        modelReason = modelBlocked(ui, context);
     return [
         {
             id: 'download-model',
@@ -686,7 +691,7 @@ export function WorkshopEditor({catalog, store, projectKey}: EditorProps) {
         [lifetime]
     );
     const originalOf = React.useMemo(() => originals(catalog), [catalog]);
-    const equipmentEnv = useEquipmentCommandEnv(catalog, originalOf, lifetime.signal);
+    const equipmentEnv = useEquipmentCommandEnv(catalog, originalOf, projectKey, lifetime.signal);
     const source = React.useMemo(
         () => equipmentDocumentSource(store, projectKey, (value): value is WorkshopState => !isConsumableProject(value)),
         [store, projectKey]
@@ -791,11 +796,48 @@ export function WorkshopEditor({catalog, store, projectKey}: EditorProps) {
                     documentKey={projectKey}
                     signal={lifetime.signal}
                     backup={state => downloadEquipmentBackup(store, projectKey, state)}
+                    downloadModel={async state => {
+                        const reason = modelBlocked(uiRef.current, context);
+                        if (reason) throw Error(reason);
+                        await downloadEquipmentModel(name => stageRef.current!.exportModel(name), state);
+                    }}
                     locate={field => {
                         if (field.startsWith('profile:')) uiRef.current.showDock('profiles');
                         const anchor = /^(recoil|fireNoise):/.exec(field)?.[1] ?? (field.startsWith('profile:') ? 'profiles' : field);
                         context.locate({object: null, page: weaponFieldMode(anchor) === 'stats' ? 'values' : 'appearance', field: anchor});
                     }}
+                    view={() => ({
+                        stage: () => stageRef.current,
+                        overview: () => {
+                            uiRef.current.setAim(null);
+                            if (context.mode !== 'appearance') context.showLibrary('appearance');
+                        },
+                        controls: () => ({
+                            page: {
+                                summary: 'What the editor shows: appearance, stats (numbers and damage) or triggers',
+                                values: ['appearance', 'stats', 'triggers'],
+                                get: () => context.mode ?? null,
+                                set: value => context.showLibrary(String(value))
+                            },
+                            original: {
+                                summary: 'Show the original weapon as a wireframe instead of the edited one, to compare',
+                                values: [true, false],
+                                get: () => uiRef.current.compare,
+                                set: value => uiRef.current.setCompare(value === true)
+                            },
+                            ...(templateOf(catalog, context.latest())?.kind === 'weapon'
+                                ? {
+                                      camera: {
+                                          summary:
+                                              'overview looks around the gun; zoom (aiming down the sight), hip and relaxed show it in first person as the player holds it: take the picture with view_capture angle current',
+                                          values: ['overview', ...AIM_MODES],
+                                          get: () => uiRef.current.aim ?? 'overview',
+                                          set: value => uiRef.current.setAim(AIM_MODES.find(mode => mode === value) ?? null)
+                                      }
+                                  }
+                                : {})
+                        })
+                    })}
                 />
             ),
             modes: [
@@ -1850,9 +1892,7 @@ function SelectedAppearance({context, template, id}: {context: WeaponContext; te
                     if (
                         next === (original.parts[slot.key] ?? null)
                             ? runEquipmentCommand(context, ui.env, 'equipment.reset', {fields: ['part:' + slot.key]})
-                            : next
-                              ? runEquipmentCommand(context, ui.env, 'equipment.setPart', {target: slot.key, part: next})
-                              : editEquipment(context, ui.env, {...state, parts: {...state.parts, [slot.key]: next}})
+                            : runEquipmentCommand(context, ui.env, 'equipment.setPart', {target: slot.key, part: next ?? 'none'})
                     )
                         context.seal();
                 },

@@ -1,3 +1,4 @@
+import {deepCopyForgeJson} from '../json.ts';
 import {authoredEnemyOwnsBlock, type AuthoredEnemyVariant} from '../enemy/enemy-native-blocks.ts';
 import {enemyPlacementWays} from '../enemy/enemy-placement.ts';
 import {validateEnemySourceStamp} from '../enemy/enemy-source.ts';
@@ -46,7 +47,7 @@ async function editWaveMember(
         origin = origins.find(row => row.address === wave.address);
     if (!origin?.composition || origin.revision !== wave.revision) throw Error(t('enemy.waveChanged'));
     if (origin.unreadable) throw Error(origin.unreadable);
-    const next = structuredClone(project),
+    const next = deepCopyForgeJson(project),
         members = origin.enemyMembers!;
     const exact = origin.composition.mode === 'exact';
     let roles: MapWaveRole[], member: MapWaveMember;
@@ -69,7 +70,7 @@ async function editWaveMember(
         if (role === undefined) throw Error(t('enemy.waveMemberFull'));
         if (!Number.isInteger(role) || role < 0 || role > 4 || used.has(role)) throw Error(t('enemy.waveMemberOccupied'));
         roles = exact ? [1] : [role];
-        next.native!.blocks = [...next.native!.blocks.filter(row => !authoredEnemyOwnsBlock(workId, row)), ...structuredClone(variant.blocks)];
+        next.native!.blocks = [...next.native!.blocks.filter(row => !authoredEnemyOwnsBlock(workId, row)), ...deepCopyForgeJson(variant.blocks)];
         enemyId = createNativeEditingView(next, data).bindings.blocks[variant.blockId].id;
         member = {id, enemy: enemyId, roles, name: String(variant.enemy.fields.name)};
     } else {
@@ -105,14 +106,14 @@ async function editWaveMember(
         return {status: 'saved', project: result, wave: updated, member: savedMember ?? member};
     };
     const currentView = createNativeEditingView(next, data),
-        draft = structuredClone(currentView);
+        draft = deepCopyForgeJson(currentView);
     let source = requireWave(next, origin.composition.id),
         assigned = next;
     // A host-local edit detaches only this occurrence; library edits are explicitly shared in the dialog.
     if (origin.assignment && origins.some(row => row.assignment && row.address !== origin.address && row.composition?.id === source.id)) {
-        const {persistentID: _id, authorId: _author, ...fields} = structuredClone(blockFor(draft, data, 'SurvivalWaveSettings', origin.settingsId)!);
+        const {persistentID: _id, authorId: _author, ...fields} = deepCopyForgeJson(blockFor(draft, data, 'SurvivalWaveSettings', origin.settingsId)!);
         const name = nextWaveName(next, source.name);
-        source = {...structuredClone(source), id: `wave:${crypto.randomUUID()}`, name, settings: allocateWaveSettings(draft, data, fields, name)};
+        source = {...deepCopyForgeJson(source), id: `wave:${crypto.randomUUID()}`, name, settings: allocateWaveSettings(draft, data, fields, name)};
         next.waves!.push(source);
         const selected = [...origin.assignment.waves];
         selected[origin.ordinal] = source.id;

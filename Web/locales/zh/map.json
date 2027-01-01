@@ -197,6 +197,7 @@
   "noSavedProjects": "创建第一个 Rundown，开始制作关卡。",
   "noTransferTargets": "没有可用的目标 Rundown。请先创建另一个 Rundown。",
   "objectiveSummary": "当前目标",
+  "objectLoadError": "有物件没能显示：{detail}",
   "objects": "房间内组件",
   "off": "关闭",
   "open": "无锁",
@@ -677,7 +678,7 @@
   "rundownOverview.coverage": "已写 {done}/{total} 段文字",
   "rundownOverview.defaultMark": "默认",
   "rundownOverview.noTexts": "还没有要翻译的文字。",
-  "rundownOverview.menuSlotTitle": "关卡加载方式",
+  "rundownOverview.menuSlotTitle": "主菜单位置",
   "rundownOverview.unlockTitle": "层级解锁与故事板",
   "rundownOverview.unlockHelp": "到达 B、C、D、E 层前，玩家要先通关的区块数；全部留 0 就不设限。下面是选关界面上的故事板文字，留空用原版。",
   "rundownOverview.unlock.MainSectors": "主要区块",
@@ -904,5 +905,7 @@
   "rundownOverview.levelUnlock.hidden": "锁着时不显示",
   "rundownOverview.levelUnlock.tierOverride": "层级门槛开着时，一层的条件一满足（A 层没有条件，一直满足），这一层就整层打开，这一层里设成「一直锁着」或「通关某关后」的关也会打开。想让单关锁住，就把下面的门槛全部清零。",
   "rundownOverview.levelUnlock.noLevels": "还没有关卡。",
-  "expeditionMovePending": "「{name}」还没移完：下次打开地图工坊时会自动收尾，并告诉你这一关最后在哪一份里"
+  "expeditionMovePending": "「{name}」还没移完：下次打开地图工坊时会自动收尾，并告诉你这一关最后在哪一份里",
+  "rundownOverview.menuSlotAuto": "已自动选好主菜单位置：{place}。在概况里随时能改。",
+  "rundownOverview.menuSlotAutoShared": "八个主菜单位置都有你的作品在用。这份先用{place}，和最久没改的《{name}》同一个；两份装进同一个游戏档案时只会加载一份。在概况里能改。"
 }

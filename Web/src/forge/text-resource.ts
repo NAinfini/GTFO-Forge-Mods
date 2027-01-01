@@ -1,6 +1,6 @@
 import {z} from 'zod';
 import {languages} from '../shared/i18n/languages.ts';
-import {isRecord, jsonEqual} from './json.ts';
+import {isImmutableForgeJson, isRecord, jsonEqual} from './json.ts';
 import type {JsonValue} from './contracts.ts';
 import type {MapProject, NativeBlock} from './map/map-types.ts';
 import {nativeBlockIdentity} from './map/map-native-identity.ts';
@@ -170,11 +170,15 @@ export function authorTextLiteral(project: MapProject, value: TextResourceContra
     } else project.native.blocks.push({type: 'Text', id, fields});
     return textResourceLiteral(text);
 }
+/** 冻结过、里面没有文字的列表（一间房的几万个零件）：下次不再走一遍。 */
+const textlessLists = new WeakSet<object>();
 /** Collect text-port literals before native export; graph documents remain untouched for save/reopen. */
 export function authoredTextBlocks(value: unknown): {id: string; type: string; fields: NativeBlock}[] {
     const found = new Map<string, {id: string; type: string; fields: NativeBlock}>();
+    let seen = 0;
     const visit = (part: unknown): void => {
         if (isTextResource(part)) {
+            seen++;
             const id = textResourceIdentity(part),
                 fields = textResourceFields(part),
                 previous = found.get(id);
@@ -182,8 +186,12 @@ export function authoredTextBlocks(value: unknown): {id: string; type: string; f
             found.set(id, {id, type: 'Text', fields});
             return;
         }
-        if (Array.isArray(part)) part.forEach(visit);
-        else if (isRecord(part)) Object.values(part).forEach(visit);
+        if (Array.isArray(part)) {
+            if (textlessLists.has(part)) return;
+            const before = seen;
+            part.forEach(visit);
+            if (seen === before && isImmutableForgeJson(part)) textlessLists.add(part);
+        } else if (isRecord(part)) Object.values(part).forEach(visit);
     };
     visit(value);
     return [...found.values()];

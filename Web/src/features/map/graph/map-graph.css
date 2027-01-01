@@ -256,6 +256,12 @@
     border: 2px solid var(--ui-accent);
     box-shadow: 0 0 0 3px var(--ui-accent-glow);
 }
+/* 从添加窗口拖东西过来时，会落进去的那张卡片。 */
+.map-graph :is(.map-graph-zone, .map-graph-room)[data-drop-card] {
+    border: 2px solid var(--ui-accent);
+    background: var(--ui-accent-soft);
+    box-shadow: 0 0 0 4px var(--ui-accent-glow);
+}
 .map-graph-room.is-moving {
     border-style: dashed;
     border-color: var(--ui-accent);

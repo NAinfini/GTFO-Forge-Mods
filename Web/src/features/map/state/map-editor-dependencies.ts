@@ -47,7 +47,6 @@ export {nativeRoomCenters, placementRoomLocatable} from '../../../forge/map/map-
 export {dimensionRootPending, dimensionRootPrefab, dimensionRootRoom, dimensionSitePrefab, staticDimensionZone} from '../../../forge/map/map-dimension-root.ts';
 export {moveFixedEnemy, moveFixedItem, fixedCollectionItemIds, fixedItemName} from '../../../forge/map/map-fixed-placement.ts';
 export {isFixedTaskObject} from '../../../forge/map/map-fixed-task-objects.ts';
-export {interactionPointAtModelPose} from '../../../forge/map/map-interaction-point.ts';
 export {createSystemObject, levelSystemObject, mapSystemObjectScope} from '../../../forge/map/map-system-objects.ts';
 export {defaultGroundPoint, placementGround} from '../../../forge/map/map-placement-ground.ts';
 export {ensureLevelObject, levelObjectFor, terminalObjectTarget} from '../../../forge/map/map-level-objects.ts';
@@ -66,13 +65,14 @@ export {removeFixedItem} from '../../../forge/map/map-fixed-ownership.ts';
 export {landingTitle, moveDimensionLanding, removeDimensionLanding} from '../../../forge/map/map-dimension-landings.ts';
 export {setEntryLanding} from '../../../forge/map/map-entry-landing.ts';
 export {extractionRoomLocatable, extractionPoint, extractionPointId, extractionRoomId, moveExtractionPoint} from '../../../forge/map/map-extraction.ts';
-export {roomDoorProfile} from '../../../forge/room/room-door-match.ts';
+export {doorwayUse, roomDoorProfile} from '../../../forge/room/room-door-match.ts';
 export {
     attachSources,
     automaticExitFits,
     connectionWithKind,
     exitDoorOptions,
     exitFits,
+    exitsLeftAfter,
     moveRoom,
     placeMissingRooms,
     settleRooms,

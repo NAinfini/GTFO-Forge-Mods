@@ -19,7 +19,7 @@ internal sealed class InteriorDoorObservation : IDisposable
     private readonly Dictionary<MapObjectReference, Receipt> _doors = new();
     private readonly Dictionary<IntPtr, MapObjectReference> _addresses = new();
     private readonly OnceReporter _once = new();
-    private readonly IDisposable _started, _finished;
+    private readonly IDisposable _started, _finished, _followed;
     private IReadOnlyList<InteriorDoorRow> _rows = Array.Empty<InteriorDoorRow>();
     private MapLevelReference? _readyLevel;
     private long _world = long.MinValue;
@@ -29,6 +29,7 @@ internal sealed class InteriorDoorObservation : IDisposable
     {
         _kernel = kernel; _level = level;
         _started = ForgeCore.FactoryEvents.OnBuildStart(Reset);
+        _followed = WorldFollow.Register(Follow);
         _finished = ForgeCore.FactoryEvents.OnBuildDone(() => { _ready = true; _readyLevel = _level(); Frame(); });
         Current = this;
     }
@@ -189,6 +190,7 @@ internal sealed class InteriorDoorObservation : IDisposable
         _disposed = true;
         _started.Dispose();
         _finished.Dispose();
+        _followed.Dispose();
         Reset();
         if (Current == this) Current = null;
     }

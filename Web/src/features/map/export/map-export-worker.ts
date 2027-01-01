@@ -25,7 +25,9 @@ import {PackageMapValidationError, type MapPackageValidationIssue} from '../map-
 import {buildPackageReview} from '../map-package-review.ts';
 import type {PackageSubmission, PackageSubmitOptions} from './map-package-dialog.tsx';
 import {MapExportProgress, type MapExportProgressEvent} from '../../../forge/map/map-export-progress.ts';
-import {setContentIdIssuer} from '../../../forge/content-ids.ts';
+import {loadVanillaContentIds, processContentIdIssuer, setContentIdIssuer} from '../../../forge/content-ids.ts';
+import {isTrialPackage} from '../../../forge/map/rundown-package.ts';
+import {getCurrentDataResourceLoader} from '../../../forge/lib/data-resource.ts';
 import {serverContentIdIssuer} from '../../../shared/api/content-id-issuer.ts';
 import {exportMapPackage} from '../map-package.ts';
 import {BehaviorDocumentReadError, behaviorDocumentReadFailureText, type BehaviorLibrary} from '../../../forge/behavior-library.ts';
@@ -166,6 +168,8 @@ async function compile({
         await Promise.all([setLanguage(language), preloadDataResources(editorDataResources)]);
         return readGameData(nativeCatalog);
     });
+    // 试装包只在这台电脑上用：编号取本机号段，不向网站登记它的包名。
+    if (isTrialPackage(request)) setContentIdIssuer(processContentIdIssuer('local', await loadVanillaContentIds(getCurrentDataResourceLoader())));
     const signal = new AbortController().signal;
     // postMessage already isolates this worker's input from the editor.
     const snapshot = rundown;

@@ -859,9 +859,8 @@
       "helpEn": "Static terminal spawn: UniqueCommands.Command.",
       "placement": "地图工坊 · 大纲 · 区域 · 关联 · 终端",
       "ledgerRows": [
-        "additional-rundown-advancements.param.static_terminal",
-        "eos.terminal.custom_command",
-        "termgames.parameter.command_registration"
+        "forge-engine.map.terminal_setup",
+        "forge-engine.map.terminal_command"
       ],
       "runtime": {
         "modifiable": false
@@ -893,9 +892,8 @@
       "helpEn": "Static terminal spawn: UniqueCommands.CommandDesc.",
       "placement": "地图工坊 · 大纲 · 区域 · 关联 · 终端",
       "ledgerRows": [
-        "additional-rundown-advancements.param.static_terminal",
-        "eos.terminal.custom_command",
-        "termgames.parameter.command_registration"
+        "forge-engine.map.terminal_setup",
+        "forge-engine.map.terminal_command"
       ],
       "runtime": {
         "modifiable": false
@@ -927,9 +925,8 @@
       "helpEn": "Static terminal spawn: UniqueCommands.CommandEvents.",
       "placement": "地图工坊 · 大纲 · 区域 · 关联 · 终端",
       "ledgerRows": [
-        "additional-rundown-advancements.param.static_terminal",
-        "eos.terminal.custom_command",
-        "termgames.parameter.command_registration"
+        "forge-engine.map.terminal_setup",
+        "forge-engine.map.terminal_command"
       ],
       "runtime": {
         "modifiable": false
@@ -961,9 +958,8 @@
       "helpEn": "Static terminal spawn: UniqueCommands.PostCommandOutputs.",
       "placement": "地图工坊 · 大纲 · 区域 · 关联 · 终端",
       "ledgerRows": [
-        "additional-rundown-advancements.param.static_terminal",
-        "eos.terminal.custom_command",
-        "termgames.parameter.command_registration"
+        "forge-engine.map.terminal_setup",
+        "forge-engine.map.terminal_command"
       ],
       "runtime": {
         "modifiable": false
@@ -999,9 +995,8 @@
       "helpEn": "Static terminal spawn: UniqueCommands.SpecialCommandRule.",
       "placement": "地图工坊 · 大纲 · 区域 · 关联 · 终端",
       "ledgerRows": [
-        "additional-rundown-advancements.param.static_terminal",
-        "eos.terminal.custom_command",
-        "termgames.parameter.command_registration"
+        "forge-engine.map.terminal_setup",
+        "forge-engine.map.terminal_command"
       ],
       "runtime": {
         "modifiable": false
@@ -1033,7 +1028,7 @@
       "helpEn": "When on, big pickup items stay behind whenever the team warps into or out of this dimension. Stored per dimension; read-only if the referenced dimension is not part of this project.",
       "placement": "地图工坊 · 整关 · 规则 · 维度跃迁",
       "ledgerRows": [
-        "eosext-dimension-warp.param.on_warp"
+        "forge-engine.map.dimension_warp"
       ],
       "runtime": {
         "modifiable": false
@@ -1065,7 +1060,7 @@
       "helpEn": "When on, deployed sentries and similar equipment stay behind whenever the team warps into or out of this dimension. Stored per dimension; read-only if the referenced dimension is not part of this project.",
       "placement": "地图工坊 · 整关 · 规则 · 维度跃迁",
       "ledgerRows": [
-        "eosext-dimension-warp.param.on_warp"
+        "forge-engine.map.dimension_warp"
       ],
       "runtime": {
         "modifiable": false
@@ -2987,8 +2982,7 @@
       "helpEn": "Elevator cargo: CargoItems.",
       "placement": "地图工坊 · 整关 · 刷怪节奏 · 电梯货物",
       "ledgerRows": [
-        "additional-rundown-advancements.param.elevator",
-        "additional-rundown-advancements.action.elevator_cargo"
+        "forge-engine.map.elevator_cargo"
       ],
       "runtime": {
         "modifiable": false
@@ -3020,8 +3014,7 @@
       "helpEn": "Spawn no vanilla cargo in the entry elevator.",
       "placement": "地图工坊 · 整关 · 刷怪节奏 · 电梯货物",
       "ledgerRows": [
-        "additional-rundown-advancements.param.elevator",
-        "additional-rundown-advancements.action.elevator_cargo"
+        "forge-engine.map.elevator_cargo"
       ],
       "runtime": {
         "modifiable": false
@@ -3053,8 +3046,7 @@
       "helpEn": "Replace the vanilla cargo list with the one below.",
       "placement": "地图工坊 · 整关 · 刷怪节奏 · 电梯货物",
       "ledgerRows": [
-        "additional-rundown-advancements.param.elevator",
-        "additional-rundown-advancements.action.elevator_cargo"
+        "forge-engine.map.elevator_cargo"
       ],
       "runtime": {
         "modifiable": false
@@ -3086,7 +3078,7 @@
       "helpEn": "Multiplies the scan movement speed; 1 keeps its original speed.",
       "placement": "地图工坊 · 大纲 · 门 · 设置 · 安装 · 移动路线",
       "ledgerRows": [
-        "ecc.param.moving_scan"
+        "forge-engine.map.moving_scan"
       ],
       "runtime": {
         "modifiable": false
@@ -3118,7 +3110,7 @@
       "helpEn": "How many points this group opens at once; it passes when all are done.",
       "placement": "地图工坊 · 大纲 · 门 · 设置 · 安装 · 自定义扫描",
       "ledgerRows": [
-        "ecc.param.required_items"
+        "forge-engine.map.scan_items"
       ],
       "runtime": {
         "modifiable": false
@@ -3150,7 +3142,7 @@
       "helpEn": "The scan only advances while these carry items are inside it.",
       "placement": "地图工坊 · 大纲 · 门 · 设置 · 安装 · 自定义扫描",
       "ledgerRows": [
-        "ecc.param.required_items"
+        "forge-engine.map.scan_items"
       ],
       "runtime": {
         "modifiable": false
@@ -3182,7 +3174,7 @@
       "helpEn": "Puts this scan at the room and coordinates you choose.",
       "placement": "地图工坊 · 大纲 · 门 · 设置 · 安装 · 自定义扫描",
       "ledgerRows": [
-        "ecc.param.position"
+        "forge-engine.map.scan_position"
       ],
       "runtime": {
         "modifiable": false
@@ -3214,7 +3206,7 @@
       "helpEn": "Deploy an author-placed sentry in the level: AmmoCap.",
       "placement": "地图工坊 · 大纲 · 区域 · 关联 · 系统对象 · 关卡哨戒炮",
       "ledgerRows": [
-        "eosext-level-spawned-sentry.action.deploy_sentry"
+        "forge-engine.map.level_sentry"
       ],
       "runtime": {
         "modifiable": false
@@ -3246,7 +3238,7 @@
       "helpEn": "Deploy an author-placed sentry in the level: InitialAmmo.",
       "placement": "地图工坊 · 大纲 · 区域 · 关联 · 系统对象 · 关卡哨戒炮",
       "ledgerRows": [
-        "eosext-level-spawned-sentry.action.deploy_sentry"
+        "forge-engine.map.level_sentry"
       ],
       "runtime": {
         "modifiable": false
@@ -3278,7 +3270,7 @@
       "helpEn": "Deploy an author-placed sentry in the level: PlayerOfflineGearDBId.",
       "placement": "地图工坊 · 大纲 · 区域 · 关联 · 系统对象 · 关卡哨戒炮",
       "ledgerRows": [
-        "eosext-level-spawned-sentry.action.deploy_sentry"
+        "forge-engine.map.level_sentry"
       ],
       "runtime": {
         "modifiable": false
@@ -3310,7 +3302,7 @@
       "helpEn": "Deploy an author-placed sentry in the level: Position.",
       "placement": "地图工坊 · 大纲 · 区域 · 关联 · 系统对象 · 关卡哨戒炮",
       "ledgerRows": [
-        "eosext-level-spawned-sentry.action.deploy_sentry"
+        "forge-engine.map.level_sentry"
       ],
       "runtime": {
         "modifiable": false
@@ -3342,7 +3334,7 @@
       "helpEn": "Deploy an author-placed sentry in the level: Rotation.",
       "placement": "地图工坊 · 大纲 · 区域 · 关联 · 系统对象 · 关卡哨戒炮",
       "ledgerRows": [
-        "eosext-level-spawned-sentry.action.deploy_sentry"
+        "forge-engine.map.level_sentry"
       ],
       "runtime": {
         "modifiable": false
@@ -3374,7 +3366,7 @@
       "helpEn": "AllowedTotalCost: AllowedTotalCost.",
       "placement": "地图工坊 · 整关 · 刷怪节奏 · 全局波次 · 同屏敌人点数上限",
       "ledgerRows": [
-        "configurable-global-wave.param.allowed_total_cost"
+        "forge-engine.map.wave_cap"
       ],
       "runtime": {
         "modifiable": false
@@ -3406,7 +3398,7 @@
       "helpEn": "BaseWeights: BaseWeights.",
       "placement": "地图工坊 · 整关 · 刷怪节奏 · 全局波次 · 各类敌人的基础权重",
       "ledgerRows": [
-        "configurable-global-wave.param.base_weights"
+        "forge-engine.map.wave_base_weights"
       ],
       "runtime": {
         "modifiable": false
@@ -3438,7 +3430,7 @@
       "helpEn": "HeatCooldownSpeed: HeatCooldownSpeed.",
       "placement": "地图工坊 · 整关 · 刷怪节奏 · 全局波次 · 热度冷却速度",
       "ledgerRows": [
-        "configurable-global-wave.param.heat_cooldown_speed"
+        "forge-engine.map.wave_heat_cooldown"
       ],
       "runtime": {
         "modifiable": false
@@ -3470,7 +3462,7 @@
       "helpEn": "HeatsAtStart: HeatsAtStart.",
       "placement": "地图工坊 · 整关 · 刷怪节奏 · 全局波次 · 开局热度",
       "ledgerRows": [
-        "configurable-global-wave.param.heat_at_start"
+        "forge-engine.map.wave_start_heat"
       ],
       "runtime": {
         "modifiable": false
@@ -3502,7 +3494,7 @@
       "helpEn": "MaxHeat: MaxHeat.",
       "placement": "地图工坊 · 整关 · 刷怪节奏 · 全局波次 · 热度上限",
       "ledgerRows": [
-        "configurable-global-wave.param.max_heat"
+        "forge-engine.map.wave_max_heat"
       ],
       "runtime": {
         "modifiable": false
@@ -3530,11 +3522,11 @@
       "targetBlock": null,
       "nameZh": "数量",
       "nameEn": "Count",
-      "helpZh": "保证特定消耗品一定生成（不占 SpawnsPerZone 配额，且总是出现在容器里）。：数量。",
-      "helpEn": "Guaranteed consumable spawns outside the spawn budget: Count.",
+      "helpZh": "指定消耗品一定生成：数量。",
+      "helpEn": "Guaranteed consumables: Count.",
       "placement": "地图工坊 · 大纲 · 区域 · 关联 · 系统对象 · 物品生成修正 · 必定生成",
       "ledgerRows": [
-        "forcedspawn.parameter.force_spawn_data"
+        "forge-engine.map.forced_items"
       ],
       "runtime": {
         "modifiable": false
@@ -3562,11 +3554,11 @@
       "targetBlock": null,
       "nameZh": "物品 ID",
       "nameEn": "ItemID",
-      "helpZh": "保证特定消耗品一定生成（不占 SpawnsPerZone 配额，且总是出现在容器里）。：物品 ID。",
-      "helpEn": "Guaranteed consumable spawns outside the spawn budget: ItemID.",
+      "helpZh": "指定消耗品一定生成：物品 ID。",
+      "helpEn": "Guaranteed consumables: ItemID.",
       "placement": "地图工坊 · 大纲 · 区域 · 关联 · 系统对象 · 物品生成修正 · 必定生成",
       "ledgerRows": [
-        "forcedspawn.parameter.force_spawn_data"
+        "forge-engine.map.forced_items"
       ],
       "runtime": {
         "modifiable": false
@@ -3594,11 +3586,11 @@
       "targetBlock": null,
       "nameZh": "区域放置权重（Start/Middle/End）",
       "nameEn": "PlacementWeights",
-      "helpZh": "保证特定消耗品一定生成（不占 SpawnsPerZone 配额，且总是出现在容器里）。：区域放置权重（Start/Middle/End）。",
-      "helpEn": "Guaranteed consumable spawns outside the spawn budget: PlacementWeights.",
+      "helpZh": "指定消耗品一定生成：区域放置权重（Start/Middle/End）。",
+      "helpEn": "Guaranteed consumables: PlacementWeights.",
       "placement": "地图工坊 · 大纲 · 区域 · 关联 · 系统对象 · 物品生成修正 · 必定生成",
       "ledgerRows": [
-        "forcedspawn.parameter.force_spawn_data"
+        "forge-engine.map.forced_items"
       ],
       "runtime": {
         "modifiable": false
@@ -3630,8 +3622,8 @@
       "helpEn": "SetResourceSpawns: Count.",
       "placement": "地图工坊 · 大纲 · 区域 · 关联 · 系统对象 · 物品生成修正 · 资源包",
       "ledgerRows": [
-        "item-spawn-fix.param.set_resource_spawns",
-        "item-spawn-fix.param.prefer_empty"
+        "forge-engine.map.resource_packs",
+        "forge-engine.map.prefer_empty"
       ],
       "runtime": {
         "modifiable": false
@@ -3663,7 +3655,7 @@
       "helpEn": "SetResourceSpawns: Amount.",
       "placement": "地图工坊 · 大纲 · 区域 · 关联 · 系统对象 · 物品生成修正 · 资源包",
       "ledgerRows": [
-        "item-spawn-fix.param.set_resource_spawns"
+        "forge-engine.map.resource_packs"
       ],
       "runtime": {
         "modifiable": false
@@ -3700,7 +3692,7 @@
       "helpEn": "SetResourceSpawns: PackType.",
       "placement": "地图工坊 · 大纲 · 区域 · 关联 · 系统对象 · 物品生成修正 · 资源包",
       "ledgerRows": [
-        "item-spawn-fix.param.set_resource_spawns"
+        "forge-engine.map.resource_packs"
       ],
       "runtime": {
         "modifiable": false
@@ -3732,7 +3724,7 @@
       "helpEn": "Choose the scan whose coverage is being adjusted.",
       "placement": "地图工坊 · 大纲 · 门 · 设置 · 安装 · 扫描范围",
       "ledgerRows": [
-        "zonescan.parameter.scan_scope_override"
+        "forge-engine.map.scan_scope"
       ],
       "runtime": {
         "modifiable": false
@@ -3764,7 +3756,7 @@
       "helpEn": "Covers the whole zone when enabled, or the scan room when disabled.",
       "placement": "地图工坊 · 大纲 · 门 · 设置 · 安装 · 扫描范围",
       "ledgerRows": [
-        "zonescan.parameter.scan_scope_override"
+        "forge-engine.map.scan_scope"
       ],
       "runtime": {
         "modifiable": false
@@ -3792,12 +3784,11 @@
       "targetBlock": null,
       "nameZh": "按人数的扫描倍率表",
       "nameEn": "PerTeamSizeScanMultis",
-      "helpZh": "按队伍人数分别给扫描速度倍率。：按人数的扫描倍率表。",
+      "helpZh": "按人数的扫描速度倍率：按人数的扫描倍率表。",
       "helpEn": "Scan speed multiplier per number of players inside: PerTeamSizeScanMultis.",
       "placement": "地图工坊 · 大纲 · 门 · 设置 · 安装 · 按人数调整扫描速度",
       "ledgerRows": [
-        "extscans.parameter.per_team_size_multi",
-        "extscans.parameter.full_team_scan_multi"
+        "forge-engine.map.scan_team_speed"
       ],
       "runtime": {
         "modifiable": false
@@ -3829,7 +3820,7 @@
       "helpEn": "When set, every machine draws this trigger zone's outline in this colour (#RRGGBB); presentation only, never part of the judgment.",
       "placement": "地图工坊 · 大纲 · 触发区 · 设置 · 基本",
       "ledgerRows": [
-        "eosext-security-sensor.sensor.settings"
+        "forge-engine.map.sensor_zone"
       ],
       "runtime": {
         "modifiable": false
@@ -4318,7 +4309,7 @@
       "helpEn": "Chained puzzle that must be solved to enter this zone.",
       "placement": "地图工坊 · 大纲 · 区域 · 设置 · 扫描",
       "ledgerRows": [
-        "extradoor.parameter.door_scan_settings"
+        "forge-engine.map.door_scan"
       ],
       "runtime": {
         "modifiable": false
@@ -5284,8 +5275,7 @@
       "helpEn": "This door is a checkpoint where the team respawns.",
       "placement": "地图工坊 · 大纲 · 区域 · 关联 · 门",
       "ledgerRows": [
-        "customcp.parameter.mark_checkpoint_door",
-        "extradoor.parameter.door_checkpoint",
+        "forge-engine.map.door_checkpoint",
         "vanilla-level.door.gate"
       ],
       "runtime": {
@@ -5405,7 +5395,7 @@
       "helpEn": "Whether scan voice lines are played.",
       "placement": "地图工坊 · 大纲 · 门 · 设置 · 安装 · 扫描方式",
       "ledgerRows": [
-        "extradoor.parameter.door_scan_settings"
+        "forge-engine.map.door_scan"
       ],
       "runtime": {
         "modifiable": false
@@ -5465,11 +5455,11 @@
       "targetBlock": "Text",
       "nameZh": "自定义提示文本",
       "nameEn": "CustomText",
-      "helpZh": "开门前必须先完成一个进度谜题（拉杆/电池等），可自定义提示文本与摆放数量、放置区域权重。：自定义提示文本。",
+      "helpZh": "开门前的进度谜题：自定义提示文本。",
       "helpEn": "Progression puzzle that must be finished to open the door: CustomText.",
       "placement": "地图工坊 · 大纲 · 门 · 设置 · 锁与谜题 · 开门条件",
       "ledgerRows": [
-        "extradoor.parameter.door_progression_puzzle"
+        "forge-engine.map.door_puzzle"
       ],
       "runtime": {
         "modifiable": false
@@ -5497,11 +5487,11 @@
       "targetBlock": null,
       "nameZh": "摆放数量",
       "nameEn": "PlacementCount",
-      "helpZh": "开门前必须先完成一个进度谜题（拉杆/电池等），可自定义提示文本与摆放数量、放置区域权重。：摆放数量。",
+      "helpZh": "开门前的进度谜题：摆放数量。",
       "helpEn": "Progression puzzle that must be finished to open the door: PlacementCount.",
       "placement": "地图工坊 · 大纲 · 门 · 设置 · 锁与谜题 · 开门条件",
       "ledgerRows": [
-        "extradoor.parameter.door_progression_puzzle"
+        "forge-engine.map.door_puzzle"
       ],
       "runtime": {
         "modifiable": false
@@ -5534,11 +5524,11 @@
       "targetBlock": null,
       "nameZh": "谜题类型",
       "nameEn": "PuzzleType",
-      "helpZh": "开门前必须先完成一个进度谜题（拉杆/电池等），可自定义提示文本与摆放数量、放置区域权重。：谜题类型。",
+      "helpZh": "开门前的进度谜题：谜题类型。",
       "helpEn": "Progression puzzle that must be finished to open the door: PuzzleType.",
       "placement": "地图工坊 · 大纲 · 门 · 设置 · 锁与谜题 · 开门条件",
       "ledgerRows": [
-        "extradoor.parameter.door_progression_puzzle"
+        "forge-engine.map.door_puzzle"
       ],
       "runtime": {
         "modifiable": false
@@ -9820,7 +9810,7 @@
       "helpEn": "The verification must be completed in another zone.",
       "placement": "地图工坊 · 整关 · 目标与撤离 · 反应堆",
       "ledgerRows": [
-        "eosext-reactor.reactor.wave_override"
+        "forge-engine.map.reactor_wave"
       ],
       "runtime": {
         "modifiable": false
@@ -9973,7 +9963,7 @@
       "helpEn": "Which zone the verification happens in.",
       "placement": "地图工坊 · 整关 · 目标与撤离 · 反应堆",
       "ledgerRows": [
-        "eosext-reactor.reactor.wave_override"
+        "forge-engine.map.reactor_wave"
       ],
       "runtime": {
         "modifiable": false
@@ -10005,7 +9995,7 @@
       "helpEn": "Choose the scan placed at this scene position.",
       "placement": "地图工坊 · 大纲 · 区域 · 设置 · 场景扫描",
       "ledgerRows": [
-        "additional-rundown-advancements.param.we_puzzle"
+        "forge-engine.map.scene_scan"
       ],
       "runtime": {
         "modifiable": false
@@ -10037,7 +10027,7 @@
       "helpEn": "The effects performed after this scan completes.",
       "placement": "地图工坊 · 大纲 · 区域 · 设置 · 场景扫描",
       "ledgerRows": [
-        "additional-rundown-advancements.param.we_puzzle"
+        "forge-engine.map.scene_scan"
       ],
       "runtime": {
         "modifiable": false
@@ -10065,11 +10055,11 @@
       "targetBlock": null,
       "nameZh": "扫描挂点",
       "nameEn": "WorldEventObjectFilter",
-      "helpZh": "世界事件链式扫描：扫描挂点。",
-      "helpEn": "World event chained puzzle: WorldEventObjectFilter.",
+      "helpZh": "场景扫描：扫描挂点。",
+      "helpEn": "Scene scan: WorldEventObjectFilter.",
       "placement": "地图工坊 · 大纲 · 区域 · 设置 · 场景扫描",
       "ledgerRows": [
-        "additional-rundown-advancements.param.we_puzzle"
+        "forge-engine.map.scene_scan"
       ],
       "runtime": {
         "modifiable": false
@@ -11277,10 +11267,10 @@
       "nameZh": "正文",
       "nameEn": "FileContent",
       "helpZh": "终端本地日志文件：正文。",
-      "helpEn": "TerminalLogFileData: FileContent.",
+      "helpEn": "Terminal log file: FileContent.",
       "placement": "地图工坊 · 大纲 · 终端 · 设置 · 日志",
       "ledgerRows": [
-        "eos.terminal.local_log_file"
+        "forge-engine.map.terminal_log"
       ],
       "runtime": {
         "modifiable": false
@@ -11309,10 +11299,10 @@
       "nameZh": "文件名",
       "nameEn": "FileName",
       "helpZh": "终端本地日志文件：文件名。",
-      "helpEn": "TerminalLogFileData: FileName.",
+      "helpEn": "Terminal log file: FileName.",
       "placement": "地图工坊 · 大纲 · 终端 · 设置 · 日志",
       "ledgerRows": [
-        "eos.terminal.local_log_file"
+        "forge-engine.map.terminal_log"
       ],
       "runtime": {
         "modifiable": false
@@ -11348,10 +11338,10 @@
       "nameZh": "行类型",
       "nameEn": "LineType",
       "helpZh": "终端输出行：行类型。",
-      "helpEn": "TerminalOutput: LineType.",
+      "helpEn": "Terminal output lines: LineType.",
       "placement": "地图工坊 · 大纲 · 终端 · 设置 · 指令 · 输出",
       "ledgerRows": [
-        "eos.terminal.custom_command_output"
+        "forge-engine.map.terminal_output"
       ],
       "runtime": {
         "modifiable": false
@@ -11380,10 +11370,10 @@
       "nameZh": "文本",
       "nameEn": "Output",
       "helpZh": "终端输出行：文本。",
-      "helpEn": "TerminalOutput: Output.",
+      "helpEn": "Terminal output lines: Output.",
       "placement": "地图工坊 · 大纲 · 终端 · 设置 · 指令 · 输出",
       "ledgerRows": [
-        "eos.terminal.custom_command_output"
+        "forge-engine.map.terminal_output"
       ],
       "runtime": {
         "modifiable": false
@@ -11412,10 +11402,10 @@
       "nameZh": "停留时间",
       "nameEn": "Time",
       "helpZh": "终端输出行：停留时间。",
-      "helpEn": "TerminalOutput: Time.",
+      "helpEn": "Terminal output lines: Time.",
       "placement": "地图工坊 · 大纲 · 终端 · 设置 · 指令 · 输出",
       "ledgerRows": [
-        "eos.terminal.custom_command_output"
+        "forge-engine.map.terminal_output"
       ],
       "runtime": {
         "modifiable": false
@@ -11511,9 +11501,9 @@
       "helpEn": "Static terminal spawn: StartingStateData.GeneratePassword.",
       "placement": "地图工坊 · 大纲 · 区域 · 关联 · 终端",
       "ledgerRows": [
-        "additional-rundown-advancements.param.static_terminal",
-        "eos.terminal.definition",
-        "eos.terminal.password_data"
+        "forge-engine.map.terminal_setup",
+        "forge-engine.map.terminal_password",
+        "forge-engine.map.terminal_password_rules"
       ],
       "runtime": {
         "modifiable": false
@@ -11545,7 +11535,7 @@
       "helpEn": "Static terminal spawn: StartingStateData.KeepShowingLocalLogCount.",
       "placement": "地图工坊 · 大纲 · 区域 · 关联 · 终端",
       "ledgerRows": [
-        "additional-rundown-advancements.param.static_terminal"
+        "forge-engine.map.terminal_setup"
       ],
       "runtime": {
         "modifiable": false
@@ -11574,12 +11564,12 @@
       "targetBlock": null,
       "nameZh": "密码数据",
       "nameEn": "PasswordData",
-      "helpZh": "自定义终端定义：密码数据。",
-      "helpEn": "TerminalDefinition: PasswordData.",
+      "helpZh": "终端开局密码：密码数据。",
+      "helpEn": "Terminal start password: PasswordData.",
       "placement": "地图工坊 · 大纲 · 终端 · 设置 · 基本",
       "ledgerRows": [
-        "eos.terminal.definition",
-        "eos.terminal.password_data"
+        "forge-engine.map.terminal_password",
+        "forge-engine.map.terminal_password_rules"
       ],
       "runtime": {
         "modifiable": false
@@ -11607,12 +11597,12 @@
       "targetBlock": null,
       "nameZh": "密码数据",
       "nameEn": "PasswordData",
-      "helpZh": "自定义终端定义：密码数据。",
-      "helpEn": "TerminalDefinition: PasswordData.",
+      "helpZh": "终端开局密码：密码数据。",
+      "helpEn": "Terminal start password: PasswordData.",
       "placement": "地图工坊 · 大纲 · 终端 · 设置 · 基本",
       "ledgerRows": [
-        "eos.terminal.definition",
-        "eos.terminal.password_data"
+        "forge-engine.map.terminal_password",
+        "forge-engine.map.terminal_password_rules"
       ],
       "runtime": {
         "modifiable": false
@@ -11645,9 +11635,9 @@
       "helpEn": "Static terminal spawn: StartingStateData.PasswordPartCount.",
       "placement": "地图工坊 · 大纲 · 区域 · 关联 · 终端",
       "ledgerRows": [
-        "additional-rundown-advancements.param.static_terminal",
-        "eos.terminal.definition",
-        "eos.terminal.password_data"
+        "forge-engine.map.terminal_setup",
+        "forge-engine.map.terminal_password",
+        "forge-engine.map.terminal_password_rules"
       ],
       "runtime": {
         "modifiable": false
@@ -11679,9 +11669,9 @@
       "helpEn": "Static terminal spawn: StartingStateData.PasswordProtected.",
       "placement": "地图工坊 · 大纲 · 区域 · 关联 · 终端",
       "ledgerRows": [
-        "additional-rundown-advancements.param.static_terminal",
-        "eos.terminal.definition",
-        "eos.terminal.password_data"
+        "forge-engine.map.terminal_setup",
+        "forge-engine.map.terminal_password",
+        "forge-engine.map.terminal_password_rules"
       ],
       "runtime": {
         "modifiable": false
@@ -11709,12 +11699,12 @@
       "targetBlock": null,
       "nameZh": "密码数据",
       "nameEn": "PasswordData",
-      "helpZh": "自定义终端定义：密码数据。",
-      "helpEn": "TerminalDefinition: PasswordData.",
+      "helpZh": "终端开局密码：密码数据。",
+      "helpEn": "Terminal start password: PasswordData.",
       "placement": "地图工坊 · 大纲 · 终端 · 设置 · 基本",
       "ledgerRows": [
-        "eos.terminal.definition",
-        "eos.terminal.password_data"
+        "forge-engine.map.terminal_password",
+        "forge-engine.map.terminal_password_rules"
       ],
       "runtime": {
         "modifiable": false
@@ -11743,12 +11733,12 @@
       "targetBlock": null,
       "nameZh": "密码数据",
       "nameEn": "PasswordData",
-      "helpZh": "自定义终端定义：密码数据。",
-      "helpEn": "TerminalDefinition: PasswordData.",
+      "helpZh": "终端开局密码：密码数据。",
+      "helpEn": "Terminal start password: PasswordData.",
       "placement": "地图工坊 · 大纲 · 终端 · 设置 · 基本",
       "ledgerRows": [
-        "eos.terminal.definition",
-        "eos.terminal.password_data"
+        "forge-engine.map.terminal_password",
+        "forge-engine.map.terminal_password_rules"
       ],
       "runtime": {
         "modifiable": false
@@ -11796,7 +11786,7 @@
       "helpEn": "Static terminal spawn: StartingStateData.StartingState.",
       "placement": "地图工坊 · 大纲 · 区域 · 关联 · 终端",
       "ledgerRows": [
-        "additional-rundown-advancements.param.static_terminal",
+        "forge-engine.map.terminal_setup",
         "vanilla-level.term.state"
       ],
       "runtime": {
@@ -11830,8 +11820,8 @@
       "helpEn": "Static terminal spawn: StartingStateData.TerminalZoneSelectionDatas.",
       "placement": "地图工坊 · 大纲 · 区域 · 关联 · 终端",
       "ledgerRows": [
-        "additional-rundown-advancements.param.static_terminal",
-        "eos.terminal.password_data"
+        "forge-engine.map.terminal_setup",
+        "forge-engine.map.terminal_password_rules"
       ],
       "runtime": {
         "modifiable": false
@@ -11863,7 +11853,7 @@
       "helpEn": "Static terminal spawn: StartingStateData.UseCustomInfoText.",
       "placement": "地图工坊 · 大纲 · 区域 · 关联 · 终端",
       "ledgerRows": [
-        "additional-rundown-advancements.param.static_terminal"
+        "forge-engine.map.terminal_setup"
       ],
       "runtime": {
         "modifiable": false
@@ -11965,7 +11955,7 @@
       "helpEn": "Item that must be brought back after activation.",
       "placement": "地图工坊 · 整关 · 目标与撤离 · HSU",
       "ledgerRows": [
-        "eos.objective.hsu_activator"
+        "forge-engine.map.hsu_activator"
       ],
       "runtime": {
         "modifiable": false
@@ -11997,7 +11987,7 @@
       "helpEn": "HSU item the team carries from the start.",
       "placement": "地图工坊 · 整关 · 目标与撤离 · HSU",
       "ledgerRows": [
-        "eos.objective.hsu_activator"
+        "forge-engine.map.hsu_activator"
       ],
       "runtime": {
         "modifiable": false
@@ -12029,7 +12019,7 @@
       "helpEn": "The post-activation item must be present during the exit scan.",
       "placement": "地图工坊 · 整关 · 目标与撤离 · HSU",
       "ledgerRows": [
-        "eos.objective.hsu_activator"
+        "forge-engine.map.hsu_activator"
       ],
       "runtime": {
         "modifiable": false
@@ -12062,7 +12052,7 @@
       "helpEn": "How many generators the central cluster has.",
       "placement": "地图工坊 · 整关 · 目标与撤离 · 电力",
       "ledgerRows": [
-        "eos.objective.generator_cluster"
+        "forge-engine.map.generator_cluster"
       ],
       "runtime": {
         "modifiable": false
@@ -13223,7 +13213,7 @@
       "helpEn": "Waves and verification settings of the reactor flow.",
       "placement": "地图工坊 · 整关 · 目标与撤离 · 波次",
       "ledgerRows": [
-        "eosext-reactor.reactor.wave_override"
+        "forge-engine.map.reactor_wave"
       ],
       "runtime": {
         "modifiable": false
@@ -13666,7 +13656,7 @@
       "helpEn": "Number of verification rounds the uplink requires.",
       "placement": "地图工坊 · 整关 · 目标与撤离 · 上行",
       "ledgerRows": [
-        "eos.objective.uplink_definition"
+        "forge-engine.map.uplink_rounds"
       ],
       "runtime": {
         "modifiable": false
@@ -14609,8 +14599,8 @@
       "type": "choice",
       "nameZh": "移动方式",
       "nameEn": "Movement",
-      "helpZh": "会移动的扫描圈怎么走：不动、来回移动，或绕圈循环。选「预设自己的方式」就不改。只对会移动的扫描开放，游戏效果尚未实测。",
-      "helpEn": "How a moving scan ring travels: stays still, moves back and forth, or loops around. \"Preset's own\" leaves it unchanged. Only moving scans offer this; the in-game effect is not verified yet.",
+      "helpZh": "会移动的扫描圈怎么走：不动；单程，走到最后一点就停；或绕圈，走完最后一点回到第一点接着走。选「预设自己的方式」就不改。只对会移动的扫描开放。",
+      "helpEn": "How a moving scan ring travels: stays still; goes one way and stops at the last point; or loops, returning from the last point to the first. \"Preset's own\" leaves it unchanged. Only moving scans offer this.",
       "visibility": [
         "map-door-alarm.visible.7"
       ],
@@ -14627,8 +14617,8 @@
         },
         {
           "value": "Directional",
-          "zh": "来回移动",
-          "en": "Back and forth"
+          "zh": "单程（停在末点）",
+          "en": "One way (stop at the last point)"
         },
         {
           "value": "Circular",
@@ -14668,8 +14658,8 @@
       "type": "boolean",
       "nameZh": "开局就开着",
       "nameEn": "Open from the start",
-      "helpZh": "关卡一开始这扇门就是打开的。它和门上的进入条件、扫描一起用时的效果还没有在游戏里实测过。",
-      "helpEn": "The door is already open when the level starts. How this combines with the door's entry condition and scan has not been verified in game yet."
+      "helpZh": "关卡一开始这扇门就是打开的。",
+      "helpEn": "The door is already open when the level starts."
     },
     {
       "key": "map-door-build.doorBuild.flipSecurity",
@@ -14683,8 +14673,8 @@
       "type": "boolean",
       "nameZh": "安全门反向安装",
       "nameEn": "Mount the security door the other way round",
-      "helpZh": "把安全门转过来装，门的正面（带面板的一侧）朝向另一边。还没有在游戏里实测过效果。",
-      "helpEn": "Turns the security door around so its front (the side with the panel) faces the other way. Not yet verified in game."
+      "helpZh": "把安全门转过来装，门的正面（带面板的一侧）朝向另一边。",
+      "helpEn": "Turns the security door around so its front (the side with the panel) faces the other way."
     },
     {
       "key": "map-door-build.doorBuild.weakLock",
@@ -14861,8 +14851,8 @@
       "type": "boolean",
       "nameZh": "用区域里的固定扫描点",
       "nameEn": "Use the zone's fixed scan points",
-      "helpZh": "扫描圈改放到区域里预先摆好的固定点上，而不是扫描点附近。只有部分房间有这些点；原版只有少数关卡这样用，效果未实测。",
-      "helpEn": "Places the scan circles on fixed points laid out in the zone instead of near the scan point. Only some rooms have these points, and only a few vanilla levels use this; untested in game."
+      "helpZh": "扫描圈改放到区域里预先摆好的固定点上，而不是扫描点附近。只有部分房间有这些点；没有时改回随机放。",
+      "helpEn": "Places the scan circles on fixed points laid out in the zone instead of near the scan point. Only some rooms have these points; without them the scan is placed at random."
     },
     {
       "key": "map-effect-fields.switchNumber",
@@ -17468,8 +17458,8 @@
       "type": "choice",
       "nameZh": "开机状态",
       "nameEn": "Startup state",
-      "helpZh": "待机：玩家走过来登录就能用。开机就放录音日志：原版有录音的终端这样设，玩家一登录就开始放日志里的录音。录音日志的实际表现未实测。",
-      "helpEn": "Standby: players walk up, log in and use it. Play recording log on boot: vanilla uses this for terminals with a recorded log, which starts playing as soon as a player logs in. How the recording behaves is untested in game.",
+      "helpZh": "待机：玩家走过来登录就能用。开机就放录音日志：原版有录音的终端这样设，玩家一登录就开始放日志里的录音。",
+      "helpEn": "Standby: players walk up, log in and use it. Play recording log on boot: vanilla uses this for terminals with a recorded log, which starts playing as soon as a player logs in.",
       "options": [
         {
           "value": "0",
@@ -31592,8 +31582,8 @@
       "key": "mapNativeEventIndexUi.sceneScans",
       "nameZh": "场景扫描",
       "nameEn": "Scene scans",
-      "helpZh": "房间里原本就有扫描点的地方可以装一个扫描。只能装在原版房间自带的扫描点上，不能随意摆放；装好后要进游戏确认效果。",
-      "helpEn": "Rooms that already have a scan point can take a scan. Scans only go on the scan points stock rooms come with, not anywhere you like; check the result in game."
+      "helpZh": "房间里原本就有扫描点的地方可以装一个扫描。只能装在原版房间自带的扫描点上，不能随意摆放。",
+      "helpEn": "Rooms that already have a scan point can take a scan. Scans only go on the scan points stock rooms come with, not anywhere you like."
     },
     {
       "key": "mapInspector.objectiveWaves",

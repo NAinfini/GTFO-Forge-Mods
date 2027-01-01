@@ -60,7 +60,7 @@ internal sealed class WeaponBulletProjectiles
     internal const double MaximumHomingRate = float.MaxValue;
     /// <summary>How many hits one sweep holds before the buffer grows.</summary>
     internal const int SweepBuffer = 32;
-    /// <summary>The clearance a ricochet continues from, the same one the hitscan row's ricochet uses.</summary>
+    /// <summary>The clearance beyond its own radius a ricochet continues from, the same one the hitscan row's ricochet uses.</summary>
     internal const float WallHitBuffer = 0.03f;
 
     internal static WeaponBulletProjectiles? Current { get; private set; }
@@ -88,6 +88,8 @@ internal sealed class WeaponBulletProjectiles
         internal float HomingRadians;
         internal bool HomingLost;
         internal int RicochetsLeft;
+        internal int Ricochets;
+        internal float Range;
         internal int PiercesLeft;
         internal bool Publish;
         internal PlayerAgent? Owner;
@@ -339,12 +341,12 @@ internal sealed class WeaponBulletProjectiles
         slot.Velocity = new Vector3((float)(direction.x * speed), (float)(direction.y * speed), (float)(direction.z * speed));
         slot.Gravity = (float)gravity;
         slot.Radius = (float)hitSize;
-        slot.RangeLeft = (float)range;
+        slot.RangeLeft = slot.Range = (float)range;
         slot.ExpiryTick = expiry;
         slot.Homing = homing;
         slot.HomingRadians = (float)(homingRate * Math.PI / 180d);
         slot.HomingLost = false;
-        slot.RicochetsLeft = parameters.RicochetCount;
+        slot.RicochetsLeft = slot.Ricochets = parameters.RicochetCount;
         slot.PiercesLeft = parameters.PierceCount;
         slot.Publish = parameters.RunHitTriggers;
         slot.Owner = owner;
@@ -503,8 +505,10 @@ internal sealed class WeaponBulletProjectiles
                 var travelled = hit.distance;
                 flight.RangeLeft -= travelled;
                 remaining -= travelled;
-                position = new Vector3(hit.point.x + normal.x * WallHitBuffer, hit.point.y + normal.y * WallHitBuffer,
-                    hit.point.z + normal.z * WallHitBuffer);
+                // The next sweep starts a whole sphere clear of the surface, or it would begin inside it and reflect again.
+                var clearance = flight.Radius + WallHitBuffer;
+                position = new Vector3(hit.point.x + normal.x * clearance, hit.point.y + normal.y * clearance,
+                    hit.point.z + normal.z * clearance);
                 heading = Vector3.Reflect(heading, normal);
                 flight.Velocity = new Vector3((float)(heading.x * speed), (float)(heading.y * speed), (float)(heading.z * speed));
                 reflected = true;
@@ -653,7 +657,9 @@ internal sealed class WeaponBulletProjectiles
             _log.Write(RuntimeLogLevel.Trace, WeaponLogCodes.ProjectileFlight, new RuntimeLogFacts
             {
                 Values = new[] { RuntimeLogValue.Of("phase", "ended"), RuntimeLogValue.Of("flight", flight.Sequence),
-                    RuntimeLogValue.Of("reason", reason), RuntimeLogValue.Of("hits", flight.Hits) }
+                    RuntimeLogValue.Of("reason", reason), RuntimeLogValue.Of("hits", flight.Hits),
+                    RuntimeLogValue.Of("bounced", flight.Ricochets - flight.RicochetsLeft),
+                    RuntimeLogValue.Of("travelled", (double)(flight.Range - flight.RangeLeft)) }
             });
     }
 

@@ -25,8 +25,8 @@ internal enum DoorBypassPolicy
 /// Two rules hold for every method. The instance is re-checked against its address before anything is written,
 /// so a door that was replaced, moved to another address or torn down under a stale reference is refused rather
 /// than acted on. Security-door damage is refused because its override carries nothing; authored interior weak
-/// doors use their implemented damage entry. A close carries no policy: the door's own interaction entry is the
-/// one close entry the game has, and a request that asked for a crush or a forced close is no longer expressible.
+/// doors use their implemented damage entry. A close carries no policy: the door's synchronized interaction has one
+/// close request, and a request that asked for a crush or a forced close is no longer expressible.
 ///
 /// A native read that throws is not caught here: an action runs inside the same session guard as the readbacks,
 /// which disables the provider once instead of letting this layer swallow a failure the rest of the session
@@ -83,16 +83,19 @@ internal static class DoorActions
         return MapActionOutcome.Issued(ResultCode.DoorOpenIssued);
     }
 
-    /// <summary>Asks a door to close. A door that is not open is left alone, because the same interaction entry
-    /// toggles. Nothing else is carried: the door's own entry is the one close entry the game has, and the
-    /// catalog's two close policies are gone on both sides.</summary>
+    /// <summary>Asks a door to close through its synchronized interaction. A security door's own interaction entry
+    /// only opens (build 20403457: `LG_SecurityDoor.AttemptOpenCloseInteraction` returns for every status but Closed),
+    /// so the request it never sends is sent here, the one a weak door's entry sends for an open door; the door's
+    /// animation plays the closing and blocks the gate again. A door that is not open is left alone.</summary>
     internal static MapActionOutcome Close(LG_SecurityDoor door, MapObjectReference address)
     {
         if (Unusable(door, address) is { } refused) return refused;
         if (Read(door) is not { } state) return MapActionOutcome.Refused(ResultCode.StaleEntity);
         if (state.Status == (int)eDoorStatus.Destroyed) return MapActionOutcome.Refused(ResultCode.DoorDestroyed);
         if (!IsOpen(state.Status)) return MapActionOutcome.AlreadyInState(ResultCode.DoorAlreadyClosed);
-        door.AttemptOpenCloseInteraction(false);
+        if (door.m_sync?.TryCast<LG_Door_Sync>() is not { WasCollected: false } sync)
+            return MapActionOutcome.Refused(ResultCode.DoorNoSyncComponent);
+        sync.AttemptDoorInteraction(eDoorInteractionType.Close, 0f, 0f, UnityEngine.Vector3.zero, null);
         return MapActionOutcome.Issued(ResultCode.DoorCloseIssued);
     }
 

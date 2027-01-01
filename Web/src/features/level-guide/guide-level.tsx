@@ -660,8 +660,20 @@ export function LevelGuideView({summary}: {summary: PublicLevelSummary}) {
         hasStrategies = sections?.strategies.status === 'ready';
     const hasResources = sections?.resources.status === 'ready' && sections.resources.advice.length > 0;
     const hasMechanics = sections?.mechanics.status === 'ready' && sections.mechanics.entries.length > 0;
+    // 攻略还没到时按「各节都有」排好但不露面，占住高度；到了再按实际有的显示。
+    const pending = summary.hasGuide && guideQuery.isPending;
     const availableSections = guideSections.filter(id =>
-        id === 'route' ? hasRoute : id === 'strategies' ? hasStrategies : id === 'resources' ? hasResources : id === 'mechanics' ? hasMechanics : true
+        pending
+            ? true
+            : id === 'route'
+              ? hasRoute
+              : id === 'strategies'
+                ? hasStrategies
+                : id === 'resources'
+                  ? hasResources
+                  : id === 'mechanics'
+                    ? hasMechanics
+                    : true
     );
     const nav = [
         ...availableSections.map(id => ({id: sectionAnchor(id), title: titles[id]!})),
@@ -674,7 +686,7 @@ export function LevelGuideView({summary}: {summary: PublicLevelSummary}) {
         >
             <LevelHeader summary={summary} branches={branches} />
             <div className="guide-page-reading">
-                <SectionNav items={nav} />
+                <SectionNav items={nav} className={cn(pending && 'invisible')} />
                 <div className="w-full min-w-0">
                     {!summary.hasGuide && <InlineNotice tone="info" className="mb-8" title={t('levelGuide.noGuide')} />}
                     {guideQuery.isError && (
@@ -690,7 +702,7 @@ export function LevelGuideView({summary}: {summary: PublicLevelSummary}) {
                         />
                     )}
                     {/* 读取失败时只留错误提示：各节里也读同一份攻略，挂上去会触发重新读取，读取中又把各节卸掉，失败后再挂上，形成每秒几十次的读取循环。 */}
-                    {guideQuery.isError ? null : summary.hasGuide && guideQuery.isPending ? (
+                    {guideQuery.isError ? null : pending ? (
                         <LoadingRows label={t('levelGuide.loading')} count={4} />
                     ) : (
                         <>

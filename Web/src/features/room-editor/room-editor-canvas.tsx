@@ -62,6 +62,18 @@ export interface RoomCanvasApi {
     scene(): RoomSceneHandle | null;
     refresh(): Promise<void>;
     goTo(foot: [number, number, number], direction?: [number, number, number]): void;
+    /** The view buttons and the section slider, as they stand now. */
+    controls(): RoomCanvasControls;
+}
+export interface RoomCanvasControls {
+    view: RoomSceneView;
+    setView(view: RoomSceneView): void;
+    /** The height the room is cut at, or null when it is whole. */
+    section: number | null;
+    floor: number;
+    ceiling: number;
+    /** Cuts the room at this height (null shows it whole); without one, at the height the button cuts at. */
+    setSection(height?: number | null): void;
 }
 /** What the status bar reads from the canvas. */
 export interface RoomCanvasTelemetry {
@@ -169,6 +181,7 @@ export function RoomEditorCanvas(props: RoomCanvasProps) {
     const [projection, setProjection] = useState('perspective'),
         [navigating, setNavigating] = useState(false);
     const pinLayout = useRef<(() => void) | null>(null);
+    const controls = useRef<RoomCanvasControls>(null!);
     const viewRef = useRef(view),
         sectionRef = useRef(section);
     viewRef.current = view;
@@ -446,7 +459,8 @@ export function RoomEditorCanvas(props: RoomCanvasProps) {
                 viewRef.current = 'perspective';
                 handle.goTo(foot, direction);
                 reportTelemetry();
-            }
+            },
+            controls: () => controls.current
         };
         return () => {
             alive = false;
@@ -695,10 +709,12 @@ export function RoomEditorCanvas(props: RoomCanvasProps) {
     // 剖切：默认剖在房高六成处，天花板和灯以上都切掉，里面看得见。视口按钮、视图菜单和俯视自动剖切共用这一个高度。
     const autoSection = useRef(false);
     const defaultSection = () => Math.max(floor, Math.min(ceiling, Math.round((floor + (ceiling - floor) * 0.6) * 4) / 4));
-    const toggleSection = () => {
+    const cutAt = (height: number | null = defaultSection()) => {
         autoSection.current = false;
-        setSection(section === null ? defaultSection() : null);
+        setSection(height === null ? null : Math.max(floor, Math.min(ceiling, height)));
     };
+    const toggleSection = () => cutAt(section === null ? undefined : null);
+    controls.current = {view, setView, section, floor, ceiling, setSection: cutAt};
     const sectionAction: MenuAction = {
         id: 'section-cut',
         label: t(section === null ? 'roomEditorPage.sectionCutShow' : 'roomEditorPage.sectionCutHide'),

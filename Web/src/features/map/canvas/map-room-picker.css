@@ -148,6 +148,15 @@
     padding: 12px 20px;
     border-bottom: 1px solid var(--ui-line);
 }
+.map-room-actions {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 0 14px 14px;
+}
 .map-room-from {
     display: flex;
     flex-wrap: wrap;
@@ -288,7 +297,7 @@
     border-top: 1px solid var(--ui-line);
     padding-block: 14px;
 }
-.map-room-browser-details > :not(.map-room-details-head, .map-room-details-media, .map-room-context) {
+.map-room-browser-details > :not(.map-room-details-head, .map-room-details-media, .map-room-context, .map-room-actions) {
     margin: 12px 16px;
 }
 @media (max-width: 760px) {

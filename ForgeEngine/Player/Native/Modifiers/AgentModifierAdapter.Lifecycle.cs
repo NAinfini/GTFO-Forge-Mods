@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.Json;
+using ForgeEngine.GameBindings;
+using Agents;
 using ForgeEngine.Framework;
 
 namespace ForgePlayer.Native;
@@ -18,12 +21,18 @@ internal sealed partial class AgentModifierAdapter
     {
         if (value.Kind == RuntimeLifecycleKind.TickAdvanced)
         {
+            if (_players() is { } players && ForgeCore.AgentModifiers.Ready)
+            {
+                if (players.CanCommit && _carried!.TryTake(out var rows)) Adopt(players, rows);
+                else if (value.Current.IsHost == false) FollowHost(players);
+            }
             if (_pending.Count != 0) DrainPending(value.Current.SimulationTick);
             return;
         }
         using var frameCost = ForgeCore.HookCounters.Measure(ForgeCore.HookSection.PlayerModifierLifecycle);
         try
         {
+            if (value.IsMigration) { Forget(); return; }
             if (value.Kind == RuntimeLifecycleKind.WorldChanged) { BeginWorld(); return; }
             if (value.Current.StartupState is RuntimeStartupState.Failed or RuntimeStartupState.Stopped)
             { EndWorld(); return; }
@@ -59,9 +68,75 @@ internal sealed partial class AgentModifierAdapter
     {
         CheckThread();
         _pending.Clear();
+        DropMirror();
         ClearAll("world-changed");
         _writeTick = -1;
         _writesThisTick = 0;
+    }
+
+    /// <summary>A host migration keeps the players and what the game's tables hold for them. The ledger moves to the new
+    /// host, so this machine lets go of it without clearing a modification that still stands: from here on it is this
+    /// machine's copy of the new host's row.</summary>
+    private void Forget()
+    {
+        foreach (var entry in _entries.Values)
+            if (entry.ContributionConfirmed) _mirror[entry.Id] = new Mirrored(entry.Target.Id, entry.Modifier, entry.Submitted, entry.Id);
+        _pending.Clear(); _entries.Clear(); _groups.Clear(); _totals.Clear();
+    }
+
+    /// <summary>The ledger as the clients and the next host read it: the id this machine's table knows each modification by,
+    /// what it is worth and the effect that ends it.</summary>
+    private JsonElement Capture() => RuntimeJson.From(_entries.Values.Where(entry => entry.ContributionConfirmed)
+        .Select(entry => new CarriedModifier(entry.Id, entry.Target, (int)entry.Modifier, entry.Submitted,
+            entry.Handle.IsCast ? entry.Handle.ToJson() : null))
+        // Enemy bonuses come from the same action and end with the same effects, so they travel in the same ledger.
+        .Concat(ForgeEnemy.Native.EnemyHost.Session?.Module?.CarriedAttributes() ?? Enumerable.Empty<CarriedModifier>())
+        .ToArray());
+
+    /// <summary>This machine is the host now. A modification it already wrote for the previous host is only taken into the
+    /// ledger; one it had not written yet is written now. Either way its effect's end releases it.</summary>
+    private void Adopt(PlayerIdentityModule players, JsonElement rows)
+    {
+        foreach (var row in rows.EnumerateArray())
+        {
+            var (hostId, target, modifier, amount) = ReadRow(row);
+            var id = TakeMirrored(hostId);
+            RuntimeHandle handle = default;
+            if (row.GetProperty("handle") is { ValueKind: not JsonValueKind.Null } held && RuntimeHandle.TryRead(held, out handle))
+                handle = handle.InWorld(target.WorldEpoch);
+            try
+            {
+                if (EntityKinds.Is(target, EntityKinds.Enemy))
+                {
+                    if (ForgeEnemy.Native.EnemyHost.Session?.Module is not { } enemies
+                        || !enemies.AdoptEnemyAttribute(target, modifier, amount, id, handle))
+                        _report("player.attribute-modifier-not-followed: " + modifier);
+                    continue;
+                }
+                if (players.CurrentAgent(target) is not { } agent) continue;
+                if (id == 0 || !ForgeCore.AgentModifiers.TryRead(agent, id, modifier, out _))
+                    id = ForgeCore.AgentModifiers.Add(agent, modifier, (float)amount);
+                if (id == 0) { _report("player.attribute-modifier-not-followed: " + modifier); continue; }
+                _entries.Add(id, new Applied
+                {
+                    Id = id,
+                    Target = target,
+                    Modifier = modifier,
+                    Submitted = amount,
+                    ContributionConfirmed = true,
+                    NativeInstance = ForgeCore.AgentModifiers.TableOf(agent),
+                    Handle = handle
+                });
+                Track(target, modifier, amount);
+                if (!handle.IsCast) continue;
+                if (!_groups.TryGetValue(handle, out var group)) _groups.Add(handle, group = new Group { Key = handle });
+                group.Ids.Add(id);
+            }
+            catch (Exception error) { _report("player.attribute-modifier-not-followed: " + modifier + " " + error.GetType().Name); }
+        }
+        DropMirror();
+        // The rows carry this machine's ids now.
+        LedgerChanged();
     }
 
     /// <summary>The runtime failed or stopped: release held ids and retain failures for another cleanup attempt.</summary>
@@ -69,6 +144,7 @@ internal sealed partial class AgentModifierAdapter
     {
         CheckThread();
         _pending.Clear();
+        DropMirror();
         ClearAll("world-ended");
         _writeTick = -1;
         _writesThisTick = 0;
@@ -81,6 +157,9 @@ internal sealed partial class AgentModifierAdapter
         _disposed = true;
         _lifecycle?.Dispose();
         _lifecycle = null;
+        _carried?.Dispose();
+        _carried = null;
+        DropMirror();
         try { ClearAll("provider-disposed"); }
         finally { if (ReferenceEquals(Current, this)) Current = null; }
     }
@@ -100,7 +179,7 @@ internal sealed partial class AgentModifierAdapter
     /// command whose effect is still live from one it never filed.</summary>
     internal bool HoldsGroup(RuntimeHandle handle) => _groups.ContainsKey(handle);
 
-    /// <summary>Releases the named ids through the native synced clear and forgets the ones that were released.
+    /// <summary>Releases the named ids through the native clear and forgets the ones that were released.
     /// An id whose removal was not confirmed stays in the ledger — with one diagnostic, not one per tick — so the world-end
     /// pass still tries it: dropping it here would leave a native modification nothing can ever name again.</summary>
     private void Clear(List<uint> ids, string reason)
@@ -111,7 +190,7 @@ internal sealed partial class AgentModifierAdapter
             try
             {
                 ForgeCore.AgentModifiers.Clear(id);
-                // The synchronized entry only sends a clear. Verify removal from the exact native instance
+                // Verify removal from the exact native instance
                 // captured at application, even if this player's current instance has since been replaced.
                 var instance = entry.NativeInstance;
                 if (instance == null || instance.Holds(id))
@@ -146,6 +225,7 @@ internal sealed partial class AgentModifierAdapter
     private void Forget(Applied entry)
     {
         _entries.Remove(entry.Id);
+        LedgerChanged();
         Track(entry.Target, entry.Modifier, -entry.Submitted);
         if (!_groups.TryGetValue(entry.Handle, out var group)) return;
         group.Ids.Remove(entry.Id);

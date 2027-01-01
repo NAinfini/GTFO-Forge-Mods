@@ -1,6 +1,7 @@
 using System;
 using Agents;
 using Enemies;
+using ForgeEngine.Network;
 using HarmonyLib;
 using UnityEngine;
 
@@ -153,10 +154,23 @@ internal static class EnemySleeperDetectionEndHook
 [HarmonyPatch(typeof(EAB_FogSphere), nameof(EAB_FogSphere.DoTrigger))]
 internal static class EnemyFogReleasedHook
 {
+    [HarmonyPrefix]
+    private static void Prefix(EAB_FogSphere __instance, out int __state) => __state = __instance.m_activeFogSpheres?.Count ?? 0;
+
     [HarmonyPostfix]
-    private static void Postfix(EAB_FogSphere __instance)
+    private static void Postfix(EAB_FogSphere __instance, int __state)
     {
+        // The game removes the new sphere again without a word when all its 32 fog lights are taken.
+        bool released = (__instance.m_activeFogSpheres?.Count ?? 0) > __state;
+        var outcome = (Enemy: __instance.m_owner.GlobalID, Released: released, Host: ForgeCore.Session.IsHost);
+        if (released && outcome.Host) EngineNet.Current?.AnnounceFog(outcome.Enemy);
         if (EnemyHost.Offer(EnemyFeature.Fog) is not { } session) return;
+        session.Guard(ref outcome, static (EnemyModule module, ref (ushort Enemy, bool Released, bool Host) o) =>
+        {
+            if (o.Released) module.FogSphereShown(o.Enemy, o.Host);
+            else module.FogSphereMissing(o.Enemy, "fog-lights-full");
+        });
+        if (!released) return;
         // The authored fog-sphere values (EnemyModule.AbilityFields.cs) land on the handler this call released.
         if ((session.Module.AbilityHooks & ForgeEnemy.Profile.EnemyAbilityHooks.FogSphere) != 0)
         {

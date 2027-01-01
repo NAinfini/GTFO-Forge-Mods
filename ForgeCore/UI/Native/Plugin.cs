@@ -96,27 +96,39 @@ internal static class UIKitFrame
 
     internal static void Update()
     {
-        ForgeUI.Language.Update();
-        KeyBinds.Update(); SettingsPages.Update();
-        Input.PruneDestroyed();
+        // Each step runs alone and reports once: one failing must not stop the steps after it every frame. Direct calls, not
+        // delegates, so the hot-path getter walk sees into them.
+        try { ForgeUI.Language.Update(); } catch (Exception e) { StepFailed("language", e); }
+        try { KeyBinds.Update(); } catch (Exception e) { StepFailed("key bindings", e); }
+        try { SettingsPages.Update(); } catch (Exception e) { StepFailed("settings pages", e); }
+        try { Input.PruneDestroyed(); } catch (Exception e) { StepFailed("input", e); }
         // In play no lobby or menu bar is on screen: skip their per-frame upkeep and close the bar pages once on the way in.
-        var playing = InPlay();
-        if (!playing) { LobbyButtons.Update(); MenuBar.Update(); }
-        else if (!_playing) MenuBar.Hidden();
+        var playing = false;
+        try { playing = InPlay(); } catch (Exception e) { StepFailed("play state", e); }
+        if (!playing)
+        {
+            try { LobbyButtons.Update(); } catch (Exception e) { StepFailed("lobby buttons", e); }
+            try { MenuBar.Update(); } catch (Exception e) { StepFailed("menu bar", e); }
+        }
+        else if (!_playing)
+            try { MenuBar.Hidden(); } catch (Exception e) { StepFailed("menu bar", e); }
         _playing = playing;
-        ConfirmDialogs.Update();
-        HudFocus.Update();
-        Hud.Update();
-        if (PatchGroups.Has(PatchGroup.Objectives)) UIKit.ObjectivesReading.Tick();
-        Picker.Tick();
+        try { ConfirmDialogs.Update(); } catch (Exception e) { StepFailed("confirm dialogs", e); }
+        try { HudFocus.Update(); } catch (Exception e) { StepFailed("HUD focus", e); }
+        try { Hud.Update(); } catch (Exception e) { StepFailed("HUD", e); }
+        try { if (PatchGroups.Has(PatchGroup.Objectives)) UIKit.ObjectivesReading.Tick(); } catch (Exception e) { StepFailed("objectives", e); }
+        try { Picker.Tick(); } catch (Exception e) { StepFailed("picker", e); }
     }
+
+    private static void StepFailed(string step, Exception error) =>
+        Plugin.Error("core-frame-update-failed", "ForgeUI frame update (" + step + ") failed: " + error);
 
     /// <summary>After the page has panned its content for the cursor.</summary>
     internal static void LateUpdate()
     {
-        Picker.Pin();
-        GameHud.LateUpdate();
-        CrosshairAttachments.LateUpdate();
+        try { Picker.Pin(); } catch (Exception e) { StepFailed("picker", e); }
+        try { GameHud.LateUpdate(); } catch (Exception e) { StepFailed("game HUD", e); }
+        try { CrosshairAttachments.LateUpdate(); } catch (Exception e) { StepFailed("crosshair attachments", e); }
         // Supplied gear icon jobs wait for their mod's model; with nothing waiting this is one comparison.
         try { GearIcons.Update(); }
         catch (Exception error) { Plugin.Error("ui-gear-icon-update-failed", "Gear icon update failed: " + error); }

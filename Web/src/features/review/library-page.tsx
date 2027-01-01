@@ -1,5 +1,5 @@
 import {useLayoutEffect, useMemo, useRef, useState} from 'react';
-import {useQuery} from '@tanstack/react-query';
+import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {useVirtualizer} from '@tanstack/react-virtual';
 import {Button} from '../../shared/ui/button.tsx';
 import {SearchInput} from '../../shared/ui/search-input.tsx';
@@ -14,12 +14,15 @@ import {modelSubcategories, modelSubcategory, subcategoryLabelKey} from '../../f
 import type {LibraryCard} from '../../forge/library-cards.ts';
 import {FilterChips, IconTile} from '../../shared/visual/pieces.tsx';
 import {EmptyIllustration} from '../../shared/visual/empty-state.tsx';
-import {libraryCatalogQuery, rememberListView, takeListView, type LibraryCatalog as Catalog} from './library-data.ts';
+import {libraryCatalogQuery, modelUseBlocked, rememberListView, takeListView, type LibraryCatalog as Catalog} from './library-data.ts';
 import {categoryLabel, categoryLook, LoadFailed} from './library-look.tsx';
 import {ModelCard} from './model-card.tsx';
 import {LibraryFilterButton, LibraryFilterChips} from './library-filters.tsx';
 import {libraryFilterCounts, matchesLibraryFilters, type LibraryFilterId} from '../../forge/model-library-filter.ts';
 import {loadRoomComponentCatalog} from '../../forge/room/room-component-catalog.ts';
+import {loadNativeModelParts} from '../../forge/model-parts-library.ts';
+import {isMissingPack} from '../../forge/lib/data-resource.ts';
+import {errorMessage} from '../../forge/json.ts';
 import {BrowseAside, BrowseCategories, BrowseCategorySelect, BrowseLayout, BrowseMain, type BrowseCategoryItem} from '../../shared/ui/browse-layout.tsx';
 import {useAssistantPage} from '../../shared/editor/assistant/assistant-host.ts';
 import {toolDone, toolRefused} from '../../shared/editor/assistant/assistant-workshop.ts';
@@ -54,14 +57,22 @@ const functionalIdsQuery = {
 export function searchCards(catalog: Catalog, cards: readonly LibraryCard[], needle: string): LibraryCard[] {
     return needle ? cards.filter(card => catalog.search.get(card.id)!.includes(needle) || card.label.toLocaleLowerCase().includes(needle)) : [...cards];
 }
-/** One page of cards for page commands: id, name and category. */
-export function cardPage(cards: readonly LibraryCard[], input: Record<string, unknown>) {
+/** One page of cards for page commands: id, name, category and the workshop that can start a work from it. Reads the native parts. */
+function cardPage(cards: readonly LibraryCard[], input: Record<string, unknown>) {
     const offset = typeof input.offset === 'number' ? Math.max(0, input.offset) : 0,
         limit = typeof input.limit === 'number' ? Math.min(60, Math.max(1, input.limit)) : 20;
     return {
         total: cards.length,
         offset,
-        items: cards.slice(offset, offset + limit).map(card => ({id: card.id, name: card.label, category: categoryLabel(card.category)}))
+        items: cards.slice(offset, offset + limit).map(card => {
+            const room = card.category === 'room' || card.category === 'grouped-room';
+            return {
+                id: card.id,
+                name: card.label,
+                category: card.category,
+                ...(room ? {workshop: 'room'} : modelUseBlocked(card.category, card.id, card.available) ? {} : {workshop: 'model'})
+            };
+        })
     };
 }
 
@@ -206,7 +217,9 @@ function Library({catalog}: {catalog: Catalog}) {
 
     const needle = query.trim().toLowerCase();
     const [filters, setFilters] = useState<LibraryFilterId[]>([]);
-    const functionalIds = useQuery(functionalIdsQuery).data ?? noIds;
+    // 只有筛选用得到这份 300 KB 的零件目录：点开筛选才读。
+    const [filtering, setFiltering] = useState(false);
+    const functionalIds = useQuery({...functionalIdsQuery, enabled: filtering || filters.length > 0}).data ?? noIds;
     const filterCounts = useMemo(() => libraryFilterCounts(families, functionalIds), [families, functionalIds]);
     const matching = useMemo(() => {
         const filtered = filters.length ? families.filter(card => matchesLibraryFilters(card, filters, functionalIds)) : families;
@@ -222,25 +235,21 @@ function Library({catalog}: {catalog: Catalog}) {
         return map;
     }, [matching]);
     const [sub, setSub] = useState<string | null>(null);
-    const subIds = needle ? [] : modelSubcategories(category);
+    /** The category on show; null while a search shows every category. */
+    const active = needle ? searchCategory : category;
+    const subIds = active ? modelSubcategories(active) : [];
     const subCounts = useMemo(() => {
         const map = new Map<string, number>();
-        if (!needle)
-            for (const card of matching)
-                if (card.category === category) {
-                    const id = modelSubcategory(category, card.name);
-                    if (id) map.set(id, (map.get(id) ?? 0) + 1);
-                }
+        for (const card of matching)
+            if (card.category === active) {
+                const id = modelSubcategory(active, card.name);
+                if (id) map.set(id, (map.get(id) ?? 0) + 1);
+            }
         return map;
-    }, [matching, needle, category]);
+    }, [matching, active]);
     const shown = useMemo(
-        () =>
-            needle
-                ? searchCategory
-                    ? matching.filter(card => card.category === searchCategory)
-                    : matching
-                : matching.filter(card => card.category === category && (!sub || modelSubcategory(category, card.name) === sub)),
-        [matching, needle, searchCategory, category, sub]
+        () => (active ? matching.filter(card => card.category === active && (!sub || modelSubcategory(active, card.name) === sub)) : matching),
+        [matching, active, sub]
     );
     const searchGrouped = !!needle && !searchCategory;
     const present = useMemo(() => new Set(families.map(card => card.category)), [families]);
@@ -265,13 +274,16 @@ function Library({catalog}: {catalog: Catalog}) {
     }
     function showAllSearch() {
         resetScroll();
+        setSub(null);
         setSearchCategory(null);
     }
     function changeSearch(value: string) {
         setQuery(value);
         setSearchCategory(null);
+        setSub(null);
         resetScroll();
     }
+    const client = useQueryClient();
     const open = (card: LibraryCard) => rememberListView({category, query, searchCategory, scrollTop: scroller.current?.scrollTop ?? 0, opened: card.id});
     useAssistantPage({
         page: 'library',
@@ -287,9 +299,70 @@ function Library({catalog}: {catalog: Catalog}) {
         run: async ({name, input}) => {
             if (name !== 'library_search')
                 return toolRefused('NOT_FOUND', 'No model is open; open one with site_go {page:"library", item:<id>}', t('assistant.page.library'));
-            const words = typeof input.query === 'string' ? input.query.trim() : '';
-            if (words !== query) changeSearch(words);
-            return toolDone(cardPage(searchCards(catalog, families, words.toLowerCase()), input), t('assistant.page.librarySearch'));
+            const line = t('assistant.page.librarySearch'),
+                {
+                    query: words = '',
+                    category: wanted,
+                    subcategory,
+                    filters: chosen = []
+                } = input as {
+                    query?: string;
+                    category?: string;
+                    subcategory?: string;
+                    filters?: LibraryFilterId[];
+                };
+            const subs = wanted ? modelSubcategories(wanted) : [];
+            if (subcategory && !subs.includes(subcategory))
+                return toolRefused(
+                    subs.length ? 'NOT_FOUND' : 'BAD_ARGS',
+                    subs.length
+                        ? 'No such subcategory; ' + wanted + ' has ' + subs.join(', ')
+                        : 'subcategory needs a category that is split further; without it library_search returns subcategories for those that are',
+                    line
+                );
+            try {
+                const [ids] = await Promise.all([chosen.length ? client.fetchQuery(functionalIdsQuery) : noIds, loadNativeModelParts()]);
+                const found = searchCards(
+                    catalog,
+                    families.filter(card => matchesLibraryFilters(card, chosen, ids)),
+                    words.trim().toLowerCase()
+                );
+                const inCategory = wanted ? found.filter(card => card.category === wanted) : found;
+                const tally = (cards: readonly LibraryCard[], of: (card: LibraryCard) => string | null) => {
+                    const counted = new Map<string, number>();
+                    for (const card of cards) {
+                        const id = of(card);
+                        if (id) counted.set(id, (counted.get(id) ?? 0) + 1);
+                    }
+                    return counted;
+                };
+                // The page shows the same choice.
+                changeSearch(words.trim());
+                changeFilters(chosen);
+                if (wanted) {
+                    setCategory(wanted);
+                    setSearchCategory(words.trim() ? wanted : null);
+                }
+                setSub(subcategory ?? null);
+                return toolDone(
+                    {
+                        ...cardPage(subcategory ? inCategory.filter(card => modelSubcategory(card.category, card.name) === subcategory) : inCategory, input),
+                        ...(wanted ? {} : {categories: [...tally(found, card => card.category)].map(([id, count]) => ({id, name: categoryLabel(id), count}))}),
+                        ...(subs.length && !subcategory
+                            ? {
+                                  subcategories: [...tally(inCategory, card => modelSubcategory(card.category, card.name))].map(([id, count]) => ({
+                                      id,
+                                      name: t(subcategoryLabelKey(wanted!, id)),
+                                      count
+                                  }))
+                              }
+                            : {})
+                    },
+                    line
+                );
+            } catch (error) {
+                return toolRefused('FAILED', errorMessage(error), line);
+            }
         }
     });
 
@@ -311,7 +384,7 @@ function Library({catalog}: {catalog: Catalog}) {
                     clearLabel={t('review.ui.clearSearch')}
                     placeholder={t('review.ui.searchCollectionPlaceholder')}
                 />
-                <LibraryFilterButton selected={filters} counts={filterCounts} onChange={changeFilters} />
+                <LibraryFilterButton selected={filters} counts={filterCounts} onChange={changeFilters} onOpen={() => setFiltering(true)} />
             </div>
             <LibraryFilterChips selected={filters} onChange={changeFilters} />
         </div>
@@ -327,7 +400,7 @@ function Library({catalog}: {catalog: Catalog}) {
             }}
             items={subIds
                 .filter(id => (subCounts.get(id) ?? 0) > 0)
-                .map(id => ({value: id, label: t(subcategoryLabelKey(category, id)), icon: Box, tone: 'neutral' as const, count: subCounts.get(id)}))}
+                .map(id => ({value: id, label: t(subcategoryLabelKey(active!, id)), icon: Box, tone: 'neutral' as const, count: subCounts.get(id)}))}
         />
     ) : null;
 
@@ -451,7 +524,7 @@ function Library({catalog}: {catalog: Catalog}) {
 /** The /models page. */
 export function LibraryPage() {
     useLanguage();
-    const catalog = useQuery(libraryCatalogQuery);
+    const catalog = useQuery({...libraryCatalogQuery, throwOnError: isMissingPack});
     return (
         <div
             data-router-page="library"

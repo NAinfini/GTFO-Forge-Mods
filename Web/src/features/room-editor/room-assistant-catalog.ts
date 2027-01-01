@@ -47,7 +47,10 @@ async function rows() {
     }
 }
 export const catalog: AssistantCatalog = {
-    works: async () => (await rows()).rows.filter(row => row.category === 'local' && row.unreadable === null).map(row => ({id: row.roomId, name: row.name})),
+    works: async () =>
+        (await rows()).rows
+            .filter(row => row.category === 'local')
+            .map(row => ({id: row.roomId, name: row.name, ...(row.unreadable === null ? {} : {unreadable: row.unreadable})})),
     starts: async () => {
         const read = await rows(),
             entries = new Map(read.all.map(entry => [entry.id, entry as NativeRoomTemplate]));

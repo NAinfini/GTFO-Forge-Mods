@@ -24,6 +24,9 @@ internal sealed class WeaponContentDefinition
     internal ForgeVisual.SurfaceAppearance? Appearance { get; private init; }
     internal IReadOnlyDictionary<GearPartSlot, ForgeVisual.SurfaceAppearance> PartAppearances { get; private init; }
         = new Dictionary<GearPartSlot, ForgeVisual.SurfaceAppearance>();
+    /// <summary>The looks of the parts the author added, by the added part's name.</summary>
+    internal IReadOnlyDictionary<string, ForgeVisual.SurfaceAppearance> ExtraAppearances { get; private init; }
+        = new Dictionary<string, ForgeVisual.SurfaceAppearance>();
     /// <summary>The whole-gun table (<c>forge-gun-grips</c> schema 2, keyed by model assembly id): the listed assembly is the whole gun, mounted by
     /// ForgeVisual <c>GunMount</c> on the gun's holder instead of placed as an attachment.</summary>
     internal ForgeVisual.GunGrips? Grips { get; private init; }
@@ -179,13 +182,21 @@ internal sealed class WeaponContentDefinition
         var appearance = root.TryGetProperty("appearance", out var appearanceValue)
             ? NativeModelContent.ReadAppearance(appearanceValue) : null;
         var partAppearances = new Dictionary<GearPartSlot, ForgeVisual.SurfaceAppearance>();
+        var extraAppearances = new Dictionary<string, ForgeVisual.SurfaceAppearance>(StringComparer.Ordinal);
         if (root.TryGetProperty("partAppearances", out var partArray))
         {
-            if (partArray.ValueKind != JsonValueKind.Array || partArray.GetArrayLength() > Enum.GetValues<GearPartSlot>().Length - 1)
+            if (partArray.ValueKind != JsonValueKind.Array)
                 throw new InvalidDataException("Invalid weapon part-appearance budget.");
             foreach (var part in partArray.EnumerateArray())
             {
-                Keys(part, "part", "appearance");
+                Keys(part, "part", "extra", "appearance");
+                if (part.TryGetProperty("extra", out var extra))
+                {
+                    if (part.TryGetProperty("part", out _) || extra.ValueKind != JsonValueKind.String || string.IsNullOrEmpty(extra.GetString())
+                        || !extraAppearances.TryAdd(extra.GetString()!, NativeModelContent.ReadAppearance(part.GetProperty("appearance"))))
+                        throw new InvalidDataException("Invalid or duplicate added-part appearance.");
+                    continue;
+                }
                 if (part.GetProperty("part").ValueKind != JsonValueKind.String
                     || !Enum.TryParse<GearPartSlot>(part.GetProperty("part").GetString(), false, out var slot)
                     || !Enum.IsDefined(slot) || slot == GearPartSlot.BaseItem
@@ -246,6 +257,7 @@ internal sealed class WeaponContentDefinition
             Models = models,
             Appearance = appearance,
             PartAppearances = partAppearances,
+            ExtraAppearances = extraAppearances,
             Grips = grips,
             LeftHandShape = leftShape,
             RightHandShape = rightShape,

@@ -6,7 +6,6 @@
   "maximumPerZone": "Maximum per zone",
   "orderedItemIDsOnePerLineDuplicates": "Ordered item IDs (one per line)",
   "requiredCount": "Required count",
-  "sameSlotRequiresGameValidation": "Same slot; requires game validation",
   "slotMismatchVerify": "Slot mismatch; verify",
   "unknownItemID": "Unknown item ID: ",
   "usedByThisObjectiveTypeInNative": "Used by this objective type in vanilla data",
@@ -25,5 +24,6 @@
   "pendingItems": "Item changes are not applied yet. Save also applies this list.",
   "repairAllItems": "Replace or remove every missing item before applying this list. Your changes are still here.",
   "listChanged": "This work or target changed while you were editing. Discard these item changes and try again.",
-  "applyFailed": "The item list could not be applied. Your changes are still here."
+  "applyFailed": "The item list could not be applied. Your changes are still here.",
+  "sameSlot": "Same slot"
 }

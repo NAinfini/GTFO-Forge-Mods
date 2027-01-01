@@ -19,7 +19,6 @@ import { Route as AccountRouteImport } from './routes/account'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as AudioRouteImport } from './routes/audio'
 import { Route as CommunityRouteImport } from './routes/community'
-import { Route as DocsRouteImport } from './routes/docs'
 import { Route as EnemyEditorRouteImport } from './routes/enemy-editor'
 import { Route as HelpRouteImport } from './routes/help'
 import { Route as InstallRouteImport } from './routes/install'
@@ -86,11 +85,6 @@ const AudioRoute = AudioRouteImport.update({
 const CommunityRoute = CommunityRouteImport.update({
   id: '/community',
   path: '/community',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DocsRoute = DocsRouteImport.update({
-  id: '/docs',
-  path: '/docs',
   getParentRoute: () => rootRouteImport,
 } as any)
 const EnemyEditorRoute = EnemyEditorRouteImport.update({
@@ -190,7 +184,6 @@ export interface FileRoutesByFullPath {
   '/admin': typeof AdminRoute
   '/audio': typeof AudioRoute
   '/community': typeof CommunityRoute
-  '/docs': typeof DocsRoute
   '/enemy-editor': typeof EnemyEditorRoute
   '/help': typeof HelpRoute
   '/install': typeof InstallRoute
@@ -220,7 +213,6 @@ export interface FileRoutesByTo {
   '/admin': typeof AdminRoute
   '/audio': typeof AudioRoute
   '/community': typeof CommunityRoute
-  '/docs': typeof DocsRoute
   '/enemy-editor': typeof EnemyEditorRoute
   '/help': typeof HelpRoute
   '/install': typeof InstallRoute
@@ -251,7 +243,6 @@ export interface FileRoutesById {
   '/admin': typeof AdminRoute
   '/audio': typeof AudioRoute
   '/community': typeof CommunityRoute
-  '/docs': typeof DocsRoute
   '/enemy-editor': typeof EnemyEditorRoute
   '/help': typeof HelpRoute
   '/install': typeof InstallRoute
@@ -283,7 +274,6 @@ export interface FileRouteTypes {
     | '/admin'
     | '/audio'
     | '/community'
-    | '/docs'
     | '/enemy-editor'
     | '/help'
     | '/install'
@@ -313,7 +303,6 @@ export interface FileRouteTypes {
     | '/admin'
     | '/audio'
     | '/community'
-    | '/docs'
     | '/enemy-editor'
     | '/help'
     | '/install'
@@ -343,7 +332,6 @@ export interface FileRouteTypes {
     | '/admin'
     | '/audio'
     | '/community'
-    | '/docs'
     | '/enemy-editor'
     | '/help'
     | '/install'
@@ -374,7 +362,6 @@ export interface RootRouteChildren {
   AdminRoute: typeof AdminRoute
   AudioRoute: typeof AudioRoute
   CommunityRoute: typeof CommunityRoute
-  DocsRoute: typeof DocsRoute
   EnemyEditorRoute: typeof EnemyEditorRoute
   HelpRoute: typeof HelpRoute
   InstallRoute: typeof InstallRoute
@@ -464,13 +451,6 @@ declare module '@tanstack/react-router' {
       path: '/community'
       fullPath: '/community'
       preLoaderRoute: typeof CommunityRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/docs': {
-      id: '/docs'
-      path: '/docs'
-      fullPath: '/docs'
-      preLoaderRoute: typeof DocsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/enemy-editor': {
@@ -606,7 +586,6 @@ const rootRouteChildren: RootRouteChildren = {
   AdminRoute: AdminRoute,
   AudioRoute: AudioRoute,
   CommunityRoute: CommunityRoute,
-  DocsRoute: DocsRoute,
   EnemyEditorRoute: EnemyEditorRoute,
   HelpRoute: HelpRoute,
   InstallRoute: InstallRoute,

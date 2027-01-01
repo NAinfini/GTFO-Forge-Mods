@@ -460,30 +460,31 @@ export function projectSlots(catalog: WorkshopCatalog, state: Pick<WorkshopState
     return template ? templateSlots(catalog, template) : [];
 }
 
-/** 新加部件的独立外观游戏端还没有目标（game-support.ts 的 gear.surface.extra）：校验与导出说同一句话。 */
-function extraSurfaceProblem(state: Pick<WorkshopState, 'extraParts'>, key: string): string | undefined {
-    const index = (state.extraParts ?? []).findIndex(extra => 'extra:' + extra.id === key);
-    return index < 0 ? undefined : t('workshop.validation.extraSurface', {part: extraPartLabel(index)});
-}
+type PartAppearance = {appearance: ModelPartAppearance} & ({part: string} | {extra: string});
+const sortKey = (row: PartAppearance) => ('extra' in row ? 'extra:' + row.extra : row.part);
+const extraSurface = (state: Pick<WorkshopState, 'extraParts'>, key: string) => state.extraParts?.find(extra => 'extra:' + extra.id === key);
 
-/** 独立作品与 Rundown 共用的外观投影：编辑器部位键只在导出时解析成原生槽位名。 */
+/** 独立作品与 Rundown 共用的外观投影：编辑器部位键只在导出时解析成原生槽位名，新加部件用它自己的编号。 */
 export function exportWeaponSurfaces(
     catalog: WorkshopCatalog,
     state: EquipmentProject
-): {appearance?: ModelPartAppearance; partAppearances?: {part: string; appearance: ModelPartAppearance}[]} {
+): {appearance?: ModelPartAppearance; partAppearances?: PartAppearance[]} {
     if (isConsumableProject(state) || !state.surfaces) return {};
     const slots = projectSlots(catalog, state);
     const partAppearances = Object.entries(state.surfaces.parts ?? {})
-        .map(([key, appearance]) => {
-            const extra = extraSurfaceProblem(state, key);
-            if (extra) throw Error(extra);
+        .map(([key, appearance]): PartAppearance => {
+            const extra = extraSurface(state, key);
+            if (extra) {
+                validateModelPartAppearance(appearance);
+                return {extra: extra.id, appearance: structuredClone(appearance)};
+            }
             const slot = slots.find(row => row.key === key);
             const selected = slot && catalog.parts.find(row => row.key === state.parts[slot.key] && row.component === slot.component && !row.empty);
             if (!slot || !selected) throw Error(t('workshop.validation.invalidPart', {slot: slot ? slotLabel(slot) : key}));
             validateModelPartAppearance(appearance);
             return {part: gearPartComponentName(slot.component), appearance: structuredClone(appearance)};
         })
-        .sort((a, b) => (a.part < b.part ? -1 : a.part > b.part ? 1 : 0));
+        .sort((a, b) => (sortKey(a) < sortKey(b) ? -1 : sortKey(a) > sortKey(b) ? 1 : 0));
     if (state.surfaces.whole) validateModelPartAppearance(state.surfaces.whole);
     return {...(state.surfaces.whole ? {appearance: structuredClone(state.surfaces.whole)} : {}), ...(partAppearances.length ? {partAppearances} : {})};
 }
@@ -885,11 +886,8 @@ export function validateState(catalog: WorkshopCatalog, input: unknown) {
     {
         const slots = projectSlots(catalog, state);
         for (const key of Object.keys(state.parts)) if (!slots.some(slot => slot.key === key)) errors.push(t('workshop.validation.unknownSlot', {key}));
-        for (const key of Object.keys(state.surfaces?.parts ?? {})) {
-            const extra = extraSurfaceProblem(state, key);
-            if (extra) errors.push(extra);
-            else if (!slots.some(slot => slot.key === key)) errors.push(t('workshop.validation.unknownSlot', {key}));
-        }
+        for (const key of Object.keys(state.surfaces?.parts ?? {}))
+            if (!extraSurface(state, key) && !slots.some(slot => slot.key === key)) errors.push(t('workshop.validation.unknownSlot', {key}));
         for (const slot of slots) {
             const key = state.parts[slot.key];
             if (key === null) continue;
@@ -1146,7 +1144,7 @@ function nativeEnvelope<T extends {persistentID: number}>(blocks: T[]) {
     return {Headers: [], Blocks: blocks, LastPersistentID: Math.max(...blocks.map(block => block.persistentID))};
 }
 
-// SentryGunInstance 按开火模式选一个固定 native Archetype，绕过 GearCategory；导出与 ETC 哨戒
+// SentryGunInstance 按开火模式选一个固定 native Archetype，绕过 GearCategory；导出与哨戒
 // 绑定必须共用这一处推导，否则配置会绑到导不出的 ID 上。
 // 原版哨戒只有单发、自动、点射三种开火原型（没有半自动点射），哨戒的射击模式只列这三种。
 const sentryArchetypes: Readonly<Record<string, number>> = {Semi: 10, Auto: 11, Burst: 12};
@@ -1419,7 +1417,6 @@ export function exportFiles(catalog: WorkshopCatalog, state: EquipmentProject): 
         },
         warnings
     });
-    const reference = 'https://github.com/GTFO-Modding/GTDO/blob/main/guides/creating-custom-weapons.md';
     files['README.txt'] =
         t('workshop.readme.title', {name: state.name}) +
         '\n\n' +
@@ -1437,9 +1434,6 @@ export function exportFiles(catalog: WorkshopCatalog, state: EquipmentProject): 
         '\n\n' +
         t('workshop.readme.testing') +
         '\n' +
-        (warnings.length ? '\n' + t('workshop.readme.notes') + '\n' + warnings.map(warning => `- ${warning}`).join('\n') + '\n' : '') +
-        '\n' +
-        t('workshop.readme.reference', {url: reference}) +
-        '\n';
+        (warnings.length ? '\n' + t('workshop.readme.notes') + '\n' + warnings.map(warning => `- ${warning}`).join('\n') + '\n' : '');
     return files;
 }

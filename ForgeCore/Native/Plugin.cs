@@ -12,7 +12,7 @@ namespace ForgeCore;
 [BepInDependency("dev.gtfomodding.gtfo-api", ">=0.6.1")]
 internal sealed class Plugin : BasePlugin
 {
-    internal const string Id = "NAinfini.ForgeCore", Version = "1.2.2"; // package-version: NAinfini-ForgeCore
+    internal const string Id = "NAinfini.ForgeCore", Version = "1.2.3"; // package-version: NAinfini-ForgeCore
 
     internal static ModLog Logger { get; private set; } = null!;
 
@@ -43,8 +43,13 @@ internal sealed class Plugin : BasePlugin
         Net.Node = new NetNode(new GtfoTransport(), Id) { Clock = static () => Time.time };
         Net.Notice = message => { if (ForgeCore.Log.Developer) own.LogInfo(message); };
         OwnHits.Open();
+        SpecialSlotHooks.Open();
         // Before any dependent mod subscribes, so the world has moved on when their own handlers of the same events run.
-        LevelAPI.OnBuildStart += static () => Net.Node!.NoteWorld(NetWorldReason.Build);
+        LevelAPI.OnBuildStart += static () =>
+        {
+            if (SNetwork.SNet.Sync?.IsInDropIn == true) Net.Node!.NoteLevelJoined();
+            else Net.Node!.NoteWorld(NetWorldReason.Build);
+        };
         Patches.CheckTargets();
         // Once every plugin has loaded (and declared its hooks at load), each owned run-time target must still have one package.
         IL2CPPChainloader.Instance.Finished += Hooks.CheckAll;
@@ -76,6 +81,8 @@ internal sealed class Plugin : BasePlugin
         GameEventSources.Start();
         try { StartPlayingCatchUp.Install(message => own.LogInfo(message)); }
         catch (Exception error) { Logger.Error("start-playing-hook-failed", "Late clients cannot recover an early StartPlaying: " + error); }
+        try { HostLossWithBots.Install(message => own.LogInfo(message)); }
+        catch (Exception error) { Logger.Error("host-timeout-hook-failed", "With a bot in the session, no new host is chosen after the host quits or crashes: " + error); }
         // The UI, audio and visual parts start after the core and before any package that depends on ForgeCore, in this order, under ForgeCore's
         // own settings file, log source and Harmony ID. The frame's clock and screen size are read first, so what the parts build at load sees real values.
         Frame.Stamp();

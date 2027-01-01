@@ -568,7 +568,7 @@ export function setFixedContainerLock(project: MapProject, itemId: string, lock:
     if (matches.length !== 1 || matches[0].kind !== 'container') throw Error('fixed_container_missing');
     const problems = fixedItemProblems(project, {...matches[0], lock}, null).filter(row => row.severity !== 'warning');
     if (problems.length) throw Error(problems.map(row => row.code).join(', '));
-    matches[0].lock = structuredClone(lock);
+    matches[0].lock = deepCopyForgeJson(lock);
 }
 export type FixedItemChoice =
     | {
@@ -646,7 +646,7 @@ export function placeFixedItem(project: MapProject, roomId: string, choice: Fixe
     const room = roomOf(project, roomId),
         base = {id: makeId(choice.kind === 'bulkhead-controller' ? 'controller' : 'item'), position: point(position ?? dropPoint(room)), yaw: 0};
     const item: MapFixedItem = isFixedTaskObject(choice)
-        ? {...base, ...structuredClone(choice), amount: 0}
+        ? {...base, ...deepCopyForgeJson(choice), amount: 0}
         : choice.kind === 'container'
           ? {...base, ...deepCopyForgeJson(choice), amount: 0}
           : choice.kind === 'door-key'

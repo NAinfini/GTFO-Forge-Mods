@@ -10,6 +10,7 @@ import type {JsonValue} from '../contracts.ts';
 import {isRecord} from '../json.ts';
 import {mapFeatureValue, type MapFeature} from './map-features.ts';
 import {reactorWaveEventText} from './map-objective-rounds.ts';
+import {eventTimingFaults} from './map-event-timing.ts';
 
 export interface MapObjectiveIssue {
     code: string;
@@ -236,6 +237,25 @@ export function mapObjectiveIssues(project: MapProject, language: string, ownIte
             };
             const rooms = project.rooms.filter(room => primaryZones.some(zone => zone.id === room.zoneId) || chosen.some(zone => zone.id === room.zoneId));
             const hasRoom = (component: string) => rooms.some(room => hasObjectiveComponent(room.sourcePrefab, component));
+            // Events the game never runs. Vanilla levels hold a few of them too, so an imported one is a reminder; a timing field that holds no timing cannot be exported.
+            const faults = eventTimingFaults(fields),
+                landing = faults.filter(fault => fault.kind === 'landing');
+            for (const fault of faults) if (fault.kind === 'exit') add('event-exit-timing', 'eventExitTiming', {}, 'error', null, fault.path);
+            const unrun = new Map<string, (string | number)[][]>();
+            for (const fault of faults)
+                if (fault.kind === 'moment') {
+                    const list = JSON.stringify(fault.path.slice(0, -1));
+                    unrun.set(list, [...(unrun.get(list) ?? []), fault.path]);
+                }
+            for (const paths of unrun.values()) {
+                const [table, wave] = paths[0]!;
+                const name =
+                    table === 'ReactorWaves'
+                        ? t('mapReview.objectiveCheck.eventTable.reactor', {n: Number(wave) + 1}, language)
+                        : t('mapReview.objectiveCheck.eventTable.hsu', {}, language);
+                add('event-no-moment', 'eventNoMoment', {table: name, count: paths.length}, 'warning', null, paths[0]);
+            }
+            if (landing.length) add('event-landing-moment', 'eventLandingMoment', {count: landing.length}, 'warning', null, landing[0]!.path);
             // A goal the players cannot finish is a reminder (contract 1.1), not an export error: none of these has native or crash evidence. Errors stay for a missing reference or a value outside the native type.
             switch (type) {
                 case 0:

@@ -102,7 +102,10 @@ public static partial class Content
         var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = false, AttributesToSkip = FileAttributes.ReparsePoint, MatchCasing = MatchCasing.CaseInsensitive };
         var other = Directory.EnumerateFiles(root, "GameData_*.json", options)
             .FirstOrDefault(file => !file.StartsWith(ownPrefix, StringComparison.OrdinalIgnoreCase));
-        if (other != null)
-            throw new BackendException("mtfo-root-conflict", $"MTFO can load only one GameData root. Another root is already present at {Path.GetDirectoryName(other)}");
+        if (other == null) return;
+        // The folder to move away: the other package's own one under GameData, or GameData itself when its files lie loose in it.
+        var parts = Path.GetRelativePath(root, other).Split(Path.DirectorySeparatorChar);
+        var folder = parts.Length > 1 ? Path.Combine(root, parts[0]) : root;
+        throw new BackendException("mtfo-root-conflict", $"MTFO can load only one GameData root. Another root is already present at {folder}", folder);
     }
 }

@@ -38,6 +38,7 @@ import {mapDeviceDeclaresTriggers, mapDeviceMoreTimings, mapDeviceTriggerOptions
 import {WhenRow} from './map-when-do.tsx';
 import type {MapState} from '../state/map-state.ts';
 import {mapAuthoringLanguage} from '../../../forge/map/map-authoring-language.ts';
+import {sameEdition} from '../state/edition.ts';
 
 type TriggerOption = ReturnType<typeof mapDeviceTriggerOptions>[number];
 type QuickKind = 'door' | 'message' | 'lighting' | 'signal';
@@ -424,7 +425,7 @@ export function MapObjectTimingRows({store, kind, spec}: {store: MapState; kind:
         setBusy(true);
         try {
             const document = await make();
-            if (!active.current || store.doc.project !== project) return;
+            if (!active.current || !sameEdition(store.doc.project, project)) return;
             const behaviorId = store.attachBehaviorTo(spec, document, 'join');
             if (!behaviorId) return;
             setOpen(null);

@@ -61,6 +61,7 @@ import type {InspectorSettingsPageId} from '../state/map-selection.ts';
 import {MapResourceBehaviors} from './map-resource-behaviors.tsx';
 import {MapTaskNeeds} from '../map-task-flow.tsx';
 import {extractionRoomId} from '../../../forge/map/map-extraction.ts';
+import {sameEdition} from '../state/edition.ts';
 
 const ui = (key: string, params?: Record<string, unknown>) => t('mapNativeObjectiveUi.' + key, params);
 
@@ -572,7 +573,7 @@ function ObjectiveRepairAction({
                 control="native.map.LevelLayout.Zones.AllowSmallPickupsAllocation"
                 value={zone.nativeFields.AllowSmallPickupsAllocation === true}
                 onCommit={value => {
-                    if (store.doc.project === project)
+                    if (sameEdition(store.doc.project, project))
                         store.change(next => {
                             const target = next.zones.find(row => row.id === zone.id);
                             if (target) target.nativeFields.AllowSmallPickupsAllocation = value;
@@ -582,10 +583,15 @@ function ObjectiveRepairAction({
         );
     }
     const act = async () => {
-        if (store.doc.project !== project) return;
+        if (!sameEdition(store.doc.project, project)) return;
         if (repair.kind === 'task' && store.doc.native instanceof NativeEditorController) {
             const target = await openObjectiveTypeDialog(store, store.doc.native, {mode: 'replace', target: context});
             if (target) await showObjective(store, target, dialog);
+            return;
+        }
+        if (repair.kind === 'timing') {
+            const {layer, chainId} = context;
+            await store.commandBatch([{command: 'objective.repairEvents', args: {layer, ...(chainId ? {chain: chainId} : {})}}]);
             return;
         }
         // 这几条会改画布上的选中或打开检查器，先收起弹窗。

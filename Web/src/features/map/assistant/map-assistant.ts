@@ -1,3 +1,6 @@
+import {behaviorDocument} from '../../../forge/behavior-library.ts';
+import {behaviorDisplayName} from '../../../forge/behavior-name.ts';
+import {openMountedBehavior} from '../../../shared/editor/assistant/open-behavior.ts';
 import {hasMessage, t} from '../../../shared/i18n/i18n.ts';
 import {notify} from '../../../shared/ui/toast.tsx';
 import {
@@ -6,13 +9,12 @@ import {
     summaryBytes,
     textOf,
     toolDone,
+    toolRefused,
     workshopRun,
     type AssistantToolResult,
     type AssistantWorkshop
 } from '../../../shared/editor/assistant/assistant-workshop.ts';
 import {errorMessage} from '../../../forge/json.ts';
-import {desktopHost} from '../../../shared/desktop-host.ts';
-import {noteExportFile} from '../../../shared/editor/export-receipt.ts';
 import {mapExportReads} from './map-export-commands.ts';
 import {mapLevelTransferReads} from './map-level-transfer-commands.ts';
 import {isTextResource} from '../../../forge/text-resource.ts';
@@ -25,6 +27,8 @@ import type {MapProject} from '../../../forge/map/map-types.ts';
 import type {MapRundown} from '../../../forge/map/map-document.ts';
 import {serializeRundown} from '../../../forge/map/map-rundown.ts';
 import {createMapReader} from '../state/map-reader.ts';
+import {mapAssistantView} from './map-assistant-view.ts';
+import {mapRemedies} from './map-assistant-remedies.ts';
 import {levelWorkId} from './map-assistant-catalog.ts';
 import {settingById, settingName} from '../../../forge/map/commands/map-settings.ts';
 import {readSettings} from '../../../forge/map/commands/map-settings-read.ts';
@@ -263,7 +267,7 @@ function stepLine(state: MapState, works: readonly {id: string; name: string}[],
         case 'event_set':
         case 'event_remove':
             return stepText(name, {
-                where: input.zone ? zone(input.zone) : stepText('objectiveLayer.' + (input.layer === 1 || input.layer === 2 ? input.layer : 0))
+                where: input.zone ? zone(input.zone) : input.layer === undefined ? stepText('someTarget') : layerName(input.layer)
             });
         case 'generation_set': {
             const what =
@@ -275,7 +279,9 @@ function stepLine(state: MapState, works: readonly {id: string; name: string}[],
             return stepText(input.options && Object.keys(recordOf(input.options)).length ? name : 'generation_clear', {what});
         }
         default:
-            return stepText('unknown');
+            return hasMessage('mapEditor.assistantStep.' + name)
+                ? stepText(name, {room: room(input.room), zone: zone(input.zone), door: door(input.door), layer: layerName(input.layer)})
+                : stepText('unknown');
     }
 }
 
@@ -295,22 +301,30 @@ async function summaryOf(state: MapState): Promise<string> {
 }
 
 /** The whole Rundown, with the rooms and equipment it uses, as a backup file on this computer: the export dialog's backup, the editor menu's and site_backup.
- *  `current` throws when the work changed while the file was built. `quiet` (a page command in the local workshop): saved into the workshop's
- *  exports folder without a dialog, and the path noted on the export receipt. */
-export async function downloadRundownBackup(rundown: MapRundown, current: () => void = () => {}, quiet = false) {
+ *  `current` throws when the work changed while the file was built. */
+export async function downloadRundownBackup(rundown: MapRundown, current: () => void = () => {}) {
     const [{backupWork, backupFileName}, {downloadBlob}] = await Promise.all([
         import('../../../shared/storage/all-backup.ts'),
         import('../../../shared/lib/download-blob.ts')
     ]);
     const file = await backupWork({kind: 'rundown', rundown});
     current();
-    const host = quiet ? desktopHost() : undefined;
-    if (!host) return downloadBlob(file, backupFileName(rundown.name, 'rundown'));
-    const path = await host.saveFile(new Uint8Array(await file.arrayBuffer()), backupFileName(rundown.name, 'rundown'), false);
-    if (path) noteExportFile(path);
+    downloadBlob(file, backupFileName(rundown.name, 'rundown'));
 }
 
 export function createMapAssistant(state: MapState): AssistantWorkshop {
+    const openBehavior = async (input: Record<string, unknown>) => {
+        const id = textOf(input.behavior),
+            document = behaviorDocument(state.doc.project?.behaviors, id);
+        if (!document)
+            return toolRefused('NOT_FOUND', 'No behavior ' + id + ' in this level; list them with map_read catalog/behaviors', stepText('behavior_open'));
+        return openMountedBehavior(
+            {mount: id, behavior: document.id, name: behaviorDisplayName(document)},
+            target => state.openBehaviorOverlay(target),
+            stepText('behavior_open'),
+            state.signal
+        );
+    };
     const reader = createMapReader(state);
     const {documentId, expeditionId} = state.doc;
     const documentKey = () =>
@@ -392,6 +406,8 @@ export function createMapAssistant(state: MapState): AssistantWorkshop {
         batch: async (steps, group) => (await runEdits(steps, group)).result,
         backup: () => state.downloadBackup(),
         exportText: () => serializeRundown(state.doc.rundown!),
+        view: mapAssistantView(state),
+        remedies: problem => mapRemedies(state.doc.project, problem),
         mark: () => state.sel.selection,
         restore: async mark => {
             const selection = mark as MapSelection | null;
@@ -404,7 +420,7 @@ export function createMapAssistant(state: MapState): AssistantWorkshop {
         run: workshopRun({
             spec: mapAssistantTools,
             documentKey,
-            reads: {map_read: read, map_fields: fields, ...mapExportReads(state), ...mapLevelTransferReads(state)},
+            reads: {map_read: read, map_fields: fields, behavior_open: openBehavior, ...mapExportReads(state), ...mapLevelTransferReads(state)},
             // The step line names objects as they were before the call; a quiet call (forge.run) only needs it when it fails, when nothing changed.
             line: async (name, input) => line(name, input, await worksOf(name).catch(reportWorksError)),
             unknown: () => stepText('unknown'),

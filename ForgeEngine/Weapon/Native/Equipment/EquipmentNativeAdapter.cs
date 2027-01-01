@@ -70,9 +70,7 @@ internal sealed partial class EquipmentNativeAdapter
     }
     private readonly Dictionary<IntPtr, Handle> _byInstance = new();
     private readonly Dictionary<string, Handle> _byEntity = new(StringComparer.Ordinal);
-    private readonly HashSet<EntityReference> _retiredOwnerMappings = new();
     private readonly HashSet<EntityReference> _skippedOwnerMappings = new();
-    private long _ownerMappingWorld = -1;
     private readonly Dictionary<IntPtr, PlacedObject> _placements = new();
     private readonly Dictionary<string, PlacedObject> _placementsByEntity = new(StringComparer.Ordinal);
     /// <summary>The open placement of each equipment life, so a world instance this machine never mapped can still
@@ -88,7 +86,7 @@ internal sealed partial class EquipmentNativeAdapter
     private readonly WeaponLog _log;
     private EquipmentIdentitySession? _identity;
     private RuntimeSubscriptionGate? _deployGate, _recallGate, _despawnGate;
-    private long _world = -1, _next, _deploySequence;
+    private long _world = -1, _worlds, _next, _deploySequence;
     internal LevelSentryIdentityMap LevelSentries { get; }
 
     // Info records are one per life start/end, location change or table clear, so in-game checks can follow each

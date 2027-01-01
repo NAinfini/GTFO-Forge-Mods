@@ -89,12 +89,7 @@ export function UplinkPanel({
             </div>
             <p className="map-help">{ts('summary', {terminals, rounds, total: terminals * rounds, count: terminals * rounds})}</p>
             {current.map((group, index) => (
-                <PropertyGroup
-                    key={index}
-                    data-uplink-terminal={index}
-                    title={type === 13 && index === terminals - 1 && terminals > 1 ? ts('receiver') : ts('terminalTitle', {n: index + 1})}
-                    help={ts('terminalHelp')}
-                >
+                <PropertyGroup key={index} data-uplink-terminal={index} title={ts('terminalTitle', {n: index + 1})} help={ts('terminalHelp')}>
                     {group.map((candidate, at) => {
                         const dimension = candidate.DimensionIndex ?? 0,
                             here = mapControlsVisible('map-uplink-panel.visible.1', {dimension});
@@ -159,7 +154,6 @@ export function UplinkPanel({
                     ? ts('waves', {n: waves, where: where ? t(where[1]) : ts('whereUnknown')}) + (estimate ? ts('wavesEstimate', {estimate}) : '')
                     : ts('noWaves')}
             </p>
-            {type === 13 ? <p className="map-help">{ts('corruptedUnverified')}</p> : null}
         </MapPanelSection>
     );
 }

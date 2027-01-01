@@ -5,7 +5,7 @@ import {assignWaves, deleteWave, requireWave, startingWaveAuthorPrefix, waveForS
 import {type MapWaveHost, storedWaveHost, waveAssignment, waveHostKey} from './map-wave-data.ts';
 import type {MapProject, NativeBlock} from './map-types.ts';
 import type {JsonValue} from '../contracts.ts';
-import {jsonEqual} from '../json.ts';
+import {jsonEqual, deepCopyForgeJson} from '../json.ts';
 import {t} from '../../shared/i18n/i18n.ts';
 import {createObjective} from './map-native-authoring.ts';
 import {decodeNativeFields} from './map-native-codec.ts';
@@ -96,7 +96,7 @@ export function startingWaveSchedules(project: MapProject, game: NativeGameDocum
         const schedule: StartingWaveSchedule = {
             id,
             indices,
-            rows: structuredClone(group),
+            rows: deepCopyForgeJson(group),
             delay: 0,
             alarm: first.TriggerAlarm === true,
             custom: id.startsWith(startingWaveAuthorPrefix)
@@ -174,8 +174,7 @@ export function deleteStartingWaveSchedule(
 }
 
 /** 开局增援在原版属于目标。替换时由作者选保留或移除；保留沿用库引用和行身份，不复制第二份波次。
- *  宿主列表跟着行走：保留时开局列表改挂到新目标，移除时一起撤掉；旧目标从工程里删掉时，挂在它上面的其它列表也撤掉，
- *  不留指向不存在位置的引用。 */
+ *  宿主列表跟着行走：保留时开局列表改挂到新目标，移除时一起撤掉；其余挂在旧目标上的列表随 `createObjective` 撤掉。 */
 export function replaceObjectiveStartingWaves(
     project: MapProject,
     game: NativeEditingDocument,
@@ -186,24 +185,23 @@ export function replaceObjectiveStartingWaves(
 ) {
     const previous = resolveObjectiveContext(game, data, context).objective,
         previousId = nativeNumber(previous?.persistentID);
-    const fields = decodeNativeFields({WavesOnElevatorLand: structuredClone(startingRows(previous ?? {}))}, 'WardenObjective', game.bindings);
+    const fields = decodeNativeFields({WavesOnElevatorLand: deepCopyForgeJson(startingRows(previous ?? {}))}, 'WardenObjective', game.bindings);
     const previousOwner = previousId === undefined ? undefined : storedWaveHost(game, {kind: 'starting', type: 'WardenObjective', id: previousId}).owner;
+    const starting = <T extends {host: {kind: string; owner: string}}>(rows: readonly T[] | undefined) =>
+        (rows ?? []).filter(row => row.host.kind === 'starting' && row.host.owner === previousOwner);
+    const hosts = starting(project.waveHosts),
+        starts = starting(project.waveStarts);
     const owner = createObjective(project, context, type);
-    if (keep) owner.fields.WavesOnElevatorLand = fields.WavesOnElevatorLand;
-    if (previousOwner !== undefined && project.waveHosts) {
-        const gone = !project.native?.blocks.some(block => block.id === previousOwner);
-        project.waveHosts = project.waveHosts.flatMap(row =>
-            row.host.owner !== previousOwner
-                ? [row]
-                : row.host.kind === 'starting'
-                  ? keep
-                      ? [{...row, host: {...row.host, owner: owner.id}}]
-                      : []
-                  : gone
-                    ? []
-                    : [row]
-        );
+    project.waveHosts = project.waveHosts?.filter(row => !hosts.includes(row));
+    project.waveStarts = project.waveStarts?.filter(row => !starts.includes(row));
+    if (keep) {
+        owner.fields.WavesOnElevatorLand = fields.WavesOnElevatorLand;
+        const moved = <T extends {host: {owner: string}}>(row: T): T => ({...row, host: {...row.host, owner: owner.id}});
+        if (hosts.length) project.waveHosts = [...(project.waveHosts ?? []), ...hosts.map(moved)];
+        if (starts.length) project.waveStarts = [...(project.waveStarts ?? []), ...starts.map(moved)];
     }
+    if (!project.waveHosts?.length) delete project.waveHosts;
+    if (!project.waveStarts?.length) delete project.waveStarts;
     return owner;
 }
 

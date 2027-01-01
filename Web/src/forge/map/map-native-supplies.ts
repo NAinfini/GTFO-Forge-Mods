@@ -1,5 +1,5 @@
 import {defineDataResource} from '../lib/data-resource.ts';
-import {isRecord} from '../json.ts';
+import {isRecord, deepCopyForgeJson} from '../json.ts';
 import type {JsonValue} from '../contracts.ts';
 import {t as englishErrorText} from '../../shared/i18n/i18n.ts';
 import {isNativeBlock, nativeNumber, nativeObject, nativeObjects} from './map-native-values.ts';
@@ -107,7 +107,7 @@ export function copyTemplateSupplies(project: MapProject, targetZone: MapZone, t
     const fields: NativeBlock = {};
     for (const key of nativeSupplyFields) {
         const value = sources[0].nativeFields[key];
-        if (value !== undefined) fields[key] = structuredClone(value);
+        if (value !== undefined) fields[key] = deepCopyForgeJson(value);
     }
 
     const needed = new Set<string>();
@@ -135,5 +135,5 @@ export function copyTemplateSupplies(project: MapProject, targetZone: MapZone, t
     if (!project.native) throw Error('Target project is missing native authoring data');
     const blocks = template.native?.blocks.filter(block => needed.has(block.id));
     if (!blocks || blocks.length !== needed.size) throw Error('Template supply references a missing distribution');
-    project.native.blocks.push(...blocks.map(block => structuredClone(block)));
+    project.native.blocks.push(...blocks.map(block => deepCopyForgeJson(block)));
 }

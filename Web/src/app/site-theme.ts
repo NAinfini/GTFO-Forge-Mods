@@ -1,8 +1,10 @@
 // Set the saved theme before styles paint; the 3D inspection stage stays neutral.
 // This script is inlined before the application loads and must have no imports.
 (() => {
+    // The local map workshop keeps these settings in its own file (setting-storage.ts is the same choice for the application).
+    const storage = () => (globalThis as {forgeHost?: {settings: Pick<Storage, 'getItem' | 'setItem'>}}).forgeHost?.settings ?? localStorage;
     try {
-        const saved: unknown = JSON.parse(localStorage.getItem('gtfo-forge-preferences') || 'null'),
+        const saved: unknown = JSON.parse(storage().getItem('gtfo-forge-preferences') || 'null'),
             scale = saved && typeof saved === 'object' && 'textScale' in saved ? saved.textScale : undefined;
         document.documentElement.style.setProperty('--ui-text-scale', String(scale === 1 || scale === 1.125 || scale === 1.25 ? scale : 1));
     } catch {
@@ -16,7 +18,7 @@
     let preference: ThemePreference = 'dark';
     function read() {
         try {
-            return localStorage.getItem(key);
+            return storage().getItem(key);
         } catch {
             return null;
         }
@@ -33,7 +35,7 @@
         const value = event instanceof CustomEvent ? event.detail : undefined;
         if (!isThemePreference(value)) return;
         try {
-            localStorage.setItem(key, value);
+            storage().setItem(key, value);
         } catch {
             /* 浏览器存储不可用：偏好只对本次访问有效 */
         }

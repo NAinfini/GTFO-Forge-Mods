@@ -21,7 +21,7 @@ import {doorTriggers} from './map-native-audio.ts';
 import {doorEventTypes} from './map-references.ts';
 import {nativeNumber, nativeObjects} from './map-native-values.ts';
 import {applyTerminalTransfer, planTerminalTransfer} from './map-terminal-transfer.ts';
-import {isRecord, jsonEqual} from '../json.ts';
+import {isRecord, jsonEqual, deepCopyForgeJson} from '../json.ts';
 import type {NativeGameData} from './map-native-types.ts';
 import {blockContent, newZoneFields, seedNewZone} from './map-zone-defaults.ts';
 
@@ -54,7 +54,7 @@ export function setConnectionKind(
     {doorName = 'Door', defaults}: {doorName?: string; defaults?: NativeGameData} = {}
 ): DoorKindChange {
     if (!changeableDoorKinds.includes(kind)) throw Error(t('authoringMessages.mapDoorKind.invalid_door_type_dfe7e5'));
-    const candidate = structuredClone(project),
+    const candidate = deepCopyForgeJson(project),
         room = candidate.rooms.find(row => row.id === roomId),
         edge = room?.connection;
     if (!room || !edge) throw Error(t('authoringMessages.mapDoorKind.this_room_has_no_incoming_ba70b3'));
@@ -93,8 +93,8 @@ function splitZone(project: MapProject, room: MapRoom, kind: ChangeableDoorKind,
     const children = project.zones.filter(zone => zone.parentZoneId === source.id && moved.has(zoneEntryRoom(project, zone.id)?.connection?.fromRoomId ?? ''));
     const {zone} = createChildZone(project, source.id, {doorName});
     zone.nativeFields = {SecurityGateToEnter: kind === 'apex' ? 1 : 0};
-    for (const key of nativeSupplyFields) if (source.nativeFields[key] !== undefined) zone.nativeFields[key] = structuredClone(source.nativeFields[key]);
-    if (source.light !== undefined) zone.light = structuredClone(source.light);
+    for (const key of nativeSupplyFields) if (source.nativeFields[key] !== undefined) zone.nativeFields[key] = deepCopyForgeJson(source.nativeFields[key]);
+    if (source.light !== undefined) zone.light = deepCopyForgeJson(source.light);
     // 区域里小门的锁跟着房间走；入口门的安装设置属于新门自己，不继承。
     if (source.doorBuild?.weakLock !== undefined) zone.doorBuild = {weakLock: source.doorBuild.weakLock};
     for (const row of project.rooms) if (moved.has(row.id)) row.zoneId = zone.id;
@@ -207,14 +207,14 @@ function moveZoneContent(project: MapProject, zone: MapZone, parent: MapZone, fr
     const merge = (field: string, own: unknown, theirs: unknown, take: (value: unknown) => void) => {
         const unset = (value: unknown) => absent(value) || (field in fresh && jsonEqual(content(value), fresh[field]));
         if (absent(theirs) || jsonEqual(content(own), content(theirs))) return;
-        if (unset(own)) take(structuredClone(theirs));
-        else if (!unset(theirs)) kept.push({field, dropped: structuredClone(theirs)});
+        if (unset(own)) take(deepCopyForgeJson(theirs));
+        else if (!unset(theirs)) kept.push({field, dropped: deepCopyForgeJson(theirs)});
     };
     for (const [key, value] of Object.entries(zone.nativeFields)) {
         if (entryDoorFields.has(key) || layoutFields.has(key)) continue;
         const own = parent.nativeFields[key];
         if (Array.isArray(value)) {
-            if (value.length) parent.nativeFields[key] = [...(Array.isArray(own) ? own : []), ...structuredClone(value)];
+            if (value.length) parent.nativeFields[key] = [...(Array.isArray(own) ? own : []), ...deepCopyForgeJson(value)];
         } else if (zoneClusterCounts.has(key) && (typeof value === 'number' || typeof own === 'number'))
             parent.nativeFields[key] = (nativeNumber(own) ?? 0) + (nativeNumber(value) ?? 0);
         else merge(key, own, value, next => (parent.nativeFields[key] = next as NativeBlock[string]));

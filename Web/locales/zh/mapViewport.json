@@ -45,6 +45,6 @@
   "fog.phase.3": "结束时",
   "fog.repeller": "驱雾棒",
   "fog.turbine": "驱雾涡轮",
-  "fog.rangeUnverified": "范围未验证",
+  "fog.rangeUnknown": "范围未知",
   "fog.round": "第 {n} 轮"
 }

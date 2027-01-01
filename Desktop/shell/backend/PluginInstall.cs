@@ -110,13 +110,14 @@ public static class PluginInstall
     };
     static bool editionLogged;
 
-    static bool KeepStoreCopy(string profile, string dll, string shippedDll)
+    // A higher version stays wherever it came from (the other editor, a store, a hand copy): an install never downgrades. At the
+    // shipped version only a release editor leaves a copy alone, and only an untouched store one; otherwise the content decides.
+    static bool KeepInstalled(string profile, string dll, Version shipped)
     {
         if (!File.Exists(dll)) return false;
         var version = DllVersion(dll);
-        var shipped = DllVersion(shippedDll);
-        if (version < shipped || version == shipped && !PackagedProbe()) return false;
-        return StoreVersion(profile, dll) == version;
+        if (version != shipped) return version > shipped;
+        return PackagedProbe() && StoreVersion(profile, dll) == version;
     }
 
     static Version? StoreVersion(string profile, string dll, string? package = null)
@@ -151,21 +152,30 @@ public static class PluginInstall
             var (name, dll) = (spec.Name, spec.Dll);
             var from = Path.Combine(source, spec.Folder);
             var home = Home(profile, name);
-            var at = Path.Combine(home, dll);
             var shipped = DllVersion(Path.Combine(from, dll));
-            var keep = KeepStoreCopy(profile, at, Path.Combine(from, dll));
-            var rel = keep && DllVersion(at) == shipped ? "the same version as" : "newer than";
-            var why = keep ? $"{at} {DllVersion(at)} came from the store and is {rel} the shipped {shipped}, so it stays" : "";
-            if (keep && PluginMeta.Read(at) is { } meta)
-                foreach (var (guid, (need, have)) in ends)
-                    if (meta.Minimum(guid) is { } min && min > have)
-                    {
-                        keep = false;
-                        why = $"{at} {DllVersion(at)} came from the store and is {rel} the shipped {shipped}, but it needs {need} >={min} and the profile ends with {need} {have}, so the shipped {name} replaces it";
-                        break;
-                    }
+            var folders = Folders(profile, dll);
+            // BepInEx loads the highest copy, so one above the shipped version counts wherever it sits (home wins a tie).
+            var at = Path.Combine(home, dll);
+            var top = folders.Select(f => Path.Combine(f, dll)).Prepend(at).Where(File.Exists).MaxBy(DllVersion);
+            if (top != null && DllVersion(top) > shipped) at = top;
+            var keep = KeepInstalled(profile, at, shipped);
+            var why = "";
+            if (keep)
+            {
+                var found = $"{at} {DllVersion(at)} is " + (DllVersion(at) == shipped ? "the store copy of the shipped version" : $"newer than the shipped {shipped}");
+                why = found + ", so it stays";
+                if (PluginMeta.Read(at) is { } meta)
+                    foreach (var (guid, (need, have)) in ends)
+                        if (meta.Minimum(guid) is { } min && min > have)
+                        {
+                            keep = false;
+                            why = $"{found}, but it needs {need} >={min} and the profile ends with {need} {have}, so the shipped {name} replaces it";
+                            break;
+                        }
+            }
             if (PluginMeta.Read(Path.Combine(from, dll))?.Guid is { } own) ends[own] = (name, keep ? DllVersion(at) : shipped);
-            steps.Add(new Step(name, from, home, dll, keep, [.. Folders(profile, dll).Where(f => !SameFolder(f, home))], why));
+            var target = keep ? Path.GetDirectoryName(Path.GetFullPath(at))! : home;
+            steps.Add(new Step(name, from, target, dll, keep, [.. folders.Where(f => !SameFolder(f, target))], why));
         }
         return steps;
     }
@@ -292,7 +302,7 @@ public static class PluginInstall
         RecycleBin.Send(moved);
         var detail = $"plugin.install {profile}: BepInEx would load {s.Name} from more than one folder ({copies}); it loads one and skips the others "
             + $"(\"Skipping [...] because a newer version exists\" in BepInEx/LogOutput.log), so which one runs is not ours to choose. The profile keeps one copy, "
-            + $"{s.Name} {kept} at {s.Home}, where a mod manager installs it. {moved} ({s.Name} {version}) was not installed there by the editor, so it was moved "
+            + $"{s.Name} {kept} at {s.Home}. {moved} ({s.Name} {version}) is not that copy, so it was moved "
             + $"to the Recycle Bin, not deleted{(whole ? "" : $"; the other files in {other} stay")}. Fix if it was wanted: restore it from the Recycle Bin and remove "
             + $"the copy at {s.Home} instead; if a mod manager lists the moved copy, remove it there too.";
         Log.Write(detail);

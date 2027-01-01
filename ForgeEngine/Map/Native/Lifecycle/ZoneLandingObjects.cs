@@ -34,17 +34,23 @@ internal static class ZoneLandingObjects
             if (!ForgeCore.Level.TryZone(at.Dimension, at.Layer, at.LocalIndex, out var zone) || zone == null) { Refuse(filter, "zone-missing"); return; }
             var area = zone.m_areas != null && zone.m_areas.Count > 0 ? zone.m_areas[0] : null;
             if (area == null || area.WasCollected || !ForgeCore.Level.TryAreaCentre(zone, 0, out var centre)) { Refuse(filter, "area-missing"); return; }
-            var obj = new GameObject(filter);
-            obj.transform.SetParent(area.transform, false);
-            obj.transform.position = centre;
-            var host = obj.AddComponent<LG_WorldEventObject>();
-            host.Setup(area);
-            WorldEventManager.RegisterWorldEventObject(host);
+            Register(filter, area, centre);
             MapLog.Record(RuntimeLogLevel.Info, MapLogCodes.ZoneLanding, "Zone landing object registered for a native team warp.",
                 RuntimeLogValue.Quote("filter", filter), RuntimeLogValue.Of("x", (double)centre.x), RuntimeLogValue.Of("y", (double)centre.y),
                 RuntimeLogValue.Of("z", (double)centre.z));
         }
         catch (Exception error) { Refuse(filter, "exception:" + error.GetType().Name); }
+    }
+
+    /// <summary>Puts an object native events find by <paramref name="name"/> at <paramref name="position"/> in <paramref name="area"/>.</summary>
+    internal static void Register(string name, LG_Area area, Vector3 position)
+    {
+        var obj = new GameObject(name);
+        obj.transform.SetParent(area.transform, false);
+        obj.transform.position = position;
+        var host = obj.AddComponent<LG_WorldEventObject>();
+        host.Setup(area);
+        WorldEventManager.RegisterWorldEventObject(host);
     }
 
     /// <summary><c>forge-zone-landing:d/l/z;</c> to its three indices, or null.</summary>

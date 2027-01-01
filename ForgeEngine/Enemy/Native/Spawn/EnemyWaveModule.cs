@@ -11,6 +11,7 @@ namespace ForgeEnemy.Native;
 internal sealed partial class EnemyModule
 {
     private readonly EnemyWaveFacts _waveFacts;
+    private readonly System.IDisposable? _waveWorlds;
     private EnemyWaveFacts WaveFacts => _waveFacts;
 
     /// <summary>The member's current life: the native pointer and GlobalID must match the tracked entry, and its

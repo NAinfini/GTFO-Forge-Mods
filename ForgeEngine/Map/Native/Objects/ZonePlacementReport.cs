@@ -29,7 +29,10 @@ internal static class ZonePlacementReport
     private static readonly Dictionary<IntPtr, string> TerminalMarkersByArea = new();
     /// <summary>Per zone, the area each terminal request's weighted node query answered, in request order.</summary>
     private static readonly Dictionary<IntPtr, List<string>> TerminalDraws = new();
+    [WorldBound("a log tally of one level build")]
     private static long _world = long.MinValue;
+    private static readonly IDisposable Reused = WorldNumbers.Register(Retire);
+    private static void Retire(long world) { if (_world == world) _world = WorldNumbers.None; }
 
     /// <summary>Counts each zone's markers per reported function before distribution consumes them.</summary>
     internal static void Snapshot(long world)

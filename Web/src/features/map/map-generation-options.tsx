@@ -15,7 +15,7 @@ import {SummaryRow} from '../../shared/ui/summary-row.tsx';
 import {authoringFields, useMapStore, type MapState} from './state/map-state.ts';
 import {useMapSpawnData} from './state/map-panel-data.ts';
 import {mapGenerationIssues} from '../../forge/map/map-generation-checks.ts';
-import {clean} from '../../forge/map/commands/map-content-commands.ts';
+import {releaseRoomTile} from '../../forge/map/commands/map-content-commands.ts';
 import {
     generationDimensionKey,
     type MapGenerationOptions,
@@ -418,19 +418,8 @@ function GenerationFields({store, initialRoom, replaceEntry}: {store: MapState; 
                     onChange={fixed =>
                         store.change(next => {
                             const target = next.rooms.find(row => row.id === room.id)!;
-                            if (fixed) {
-                                target.tile = {x: 0, z: 0, rotation: 0};
-                                return;
-                            }
-                            if (target.tile) {
-                                const options = (next.generation ??= {}),
-                                    value = ((options.rooms ??= {})[room.id] ??= {});
-                                value.rotation ??= {mode: 'absolute', yaw: target.tile.rotation};
-                                value.height ??= target.tile.altitude;
-                                value.areaSeeds ??= target.tile.areaSeeds?.map(value => ({mode: 'fixed', type: 'uint32', value}));
-                                next.generation = clean(options) as MapGenerationOptions;
-                                delete target.tile;
-                            }
+                            if (fixed) target.tile = {x: 0, z: 0, rotation: 0};
+                            else releaseRoomTile(next, room.id);
                         })
                     }
                 />

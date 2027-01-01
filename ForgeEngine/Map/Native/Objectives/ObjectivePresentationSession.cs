@@ -71,6 +71,8 @@ internal sealed class ObjectivePresentationSession : IDisposable
     private bool _textLanguageKnown, _usesPlayerLanguage;
     private bool _drawing, _disposed;
     private long _worldEpoch;
+    private readonly IDisposable _followed;
+    [WorldBound("names the world being left while its texts are cleared")]
     private long? _endingWorldEpoch;
     private readonly OnceReporter _pendingReportedReasons = new();
     internal bool Pending { get; private set; }
@@ -82,6 +84,7 @@ internal sealed class ObjectivePresentationSession : IDisposable
         _kernel = kernel; _level = level; _canExecute = canExecute; _report = report;
         _language = new();
         _worldEpoch = kernel.WorldEpoch;
+        _followed = WorldFollow.Register(FollowWorld);
         _snapshot = Save(null, _main, _entries);
         _state = DomainStateChannel.RegisterNativeState(kernel, "forge.map.objective-text", () => _snapshot, Restore);
         _lifecycle = registration.ObserveLifecycle(value =>
@@ -657,6 +660,6 @@ internal sealed class ObjectivePresentationSession : IDisposable
     public void Dispose()
     {
         if (_disposed) return;
-        ClearWorld(); _disposed = true; _state.Dispose(); _lifecycle.Dispose();
+        ClearWorld(); _disposed = true; _state.Dispose(); _lifecycle.Dispose(); _followed.Dispose();
     }
 }

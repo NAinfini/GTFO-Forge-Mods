@@ -126,7 +126,7 @@ export function soundCatalogEntries(catalog: AudioCatalog): {entries: CatalogEnt
                     ...(event.positioning ? {positioning: event.positioning} : {}),
                     preview: !!event.previewIds?.length
                 },
-                use: 'event_set field soundId on a play-sound event (event_add type 5)'
+                use: 'event_add effect "sound", setting sound'
             });
         }
     }

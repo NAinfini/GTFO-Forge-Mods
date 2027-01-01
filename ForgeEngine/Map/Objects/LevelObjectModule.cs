@@ -65,6 +65,7 @@ internal sealed partial class LevelObjectModule : IDisposable
         _alarmStarted = new Row(gates, LevelObjectContract.AlarmStartedBinding, "alarm.started");
         _containerState = new Row(gates, LevelObjectContract.ContainerStateBinding, "container.state");
         _itemPickup = new Row(gates, LevelObjectContract.ItemPickupBinding, "item.pickup");
+        _followed = WorldFollow.Register(Follow);
         _instanceLifecycle = registration.ObserveLifecycle(value =>
         {
             if (value.Kind == RuntimeLifecycleKind.WorldChanged && !value.IsMigration
@@ -315,6 +316,10 @@ internal sealed partial class LevelObjectModule : IDisposable
     /// the address names, not remembered from an earlier callback.</summary>
     public Func<string, JsonElement>? ScanStateReader { get; set; }
 
+    /// <summary>The game is recalling a stored state (a checkpoint restore, a migration, a late join). Its state callbacks then repeat what
+    /// already happened: they are remembered and never published as a change.</summary>
+    public Func<bool> Recalling { get; init; } = static () => false;
+
     /// <summary>The world the native objects these facts name belong to: the same epoch the references carry,
     /// which is what the registration's entity resolver answers with.</summary>
     public long WorldEpoch => _kernel.WorldEpoch;
@@ -375,7 +380,7 @@ internal sealed partial class LevelObjectModule : IDisposable
         if (_disposed || !_registration.IsRegistered) return false;
         if (_kernel.StartupState != RuntimeStartupState.Ready) return false;
         if (!_states.Advance(new FactSubject(row.Fact, subject), reading, out transition)) return false;
-        return row.Observed;
+        return row.Observed && !Recalling();
     }
 
     /// <summary>Publishes one admitted fact, written by output position, under the transition <see cref="Admit"/>
@@ -415,6 +420,7 @@ internal sealed partial class LevelObjectModule : IDisposable
         if (_disposed) return;
         _disposed = true;
         _instanceLifecycle.Dispose();
+        _followed.Dispose();
         ClearWorld();
     }
 }

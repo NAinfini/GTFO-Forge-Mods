@@ -18,7 +18,10 @@ export const catalog: AssistantCatalog = {
     works: async () => {
         const workspace = await EnemyWorkspace.open(await loadSources());
         try {
-            return workspace.rows.map(row => ({id: row.key, name: row.draft.name, detail: t('enemy.projectChangeCount', {count: editedCount(row.draft)})}));
+            return [
+                ...workspace.rows.map(row => ({id: row.key, name: row.draft.name, detail: t('enemy.projectChangeCount', {count: editedCount(row.draft)})})),
+                ...workspace.problems.map(problem => ({id: problem.key, name: problem.name, unreadable: problem.detail}))
+            ];
         } finally {
             workspace.close();
         }

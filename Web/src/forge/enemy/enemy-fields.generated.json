@@ -4382,7 +4382,7 @@
       "helpEn": "Birthing attack: selection points assigned to each available child slot. Active-enemy usage is calculated separately from the selected enemy's own settings.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.birthing"
+        "forge-engine.enemy.birthing"
       ],
       "runtime": {
         "modifiable": false
@@ -4420,7 +4420,7 @@
       "helpEn": "Birthing attack: spawning pauses when all children currently alive for this enemy reach this number; more can spawn after a child dies.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.birthing"
+        "forge-engine.enemy.birthing"
       ],
       "runtime": {
         "modifiable": false
@@ -4458,7 +4458,7 @@
       "helpEn": "Birthing attack: the fewest children spawned at once.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.birthing"
+        "forge-engine.enemy.birthing"
       ],
       "runtime": {
         "modifiable": false
@@ -4570,7 +4570,7 @@
       "helpEn": "Choosing one enemy creates its own population; original groups use the level's population.",
       "placement": "敌人工坊 · 攻击方式 · 刷什么",
       "ledgerRows": [
-        "eec.ability.birthing",
+        "forge-engine.enemy.birthing",
         "vanilla-enemy.spawn.squid_children_settings"
       ],
       "runtime": {
@@ -4608,7 +4608,7 @@
       "helpEn": "Keeps the selected enemy or group name so checks can name an unavailable choice.",
       "placement": "敌人工坊 · 攻击方式 · 刷什么",
       "ledgerRows": [
-        "eec.ability.birthing",
+        "forge-engine.enemy.birthing",
         "vanilla-enemy.spawn.squid_children_settings"
       ],
       "runtime": {
@@ -4646,7 +4646,7 @@
       "helpEn": "Choose an original enemy group, one enemy, or an authored enemy from the same pack for a birthing attack.",
       "placement": "敌人工坊 · 攻击方式 · 刷什么",
       "ledgerRows": [
-        "eec.ability.birthing",
+        "forge-engine.enemy.birthing",
         "vanilla-enemy.spawn.squid_children_settings"
       ],
       "runtime": {
@@ -4857,7 +4857,7 @@
       "helpEn": "Fog sphere: ColorMax.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.fog_sphere"
+        "forge-engine.enemy.fog_sphere"
       ],
       "runtime": {
         "modifiable": false
@@ -4895,7 +4895,7 @@
       "helpEn": "Fog sphere: ColorMin.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.fog_sphere"
+        "forge-engine.enemy.fog_sphere"
       ],
       "runtime": {
         "modifiable": false
@@ -4933,7 +4933,7 @@
       "helpEn": "Fog sphere: DensityAmountMax.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.fog_sphere"
+        "forge-engine.enemy.fog_sphere"
       ],
       "runtime": {
         "modifiable": false
@@ -4971,7 +4971,7 @@
       "helpEn": "Fog sphere: DensityAmountMin.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.fog_sphere"
+        "forge-engine.enemy.fog_sphere"
       ],
       "runtime": {
         "modifiable": false
@@ -5009,7 +5009,7 @@
       "helpEn": "Fog sphere: DensityMax.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.fog_sphere"
+        "forge-engine.enemy.fog_sphere"
       ],
       "runtime": {
         "modifiable": false
@@ -5047,7 +5047,7 @@
       "helpEn": "Fog sphere: DensityMin.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.fog_sphere"
+        "forge-engine.enemy.fog_sphere"
       ],
       "runtime": {
         "modifiable": false
@@ -5085,7 +5085,7 @@
       "helpEn": "Fog sphere: Duration.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.fog_sphere"
+        "forge-engine.enemy.fog_sphere"
       ],
       "runtime": {
         "modifiable": false
@@ -5125,7 +5125,7 @@
       "helpEn": "Fog sphere: IntensityMax.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.fog_sphere"
+        "forge-engine.enemy.fog_sphere"
       ],
       "runtime": {
         "modifiable": false
@@ -5163,7 +5163,7 @@
       "helpEn": "Fog sphere: IntensityMin.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.fog_sphere"
+        "forge-engine.enemy.fog_sphere"
       ],
       "runtime": {
         "modifiable": false
@@ -5201,7 +5201,7 @@
       "helpEn": "Fog sphere: RangeMax.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.fog_sphere"
+        "forge-engine.enemy.fog_sphere"
       ],
       "runtime": {
         "modifiable": false
@@ -5240,7 +5240,7 @@
       "helpEn": "Fog sphere: RangeMin.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.fog_sphere"
+        "forge-engine.enemy.fog_sphere"
       ],
       "runtime": {
         "modifiable": false
@@ -5279,7 +5279,7 @@
       "helpEn": "Pouncer dash and grab: ChargeDuration.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.pouncer"
+        "forge-engine.enemy.pouncer"
       ],
       "runtime": {
         "modifiable": false
@@ -5318,7 +5318,7 @@
       "helpEn": "Pouncer dash and grab: ChargeStaggerDamageThreshold.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.pouncer"
+        "forge-engine.enemy.pouncer"
       ],
       "runtime": {
         "modifiable": false
@@ -5356,7 +5356,7 @@
       "helpEn": "Pouncer dash and grab: ConsumeDuration.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.pouncer"
+        "forge-engine.enemy.pouncer"
       ],
       "runtime": {
         "modifiable": false
@@ -5395,7 +5395,7 @@
       "helpEn": "Grab reach (radius and angle). Leave empty to use the game setting.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.pouncer"
+        "forge-engine.enemy.pouncer"
       ],
       "runtime": {
         "modifiable": false
@@ -5437,7 +5437,7 @@
       "helpEn": "Pouncer dash and grab: DashCooldownMax.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.pouncer"
+        "forge-engine.enemy.pouncer"
       ],
       "runtime": {
         "modifiable": false
@@ -5476,7 +5476,7 @@
       "helpEn": "Pouncer dash and grab: DashCooldownMin.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.pouncer"
+        "forge-engine.enemy.pouncer"
       ],
       "runtime": {
         "modifiable": false
@@ -5516,7 +5516,7 @@
       "helpEn": "Pouncer dash and grab: DashEndPhaseDistance.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.pouncer"
+        "forge-engine.enemy.pouncer"
       ],
       "runtime": {
         "modifiable": false
@@ -5555,7 +5555,7 @@
       "helpEn": "Pouncer dash and grab: DashMaxTime.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.pouncer"
+        "forge-engine.enemy.pouncer"
       ],
       "runtime": {
         "modifiable": false
@@ -5594,7 +5594,7 @@
       "helpEn": "Dash speed and acceleration multipliers. Leave empty to use the game setting.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.pouncer"
+        "forge-engine.enemy.pouncer"
       ],
       "runtime": {
         "modifiable": false
@@ -5636,7 +5636,7 @@
       "helpEn": "Pouncer dash and grab: DashStaggerDamageThreshold.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.pouncer"
+        "forge-engine.enemy.pouncer"
       ],
       "runtime": {
         "modifiable": false
@@ -5678,7 +5678,7 @@
       "helpEn": "Pouncer dash and grab: DashStaggerUsesHeavyHitreaction.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.pouncer"
+        "forge-engine.enemy.pouncer"
       ],
       "runtime": {
         "modifiable": false
@@ -5736,7 +5736,7 @@
       "helpEn": "Pouncer dash and grab: EnableOffMeshLinkDash.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.pouncer"
+        "forge-engine.enemy.pouncer"
       ],
       "runtime": {
         "modifiable": false
@@ -5790,7 +5790,7 @@
       "helpEn": "Pouncer dash and grab: FaceToTargetDuringProwlingDistance.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.pouncer"
+        "forge-engine.enemy.pouncer"
       ],
       "runtime": {
         "modifiable": false
@@ -5829,7 +5829,7 @@
       "helpEn": "Pouncer dash and grab: HeldStateData.AfterHeldRunAwayDuration.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.pouncer"
+        "forge-engine.enemy.pouncer"
       ],
       "runtime": {
         "modifiable": false
@@ -5868,7 +5868,7 @@
       "helpEn": "Pouncer dash and grab: HeldStateData.DamageOnStartHolding.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.pouncer"
+        "forge-engine.enemy.pouncer"
       ],
       "runtime": {
         "modifiable": false
@@ -5906,7 +5906,7 @@
       "helpEn": "Pouncer dash and grab: HeldStateData.DamageToPlayerPerSecond.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.pouncer"
+        "forge-engine.enemy.pouncer"
       ],
       "runtime": {
         "modifiable": false
@@ -5944,7 +5944,7 @@
       "helpEn": "Pouncer dash and grab: HeldStateData.MaxHeldDuration.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.pouncer"
+        "forge-engine.enemy.pouncer"
       ],
       "runtime": {
         "modifiable": false
@@ -5983,7 +5983,7 @@
       "helpEn": "Pouncer dash and grab: HeldStateData.SpitOutStateDuration.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.pouncer"
+        "forge-engine.enemy.pouncer"
       ],
       "runtime": {
         "modifiable": false
@@ -6026,7 +6026,7 @@
       "helpEn": "Pouncer dash and grab: LOSRequiredForDash.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.pouncer"
+        "forge-engine.enemy.pouncer"
       ],
       "runtime": {
         "modifiable": false
@@ -6080,7 +6080,7 @@
       "helpEn": "Pouncer dash and grab: StaggerDuration.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.pouncer"
+        "forge-engine.enemy.pouncer"
       ],
       "runtime": {
         "modifiable": false
@@ -6123,7 +6123,7 @@
       "helpEn": "Pouncer dash and grab: StaggerLeadsToAfterHeld.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.ability.pouncer"
+        "forge-engine.enemy.pouncer"
       ],
       "runtime": {
         "modifiable": false
@@ -6177,7 +6177,7 @@
       "helpEn": "The Scout's glow colour while charging its scream.",
       "placement": "敌人工坊 · 设置 · 感知",
       "ledgerRows": [
-        "eec.ability.scout_screaming"
+        "forge-engine.enemy.scout_scream"
       ],
       "runtime": {
         "modifiable": false
@@ -6216,7 +6216,7 @@
       "helpEn": "The Scout's glow colour during its scream burst.",
       "placement": "敌人工坊 · 设置 · 感知",
       "ledgerRows": [
-        "eec.ability.scout_screaming"
+        "forge-engine.enemy.scout_scream"
       ],
       "runtime": {
         "modifiable": false
@@ -6255,7 +6255,7 @@
       "helpEn": "Colour of the Scout's tendrils when they detect a player.",
       "placement": "敌人工坊 · 设置 · 感知",
       "ledgerRows": [
-        "eec.detection.feeler"
+        "forge-engine.enemy.scout_feeler"
       ],
       "runtime": {
         "modifiable": false
@@ -6292,7 +6292,7 @@
       "helpEn": "How far the Scout's tendrils reach to detect targets.",
       "placement": "敌人工坊 · 设置 · 感知",
       "ledgerRows": [
-        "eec.detection.feeler"
+        "forge-engine.enemy.scout_feeler"
       ],
       "runtime": {
         "modifiable": false
@@ -6331,7 +6331,7 @@
       "helpEn": "Colour of the Scout's tendrils before a target is detected.",
       "placement": "敌人工坊 · 设置 · 感知",
       "ledgerRows": [
-        "eec.detection.feeler"
+        "forge-engine.enemy.scout_feeler"
       ],
       "runtime": {
         "modifiable": false
@@ -6368,7 +6368,7 @@
       "helpEn": "Distance the Scout's tendrils advance per step.",
       "placement": "敌人工坊 · 设置 · 感知",
       "ledgerRows": [
-        "eec.detection.feeler"
+        "forge-engine.enemy.scout_feeler"
       ],
       "runtime": {
         "modifiable": false
@@ -6407,7 +6407,7 @@
       "helpEn": "Starting angle offset when the Scout extends its tendrils.",
       "placement": "敌人工坊 · 设置 · 感知",
       "ledgerRows": [
-        "eec.detection.feeler"
+        "forge-engine.enemy.scout_feeler"
       ],
       "runtime": {
         "modifiable": false
@@ -6445,7 +6445,7 @@
       "helpEn": "How long the Scout's tendrils stay out after extending.",
       "placement": "敌人工坊 · 设置 · 感知",
       "ledgerRows": [
-        "eec.detection.feeler"
+        "forge-engine.enemy.scout_feeler"
       ],
       "runtime": {
         "modifiable": false
@@ -6484,7 +6484,7 @@
       "helpEn": "Angle between neighbouring Scout tendrils.",
       "placement": "敌人工坊 · 设置 · 感知",
       "ledgerRows": [
-        "eec.detection.feeler"
+        "forge-engine.enemy.scout_feeler"
       ],
       "runtime": {
         "modifiable": false
@@ -6522,7 +6522,7 @@
       "helpEn": "When off, the scream's own invincibility is cleared once the scream starts.",
       "placement": "敌人工坊 · 设置 · 感知",
       "ledgerRows": [
-        "eec.detection.screaming"
+        "forge-engine.enemy.scream"
       ],
       "runtime": {
         "modifiable": false
@@ -6580,7 +6580,7 @@
       "helpEn": "Animation and movement handles: AllowMelee180.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.model.anim_handle"
+        "forge-engine.enemy.movement"
       ],
       "runtime": {
         "modifiable": false
@@ -6631,7 +6631,7 @@
       "helpEn": "Animation and movement handles: ClimbSpeed.",
       "placement": "敌人工坊 · 设置 · 移动",
       "ledgerRows": [
-        "eec.model.anim_handle"
+        "forge-engine.enemy.movement"
       ],
       "runtime": {
         "modifiable": false
@@ -6666,7 +6666,7 @@
       "helpEn": "Animation and movement handles: InPlayerRoomSpeed.",
       "placement": "敌人工坊 · 设置 · 移动",
       "ledgerRows": [
-        "eec.model.anim_handle"
+        "forge-engine.enemy.movement"
       ],
       "runtime": {
         "modifiable": false
@@ -6701,7 +6701,7 @@
       "helpEn": "Animation and movement handles: JumpMoveSpeed.",
       "placement": "敌人工坊 · 设置 · 移动",
       "ledgerRows": [
-        "eec.model.anim_handle"
+        "forge-engine.enemy.movement"
       ],
       "runtime": {
         "modifiable": false
@@ -6736,7 +6736,7 @@
       "helpEn": "Animation and movement handles: MeleeAttackBwd.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.model.anim_handle"
+        "forge-engine.enemy.movement"
       ],
       "runtime": {
         "modifiable": false
@@ -6772,7 +6772,7 @@
       "helpEn": "Animation and movement handles: MeleeAttackFwd.DamageEnd.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.model.anim_handle"
+        "forge-engine.enemy.movement"
       ],
       "runtime": {
         "modifiable": false
@@ -6808,7 +6808,7 @@
       "helpEn": "Animation and movement handles: MeleeAttackFwd.DamageStart.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.model.anim_handle"
+        "forge-engine.enemy.movement"
       ],
       "runtime": {
         "modifiable": false
@@ -6844,7 +6844,7 @@
       "helpEn": "Animation and movement handles: MeleeAttackFwd.Duration.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.model.anim_handle"
+        "forge-engine.enemy.movement"
       ],
       "runtime": {
         "modifiable": false
@@ -6884,7 +6884,7 @@
       "helpEn": "Animation and movement handles: NeedsArmsToMove.",
       "placement": "敌人工坊 · 设置 · 移动",
       "ledgerRows": [
-        "eec.model.anim_handle"
+        "forge-engine.enemy.movement"
       ],
       "runtime": {
         "modifiable": false
@@ -6935,7 +6935,7 @@
       "helpEn": "Animation and movement handles: RunSpeed.",
       "placement": "敌人工坊 · 设置 · 移动",
       "ledgerRows": [
-        "eec.model.anim_handle"
+        "forge-engine.enemy.movement"
       ],
       "runtime": {
         "modifiable": false
@@ -6970,7 +6970,7 @@
       "helpEn": "Animation and movement handles: StrafeRunSpeed.",
       "placement": "敌人工坊 · 设置 · 移动",
       "ledgerRows": [
-        "eec.model.anim_handle"
+        "forge-engine.enemy.movement"
       ],
       "runtime": {
         "modifiable": false
@@ -7005,7 +7005,7 @@
       "helpEn": "Animation and movement handles: StrafeWalkSpeed.",
       "placement": "敌人工坊 · 设置 · 移动",
       "ledgerRows": [
-        "eec.model.anim_handle"
+        "forge-engine.enemy.movement"
       ],
       "runtime": {
         "modifiable": false
@@ -7040,7 +7040,7 @@
       "helpEn": "Animation and movement handles: TentacleAttackWindUpLen.",
       "placement": "敌人工坊 · 设置 · 攻击",
       "ledgerRows": [
-        "eec.model.anim_handle"
+        "forge-engine.enemy.movement"
       ],
       "runtime": {
         "modifiable": false
@@ -7076,7 +7076,7 @@
       "helpEn": "Animation and movement handles: WalkSpeed.",
       "placement": "敌人工坊 · 设置 · 移动",
       "ledgerRows": [
-        "eec.model.anim_handle"
+        "forge-engine.enemy.movement"
       ],
       "runtime": {
         "modifiable": false
@@ -7111,7 +7111,7 @@
       "helpEn": "Bone transform and prefab attach: Bones.Bone.",
       "placement": "敌人工坊 · 设置 · 摆放",
       "ledgerRows": [
-        "eec.model.bone"
+        "forge-engine.enemy.bone"
       ],
       "runtime": {
         "modifiable": false
@@ -7149,7 +7149,7 @@
       "helpEn": "Bone transform and prefab attach: Bones.Offset.",
       "placement": "敌人工坊 · 设置 · 摆放",
       "ledgerRows": [
-        "eec.model.bone"
+        "forge-engine.enemy.bone"
       ],
       "runtime": {
         "modifiable": false
@@ -7183,7 +7183,7 @@
       "helpEn": "Bone transform and prefab attach: Bones.RotationOffset.",
       "placement": "敌人工坊 · 设置 · 摆放",
       "ledgerRows": [
-        "eec.model.bone"
+        "forge-engine.enemy.bone"
       ],
       "runtime": {
         "modifiable": false
@@ -7223,7 +7223,7 @@
       "helpEn": "Bone transform and prefab attach: Bones.Scale.",
       "placement": "敌人工坊 · 设置 · 摆放",
       "ledgerRows": [
-        "eec.model.bone"
+        "forge-engine.enemy.bone"
       ],
       "runtime": {
         "modifiable": false
@@ -7262,7 +7262,7 @@
       "helpEn": "Bone transform and prefab attach: Bones.UsingRelativeScale.",
       "placement": "敌人工坊 · 设置 · 摆放",
       "ledgerRows": [
-        "eec.model.bone"
+        "forge-engine.enemy.bone"
       ],
       "runtime": {
         "modifiable": false
@@ -7299,7 +7299,7 @@
       "helpEn": "Bone transform and prefab attach: Prefabs.Bone.",
       "placement": "敌人工坊 · 设置 · 摆放",
       "ledgerRows": [
-        "eec.model.bone"
+        "forge-engine.enemy.bone"
       ],
       "runtime": {
         "modifiable": false
@@ -7333,7 +7333,7 @@
       "helpEn": "Bone transform and prefab attach: Prefabs.Position.",
       "placement": "敌人工坊 · 设置 · 摆放",
       "ledgerRows": [
-        "eec.model.bone"
+        "forge-engine.enemy.bone"
       ],
       "runtime": {
         "modifiable": false
@@ -7367,7 +7367,7 @@
       "helpEn": "Bone transform and prefab attach: Prefabs.Prefab.",
       "placement": "敌人工坊 · 设置 · 摆放",
       "ledgerRows": [
-        "eec.model.bone"
+        "forge-engine.enemy.bone"
       ],
       "runtime": {
         "modifiable": false
@@ -7401,7 +7401,7 @@
       "helpEn": "Bone transform and prefab attach: Prefabs.Rotation.",
       "placement": "敌人工坊 · 设置 · 摆放",
       "ledgerRows": [
-        "eec.model.bone"
+        "forge-engine.enemy.bone"
       ],
       "runtime": {
         "modifiable": false
@@ -7435,7 +7435,7 @@
       "helpEn": "Bone transform and prefab attach: Prefabs.Scale.",
       "placement": "敌人工坊 · 设置 · 摆放",
       "ledgerRows": [
-        "eec.model.bone"
+        "forge-engine.enemy.bone"
       ],
       "runtime": {
         "modifiable": false
@@ -7469,7 +7469,7 @@
       "helpEn": "Applied when the enemy spawns in game; the website preview does not show glow.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.glow"
+        "forge-engine.enemy.glow"
       ],
       "runtime": {
         "modifiable": false
@@ -7502,7 +7502,7 @@
       "helpEn": "Enemy glow colors and pulse: DetectionColor.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.glow"
+        "forge-engine.enemy.glow"
       ],
       "runtime": {
         "modifiable": false
@@ -7536,7 +7536,7 @@
       "helpEn": "Enemy glow colors and pulse: HeartbeatColor.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.glow"
+        "forge-engine.enemy.glow"
       ],
       "runtime": {
         "modifiable": false
@@ -7570,7 +7570,7 @@
       "helpEn": "Enemy glow colors and pulse: PropagateWakeupColor.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.glow"
+        "forge-engine.enemy.glow"
       ],
       "runtime": {
         "modifiable": false
@@ -7604,7 +7604,7 @@
       "helpEn": "Pushes the glow towards this pulse's colour in a pattern, only in the states you pick. In the pattern 0–9 are brightness 0.0–0.9, f is full, - is a pause and + holds the previous step one more beat; at least two steps.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.glow"
+        "forge-engine.enemy.glow"
       ],
       "runtime": {
         "modifiable": false
@@ -7640,7 +7640,7 @@
       "helpEn": "Pushes the glow towards this pulse's colour in a pattern, only in the states you pick. In the pattern 0–9 are brightness 0.0–0.9, f is full, - is a pause and + holds the previous step one more beat; at least two steps.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.glow"
+        "forge-engine.enemy.glow"
       ],
       "runtime": {
         "modifiable": false
@@ -7680,7 +7680,7 @@
       "helpEn": "Pushes the glow towards this pulse's colour in a pattern, only in the states you pick. In the pattern 0–9 are brightness 0.0–0.9, f is full, - is a pause and + holds the previous step one more beat; at least two steps.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.glow"
+        "forge-engine.enemy.glow"
       ],
       "runtime": {
         "modifiable": false
@@ -7713,7 +7713,7 @@
       "helpEn": "Pushes the glow towards this pulse's colour in a pattern, only in the states you pick. In the pattern 0–9 are brightness 0.0–0.9, f is full, - is a pause and + holds the previous step one more beat; at least two steps.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.glow"
+        "forge-engine.enemy.glow"
       ],
       "runtime": {
         "modifiable": false
@@ -7746,7 +7746,7 @@
       "helpEn": "Pushes the glow towards this pulse's colour in a pattern, only in the states you pick. In the pattern 0–9 are brightness 0.0–0.9, f is full, - is a pause and + holds the previous step one more beat; at least two steps.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.glow"
+        "forge-engine.enemy.glow"
       ],
       "runtime": {
         "modifiable": false
@@ -7780,7 +7780,7 @@
       "helpEn": "Pushes the glow towards this pulse's colour in a pattern, only in the states you pick. In the pattern 0–9 are brightness 0.0–0.9, f is full, - is a pause and + holds the previous step one more beat; at least two steps.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.glow"
+        "forge-engine.enemy.glow"
       ],
       "runtime": {
         "modifiable": false
@@ -7821,7 +7821,7 @@
       "helpEn": "Enemy glow colors and pulse: PulseEffects.Target.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.glow"
+        "forge-engine.enemy.glow"
       ],
       "runtime": {
         "modifiable": false
@@ -7881,7 +7881,7 @@
       "helpEn": "Enemy glow colors and pulse: SelfWakeupColor.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.glow"
+        "forge-engine.enemy.glow"
       ],
       "runtime": {
         "modifiable": false
@@ -7915,7 +7915,7 @@
       "helpEn": "Enemy glow colors and pulse: ShooterFireColor.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.glow"
+        "forge-engine.enemy.glow"
       ],
       "runtime": {
         "modifiable": false
@@ -7949,7 +7949,7 @@
       "helpEn": "Enemy glow colors and pulse: TentacleAttackColor.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.glow"
+        "forge-engine.enemy.glow"
       ],
       "runtime": {
         "modifiable": false
@@ -7984,7 +7984,7 @@
       "helpEn": "Applied when the enemy spawns in game; the website preview does not show glow.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.glow"
+        "forge-engine.enemy.glow"
       ],
       "runtime": {
         "modifiable": false
@@ -8055,7 +8055,7 @@
       "helpEn": "The damage multiplier for this part alone; 1 means unchanged. The whole enemy's weak-spot multiplier is under Durability.",
       "placement": "敌人工坊 · 设置 · 部位",
       "ledgerRows": [
-        "eec.model.limb"
+        "forge-engine.enemy.limb"
       ],
       "runtime": {
         "modifiable": false
@@ -8175,7 +8175,7 @@
       "helpEn": "For example, 5 makes this part deplete after 5 damage.",
       "placement": "敌人工坊 · 设置 · 部位",
       "ledgerRows": [
-        "eec.model.limb"
+        "forge-engine.enemy.limb"
       ],
       "runtime": {
         "modifiable": false
@@ -8219,7 +8219,7 @@
       "helpEn": "Limb type and health: Limbs.LimbName.",
       "placement": "敌人工坊 · 设置 · 部位",
       "ledgerRows": [
-        "eec.model.limb"
+        "forge-engine.enemy.limb"
       ],
       "runtime": {
         "modifiable": false
@@ -8262,7 +8262,7 @@
       "helpEn": "Weakspots take the weapon's precision multiplier; armored parts use their own damage multiplier (Tank, Mother armor); normal parts take 1x damage.",
       "placement": "敌人工坊 · 设置 · 部位",
       "ledgerRows": [
-        "eec.model.limb"
+        "forge-engine.enemy.limb"
       ],
       "runtime": {
         "modifiable": false
@@ -8350,7 +8350,7 @@
       "helpEn": "When on, players can tag this enemy while it sleeps.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.marker"
+        "forge-engine.enemy.marker"
       ],
       "runtime": {
         "modifiable": false
@@ -8402,7 +8402,7 @@
       "helpEn": "After the marker appears it blinks every so often until the duration ends or the marker goes away. Empty times use 30 s duration and 1–5 s gaps; the shortest gap must be less than the longest.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.marker"
+        "forge-engine.enemy.marker"
       ],
       "runtime": {
         "modifiable": false
@@ -8454,7 +8454,7 @@
       "helpEn": "Marker appearance: BlinkDuration.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.marker"
+        "forge-engine.enemy.marker"
       ],
       "runtime": {
         "modifiable": false
@@ -8496,7 +8496,7 @@
       "helpEn": "The marker blinks once when it appears.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.marker"
+        "forge-engine.enemy.marker"
       ],
       "runtime": {
         "modifiable": false
@@ -8548,7 +8548,7 @@
       "helpEn": "Marker appearance: BlinkMaxDelay.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.marker"
+        "forge-engine.enemy.marker"
       ],
       "runtime": {
         "modifiable": false
@@ -8590,7 +8590,7 @@
       "helpEn": "Marker appearance: BlinkMinDelay.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.marker"
+        "forge-engine.enemy.marker"
       ],
       "runtime": {
         "modifiable": false
@@ -8631,7 +8631,7 @@
       "helpEn": "Shape of the overhead marker icon; unchanged is the vanilla hollow triangle.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.marker.later"
+        "forge-engine.enemy.marker_icon"
       ],
       "runtime": {
         "modifiable": false
@@ -8692,7 +8692,7 @@
       "helpEn": "Colour of the overhead marker icon; unchanged is the vanilla red.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.marker"
+        "forge-engine.enemy.marker"
       ],
       "runtime": {
         "modifiable": false
@@ -8763,7 +8763,7 @@
       "helpEn": "Size of the overhead marker icon; 1x is the vanilla size.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.marker"
+        "forge-engine.enemy.marker"
       ],
       "runtime": {
         "modifiable": false
@@ -8947,7 +8947,7 @@
       "helpEn": "Sets one number property by name on every material of this enemy that has it; materials without it are unchanged. Names must be unique.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.material"
+        "forge-engine.enemy.material"
       ],
       "runtime": {
         "modifiable": false
@@ -9018,7 +9018,7 @@
       "helpEn": "Sets one number property by name on every material of this enemy that has it; materials without it are unchanged. Names must be unique.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.material"
+        "forge-engine.enemy.material"
       ],
       "runtime": {
         "modifiable": false
@@ -9088,7 +9088,7 @@
       "helpEn": "Material swap and properties: MaterialSets.From.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.material"
+        "forge-engine.enemy.material"
       ],
       "runtime": {
         "modifiable": false
@@ -9158,7 +9158,7 @@
       "helpEn": "Use another base-game enemy’s surface material; the shape stays.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.material"
+        "forge-engine.enemy.material"
       ],
       "runtime": {
         "modifiable": false
@@ -9228,7 +9228,7 @@
       "helpEn": "Use the matching part of another base-game enemy’s model; the game attaches it by the core skeleton.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.model_ref"
+        "forge-engine.enemy.model_swap"
       ],
       "runtime": {
         "modifiable": false
@@ -9315,7 +9315,7 @@
       "helpEn": "Body region model replacement: ModelRefs.Type.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.model_ref"
+        "forge-engine.enemy.model_swap"
       ],
       "runtime": {
         "modifiable": false
@@ -9385,7 +9385,7 @@
       "helpEn": "Colour when default. Leave empty to use the game setting.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.scanner"
+        "forge-engine.enemy.tracker_color"
       ],
       "runtime": {
         "modifiable": false
@@ -9419,7 +9419,7 @@
       "helpEn": "Which part this colour and glow entry applies to: the whole enemy, one of the six limbs, a tumour, or a non-humanoid appendage.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.part_appearance.later"
+        "forge-engine.enemy.part_look"
       ],
       "runtime": {
         "modifiable": false
@@ -9489,7 +9489,7 @@
       "helpEn": "Size when default. Leave empty to use the game setting.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.scanner"
+        "forge-engine.enemy.tracker_color"
       ],
       "runtime": {
         "modifiable": false
@@ -9529,7 +9529,7 @@
       "helpEn": "Flat colour this part is changed to: the whole part takes it, and its original texture detail, detection glow, foam and blood no longer show on it. Unset follows the whole enemy, and the original if that is unset too.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.part_appearance.later"
+        "forge-engine.enemy.part_look"
       ],
       "runtime": {
         "modifiable": false
@@ -9599,7 +9599,7 @@
       "helpEn": "Colour when detecting. Leave empty to use the game setting.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.scanner"
+        "forge-engine.enemy.tracker_color"
       ],
       "runtime": {
         "modifiable": false
@@ -9633,7 +9633,7 @@
       "helpEn": "Glow colour of this part: the part takes this colour and lights itself. Unset follows the whole enemy, and no glow if that is unset too.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.part_appearance.later"
+        "forge-engine.enemy.part_look"
       ],
       "runtime": {
         "modifiable": false
@@ -9703,7 +9703,7 @@
       "helpEn": "Size when detecting. Leave empty to use the game setting.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.scanner"
+        "forge-engine.enemy.tracker_color"
       ],
       "runtime": {
         "modifiable": false
@@ -9743,7 +9743,7 @@
       "helpEn": "Brightness multiplier of the glow colour; 1 is standard. Above 2.5 it gets no brighter (any more washes the colour out to white). 0 is no glow.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.part_appearance.later"
+        "forge-engine.enemy.part_look"
       ],
       "runtime": {
         "modifiable": false
@@ -9813,7 +9813,7 @@
       "helpEn": "Colour when asleep (heartbeat). Leave empty to use the game setting.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.scanner"
+        "forge-engine.enemy.tracker_color"
       ],
       "runtime": {
         "modifiable": false
@@ -9847,7 +9847,7 @@
       "helpEn": "An invisible part is not drawn but still casts its shadow, still takes hits and can still be broken off, like the game's shadow enemies; each part and each tumor can be set on its own. The whole enemy invisible leaves only its shadow and the models attached to its bones. To take a part away completely, delete the part.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.part_appearance.later"
+        "forge-engine.enemy.part_look"
       ],
       "runtime": {
         "modifiable": false
@@ -9962,7 +9962,7 @@
       "helpEn": "Size when asleep (heartbeat). Leave empty to use the game setting.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.scanner"
+        "forge-engine.enemy.tracker_color"
       ],
       "runtime": {
         "modifiable": false
@@ -10039,7 +10039,7 @@
       "helpEn": "Colour when the Scout extends its tendrils. Leave empty to use the game setting.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.scanner"
+        "forge-engine.enemy.tracker_color"
       ],
       "runtime": {
         "modifiable": false
@@ -10110,7 +10110,7 @@
       "helpEn": "Size when the Scout extends its tendrils. Leave empty to use the game setting.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.scanner"
+        "forge-engine.enemy.tracker_color"
       ],
       "runtime": {
         "modifiable": false
@@ -10187,7 +10187,7 @@
       "helpEn": "Colour when the Scout patrols. Leave empty to use the game setting.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.scanner"
+        "forge-engine.enemy.tracker_color"
       ],
       "runtime": {
         "modifiable": false
@@ -10221,7 +10221,7 @@
       "helpEn": "Size when the Scout patrols. Leave empty to use the game setting.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.scanner"
+        "forge-engine.enemy.tracker_color"
       ],
       "runtime": {
         "modifiable": false
@@ -10261,7 +10261,7 @@
       "helpEn": "Colour when waking. Leave empty to use the game setting.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.scanner"
+        "forge-engine.enemy.tracker_color"
       ],
       "runtime": {
         "modifiable": false
@@ -10295,7 +10295,7 @@
       "helpEn": "Size when waking. Leave empty to use the game setting.",
       "placement": "敌人工坊 · 设置 · 外观",
       "ledgerRows": [
-        "eec.model.scanner"
+        "forge-engine.enemy.tracker_color"
       ],
       "runtime": {
         "modifiable": false
@@ -10335,7 +10335,7 @@
       "helpEn": "The bio tracker only detects this enemy after it has been tagged. This does not change its appearance or thermal visibility. Leave empty to use the game setting.",
       "placement": "敌人工坊 · 设置 · 感知",
       "ledgerRows": [
-        "eec.model.shadow"
+        "forge-engine.enemy.tag_required"
       ],
       "runtime": {
         "modifiable": false
@@ -10386,7 +10386,7 @@
       "helpEn": "Written directly to native configuration: export sets the cost per enemy and the group budget for zone populations. Alarm-wave cost and the on-screen cap are unchanged.",
       "placement": "敌人工坊 · 设置 · 出生",
       "ledgerRows": [
-        "eec.property.spawn_cost"
+        "forge-engine.enemy.spawn_cost"
       ],
       "writeRoute": "原生配置直写",
       "runtime": {
@@ -10461,7 +10461,7 @@
       "helpEn": "How much this enemy counts toward the on-screen cap once it enters an attack state; leave empty to use the vanilla cost for its type.",
       "placement": "敌人工坊 · 设置 · 出生",
       "ledgerRows": [
-        "configurable-global-wave.param.type_cost_towards_cap"
+        "forge-engine.enemy.cap_cost"
       ],
       "runtime": {
         "modifiable": false

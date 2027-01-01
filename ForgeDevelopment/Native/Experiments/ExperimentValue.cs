@@ -27,9 +27,9 @@ internal static class ExperimentValue
         for (var index = 0; index < segments.Length; index++)
         {
             if (current == null) return new ReadResult(false, null, "segment " + index + " ('" + segments[index] + "') of '" + path + "' is null");
-            if (TryIndex(segments[index], out var position))
+            if (VanillaValueReading.TryIndex(segments[index], out var position))
             {
-                if (!TryElement(current, position, out var element, out var indexError)) return new ReadResult(false, null, "'" + path + "': " + indexError);
+                if (!VanillaValueReading.TryElement(current, new[] { position }, out var element, out var indexError)) return new ReadResult(false, null, "'" + path + "': " + indexError);
                 current = element;
                 continue;
             }
@@ -54,7 +54,7 @@ internal static class ExperimentValue
             current = step.Value;
         }
         var last = segments[^1];
-        if (TryIndex(last, out var position))
+        if (VanillaValueReading.TryIndex(last, out var position))
         {
             if (current is not System.Collections.IList list) return new WriteResult(false, "'" + path + "' is not an indexable collection");
             if (position < 0 || position >= list.Count) return new WriteResult(false, "'" + path + "' index " + position + " is outside 0.." + (list.Count - 1));
@@ -134,47 +134,6 @@ internal static class ExperimentValue
         FieldInfo field => field.FieldType,
         _ => typeof(object)
     };
-
-    /// <summary>A numeric segment indexes an array, list or dictionary rather than naming a member.</summary>
-    internal static bool TryIndex(string segment, out int position)
-    {
-        if (int.TryParse(segment, NumberStyles.Integer, CultureInfo.InvariantCulture, out position)) return true;
-        position = 0;
-        return false;
-    }
-
-    private static bool TryElement(object collection, int position, out object? element, out string error)
-    {
-        element = null;
-        error = "";
-        if (collection is System.Collections.IList list)
-        {
-            if (position < 0 || position >= list.Count)
-            {
-                error = "index " + position.ToString(CultureInfo.InvariantCulture) + " is outside 0.." + (list.Count - 1).ToString(CultureInfo.InvariantCulture);
-                return false;
-            }
-            element = list[position];
-            return true;
-        }
-        // Interop arrays project the native list through a generic indexer instead of IList.
-        var indexer = collection.GetType().GetProperty("Item", new[] { typeof(int) });
-        if (indexer != null)
-        {
-            try
-            {
-                element = indexer.GetValue(collection, new object[] { position });
-                return true;
-            }
-            catch (Exception e)
-            {
-                error = "index " + position.ToString(CultureInfo.InvariantCulture) + " failed: " + Unwrap(e).Message;
-                return false;
-            }
-        }
-        error = DescribeType(collection) + " is not an indexable collection";
-        return false;
-    }
 
     internal static int Count(object collection)
     {

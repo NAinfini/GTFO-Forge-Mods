@@ -162,7 +162,6 @@ export function WaveSpawnPicker({
                     <p className="map-help">{ts('pointHelp')}</p>
                 </>
             ) : null}
-            {spawn.kind !== 'default' && spawn.kind !== 'named' ? <p className="map-help">{ts('unverified')}</p> : null}
             {pointRequest ? (
                 <WaveSpawnPointDialog
                     key={pointRequest.roomId}

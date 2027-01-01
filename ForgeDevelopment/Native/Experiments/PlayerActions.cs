@@ -19,6 +19,8 @@ namespace ForgeDevelopment.Native;
 internal static class PlayerActions
 {
     private static readonly Dictionary<string, List<EnemyAgent>> Named = new(StringComparer.Ordinal);
+    /// <summary>Every enemy <see cref="Spawn"/> made in this world, named or not.</summary>
+    private static readonly List<EnemyAgent> Made = new();
     private static long _world = -1;
 
     private static string Number(float value) => value.ToString("0.###", CultureInfo.InvariantCulture);
@@ -163,7 +165,7 @@ internal static class PlayerActions
             origin = new Vector3(float.Parse(parts[0], CultureInfo.InvariantCulture), float.Parse(parts[1], CultureInfo.InvariantCulture), float.Parse(parts[2], CultureInfo.InvariantCulture));
         }
         if (!EnemySpawn.Ready) throw new InvalidOperationException("the enemy allocator is not ready");
-        if (_world != RecTime.WorldEpoch) { Named.Clear(); _world = RecTime.WorldEpoch; }
+        if (_world != RecTime.WorldEpoch) { Named.Clear(); Made.Clear(); _world = RecTime.WorldEpoch; }
         var side = Vector3.Cross(Vector3.up, flat);
         var made = new List<EnemyAgent>();
         for (var i = 0; i < count; i++)
@@ -174,6 +176,7 @@ internal static class PlayerActions
                 ?? throw new InvalidOperationException("spawn refused for " + block.name);
             if (agentMode == Agents.AgentMode.Agressive) spawned.AI?.SetTarget(player);
             made.Add(spawned);
+            Made.Add(spawned);
         }
         if (name.Length > 0) Named[name] = made;
         return Describe(made[0]) + "; count=" + made.Count + "; ids=" + string.Join(",", made.Select(value => value.GlobalID));
@@ -480,13 +483,29 @@ internal static class PlayerActions
         return "active=" + active + "; alarms=" + alarms + "; scans=" + (active - alarms) + "; waves=" + waves + "; list=" + (rows.Count == 0 ? "none" : string.Join("|", rows));
     }
 
-    /// <summary>Despawns every enemy a named spawn made (the console's own, never a level's).</summary>
+    /// <summary>Kills every living enemy within the radius through the game's own damage entry with the local player as source, level-placed
+    /// ones too (<see cref="Clear"/> only takes back what <see cref="Spawn"/> made). Answers how many and their lines.</summary>
+    internal static string KillNear(float radius)
+    {
+        var player = Local;
+        var rows = new List<string>();
+        foreach (var enemy in ForgeCore.Enemies.Nearest(player.Position, radius, 16).ToArray())
+        {
+            if (enemy == null || !enemy.Alive) continue;
+            rows.Add(Describe(enemy));
+            AuthoringEnemyProbe.Kill(enemy, player);
+        }
+        return "killed=" + rows.Count + string.Concat(rows.Select(row => " | " + row));
+    }
+
+    /// <summary>Despawns every enemy <see cref="Spawn"/> made (the console's own, never a level's).</summary>
     internal static string Clear()
     {
         var count = 0;
-        foreach (var enemy in Named.Values.SelectMany(group => group))
+        foreach (var enemy in Made)
             if (enemy != null && !enemy.WasCollected && enemy.Sync?.Replicator is { } replicator) { replicator.Despawn(); count++; }
         Named.Clear();
+        Made.Clear();
         return "cleared " + count;
     }
 }

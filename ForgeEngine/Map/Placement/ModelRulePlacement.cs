@@ -33,6 +33,9 @@ internal sealed class MarkerOccupancy
         lock (_used) return epoch == _epoch ? _used.Count : 0;
     }
 
+    /// <summary>A host migration keeps the level: the markers already used stay used.</summary>
+    public void Follow(long from, long to) { lock (_used) if (_epoch == from) _epoch = to; }
+
     public void Clear()
     {
         lock (_used) { _used.Clear(); _epoch = long.MinValue; }

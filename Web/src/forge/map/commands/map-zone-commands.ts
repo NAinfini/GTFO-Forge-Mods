@@ -1,7 +1,7 @@
 import {z} from 'zod';
 import {t} from '../../../shared/i18n/i18n.ts';
 import {CommandFailure} from '../../lib/page-commands.ts';
-import {errorMessage, isRecord} from '../../json.ts';
+import {deepCopyForgeJson, errorMessage, isRecord} from '../../json.ts';
 import type {MapProject, NativeMapProject} from '../map-types.ts';
 import {removeSystemObjectsOf} from '../map-system-objects.ts';
 import {removeWithMountedHosts} from '../map-mounts.ts';
@@ -169,7 +169,7 @@ export function zoneDeleteImpact(project: MapProject, zoneId: string, replaceWit
             !ids.includes(door.id) &&
             door.locks?.conditions.some(c => (c.kind === 'terminal' && zoneIds.has(c.zoneId)) || (c.kind === 'generator' && ids.includes(c.objectId)))
     ).length;
-    const objectivePreview = structuredClone({native: project.native, zones: project.zones.filter(z => !zoneIds.has(z.id))}) as MapProject;
+    const objectivePreview = deepCopyForgeJson({native: project.native, zones: project.zones.filter(z => !zoneIds.has(z.id))}) as MapProject;
     const objectiveCleaned = pruneDeletedZoneNativeRefs(objectivePreview, zoneIds);
     return [
         ...(children.length ? [impactLine('mapAdd.deleteChildZones', {names: children.join('、')})] : []),
@@ -183,7 +183,7 @@ export function zoneDeleteImpact(project: MapProject, zoneId: string, replaceWit
 /** 删区前先在副本上试删：删不掉时返回原因（同 `removeMapZone` 的拒绝），界面不弹确认就直接告诉作者。 */
 export function zoneDeleteRefusal(project: MapProject, zoneId: string): string | null {
     const layer = bulkheadLayerOf(project, zoneId),
-        copy = structuredClone(project);
+        copy = deepCopyForgeJson(project);
     try {
         if (layer !== null) removeBulkheadLayer(copy as NativeMapProject, layer);
         else removeMapZone(copy, zoneId);
@@ -214,7 +214,7 @@ export function emptyZoneSteps(
     zoneIds: readonly string[]
 ): {command: string; args: Record<string, unknown>}[] {
     if (!zoneIds.length) return [];
-    const after = structuredClone(project);
+    const after = deepCopyForgeJson(project);
     replaceDeletedReferences(after, {type: 'room', id: roomIds[0]}, roomIds, replaceWith);
     for (const id of roomIds) removeMapRoom(after, id);
     return zoneIds.map(zone => {
@@ -418,7 +418,7 @@ const doorSetLocks: MapCommand = {
         if (!target) throw notFound('Door ' + args.door, 'door');
         const problems = doorLockProblems({rule: args.rule ?? target.locks?.rule ?? 'all', conditions: args.conditions});
         if (problems.length) throw new CommandFailure('BAD_ARGS', problems[0]!, 'conditions');
-        target.locks = {rule: args.rule ?? target.locks?.rule ?? 'all', conditions: structuredClone(args.conditions)};
+        target.locks = {rule: args.rule ?? target.locks?.rule ?? 'all', conditions: deepCopyForgeJson(args.conditions)};
         target.sealed = false;
         target.power = null;
         if (target.locks.conditions.some(row => row.kind === 'key')) {

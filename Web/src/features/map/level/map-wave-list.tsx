@@ -80,6 +80,7 @@ import {waveEstimate, waveEstimateText} from '../inspector/map-scout-panel.tsx';
 import {WaveSpawnPicker} from '../map-wave-spawn.tsx';
 import type {MapState} from '../state/map-state.ts';
 import {scanOrigins, scanOriginLabel, openScanOrigin} from '../map-scan-origins.ts';
+import {WaveUseMenu} from './map-wave-use-menu.tsx';
 import './map-wave-list.css';
 import {eventTerminal, waveHostText, wavePlaceText, wavePlaces} from '../../../forge/map/map-wave-places.ts';
 import {RoomLocalPointPicker, type LoadPointRoom} from '../export/map-room-point-picker.tsx';
@@ -1096,6 +1097,18 @@ export function WaveSettings({
     return (
         <div className="grid min-w-0 gap-4" data-wave-list-detail={wave.id}>
             <TextField stacked label={tw('name')} value={wave.name} required onCommit={name => edit({name})} />
+            {/* 用在哪里排在名字后面：一条波次没挂到任何地方就不会刷，这里先看见、当场挂上。 */}
+            <section className="grid min-w-0 gap-2" data-wave-list-usage="">
+                <MapFieldHeading title={places.length ? tw('placesUsed', {n: places.length}) : tw('places')} />
+                {places.length ? (
+                    placeList
+                ) : (
+                    <p className="m-0 text-ui-sm text-fg-3" role="note">
+                        {tw('unusedStatus')}
+                    </p>
+                )}
+                <WaveUseMenu project={project} game={game} data={data} wave={wave} unused={!places.length} mutate={mutate} />
+            </section>
             <section className="grid min-w-0 gap-2" data-wave-list-enemies={wave.mode}>
                 <WaveModeToggle value={wave.mode} onChange={mode => edit(mode === 'exact' ? {mode, roster: defaultRoster(game, data, wave)} : {mode})} />
                 <WaveDraftEditor key={editorKey} game={game} data={data} wave={wave} mutate={mutate} />
@@ -1136,16 +1149,6 @@ export function WaveSettings({
                         ) : null}
                     </>
                 ) : null}
-            </section>
-            <section className="grid min-w-0 gap-1" data-wave-list-usage="">
-                <MapFieldHeading title={places.length ? tw('placesCount', {n: places.length}) : tw('places')} />
-                {places.length ? (
-                    placeList
-                ) : (
-                    <p className="m-0 px-1 text-ui-sm text-fg-3" role="note">
-                        {tw('unusedStatus')}
-                    </p>
-                )}
             </section>
             <Button size="sm" variant="destructive-ghost" className="w-fit" onClick={() => remove()} data-wave-list-delete="">
                 <Trash2 />

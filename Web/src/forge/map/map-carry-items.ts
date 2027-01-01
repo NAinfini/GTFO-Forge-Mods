@@ -73,8 +73,8 @@ export function createCarryItem(name: string, base: CarryItemBase, source: Model
         name,
         terminalName: carryItemTerminalName(name, base, taken),
         base,
-        source: structuredClone(source),
-        transform: structuredClone(identityModelTransform),
+        source: deepCopyForgeJson(source),
+        transform: deepCopyForgeJson(identityModelTransform),
         autoFit: true
     });
 }
@@ -153,7 +153,7 @@ function carryItemDataRows(data: NativeGameData, items: readonly CarryItem[]): N
         return base
             ? [
                   {
-                      ...structuredClone(base),
+                      ...deepCopyForgeJson(base),
                       persistentID: mapCarryItemId(item),
                       name: `${item.name}_Item`,
                       publicName: item.name,

@@ -101,11 +101,10 @@ function weaponStats(value: unknown, kind = 'weapon'): WeaponStats | null {
     const fireMode = typeof value.FireMode === 'string' ? value.FireMode : '';
     const burstCount = value.BurstShotCount,
         burstDelay = value.BurstDelay;
-    if (
-        fireMode === 'Burst' &&
-        (!finiteSingle(burstCount) || !Number.isInteger(burstCount) || burstCount < 1 || burstCount > 2147483647 || !finiteSingle(burstDelay) || burstDelay < 0)
-    )
-        return null;
+    if (kind !== 'sentry' && !['Semi', 'Burst', 'Auto', 'SemiBurst'].includes(fireMode)) return null;
+    const bursts = fireMode === 'Burst' || fireMode === 'SemiBurst';
+    if (bursts && (!finiteSingle(burstCount) || !Number.isInteger(burstCount) || burstCount < 1 || burstCount > 2147483647)) return null;
+    if (fireMode === 'Burst' && (!finiteSingle(burstDelay) || burstDelay < 0)) return null;
     return {
         Damage: damage,
         PrecisionDamageMulti: precision,
@@ -120,7 +119,7 @@ function weaponStats(value: unknown, kind = 'weapon'): WeaponStats | null {
         Shotgun: value.Shotgun,
         ShotgunBulletCount: (value.Shotgun || kind === 'sentry') && typeof pellets === 'number' ? pellets : 1,
         FireMode: fireMode,
-        BurstShotCount: fireMode === 'Burst' && typeof burstCount === 'number' ? burstCount : 0,
+        BurstShotCount: bursts && typeof burstCount === 'number' ? burstCount : 0,
         BurstDelay: fireMode === 'Burst' && typeof burstDelay === 'number' ? burstDelay : 0
     };
 }
@@ -187,10 +186,9 @@ export function calculateWeapon(
     } catch {
         return {error: 'invalidReloadSequence'};
     }
-    const burstCount = stats.FireMode === 'Burst' ? stats.BurstShotCount : 0,
+    const burstCount = stats.FireMode === 'Burst' || stats.FireMode === 'SemiBurst' ? stats.BurstShotCount : 0,
         burstDelay = stats.FireMode === 'Burst' ? stats.BurstDelay : 0;
-    const timingReason =
-        kind === 'sentry' ? 'sentryTiming' : !['Auto', 'Semi', 'Burst'].includes(stats.FireMode) ? 'burstTiming' : clip === 0 ? 'zeroClip' : undefined;
+    const timingReason = kind === 'sentry' ? 'sentryTiming' : clip === 0 ? 'zeroClip' : undefined;
     const timing = weaponTimeline(clip, delay, reload.full, stats.FireMode, stats.SpecialChargetupTime, stats.SpecialCooldownTime, burstCount, burstDelay);
     const reserveAmmo = context?.ammoCapacity !== undefined && shotResourceCost > 0 ? finite(Math.floor(context.ammoCapacity / shotResourceCost)) : null;
     const totalAmmo = reserveAmmo === null ? null : reserveAmmo + (kind === 'sentry' ? 0 : clip);
@@ -203,7 +201,7 @@ export function calculateWeapon(
         shotDamage,
         magazineDamage: shotDamage * clip,
         timingReason,
-        timingNote: stats.FireMode === 'Auto' && stats.SpecialCooldownTime > 0 ? 'autoCooldownAssumption' : undefined,
+        timingNote: stats.FireMode === 'Auto' && stats.SpecialCooldownTime > 0 ? 'autoCooldownIgnored' : undefined,
         theoreticalDps: timingReason ? null : finite(shotDamage / timing.interval),
         sustainedDps: timingReason ? null : finite((shotDamage * clip) / timing.cycle),
         effectiveClipSize: clip,

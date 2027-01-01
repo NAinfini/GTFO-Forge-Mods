@@ -82,6 +82,7 @@ internal sealed class ScanCoverageSession : IDisposable
     private readonly Dictionary<(IntPtr Instance, int Round), Vector3> _roundEnds = new();
     private readonly OnceReporter _once = new();
     private long _appliedEpoch = -1;
+    private readonly IDisposable _followed;
     private MapLevelReference? _appliedLevel;
     private bool _passRan;
     private bool _faulted;
@@ -109,6 +110,7 @@ internal sealed class ScanCoverageSession : IDisposable
         _worldEpoch = worldEpoch;
         _level = level;
         _report = report;
+        _followed = WorldFollow.Register(FollowWorld);
     }
 
     /// <summary>Prepares scans from the package admission snapshot before the first native Rundown write.
@@ -1029,6 +1031,7 @@ internal sealed class ScanCoverageSession : IDisposable
         _disposed = true;
         try
         {
+            _followed.Dispose();
             _placementBatchDone?.Dispose();
             _placementBatchDone = null;
             _placements?.Forget();

@@ -49,6 +49,9 @@ internal static class WeaponHolderChannel
     /// <summary>Whether this machine is inside a running game this package may write to. It is the same gate the
     /// package's other writers use, handed in by the session rather than read from the kernel here.</summary>
     internal static Func<bool> CanExecute { get; set; } = () => false;
+    /// <summary>The gate of a shot the owner step already admitted: a charging gun fires in later native updates, outside the
+    /// owner invocation, where a client never passes <see cref="CanExecute"/>.</summary>
+    internal static Func<bool> CanFinish { get; set; } = () => false;
 
     /// <summary>
     /// Which native player holds one equipment instance. This is the package's own knowledge; which session that
@@ -254,7 +257,7 @@ internal static class WeaponHolderChannel
         _nativeUpdateDepth++;
         var request = _fireRequest;
         if (request == null || request.Archetype.Pointer != archetype.Pointer || request.Updating) return null;
-        if (!CanExecute() || request.Inventory.WieldedItem == null
+        if (!CanFinish() || request.Inventory.WieldedItem == null
             || request.Inventory.WieldedItem.Pointer != request.Weapon.Pointer
             || request.Weapon.m_archeType == null || request.Weapon.m_archeType.Pointer != archetype.Pointer
             || request.Agent.Sync == null || request.Agent.Sync.Pointer != request.Sync.Pointer
@@ -270,7 +273,7 @@ internal static class WeaponHolderChannel
     {
         var request = _fireRequest;
         if (request == null || !request.Updating || request.Weapon.Pointer != weapon) return false;
-        if (!CanExecute()) { StopFire(ResultCode.ReadbackUnconfirmed); return false; }
+        if (!CanFinish()) { StopFire(ResultCode.ReadbackUnconfirmed); return false; }
         if (request.Agent.FPItemHolder == null) return false;
         if (request.Agent.FPItemHolder.ItemIsBusy) { StopFire(ResultCode.FireRefusedBusy); return false; }
         if (!pressed) return true;
@@ -293,7 +296,7 @@ internal static class WeaponHolderChannel
             request.Updating = false;
             if (!ReferenceEquals(_fireRequest, request)) return;
             if (exception != null) { StopFire(ResultCode.FireNativeUpdateThrew); return; }
-            if (WeaponNativeSession.Current is not { Inert: false } || !CanExecute())
+            if (WeaponNativeSession.Current is not { Inert: false } || !CanFinish())
             { StopFire(ResultCode.ReadbackUnconfirmed); return; }
             try
             {

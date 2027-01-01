@@ -87,6 +87,7 @@
   "error.actionsInvalid": "This model's animation data is incomplete, so its actions can't play right now. Reload the page and try again; if it still fails, contact the site administrator.",
   "error.incompleteBatch": "The server sent back only part of the model files. Refresh the page to load them again; if it keeps happening, try again later.",
   "error.assetsMissing": "Some models or textures are no longer available on the server, so they are left out. Refresh the page to get the current list.",
+  "error.assetsOffline": "Not in the resource packs on this computer, so left empty while offline.",
   "error.loadFailed": "Load failed: {error}",
   "filter.button": "Filter",
   "filter.clear": "Clear filters",

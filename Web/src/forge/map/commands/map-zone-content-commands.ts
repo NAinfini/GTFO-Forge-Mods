@@ -1,7 +1,7 @@
 import {z} from 'zod';
 import {CommandFailure} from '../../lib/page-commands.ts';
 import {nativeNumber, nativeObjects} from '../map-native-values.ts';
-import {itemRuleId, setItemRuleAttached} from '../map-spawn-rules.ts';
+import {enemyRuleId, enemyRuleMaximumCount, itemRuleId, mapEnemyRules, moveZoneEnemies, setEnemyRuleAttached, setItemRuleAttached} from '../map-spawn-rules.ts';
 import {systemObjectSelection} from '../map-selection.ts';
 import {mapConsumables, type MapConsumable} from '../map-consumables.ts';
 import {ensureRundownEquipmentReference} from '../../rundown-equipment-reference.ts';
@@ -23,7 +23,7 @@ import {
     setPlacedModelRuleInteraction
 } from '../map-placed-model-rules.ts';
 import {defaultInteractionPrompt} from '../map-authoring-language.ts';
-import {setZoneEnemyPopulation, zoneEnemyPopulationRows, zoneRowGroupTypes} from '../map-zone-population.ts';
+import {enemyGroupTypes, setZoneEnemyPopulation, zoneEnemyPopulationRows, zoneRowGroupTypes} from '../map-zone-population.ts';
 import {
     createSystemObject,
     elevatorCargoMode,
@@ -47,6 +47,8 @@ import {
     type MapCommand
 } from './map-command-context.ts';
 import {objectDeleteImpact, removeMapObject} from '../map-object-delete.ts';
+import {editLook, lookParam} from './map-look-params.ts';
+import type {LookArgs} from '../../enemy/commands/enemy-look-commands.ts';
 import {t} from '../../../shared/i18n/i18n.ts';
 
 /** 区域的灯光、环境、随机物资、随机模型规则、敌人种群、随机敌人规则与系统对象：与区域属性页、放置面板和系统对象面板同一批函数
@@ -237,6 +239,73 @@ const zoneSetItemRuleAttached: MapCommand = {
         return {rule: id, attached: project.randomRuleAttached?.[id] ?? null};
     }
 };
+const groupTypeWords = (types: Iterable<number>) => [...types].map(type => type + ' ' + enemyGroupTypes[type]).join(', '),
+    rowGroupTypes = groupTypeWords(zoneRowGroupTypes),
+    groupTypeParam = z
+        .number()
+        .int()
+        .describe(
+            'EnemyGroup type (eEnemyGroupType): ' + groupTypeWords(enemyGroupTypes.keys()) + '. Zone rows take only ' + [...zoneRowGroupTypes].join(', ')
+        );
+const zoneSetEnemyRuleAttached: MapCommand = {
+    id: 'zone.setEnemyRuleAttached',
+    workshop: 'map',
+    summary:
+        "Choose how many enemies of one of a zone's random enemy rows (zone_setPopulation: a group type and difficulty) carry the behaviors mounted on that row: count says how many the row is taken to spawn, attached how many of them carry them. null for both = every one it spawns does. Returns the rule's id, the target behavior_mount takes with category enemy-rule.",
+    params: zoneArgs({
+        groupType: groupTypeParam,
+        difficulty: z.number().int().min(0).describe('EnemyGroup difficulty of the row'),
+        count: z.number().int().min(1).max(enemyRuleMaximumCount).nullable().describe('How many the row spawns; null = not limited'),
+        attached: z.number().int().min(0).nullable().describe('How many of them carry the behaviors; at most count, null with count null')
+    }),
+    example: {zone: '<zone id>', groupType: 0, difficulty: 0, count: 6, attached: 2},
+    run: (draft, args: {level?: string; zone: string; groupType: number; difficulty: number; count: number | null; attached: number | null}) => {
+        const project = levelOf(draft, args.level),
+            zone = zoneOf(project, args.zone),
+            id = enemyRuleId(zone.id, args.groupType, args.difficulty),
+            rule = mapEnemyRules(project).find(row => row.id === id);
+        if (!rule) {
+            const rows = mapEnemyRules(project).filter(row => row.zoneId === zone.id);
+            throw new CommandFailure(
+                'NOT_FOUND',
+                'This zone has no random enemy row of that group type and difficulty; it has ' +
+                    (rows.map(row => `groupType ${row.groupType} difficulty ${row.difficulty}`).join(', ') || 'none (zone_setPopulation adds them)'),
+                'groupType'
+            );
+        }
+        if ((args.count === null) !== (args.attached === null))
+            throw new CommandFailure('BAD_ARGS', 'Give count and attached together, or null for both', 'attached');
+        attempt('attached', () => setEnemyRuleAttached(project, rule.id, args.count === null ? null : {count: args.count, attached: args.attached!}));
+        draft.focus?.(args.level, {type: 'enemy-rule', id: rule.id, zoneId: zone.id});
+        return {rule: rule.id, count: args.count, attached: args.attached};
+    }
+};
+const zoneSetRespawnExcluded: MapCommand = {
+    id: 'zone.setRespawnExcluded',
+    workshop: 'map',
+    summary:
+        "Choose which enemies do not come back in a zone whose enemies respawn (the zone's enemy respawning switch and its numbers are settings map_fields finds). The list replaces the old one; empty = all come back.",
+    params: zoneArgs({
+        enemies: z.array(z.number().int().min(1).describe('Enemy data block id (site_catalog kind enemies)')).describe('Enemies that stay dead')
+    }),
+    example: {zone: '<zone id>', enemies: [20]},
+    prepare: (_args, env) => env.gameData(),
+    run: (draft, args: {level?: string; zone: string; enemies: number[]}, _env, data: NativeGameData) => {
+        const project = levelOf(draft, args.level),
+            zone = zoneOf(project, args.zone);
+        const known = new Set(
+            [...(data.Enemy?.Blocks ?? []), ...(project.native?.blocks ?? []).filter(row => row.type === 'Enemy').map(row => row.fields)].map(
+                row => row.persistentID
+            )
+        );
+        args.enemies.forEach((id, index) => {
+            if (!known.has(id)) throw notFound('Enemy ' + id, `enemies[${index}]`);
+        });
+        zone.nativeFields.EnemyRespawnExcludeList = [...new Set(args.enemies)];
+        draft.focus?.(args.level, {type: 'zone', id: zone.id});
+        return {respawning: zone.nativeFields.EnemyRespawning === true, excluded: zone.nativeFields.EnemyRespawnExcludeList};
+    }
+};
 const zoneSetRandomItem: MapCommand = {
     id: 'zone.setRandomItem',
     workshop: 'map',
@@ -377,20 +446,23 @@ const modelRuleAdd: MapCommand = {
 const modelRuleSet: MapCommand = {
     id: 'modelRule.set',
     workshop: 'map',
-    summary: 'Change a random model rule: name, how many, and whether each model it places has an interaction key (behaviors then hear it).',
+    summary:
+        'Change a random model rule: name, how many, whether each model it places has an interaction key (behaviors then hear it), and the colour and glow of its models (look).',
     params: z.strictObject({
         level: levelParam,
         id: z.string().describe('Model rule id'),
         name: z.string().describe('New name').optional(),
         count: ruleCount.describe('How many').optional(),
-        interaction: z.boolean().describe('Give each model an interaction key').optional()
+        interaction: z.boolean().describe('Give each model an interaction key').optional(),
+        look: lookParam
     }),
     example: {id: '<rule id>', count: 4},
-    run: (draft, args: {level?: string; id: string; name?: string; count?: number; interaction?: boolean}) => {
+    run: (draft, args: {level?: string; id: string; name?: string; count?: number; interaction?: boolean; look?: LookArgs}) => {
         const project = levelOf(draft, args.level),
             rule = ruleOf(project, args.id);
         if (args.name !== undefined) rule.name = args.name;
         if (args.count !== undefined) setPlacedModelRuleCount(project, args.id, args.count);
+        if (args.look) editLook(rule, args.look);
         if (args.interaction !== undefined) setPlacedModelRuleInteraction(project, args.id, args.interaction ? defaultInteractionPrompt() : null);
         draft.focus?.(args.level, {type: 'model-rule', id: rule.id, zoneId: rule.zoneIds[0]});
     }
@@ -418,7 +490,7 @@ const zoneSetPopulation: MapCommand = {
         rows: z
             .array(
                 z.strictObject({
-                    groupType: z.number().int().describe('EnemyGroup type: 0 hibernate, 1 patrol, 2 shadow, 3 awake'),
+                    groupType: groupTypeParam,
                     difficulty: z.number().int().min(0).describe('EnemyGroup difficulty'),
                     distribution: z.number().int().min(0).describe('0 none, 1 force one, 2 relative'),
                     value: z.number().min(0).describe('Relative amount, or the stored value')
@@ -432,7 +504,11 @@ const zoneSetPopulation: MapCommand = {
             zone = zoneOf(project, args.zone);
         args.rows.forEach((row, index) => {
             if (!zoneRowGroupTypes.has(row.groupType))
-                throw new CommandFailure('BAD_ARGS', 'groupType ' + row.groupType + ' is not a zone group type', 'rows[' + index + ']');
+                throw new CommandFailure(
+                    'BAD_ARGS',
+                    'groupType ' + row.groupType + ' does not go in a zone row; it is one of ' + rowGroupTypes,
+                    'rows[' + index + '].groupType'
+                );
         });
         attempt('rows', () =>
             setZoneEnemyPopulation(
@@ -449,10 +525,11 @@ const enemySetZoneRule: MapCommand = {
     id: 'enemy.setZoneRule',
     workshop: 'map',
     summary:
-        'Change a random enemy rule in place (the rule panel): family (its type goes back to the family default), type, count, where in the zone (placement, 0 = anywhere) and the spawn role of an enemy vanilla never places in a zone (role). Companions have their own tools.',
+        'Change a random enemy rule in place (the rule panel): family (its type goes back to the family default), type, count, where in the zone (placement, 0 = anywhere), which zone (zone: the rule moves with its companions and behaviors) and the spawn role of an enemy vanilla never places in a zone (role). Companions have their own tools.',
     params: z.strictObject({
         level: levelParam,
         id: z.string().describe('Rule id'),
+        zone: zoneParam.describe('Move the rule to this zone').optional(),
         family: z.string().describe('Enemy family id (catalog/enemies)').optional(),
         type: z.string().nullable().describe('Enemy type id (game data block id); null = the family default').optional(),
         count: z.number().int().min(0).max(2147483647).describe('How many').optional(),
@@ -460,10 +537,13 @@ const enemySetZoneRule: MapCommand = {
         role: ruleRoleParam.optional()
     }),
     example: {id: '<rule id>', count: 8},
-    run: (draft, args: {level?: string; id: string; family?: string; type?: string | null; count?: number; placement?: number; role?: number}, env) => {
+    run: (
+        draft,
+        args: {level?: string; id: string; zone?: string; family?: string; type?: string | null; count?: number; placement?: number; role?: number},
+        env
+    ) => {
         const project = levelOf(draft, args.level),
-            zone = project.zones.find(row => row.enemies.some(enemy => enemy.id === args.id)),
-            rule = zone?.enemies.find(row => row.id === args.id);
+            rule = project.zones.flatMap(row => row.enemies).find(row => row.id === args.id);
         if (!rule) throw notFound('Enemy rule ' + args.id, 'id');
         if (args.family !== undefined) {
             if (!env.enemyFamilies.includes(args.family)) throw notFound('Enemy family ' + args.family, 'family');
@@ -478,9 +558,19 @@ const enemySetZoneRule: MapCommand = {
             else rule.placement = args.placement;
         }
         if (args.role !== undefined) rule.role = args.role;
-        draft.focus?.(args.level, {type: 'enemy-budget', id: rule.id, zoneId: zone?.id});
+        if (args.zone !== undefined) moveZoneEnemies(project, rule.id, zoneOf(project, args.zone).id);
+        const zoneId = project.zones.find(row => row.enemies.some(enemy => enemy.id === args.id))!.id;
+        draft.focus?.(args.level, {type: 'enemy-budget', id: rule.id, zoneId});
         return {
-            rule: {id: rule.id, family: rule.enemyId, type: rule.typeId ?? null, count: rule.count, placement: rule.placement ?? 0, role: rule.role ?? null}
+            rule: {
+                id: rule.id,
+                zone: zoneId,
+                family: rule.enemyId,
+                type: rule.typeId ?? null,
+                count: rule.count,
+                placement: rule.placement ?? 0,
+                role: rule.role ?? null
+            }
         };
     }
 };
@@ -616,6 +706,8 @@ export const zoneContentCommands: readonly MapCommand[] = [
     zoneSetGlobalLight,
     zoneSetEnvironment,
     zoneSetItemRuleAttached,
+    zoneSetEnemyRuleAttached,
+    zoneSetRespawnExcluded,
     zoneSetRandomItem,
     bulkheadKeyAdd,
     bulkheadKeyMove,

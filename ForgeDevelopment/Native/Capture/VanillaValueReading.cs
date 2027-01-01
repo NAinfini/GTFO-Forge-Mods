@@ -32,6 +32,20 @@ internal static class VanillaValueReading
                 var name = names[at];
                 if (RecReflect.Probe.NativeReadUnavailable(current!) is { } reason)
                     return new("native-read-skipped", null, Error: reason + ": " + Walked(names, at + 1));
+                if (TryIndex(name, out var position))
+                {
+                    // A rectangular array takes one segment per dimension: grid.2.0 is grid[2,0].
+                    var rank = current is Array { Rank: > 1 } grid ? grid.Rank : 1;
+                    var places = new int[rank];
+                    places[0] = position;
+                    for (var axis = 1; axis < rank; axis++)
+                        if (at + axis >= names.Length || !TryIndex(names[at + axis], out places[axis]))
+                            return new("missing-member", null, Error: Walked(names, at + axis) + " needs " + rank + " indices");
+                    at += rank - 1;
+                    if (!TryElement(current!, places, out current, out var indexError)) return new("missing-member", null, Error: Walked(names, at + 1) + ": " + indexError);
+                    if (current == null) return new("explicit-null", null, Walked(names, at + 1));
+                    continue;
+                }
                 var getter = RecReflect.ResolveManagedMember(current as Type ?? current!.GetType(), name, current is Type);
                 var directAccessor = getter != null;
                 if (current is not Type)
@@ -46,6 +60,52 @@ internal static class VanillaValueReading
         }
         catch (Exception error) { return Failed(error); }
     }
+
+    /// <summary>A numeric segment indexes an array or list rather than naming a member.</summary>
+    internal static bool TryIndex(string segment, out int position)
+        => int.TryParse(segment, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out position);
+
+    /// <summary>One element of an array (one index per dimension) or list. Every experiment and capture read indexes through here.</summary>
+    internal static bool TryElement(object collection, int[] places, out object? element, out string error)
+    {
+        element = null;
+        error = "";
+        if (collection is Array array && array.Rank == places.Length)
+        {
+            for (var axis = 0; axis < places.Length; axis++)
+                if (places[axis] < 0 || places[axis] >= array.GetLength(axis))
+                {
+                    error = "index " + places[axis] + " is outside 0.." + (array.GetLength(axis) - 1);
+                    return false;
+                }
+            element = array.GetValue(places);
+            return true;
+        }
+        if (places.Length != 1) { error = collection.GetType().Name + " has not " + places.Length + " dimensions"; return false; }
+        if (collection is System.Collections.IList list)
+        {
+            if (places[0] < 0 || places[0] >= list.Count)
+            {
+                error = "index " + places[0] + " is outside 0.." + (list.Count - 1);
+                return false;
+            }
+            element = list[places[0]];
+            return true;
+        }
+        // Interop arrays and lists show the native collection through an indexer instead of IList.
+        if (collection.GetType().GetProperty("Item", new[] { typeof(int) }) is not { } indexer)
+        {
+            error = collection.GetType().Name + " is not an indexable collection";
+            return false;
+        }
+        try { element = indexer.GetValue(collection, new object[] { places[0] }); return true; }
+        catch (TargetInvocationException failed)
+        {
+            error = "index " + places[0] + " failed: " + (failed.InnerException ?? failed).Message;
+            return false;
+        }
+    }
+
     internal static ReadResult Failed(Exception error)
     {
         if (error is TargetInvocationException { InnerException: { } inner }) error = inner;

@@ -24,7 +24,7 @@ import {LogicCanvas, useCanvasPlacement, type AddRequest} from './logic-canvas.t
 import {type LogicErrorTarget, logicErrorMessage} from './logic-errors.ts';
 import {logicText as text} from './logic-copy.ts';
 import {hostLockBroken} from './logic-host.ts';
-import {useBehaviorHostName, type BehaviorTarget} from './behavior-fit.ts';
+import {behaviorHostTarget, useBehaviorHostName} from './behavior-fit.ts';
 import {LogicInspector, LogicModuleDialogs, logicInspectorHeader} from './logic-inspector.tsx';
 import {nodeCopy} from '../../forge/logic-node-copy.ts';
 import {behaviorProblems, editorProblems, useBehaviorProblems, type LogicProblem} from './logic-problems.tsx';
@@ -37,7 +37,6 @@ import {behaviorDisplayName} from '../../forge/behavior-name.ts';
 import {DialogShell} from '../../shared/editor/dialog-shell.tsx';
 import {logicDialogCap} from './logic-structured-fields.tsx';
 import {showTemplatePicker} from './template-picker.tsx';
-import {parseMapObjectTarget} from '../../forge/map-object-address.ts';
 import {documentKeyId} from '../../shared/storage/document-store.ts';
 import {LevelVariableBinderContext} from './logic-variable-field.tsx';
 import type {LevelVariableChoice} from '../../forge/map/map-variables.ts';
@@ -144,13 +143,7 @@ function OverlayWorkbench({
     async function useTemplate() {
         try {
             const before = latest.current,
-                host = before.layout.host,
-                category = host?.kind === 'map' ? parseMapObjectTarget(host.ref)?.category : undefined;
-            const target: BehaviorTarget = {
-                host: host?.kind === 'map' && category ? {kind: 'map', category} : host && host.kind !== 'map' ? {kind: host.kind} : {kind: 'level'},
-                name: hostName,
-                lock: host ? {...host, event: {capabilityId: before.graph.nodes.find(node => node.id === host.trigger)!.capabilityId, port: host.port}} : null
-            };
+                target = behaviorHostTarget(before, hostName);
             const next = await showTemplatePicker({signal: lifetime.signal, target, project: level ?? undefined});
             if (next && !lifetime.signal.aborted && latest.current === before) change({...next, id: before.id});
         } catch (error) {
@@ -387,7 +380,7 @@ function OverlayWorkbench({
                     {assistant && (
                         <BehaviorAssistantLink
                             context={{...assistant.context, selection: ws.selectedNodes}}
-                            session={{key: assistant.key, signal: lifetime.signal, bus: {get: () => ({ws, level})}}}
+                            session={{key: assistant.key, signal: lifetime.signal, bus: {get: () => ({ws, level, weapon})}}}
                         />
                     )}
                     <DialogShell open={guide} onOpenChange={setGuide} size="lg" className={logicDialogCap} title={shell('panelGuide')}>

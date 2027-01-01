@@ -138,14 +138,14 @@ export function SignInPrompt({reason = 'signin'}: {reason?: 'signin' | 'signinMi
             icon={<EmptyIllustration art="community" tone="community" />}
             className="my-4"
             title={tr(reason)}
-            description={reason === 'noRole' ? undefined : tr('localWorksHelp')}
+            description={reason === 'noRole' ? undefined : tr(editorsHere() ? 'localWorksHelp' : 'signinSiteHelp')}
             actions={
                 <>
                     <LinkButton href="/account#security">
                         <LogIn />
                         {tr('account')}
                     </LinkButton>
-                    {reason !== 'noRole' && <LinkButton href="/">{tr('localWorks')}</LinkButton>}
+                    {reason !== 'noRole' && editorsHere() && <LinkButton href="/">{tr('localWorks')}</LinkButton>}
                 </>
             }
         />

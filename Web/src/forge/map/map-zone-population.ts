@@ -1,3 +1,4 @@
+import {deepCopyForgeJson} from '../json.ts';
 import type {MapProject, MapZone, NativeBlock} from './map-types.ts';
 import type {NativeGameData, NativeGameDocument} from './map-native-types.ts';
 import {nativeEnum, nativeField} from './native-schema.ts';
@@ -46,6 +47,16 @@ export function usableEnemyGroups(data: NativeGameData, game: EnemyGroupGame) {
     const blocks = new Map([...(data.EnemyGroup?.Blocks ?? []), ...(game.blocks.EnemyGroup ?? [])].map(block => [block.persistentID, block]));
     return enemyGroupChoices(data, game).filter(group => blocks.get(group.id)?.internalEnabled !== false && Number(blocks.get(group.id)?.RelativeWeight) > 0);
 }
+/** `EnemyGroup.Type`（原版 `eEnemyGroupType`）从 0 起各是什么；命令说明与 AI 手册共用。 */
+export const enemyGroupTypes = [
+    'Hibernate (asleep)',
+    'PureSneak (asleep, sneak only)',
+    'Detect (asleep, detecting)',
+    'PureDetect (scouts)',
+    'Patrol',
+    'Awake',
+    'Hunter'
+] as const;
 /** 原版区域刷怪行（`EnemySpawningInZone`，1793 行）只用这四种出场方式：睡眠、潜行睡眠、探测睡眠、侦察兵。 */
 export const zoneRowGroupTypes: ReadonlySet<number> = new Set([0, 1, 2, 3]);
 /** 某种出场方式下本关能刷的难度：编辑器只列这些，导出检查用的是同一个判断。 */
@@ -81,7 +92,7 @@ export function assertBloodDoorGroups(zone: NativeBlock, data: NativeGameData, g
 export function setZoneEnemyPopulation(project: MapProject, zoneId: string, rows: readonly MapZonePopulationRow[]): void {
     const zone = project.zones.find(zone => zone.id === zoneId);
     if (!zone) throw refusal('zoneMissing', {zone: zoneId});
-    const fields = {...zone.nativeFields, EnemySpawningInZone: structuredClone([...rows])};
+    const fields = {...zone.nativeFields, EnemySpawningInZone: deepCopyForgeJson([...rows])};
     zone.nativeFields = {...zone.nativeFields, EnemySpawningInZone: zoneEnemyPopulationRows({nativeFields: fields})};
 }
 

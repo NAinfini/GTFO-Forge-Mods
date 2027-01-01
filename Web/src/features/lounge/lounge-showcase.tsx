@@ -14,6 +14,7 @@ import type {SpriteLibrary} from './sprites.ts';
 import {LoungeIssues} from './lounge-issues.tsx';
 import {DialogShell} from '../../shared/editor/dialog-shell.tsx';
 import {lt} from './use-lounge.ts';
+import {editorsHere} from '../../shared/desktop-host.ts';
 import {evictOnFailure} from '../../forge/storage/transaction-settle.ts';
 
 /** One checked community enemy. `enemyId` only names its vanilla base; `assetKey` alone selects its published art. */
@@ -226,9 +227,11 @@ export function ShowcaseDialog({open, onClose, sprites}: {open: boolean; onClose
                     className="py-3"
                     title={lt('showcase.empty')}
                     actions={
-                        <Button nativeButton={false} render={<a href="/enemy-editor" />}>
-                            {lt('showcase.goWorkshop')}
-                        </Button>
+                        editorsHere() && (
+                            <Button nativeButton={false} render={<a href="/enemy-editor" />}>
+                                {lt('showcase.goWorkshop')}
+                            </Button>
+                        )
                     }
                 />
             )}

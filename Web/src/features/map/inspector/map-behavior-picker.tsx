@@ -19,6 +19,7 @@ import {mountHostName} from '../../../forge/map/map-mounts.ts';
 import {behaviorTarget} from '../map-behavior-host.ts';
 import type {MapState} from '../state/map-state.ts';
 import {mapDeviceTriggerOptions, mapInspectorDeviceKind} from './map-device-triggers.ts';
+import {sameEdition} from '../state/edition.ts';
 
 export function openBehaviorPicker(store: MapState, spec: LevelObjectSpec): void {
     const project = store.doc.project,
@@ -28,7 +29,7 @@ export function openBehaviorPicker(store: MapState, spec: LevelObjectSpec): void
         mountedHere = object ? mountsOf(project, object.id) : [];
     const mountedAnywhere = new Set((project.mounts ?? []).map(row => row.behavior));
     let snapshot = project;
-    const active = () => !store.signal.aborted && store.doc.project === snapshot;
+    const active = () => !store.signal.aborted && sameEdition(store.doc.project, snapshot);
     void (async () => {
         const attached = new Set(mountedHere.flatMap(row => mountDefinition(project, row.behavior)?.document.id ?? []));
         // 每一行写出名字、从哪来（模板、社区）和已经挂在哪些对象上。

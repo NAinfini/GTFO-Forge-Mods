@@ -118,6 +118,9 @@ internal static class KeyBinds
     /// <summary>The double-press time of an action without its own, in seconds.</summary>
     private static float DoublePress => Math.Clamp(_doublePress?.Value ?? 0.3f, KeyBindBook.MinWindow, KeyBindBook.MaxWindow);
 
+    // The file is there but could not be read this launch: saving would replace the player's keys with the defaults.
+    private static bool _unread;
+
     /// <summary>Reads the settings file once, when ForgeUI loads.</summary>
     internal static void Load(string configFolder)
     {
@@ -135,12 +138,21 @@ internal static class KeyBinds
             Book.Load(File.ReadAllText(_path), problems);
             foreach (var problem in problems) Plugin.Error("ui-key-bindings-file-that-line-ignored", "Key bindings file " + _path + ": " + problem + "; that line is ignored.");
         }
-        catch (Exception error) { Plugin.Error("ui-key-bindings-file", "Key bindings file " + _path + " could not be read; every action uses its default key: " + error); }
+        catch (Exception error)
+        {
+            _unread = true;
+            Plugin.Error("ui-key-bindings-file", "Key bindings file " + _path + " could not be read; every action uses its default key and the file is left as it is until the next launch: " + error);
+        }
     }
 
     private static void Save()
     {
         if (_path == null) return;
+        if (_unread)
+        {
+            Plugin.Error("ui-key-bindings-could-not-be-saved", "Key bindings changed now are not saved: " + _path + " could not be read at startup.");
+            return;
+        }
         try { ForgeCore.Store.WriteText(_path, Book.Save()); }
         catch (Exception error) { Plugin.Error("ui-key-bindings-could-not-be-saved", "Key bindings could not be saved to " + _path + ": " + error); }
     }

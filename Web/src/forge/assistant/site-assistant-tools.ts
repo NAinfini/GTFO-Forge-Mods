@@ -8,7 +8,7 @@ export const siteWorkshops = ['map', 'room', 'enemy', 'equipment', 'behavior', '
 export type SiteWorkshop = (typeof siteWorkshops)[number];
 
 /** The pages that are not editors but have tools of their own while they are open. */
-export const sitePages = ['library', 'community', 'guide', 'tools', 'audio', 'settings', 'docs', 'install', 'lounge'] as const satisfies readonly Exclude<
+export const sitePages = ['library', 'community', 'guide', 'tools', 'audio', 'settings', 'install', 'lounge'] as const satisfies readonly Exclude<
     CommandScope,
     'site' | SiteWorkshop
 >[];
@@ -36,7 +36,6 @@ export const pageTools: Readonly<Partial<Record<PageId, SitePage>>> = {
     tools: 'tools',
     audio: 'audio',
     settings: 'settings',
-    docs: 'docs',
     install: 'install',
     lounge: 'lounge'
 };
@@ -77,20 +76,25 @@ export const siteTools: readonly AssistantReadTool[] = [
     {
         name: 'site_go',
         description:
-            'Open a page of the site: the home page, the model library, the community, the level guides and guide map, the tools page, a workshop start page, the docs and help. With item on the model library, opens that model. Saving before leaving is handled by the page. Returns the page summary; a page with tools of its own offers them from the next round.',
+            'Open a page of the site: the home page, the model library, the community, the level guides and guide map, the tools page, a workshop start page, install, sounds, settings. With item on the model library, opens that model; on settings, shows that section to the player, for what only they may do there (account, AI control, adding a profile folder, importing a pack file, moving the data folder, clearing the cache, installing an update). Saving before leaving is handled by the page. Returns the page summary; a page with tools of its own offers them from the next round.',
         params: z.strictObject({
             page: z
                 .enum(goPages)
                 .describe(
-                    'The page: home, library (model library), community, level-guides, level-guide-map, tools, docs, help, install, audio, lounge, privacy, or a workshop start page (map, room-editor, enemy-editor, workshop, logic, model-workshop)'
+                    'The page: home, library (model library), community, level-guides, level-guide-map, tools, install, audio (sounds), settings (display, backups), lounge, privacy, or a workshop start page (map, room-editor, enemy-editor, workshop, logic, model-workshop)'
                 ),
-            item: z.string().describe('On library: the id of a model to open, copied from a library result').optional()
+            item: z
+                .string()
+                .describe(
+                    'On library: the id of a model to open, copied from a library result. On settings: the section to show the player: interface, preview or data (works, backups, recycle area); in the local workshop also profile, connection, offline (packs), ai or update'
+                )
+                .optional()
         })
     },
     {
         name: 'site_open',
         description:
-            "Without work, returns the player's works in a workshop (id and name, 30 at a time from offset, with the total) and stays on this page. With work (an id from that list), goes there and opens that work for editing and returns its summary. Saving before leaving is handled by the page.",
+            "Without work, returns the player's works in a workshop (id and name, 30 at a time from offset, with the total; unreadable says why a stored work cannot be opened, site_delete removes it) and stays on this page. With work (an id from that list), goes there and opens that work for editing and returns its summary. Saving before leaving is handled by the page.",
         params: z.strictObject({
             workshop,
             work: z.string().describe("Id of one of the player's works in that workshop, copied from an earlier site_open result").optional(),
@@ -109,8 +113,9 @@ export const siteTools: readonly AssistantReadTool[] = [
     },
     {
         name: 'site_export',
+        saves: true,
         description:
-            "Save one of the player's works as a backup file on this computer, from its workshop's list of works: the same file as the download item of the work's menu there. Nothing is sent anywhere and the work is not opened. Goes to that start page (saving the open work first).",
+            "Save one of the player's works as a backup file on this computer, from its workshop's list of works: the same file as the download item of the work's menu there (a Rundown whole; for one level or a mod package use site_package). Nothing is sent anywhere and the work is not opened. Goes to that start page (saving the open work first).",
         params: z.strictObject({workshop, work: z.string().describe("Id of one of the player's works in that workshop, copied from a site_open result")})
     },
     {
@@ -166,11 +171,12 @@ export const siteTools: readonly AssistantReadTool[] = [
     {
         name: 'site_publish',
         description:
-            "Start publishing one of the player's works to the community: opens that work's export window on its community step (title, description, rights and the terms of redistribution). The player reads and confirms it there, or closes it; nothing is sent until they do, and you cannot confirm for them. Returns when the window is open. A Rundown level is named <Rundown id>/<level id>. A room has no community step in its export window; it is published from the community page's share tab.",
+            "Start publishing one of the player's works to the community: opens that work's export window on its community step (title, description, rights and the terms of redistribution). The player reads and confirms it there, or closes it; nothing is sent until they do, and you cannot confirm for them. Returns when the window is open. A Rundown level is named <Rundown id>/<level id>.",
         params: z.strictObject({workshop, work: z.string().describe("Id of one of the player's works in that workshop, copied from a site_open result")})
     },
     {
         name: 'site_package',
+        saves: true,
         description:
             "Export one of the player's works as a content package, the same as the export window's package step: a zip saved on this computer for a mod manager (nothing is sent anywhere). Works for maps (a level, named <Rundown id>/<level id>: the game package), enemies, equipment and behaviors; rooms and models have no content package. Opens the work first. For enemies, equipment and behaviors give the package identity: team (the Thunderstore team name) and name (the package's technical name) are the player's own, so ask them; version, displayName, description and entry are optional. A refusal names what is wrong.",
         params: z.strictObject({
@@ -182,13 +188,13 @@ export const siteTools: readonly AssistantReadTool[] = [
             displayName: z.string().describe('The name shown in the mod manager; default the work name').optional(),
             description: z.string().describe('A short description of the package, at most 250 characters').optional(),
             entry: z.string().describe('The package entry id; default derived from the work').optional(),
-            scope: z.string().describe('Maps only: rundown for the whole Rundown, or level').optional()
+            scope: z.enum(['rundown', 'level']).describe('Maps only: rundown for the whole Rundown (default), or only the level named').optional()
         })
     },
     {
         name: 'site_create',
         description:
-            "Start a new work in a workshop from one of its starting points (a vanilla template, or blank). Without start, returns the starting points (id, name, details; 30 at a time from offset, with the total), filtered by query when given, and stays on this page. With start, goes there, creates the work, opens it for editing and returns its summary; then the workshop's own tools edit it.",
+            "Start a new work in a workshop from one of its starting points (a vanilla template, or blank). Without start, returns the starting points (id, name, details; 30 at a time from offset, with the total), filtered by query when given (every word must match), and stays on this page. With start, goes there, creates the work, opens it for editing and returns its summary; then the workshop's own tools edit it.",
         params: z.strictObject({
             workshop,
             start: z.string().describe('Id of a starting point, copied from an earlier site_create result').optional(),
@@ -203,10 +209,11 @@ export const siteTools: readonly AssistantReadTool[] = [
     {
         name: 'site_community',
         description:
-            "Search the works other players published to the community (read only), by the workshop that makes them: map (Rundowns and levels), room, enemy, equipment, behavior (behaviors and modules) or model. Returns id, name, kind and author (30 at a time; more says there are further matches: narrow the query); site_fromCommunity and a workshop tool that takes a community work (such as the map's enemy_useWork) take that id.",
+            "Search the works other players published to the community (read only), by the workshop that makes them: map (Rundowns and levels), room, enemy, equipment, behavior (behaviors and modules) or model. Returns id, name, kind and author (a page at a time; give next back as cursor for the following page); site_fromCommunity and a workshop tool that takes a community work (such as the map's enemy_useWork) take that id.",
         params: z.strictObject({
             workshop,
-            query: z.string().describe('Words to search names and descriptions by').optional()
+            query: z.string().describe('Words to search names and descriptions by').optional(),
+            cursor: z.string().describe('next of the page before').optional()
         })
     },
     {
@@ -219,6 +226,16 @@ export const siteTools: readonly AssistantReadTool[] = [
             tags: z.array(z.string().describe('A tag as facet:value, copied from a result')).describe('Keep only entries with all of these tags').optional(),
             offset: z.number().int().min(0).describe('First entry to return').optional(),
             limit: z.number().int().min(1).max(200).describe('How many entries; default 30').optional()
+        })
+    },
+    {
+        name: 'site_manual',
+        description:
+            'Read how the game works and how a work is made (read only, any page). Without arguments, lists what there is: topics (the mechanics: alarms, scans, waves, objectives, lights and fog, when each event fires, with the vanilla numbers and the commands that make each), examples (a level, a weapon and an enemy from nothing to finished, as commands to run in order) and lessons (the behavior workshop\'s own tutorials). With one id, returns it whole. In an example "$name" stands for a value an earlier step says to keep.',
+        params: z.strictObject({
+            topic: z.string().describe('Id of a topic').optional(),
+            example: z.string().describe('Id of an example').optional(),
+            lesson: z.string().describe('Id of a lesson; its example is a starting point of site_create {workshop:"behavior"}').optional()
         })
     },
     {
@@ -255,7 +272,47 @@ export const siteTools: readonly AssistantReadTool[] = [
         })
     },
     {
+        name: 'site_desktop',
+        description:
+            "Read the local workshop itself (the local workshop only): its version; the game profile exports go into, whether it is ready, which Forge packages differ and which mods the player has to install; the other profiles and whether a game runs from them; offline mode; each offline resource pack with its size, download progress and last error; whether a newer workshop is out (update); and the game's answer to the last hot reload.",
+        params: z.strictObject({})
+    },
+    {
+        name: 'site_profile',
+        description:
+            'Choose the game profile the workshop installs into and reads the game log of (the local workshop only). Returns what that changes and the new state. Ask the player before you switch away from the one they chose.',
+        params: z.strictObject({profile: z.string().describe('Path of one of profiles in site_desktop')})
+    },
+    {
+        name: 'site_repairProfile',
+        description:
+            'The one-click repair of the settings page: installs the Forge packages this workshop ships into the chosen profile (the local workshop only). The game must not be running from it. BepInEx and other mods are installed by the player in r2modman; site_desktop names them.',
+        params: z.strictObject({})
+    },
+    {
+        name: 'site_offlineMode',
+        description:
+            'Switch offline mode of the local workshop: on, it never contacts the website and reads models, rooms and sounds from the offline packs and its cache. Returns what stops working.',
+        params: z.strictObject({on: z.boolean().describe('true: offline; false: read from the website what is not on this computer')})
+    },
+    {
+        name: 'site_offlinePack',
+        description:
+            'Download, pause or delete an offline resource pack of the local workshop. A download runs in the background and goes on from where it stopped; follow it with site_desktop. Deleting is refused with CONFIRM_REQUIRED and its impact first; repeat it with confirm only after the player agreed.',
+        params: z.strictObject({
+            pack: z
+                .string()
+                .describe('Id of a pack from site_desktop: base (game data and pictures), models (models, textures, animations) or audio (game sounds)'),
+            action: z.enum(['download', 'pause', 'delete']).describe('download also updates an installed pack and goes on with a paused one'),
+            confirm: z
+                .array(z.string().describe('The code of one impact line'))
+                .describe('For delete: the impact codes returned by CONFIRM_REQUIRED')
+                .optional()
+        })
+    },
+    {
         name: 'site_backup',
+        saves: true,
         description:
             'Save the open work as a backup file on this computer (the same file as Export > Backup). Nothing is sent anywhere; the player can restore it in Settings.',
         params: z.strictObject({})

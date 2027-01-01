@@ -2,7 +2,7 @@ import type {Texture, WebGLRenderer} from 'three';
 import {GLTFLoader, type GLTF} from 'three/addons/loaders/GLTFLoader.js';
 import {TextureLoader, TextureLoadError} from './texture-loader.ts';
 import {MeshoptDecoder} from 'meshoptimizer/decoder';
-import {fetchPreviewModel, streamPreviewAssets} from '../storage/model-cache.ts';
+import {assetsMissingText, fetchPreviewModel, streamPreviewAssets} from '../storage/model-cache.ts';
 import {responseError} from '../api/response-error.ts';
 import {LoadingManager} from 'three';
 import {assetPaths} from '../../forge/asset-paths.ts';
@@ -384,7 +384,7 @@ export function modelLoader(renderer: WebGLRenderer, progress?: SceneLoadProgres
         )
             .then(() => {
                 // Files the server no longer has leave their models unready; they fail alone, the rest were parsed as they arrived.
-                for (const model of models) if (!ready(model)) onError(model, Error(t('review.error.assetsMissing')));
+                for (const model of models) if (!ready(model)) onError(model, Error(assetsMissingText()));
             })
             .catch(error => {
                 // Models whose files did not all arrive fail; those already parsing finish.

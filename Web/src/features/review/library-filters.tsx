@@ -12,14 +12,16 @@ const options: {id: LibraryFilterId; labelKey: string}[] = libraryFilterGroups.f
 export function LibraryFilterButton({
     selected,
     counts,
-    onChange
+    onChange,
+    onOpen
 }: {
     selected: readonly LibraryFilterId[];
     counts: ReadonlyMap<LibraryFilterId, number>;
     onChange: (next: LibraryFilterId[]) => void;
+    onOpen: () => void;
 }) {
     return (
-        <Popover>
+        <Popover onOpenChange={open => open && onOpen()}>
             <PopoverTrigger
                 data-library-filter-trigger=""
                 render={

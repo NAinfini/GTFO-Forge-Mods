@@ -6,6 +6,7 @@ import {
     alignModelPart,
     deleteModelPart,
     duplicateModelPart,
+    modelGroupParts,
     nestModel,
     nestingRefusal,
     rotationFromDegrees,
@@ -15,6 +16,7 @@ import {
 } from '../model-workshop-editing.ts';
 import {identityPose, newNativePart} from '../model-workshop-works.ts';
 import {editWork, partNotFound, vector, type ModelCommand, type ModelCommandDraft, type ModelCommandEnv} from './model-command-context.ts';
+import {t} from '../../../shared/i18n/i18n.ts';
 import {nativeSingleMax} from '../../../forge/native-single.ts';
 
 // 模型工坊的页面命令：界面上的改名、加零件、复制、删除、摆放、对齐、表面，视口里的拖动与聊天助手调用的是同一份执行。
@@ -89,16 +91,19 @@ const addPartCommand: ModelCommand = {
     id: 'model.addPart',
     workshop: 'model',
     summary:
-        'Add a vanilla part from the model library. Without a position it goes beside the selected part (or where the view looks). Returns the new part id.',
-    params: z.strictObject({part: z.string().describe('A vanilla part id from model_library'), position: vector("Metres in the work's frame, y up", true)}),
-    example: {part: 'native:part', position: [0, 0, 0]},
+        'Add a vanilla part from the model library. Without a position it goes beside the selected part once that is drawn, else where the view looks. Vanilla parts have their origin anywhere in the shape: put one on the ground with model.align (how floor), and read its size and box with model_read section parts. Returns the new part id and where it stands.',
+    params: z.strictObject({
+        part: z.string().describe('A vanilla part id from model_library'),
+        position: vector("Where its origin goes: metres in the work's frame, y up", true)
+    }),
+    example: {part: 'item-101', position: [0, 0, 0]},
     run: (draft, args, env) => {
         nativeSource(env, String(args.part), 'part');
         const created = newNativePart(env.entry(String(args.part))!);
         const position = placed(env, args.position);
         if (position) created.transform = {...created.transform, position};
         editWork(draft, model => addModelPart(model, created));
-        return {part: created.id};
+        return {part: created.id, position: [...created.transform.position]};
     }
 };
 
@@ -106,26 +111,32 @@ const addWorkCommand: ModelCommand = {
     id: 'model.addWork',
     workshop: 'model',
     summary:
-        "Copy the parts of one of the player's saved models into this work as one group; they go beside the selected part. Later changes to that model do not reach this copy. Returns the new part ids.",
-    params: z.strictObject({work: z.string().describe('A model id from model_library (kind mine)')}),
-    example: {work: 'model-id'},
+        "Copy the parts of one of the player's saved models into this work as one group. Without a position they go beside the selected part once that is drawn, else where the view looks. Later changes to that model do not reach this copy. A model another player published becomes a saved one with site_fromCommunity. Returns the new part ids and the group.",
+    params: z.strictObject({
+        work: z.string().describe('A model id from model_library (kind mine)'),
+        position: vector("Where that model's origin goes: metres in this work's frame, y up", true)
+    }),
+    example: {work: 'model-id', position: [0, 0, 0]},
     prepare: (args, env, draft) => savedWork(env, draft, String(args.work), 'work'),
-    run: (draft, _args, env, work: ComposedModel) => {
-        const at = env.placement();
-        let ids: string[] = [];
+    run: (draft, args, env, work: ComposedModel) => {
+        const at = placed(env, args.position);
+        let ids: string[] = [],
+            group = '';
         editWork(draft, model => {
             const next = nestModel(model, work, at);
             ids = next.parts;
+            group = next.group;
             return next.model;
         });
-        return {part: ids[0], parts: ids};
+        return {part: ids[0], parts: ids, group};
     }
 };
 
 const duplicateCommand: ModelCommand = {
     id: 'model.duplicatePart',
     workshop: 'model',
-    summary: 'Copy one part (same source, pose and surface) as a new part. Returns the new part id.',
+    summary:
+        'Copy one part (same source, pose and surface) as a new part. The copy stands exactly in the original: move it with model.movePart. Returns the new part id.',
     params: z.strictObject({part: z.string().describe('The part id')}),
     example: {part: 'part:1'},
     run: (draft, args) => {
@@ -181,6 +192,35 @@ const moveCommand: ModelCommand = {
     }
 };
 
+const movePartsCommand: ModelCommand = {
+    id: 'model.moveParts',
+    workshop: 'model',
+    summary: 'Shift any number of parts and groups by the same offset in one step, keeping how they stand to each other.',
+    params: z.strictObject({
+        parts: z.array(z.string().describe('A part id or a group id')).min(1).describe('What to shift'),
+        offset: vector('Metres to add to x, y, z')
+    }),
+    example: {parts: ['part:1', 'part:2'], offset: [0, 0.5, 0]},
+    run: (draft, args) => {
+        const offset = finite(args.offset, 'offset'),
+            groups = new Set((draft.document.groups ?? []).map(group => group.id)),
+            named = (args.parts as string[]).flatMap(id => (groups.has(id) ? modelGroupParts(draft.document, id) : [id]));
+        const moved = parts(draft, named);
+        for (const id of moved)
+            draft.document = updateModelPart(draft.document, id, row => ({
+                ...row,
+                transform: {
+                    ...row.transform,
+                    position: finite(
+                        row.transform.position.map((value, axis) => value + offset[axis]!),
+                        'offset'
+                    )
+                }
+            }));
+        return {moved: moved.length};
+    }
+};
+
 const resetPoseCommand: ModelCommand = {
     id: 'model.resetPose',
     workshop: 'model',
@@ -192,7 +232,7 @@ const resetPoseCommand: ModelCommand = {
         const fields = args.field === 'all' ? poseFields : [args.field as (typeof poseFields)[number]];
         draft.document = updateModelPart(draft.document, String(args.part), row => ({
             ...row,
-            transform: {...row.transform, ...(Object.fromEntries(fields.map(field => [field, structuredClone(identityPose[field])])) as Partial<Pose>)}
+            transform: {...row.transform, ...(Object.fromEntries(fields.map(field => [field, [...identityPose[field]]])) as Partial<Pose>)}
         }));
         return null;
     }
@@ -202,7 +242,7 @@ const alignCommand: ModelCommand = {
     id: 'model.align',
     workshop: 'model',
     summary:
-        "Align a part to the origin or to another part: center puts it over the other's centre on the floor plane, floor sets its bottom level with the other's bottom (or the ground), rotation copies the other's rotation (or none).",
+        "Align one part by its measured outer box. To another part: center moves it over that part's centre (x and z), floor makes its underside level with that part's underside, rotation copies that part's rotation. To the origin (to is empty): center puts the middle of its box on x 0, z 0, floor puts its underside on y 0, rotation turns it back to none. center and floor need the parts to be drawn: a part just added may still load, then call view_capture (it waits for the view) and try again. To stack a part on another, read the other's box with model_read section parts and set y with model.movePart.",
     params: z.strictObject({
         part: z.string().describe('The part id that moves'),
         to: z.string().describe('The other part id; empty for the origin'),
@@ -212,10 +252,20 @@ const alignCommand: ModelCommand = {
     run: (draft, args, env) => {
         const id = String(args.part),
             to = String(args.to);
-        part(draft, id);
         if (to === id) throw new CommandFailure('BAD_ARGS', 'A part cannot be aligned to itself', 'to');
-        if (to) part(draft, to, 'to');
-        editWork(draft, model => alignModelPart(model, id, args.how as AlignHow, env.box(id), to ? {id: to, box: env.box(to)} : null));
+        const own = env.box(part(draft, id)),
+            goal = to ? {id: to, box: env.box(part(draft, to, 'to'))} : null;
+        if (args.how !== 'rotation' && (!own || (goal && !goal.box))) {
+            draft.thrown = Error(t('modelWorkshop.alignUnmeasured'));
+            throw new CommandFailure(
+                'INVALID',
+                'Part ' +
+                    (own ? to : id) +
+                    ' is not drawn yet, so its size is unknown: call view_capture (it waits for the view) and try again, or give the position with model.movePart',
+                own ? 'to' : 'part'
+            );
+        }
+        editWork(draft, model => alignModelPart(model, id, args.how as AlignHow, own, goal));
         return null;
     }
 };
@@ -224,7 +274,7 @@ const setLookCommand: ModelCommand = {
     id: 'model.setLook',
     workshop: 'model',
     summary:
-        'Change the surface of parts: colour, glow colour and brightness, invisible. Give only what changes. Colour channels above 1 make the part shine brighter.',
+        'Change the surface of parts: colour, glow colour and brightness, invisible. Give only what changes. Colour channels above 1 make the part shine brighter. A slot colours one material of a part; model_read section parts gives how many it has (materialSlots).',
     params: z.strictObject({
         parts: z.array(z.string().describe('A part id')).min(1).describe('Part ids'),
         tint: vector('Colour as red, green, blue: 0 to 1, more than 1 for brighter', true, 0),
@@ -266,21 +316,24 @@ const setLookCommand: ModelCommand = {
 const resetLookCommand: ModelCommand = {
     id: 'model.resetLook',
     workshop: 'model',
-    summary: 'Put the colour, glow or invisible setting of parts back to the original surface.',
+    summary:
+        'Put the colour, glow or invisible setting of parts back to the original surface. Settings made on single material slots stay unless slot names one or everySlot is true.',
     params: z.strictObject({
         parts: z.array(z.string().describe('A part id')).min(1).describe('Part ids'),
         fields: z.array(z.enum(lookFields).describe('tint, glow or invisible')).min(1).max(3).describe('What to put back'),
-        slot: z.number().int().min(0).max(63).describe('Only this material slot of the parts (from 0); leave out for the whole part').optional()
+        slot: z.number().int().min(0).max(63).describe('Only this material slot of the parts (from 0); leave out for the whole part').optional(),
+        everySlot: z.boolean().describe('true also puts back what was set on single material slots; default false').optional()
     }),
-    example: {parts: ['part:1'], fields: ['tint', 'glow', 'invisible']},
+    example: {parts: ['part:1'], fields: ['tint', 'glow', 'invisible'], everySlot: true},
     run: (draft, args) => {
+        if (args.everySlot && args.slot !== undefined) throw new CommandFailure('BAD_ARGS', 'Give slot or everySlot, not both', 'everySlot');
         const ids = parts(draft, args.parts);
         for (const id of ids) slotOf(draft, id, args.slot);
         draft.document = setModelPartsAppearance(
             draft.document,
             ids,
             Object.fromEntries((args.fields as string[]).map(field => [field, null])) as Record<(typeof lookFields)[number], null>,
-            args.slot as number | undefined
+            args.everySlot ? 'every' : (args.slot as number | undefined)
         );
         return null;
     }
@@ -326,6 +379,7 @@ export const modelCommands = createCommandRegistry<ModelCommandDraft, ModelComma
     duplicateCommand,
     removeCommand,
     moveCommand,
+    movePartsCommand,
     resetPoseCommand,
     alignCommand,
     setLookCommand,

@@ -2,6 +2,7 @@ import {useMemo, useRef} from 'react';
 import {useAssistantLink} from '../../shared/editor/assistant/assistant-host.ts';
 import type {EditorContext} from '../../shared/editor/definition.ts';
 import type {GraphDocument} from '../../forge/graph-document.ts';
+import type {WeaponPropertyProfileProject} from '../../forge/weapon/weapon-property-profiles.ts';
 import type {MapProject} from '../../forge/map/map-types.ts';
 import {createBehaviorAssistant} from './logic-assistant.ts';
 import type {LogicWorkspaceState} from './logic-workspace.tsx';
@@ -12,7 +13,7 @@ import type {LogicWorkspaceState} from './logic-workspace.tsx';
 interface BehaviorAssistantSession {
     key: string;
     signal: AbortSignal;
-    bus: {get(): {ws: LogicWorkspaceState; level?: MapProject | null; baseline?: GraphDocument | null} | null};
+    bus: {get(): {ws: LogicWorkspaceState; level?: MapProject | null; weapon?: WeaponPropertyProfileProject | null; baseline?: GraphDocument | null} | null};
 }
 
 /** Hands the open behavior to the page commands. */
@@ -31,6 +32,7 @@ export function BehaviorAssistantLink({context, session}: {context: EditorContex
                 live,
                 context: () => contextRef.current,
                 workspace: () => sessionRef.current.bus.get()?.ws,
+                weapon: () => sessionRef.current.bus.get()?.weapon ?? null,
                 level: () => sessionRef.current.bus.get()?.level ?? null,
                 baseline: () => sessionRef.current.bus.get()?.baseline ?? null
             }),

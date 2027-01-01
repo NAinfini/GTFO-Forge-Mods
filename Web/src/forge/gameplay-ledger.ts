@@ -3,8 +3,8 @@ import {t} from '../shared/i18n/i18n.ts';
 import {formatVersion} from './forge-version.ts';
 
 /** The gameplay ledger is the one list of everything an author can make happen in a level:
- *  every vanilla event, trigger and consequence, and every feature the main GTFO gameplay mods
- *  offer. Each row names the page that owns it, so the editors, the cards and the mod
+ *  every vanilla event, trigger and consequence, and every field and capability ForgeEngine adds.
+ *  Each row names the page that owns it, so the editors, the cards and the mod
  *  registrations are all measured against the same rows. A row without evidence cannot exist. */
 
 const ledgerPages = ['map', 'enemy', 'weapon', 'behavior', 'room', 'none'] as const;
@@ -15,7 +15,7 @@ const ledgerDecisions = ['build', 'later', 'drop'] as const;
 const text = z.string().trim().min(1).max(600);
 const rowId = z.string().regex(/^[a-z0-9][a-z0-9_-]*(\.[a-z0-9][a-z0-9_-]*){2,5}$/);
 const sourceKey = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/);
-/** 原版行的 recipe-parameter 落点：`<卡 id>#<端口或参数>`。格式只保证写得对；卡在本行
+/** 行的 card-port 落点：`<卡 id>#<端口或参数>`。格式只保证写得对；卡在本行
  *  capabilityIds 里、端口确实存在，由 validate-reality.ts 对着两份卡真源核对。 */
 export const cardPortPattern = /^forge\.[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+#[A-Za-z][A-Za-z0-9_]*$/;
 const unique = <T>(values: T[]) => new Set(values).size === values.length;
@@ -42,8 +42,8 @@ const ledgerRowSchema = z
         nameEn: text,
         what: text,
         configuredBy: text,
-        /** 这件事在游戏里发生或生效的原生成员，`runtime:` / `datablock:` 限定引用；第三方行写 Forge 重建时挂的
-         *  原版成员，不写模组自己的类。是否真实存在由 validate-reality.ts 对着两份真源解析。build 行必填。 */
+        /** 这件事在游戏里发生或生效的原生成员，`runtime:` / `datablock:` 限定引用；ForgeEngine 自己的行写它实际调用或观察的
+         *  原版成员。是否真实存在由 validate-reality.ts 对着两份真源解析。build 行必填。 */
         triggerPoint: z
             .array(z.string().regex(/^(runtime|datablock):\S+$/))
             .min(1)
@@ -79,9 +79,7 @@ const ledgerSourceSchema = z.strictObject({
     name: text,
     url: text,
     revision: text,
-    file: z.string().regex(/^[a-z0-9-]+\.json$/),
-    /** Thunderstore package and how many live packages depend on it, from the snapshot named in the change log. */
-    thunderstore: z.strictObject({package: z.string().regex(/^[\w]+-[\w]+$/), dependents: z.number().int().nonnegative(), deprecated: z.boolean()}).optional()
+    file: z.string().regex(/^[a-z0-9-]+\.json$/)
 });
 
 export const ledgerIndexSchema = z.strictObject({

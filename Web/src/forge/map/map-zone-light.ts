@@ -5,7 +5,7 @@ import {t} from '../../shared/i18n/i18n.ts';
 import type {MapProject, MapZone, NativeBlock} from './map-types.ts';
 import {isNativeBlock, nativeBaseLayoutId, nativeNumber, nativeObject, nativeObjects} from './map-native-values.ts';
 import type {NativeGameData} from './map-native-types.ts';
-import {isRecord, isFiniteNumber} from '../json.ts';
+import {isRecord, isFiniteNumber, deepCopyForgeJson} from '../json.ts';
 import {toHex} from '../lib/color-value.ts';
 
 /** 报废几率是 `LightCategorySetting.ChanceBroken`：这一盏灯在关卡构建时就已经损坏、不亮的概率，0～1。 */
@@ -77,14 +77,14 @@ export function setZoneLight(project: MapProject, zoneId: string, spec: ZoneLigh
     }
     if (!isRecord(spec) || Object.keys(spec).some(key => key !== 'base' && key !== 'rows') || !Number.isSafeInteger(spec.base) || spec.base <= 0)
         throw Error(t('authoringMessages.mapZoneLight.invalid_zone_light_specification_498e21'));
-    zone.light = {base: spec.base, rows: structuredClone(checkRows(spec.rows))};
+    zone.light = {base: spec.base, rows: deepCopyForgeJson(checkRows(spec.rows))};
     delete zone.nativeFields.LightSettings;
     return project;
 }
 
 /** 关灯：把某个原版灯光块的全部设置复制成强度 0；开灯就是清掉调整、回到原版块（调用方写 `nativeFields.LightSettings`）。 */
 export function darkZoneLight(base: number, block: NativeBlock): ZoneLightSpec {
-    return {base, rows: nativeObjects(block.LightCategorySettings).map(row => ({...structuredClone(row), IntensityMul: 0}))};
+    return {base, rows: nativeObjects(block.LightCategorySettings).map(row => ({...deepCopyForgeJson(row), IntensityMul: 0}))};
 }
 /** 区域现在用的原版灯光块：调整过的起点块、选过的原版块，否则模板房间（prefab 是区域第一间生成房间的预制体）在原版布局里的那一块；都没有为 0。 */
 export function zoneLightChoice(zone: MapZone, data: NativeGameData | null | undefined, prefab: string | undefined): number {

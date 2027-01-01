@@ -56,11 +56,14 @@ public sealed partial class RuntimeKernel
             { kernelOwner.ownerDeferrals.RemoveAt(index); continue; }
             var expired = CurrentTick >= pending.Deadline;
             CommandResult? answer;
+            // The check is the rest of the owner step: it may send the request whose assets were still loading.
+            kernelOwner.OwnerInvocation = true;
             try { answer = SettleOwnerRows(pending.Request, expired); }
             catch (Exception error)
             {
                 answer = CommandResult.FailedUnknown("owner-deferral-exception", CommandResult.TruncateDetail(error.GetType().Name + ": " + error.Message));
             }
+            finally { kernelOwner.OwnerInvocation = false; }
             if (answer == null)
             {
                 if (!expired) continue;

@@ -7,9 +7,9 @@ import {Input} from '../../shared/ui/input.tsx';
 import {cn} from '../../shared/lib/utils.ts';
 import {t} from '../../shared/i18n/i18n.ts';
 import {useLanguage} from '../../shared/i18n/use-language.ts';
-import {listAudioLibrary, saveToAudioLibrary} from '../../shared/storage/audio-library.ts';
 import {CustomSoundError, createCustomSound, type CustomSound} from '../../forge/custom-sound.ts';
 import {transcodeToOgg} from './audio-transcode.ts';
+import {keepSound} from './sound-files.ts';
 import {CustomSoundPlayer} from './custom-sound-player.tsx';
 
 const text = (key: string, params?: Record<string, unknown>) => t('customAudio.' + key, params);
@@ -89,14 +89,9 @@ function SoundUpload({finish}: {finish: (custom: CustomSound | null) => void}) {
         setSaving(true);
         setFailure(null);
         try {
-            const custom = await createCustomSound({name: trimmed, bytes: file.bytes});
-            const existing = (await listAudioLibrary()).clips.find(row => row.data === custom.data);
-            if (existing) {
-                setFailure(text('alreadyInLibrary', {name: existing.name}));
-                return;
-            }
-            await saveToAudioLibrary(custom);
-            finish(custom);
+            const {sound, existing} = await keepSound(await createCustomSound({name: trimmed, bytes: file.bytes}));
+            if (existing) setFailure(text('alreadyInLibrary', {name: sound.name}));
+            else finish(sound);
         } catch (error) {
             setFailure(refusalText(error));
         } finally {

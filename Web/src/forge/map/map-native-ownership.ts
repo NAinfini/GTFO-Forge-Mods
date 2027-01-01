@@ -3,7 +3,7 @@ import {nativeNumber, nativeObjects} from './map-native-values.ts';
 import type {NativeDataBlock, NativeGameDocument} from './map-native-types.ts';
 import type {NativeBindings} from './map-native-codec.ts';
 import type {NativeBlock} from './map-types.ts';
-import {isRecord, jsonEqual} from '../json.ts';
+import {isRecord, jsonEqual, deepCopyForgeJson} from '../json.ts';
 
 type Path = (string | number)[];
 type Owned = {type: string; id: number; paths: Path[]; zoneOrder?: boolean};
@@ -189,7 +189,7 @@ export function isNativeFieldManaged(game: OwnershipGame, type: string, id: numb
 
 /** Validate before entering project change(), so rejected native edits never enter project history. */
 export function editAuthoredNativeGame<T extends OwnershipGame>(game: T, edit: (draft: T) => void): T {
-    const draft = structuredClone(game);
+    const draft = deepCopyForgeJson(game);
     edit(draft);
     if (!game.rules && !game.editingModuleLayouts) return draft;
     const reject = (): never => {

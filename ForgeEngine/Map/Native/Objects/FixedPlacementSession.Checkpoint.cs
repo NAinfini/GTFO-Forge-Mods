@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
 using Enemies;
 using ForgeEngine.Framework;
 
@@ -62,6 +64,31 @@ internal sealed partial class FixedPlacementSession
                 _report("Map fixed enemy " + id + " checkpoint rebind failed: " + RuntimeDiagnostics.Describe(error));
                 LogEnemyIdentity("rebind", id, row, null, "fixed-enemy-rebind-failed");
             }
+        }
+    }
+
+    /// <summary>The placed enemies as the next host reads them. Only the host spawns them, so no other machine knows
+    /// which enemy an author id names.</summary>
+    internal IEnumerable<object> EnemyRows()
+        => _fixedEnemies.Where(row => row.Value.Agent is { WasCollected: false } agent && agent != null && agent.Alive)
+            .Select(row =>
+            {
+                var mark = EnemyMark.Of(row.Value.Agent);
+                return new { id = row.Key, native = mark.Native, type = mark.Type, seed = mark.Seed };
+            });
+
+    /// <summary>The new host takes the previous host's rows and binds each author id to the same enemy standing here.
+    /// The identity is read by the first resolve, as after a checkpoint.</summary>
+    internal void AdoptEnemies(JsonElement rows)
+    {
+        foreach (var row in rows.EnumerateArray())
+        {
+            var id = row.GetProperty("id").GetString()!;
+            var mark = new EnemyMark(row.GetProperty("native").GetUInt16(), row.GetProperty("type").GetUInt32(), row.GetProperty("seed").GetInt32());
+            if (mark.Find() is not { } agent) { Refuse(id, "fixed-enemy-not-followed"); continue; }
+            var life = new FixedEnemyLife(agent, null, agent.GlobalID, agent.Pointer, agent.gameObject?.GetInstanceID() ?? -1, mark.Type);
+            _fixedEnemies[id] = life;
+            LogEnemyIdentity("follow", id, life, null, "rebound");
         }
     }
 

@@ -2,6 +2,8 @@ import type {CommandScope} from '../../../forge/api-contract.ts';
 import {commandOfTool, toolName, type AssistantReadTool, type AssistantToolSpec} from '../../../forge/assistant/assistant-tools.ts';
 import {errorMessage, isRecord} from '../../../forge/json.ts';
 import {t} from '../../i18n/i18n.ts';
+import type {EditorProblem} from '../problems.tsx';
+import type {AssistantView} from './assistant-view.ts';
 import {argsProblem, singleCallError, type CommandError, type CommandResult} from '../../../forge/lib/page-commands.ts';
 
 /** One step of a page-command call: its result line. */
@@ -57,6 +59,15 @@ export const commandRefused = (line: string, error: CommandError, reason?: strin
         {error: {code: error.code, message: error.message, ...(error.path ? {path: error.path} : {}), ...(error.impact ? {impact: error.impact} : {})}},
         reason
     );
+/** A row of a check as the model reads it: what is wrong, where, and the calls that fix it. */
+export const problemRow = (problem: EditorProblem, fix: readonly ProblemRemedy[] = []) => ({
+    id: problem.id,
+    severity: problem.severity,
+    message: problem.message,
+    ...(problem.where ? {where: problem.where} : {}),
+    ...(problem.field ? {object: problem.field.object, field: problem.field.field} : {}),
+    ...(fix.length ? {fix} : {})
+});
 /** How long the open work's account at the start of a turn may grow before it is cut and points at the workshop's read tool. */
 export const summaryBytes = 3000;
 /** A tool argument that should be a string, or '' (the model may send anything). */
@@ -84,6 +95,11 @@ export async function commitTypedInput(): Promise<boolean> {
     await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
     return true;
 }
+/** One call that settles (or is the way to settle) a problem: arguments left out are the caller's to choose. */
+export interface ProblemRemedy {
+    tool: string;
+    args?: Record<string, unknown>;
+}
 export interface AssistantWorkshop {
     workshop: CommandScope;
     /** The work (and level) the tools edit; null when nothing is open to edit. A change in the middle of a turn means the author left it: its tools stop running. */
@@ -97,8 +113,7 @@ export interface AssistantWorkshop {
     /** A short account of the open work and the selection, ids included. It starts the first message of every turn. */
     summary(): Promise<string>;
     /** Where the author is in the work (what is selected), as plain data: the editor that opens when they come back is a new one, so the
-     *  place is handed to its 
-estore, never to the editor that was left. */
+     *  place is handed to its `restore`, never to the editor that was left. */
     mark?(): unknown;
     restore?(mark: unknown): Promise<boolean>;
     /** A quiet page call skips the step line. A workshop can still reveal a committed edit. */
@@ -108,6 +123,10 @@ estore, never to the editor that was left. */
     /** Downloads the open work as a backup file on this computer (the export dialog's backup): nothing is sent anywhere.
      *  Resolves to the name of what the file holds when that is not the open work's own title (a Rundown backs up whole). */
     backup?(): Promise<string | void>;
+    /** The viewport of the open work, for the view tools (view_capture, view_focus, view_set). */
+    view?: AssistantView;
+    /** Tools that settle a problem of forge.check, with the arguments already known; every tool named must exist. */
+    remedies?(problem: EditorProblem): readonly ProblemRemedy[];
     /** The open work as its file holds it (forge.export), when that is not the editor's document as JSON: a Rundown keeps its rooms by reference. */
     exportText?(): string;
     /** The workshop's whole command registry (its `AssistantToolSpec.registry`): forge.help lists the commands its tool list leaves out too. */

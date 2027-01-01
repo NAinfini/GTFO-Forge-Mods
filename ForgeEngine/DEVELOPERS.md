@@ -9,7 +9,7 @@ It loads compiled behaviour plans, custom `Geomorph` layouts, custom `DataBlock`
 - `BepInExPack_GTFO` (3.2.4+)
 - `GTFOModding-GTFO_API` (0.6.1+)
 - `dakkhuza-MTFO` (4.6.3+)
-- `NAinfini-ForgeCore-1.0.6` (`>= 1.0.6`)
+- `NAinfini-ForgeCore-1.2.3` (`>= 1.0.6`)
 
 For the unreleased build, compile ForgeCore and ForgeEngine from the same checkout. The published minimum above predates temporary progression registration. Keep the sibling folders (`ForgeCore/`, `Build/`, `Directory.Build.props`) together.
 
@@ -65,5 +65,6 @@ public override void Load()
 
 - See the [provider declaration](Framework/Authoring/ProviderDeclaration.cs) and [SDK contracts](Framework/Serialization/Contracts.cs) for registration and command handling.
 - **Cross-mod services**: Resolve shared delegates/interfaces via `runtime.TryService<T>(out var service)` (such as `IPlayerDirectory` and `EnemyAgentResolver`).
-- **Host migration**: During SNet host migration (`SNet_MasterManager`), the kernel buffers events, restores replicated snapshots across machines, and emits `WorldChanged` (`IsMigration = true`) so live `Geomorph`, door, `ChainedPuzzle`, and `EnemyAgent` handles keep running without resetting the level.
+- **Host migration**: During SNet host migration (`SNet_MasterManager`), the kernel buffers events, restores replicated snapshots across machines, and emits `WorldChanged` (`IsMigration = true`) so live `Geomorph`, door, `ChainedPuzzle`, and `EnemyAgent` handles keep running without resetting the level. The engine returns to the same moment as the buffer the game recalls (at most about a minute back, or the level start); when this machine holds no whole image of that buffer, the level goes on from its own state and one `host-migration-state-missing` warning names why. A Map table that stamps its rows with the world epoch registers its move beside the stamp with `WorldFollow.Register`, or explains on the field why it stays behind (`[WorldBound("reason")]`); the `MapNativeLayout` check fails on a stamp that does neither. A ledger only the host keeps goes to the next host through `HostCarriedRows`; when the clients have to act on it while the host stands (attribute bonuses, which each machine reads from its own table), the host calls `Changed` after every change and a client takes the rows with `TryFollow`.
+- **Checkpoint reload**: the game does not rewind every local write. A state table that makes one keeps the first original in `NativeOriginals` and hands it back when the restored record no longer names the thing.
 - **GTFO build guard**: If `GameAssembly.dll` does not match the supported Steam build hash, `Plugin.IsSuspended` is set (`startup-failed`) and domains do not hook. Check `BepInEx/LogOutput.log` and `BepInEx/forge-logs/*.jsonl` when diagnosing issues.

@@ -81,8 +81,8 @@ internal static class EnemyHookFeatures
         new EnemyHookFeature(EnemyFeature.Projectile, "projectile", Array.Empty<Type>(),
             new[] { B("projectile_fired") }, "the projectile-fired trigger")
             { Requires = new[] { EnemyFeature.ProjectileWorld } },
-        new EnemyHookFeature(EnemyFeature.Fog, "fog", new[] { typeof(EnemyFogReleasedHook) },
-            new[] { B("fog_released") }, "the fog-released trigger and authored fog sphere fields"),
+        new EnemyHookFeature(EnemyFeature.Fog, "fog", new[] { typeof(EnemyFogReleasedHook), typeof(EnemyFogClientState) },
+            new[] { B("fog_released") }, "the fog-released trigger, authored fog sphere fields and fog spheres that reach every player"),
         new EnemyHookFeature(EnemyFeature.Birth, "birth", new[] { typeof(EnemyGaveBirthHook) },
             new[] { B("gave_birth") }, "the gave-birth trigger"),
         new EnemyHookFeature(EnemyFeature.PlayerRelease, "player-release",
@@ -124,7 +124,7 @@ internal static class EnemyHookFeatures
             new[] { B("enemy.stationary"), B("query.enemy.stationary"), B("enemy.wake_lock"), B("query.enemy.wake_locked") },
             "the keep-enemy-still action and query (no walking, nothing else), the cannot-wake action and query, and authored keep-asleep-when-hit and gunfire-wakes rules")
             { Requires = new[] { EnemyFeature.StateEntries } },
-        new EnemyHookFeature(EnemyFeature.WakeHearing, "wake-hearing", new[] { typeof(EnemyWakeNoiseWindow) },
+        new EnemyHookFeature(EnemyFeature.WakeHearing, "wake-hearing", Array.Empty<Type>(),
             Array.Empty<string>(), "authored sneak-wake distance for sleeping enemies and the noise a cannot-wake sleeper ignores"),
         new EnemyHookFeature(EnemyFeature.Appearance, "appearance", new[] { typeof(EnemyAppearanceInitializing) },
             Array.Empty<string>(), "authored model parts, materials, attachments, part colours and glow colours"),

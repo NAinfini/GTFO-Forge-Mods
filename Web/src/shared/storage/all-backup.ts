@@ -53,6 +53,9 @@ import {
     readPackIdentity,
     readWeaponPackIdentities,
     assertContentPackIdentitiesAvailable,
+    installHostedPackIdentities,
+    readBackupHostedIdentities,
+    readHostedPackIdentities,
     assertPackIdentityKeyAvailable,
     installRestoredPackIdentity,
     packIdentityStorageKey,
@@ -81,7 +84,7 @@ import {
 } from './imported-models.ts';
 import {readComposedModel, sealComposedModel, verifyComposedModel, type ComposedModel} from '../../forge/composed-model.ts';
 import {workKinds, workCategories as categories, emptyWorkCounts as emptyCounts, type WorkCategory} from './work-kinds.ts';
-import {workStorage} from '../host-ports.ts';
+import {identityStorage, workStorage} from '../host-ports.ts';
 export type {WorkCategory} from './work-kinds.ts';
 export interface BackupRestorePreview {
     counts: WorkCounts;
@@ -140,7 +143,7 @@ function captureOpaque(kind: OpaqueKind, key: string, value: unknown, table?: Op
         kind,
         key,
         raw: opaqueBackupRow(value),
-        identity: localStorage.getItem(packIdentityStorageKey(rawIdentityKey({kind, key}))),
+        identity: identityStorage().getItem(packIdentityStorageKey(rawIdentityKey({kind, key}))),
         ...(table ? {table} : {})
     };
 }
@@ -267,7 +270,7 @@ async function inspectOpaqueRecords(rows: readonly OpaqueRecord[], progress: Res
         }
         const identities = opaqueIdentities(rows);
         for (const row of identities) {
-            const raw = localStorage.getItem(packIdentityStorageKey(row.key));
+            const raw = identityStorage().getItem(packIdentityStorageKey(row.key));
             if (raw !== null && raw !== row.raw) throw Error(t('settings.restoreContentConflict'));
         }
         assertContentPackIdentitiesAvailable(identities.flatMap(row => (row.identity ? [{key: row.key, identity: row.identity}] : [])));
@@ -342,7 +345,9 @@ async function readWorks() {
         }
         const rundownRows = await maps.snapshotRows();
         await prepareCoordinateMigration(rundownRows.map(row => storedRundownRecord(row)?.json ?? '').join(''));
-        const rundowns = split('rundowns', rundownRows).map(row => row.data as string);
+        const rundownRecords = split('rundowns', rundownRows),
+            rundowns = rundownRecords.map(row => row.data as string),
+            hostedPackIdentities = readHostedPackIdentities(rundownRecords.map(row => row.id));
         const roomArchive = await rooms.snapshot();
         for (const row of await rooms.backupRows()) opaqueRecords.push(captureOpaque('rooms', row.key, row.value, row.table));
         const roomCount = (await rooms.list()).length;
@@ -378,6 +383,7 @@ async function readWorks() {
         if (models.unreadable.length) throw Error(t('settings.modelBackupUnreadable', {count: models.unreadable.length}));
         return {
             rundowns,
+            hostedPackIdentities,
             rooms: writeRoomArchiveValue(roomArchive),
             roomCount,
             enemies: enemyRows,
@@ -516,6 +522,8 @@ export async function backupWork(scope: BackupScope): Promise<Blob> {
         } else rundown = scope.rundown;
         if (rundown) {
             works.rundowns.push(serializeRundown(rundown));
+            // A scope that carries no saved row (a Rundown handed over in memory) has no identities of its own.
+            works.hostedPackIdentities.push(...('stored' in scope ? readHostedPackIdentities([scope.stored]) : [[]]));
             // The restore rewrites every reference to its new copy; a missing or unreadable work cannot be carried, so say which one.
             await weaponWorks(
                 rundownWorkshopReferences(rundown).map(({documentKey, name}) => {
@@ -632,6 +640,7 @@ function readBackup(text: string) {
             if (!isRecord(data) || data.format !== 'infini-gtfo-rundown' || !Array.isArray(data.expeditions)) throw Error('INVALID_BACKUP');
             return raw;
         });
+        const hostedPackIdentities = readBackupHostedIdentities(value.hostedPackIdentities, rundowns.length);
         const enemies = value.enemies.map(raw => {
             if (!isRecord(raw) || !isCurrentEnemyDraftHeader(raw) || typeof raw.id !== 'string' || typeof raw.name !== 'string') throw Error('INVALID_BACKUP');
             // 备份恢复的入口：作品里带字节的动作与音频按唯一读法核对 revision，对不上时点名这只敌人，什么都还没写。
@@ -682,6 +691,7 @@ function readBackup(text: string) {
         return {
             rooms,
             rundowns,
+            hostedPackIdentities,
             enemies,
             enemyIds,
             enemyPackIdentities,
@@ -749,6 +759,7 @@ async function asCopies(incoming: ReturnType<typeof readBackup>): Promise<Return
         enemies,
         behaviors,
         models,
+        hostedPackIdentities: incoming.rundowns.map(() => []),
         enemyPackIdentities: none(incoming.enemyPackIdentities),
         behaviorPackIdentities: none(incoming.behaviorPackIdentities)
     };
@@ -1092,10 +1103,10 @@ async function restoreWorks(
             progress.step = 'saving';
             if ('opaqueRaw' in row) {
                 const key = packIdentityStorageKey(row.key),
-                    existing = localStorage.getItem(key);
-                if (existing === null) localStorage.setItem(key, row.opaqueRaw);
+                    existing = identityStorage().getItem(key);
+                if (existing === null) identityStorage().setItem(key, row.opaqueRaw);
                 else if (existing !== row.opaqueRaw) throw Error(t('settings.restoreContentConflict'));
-                if (localStorage.getItem(key) !== row.opaqueRaw) throw Error(t('workshop.backup.saveFailed'));
+                if (identityStorage().getItem(key) !== row.opaqueRaw) throw Error(t('workshop.backup.saveFailed'));
             } else {
                 installRestoredPackIdentity(row.key, row.identity);
                 installed.push(row.key);
@@ -1154,10 +1165,11 @@ async function restoreWorks(
             rooms.close();
         }
         progress.kind = 'rundowns';
-        const maps = await workStorage().rundowns.open();
+        const maps = await workStorage().rundowns.open(),
+            rundownIds: string[] = [];
         try {
             for (const rundown of parsedRundowns) {
-                await maps.restore(rundown);
+                rundownIds.push(await maps.restore(rundown));
                 counts.rundowns++;
             }
         } finally {
@@ -1184,6 +1196,8 @@ async function restoreWorks(
         await restoreAudio(incoming.audio, plan.preview.skipped, progress, counts);
         await restoreAnimations(incoming.animations, progress);
         await inspectOpaqueRecords(incoming.opaqueRecords, progress, true);
+        // Last, so a name a restored enemy, behaviour or weapon holds is already taken.
+        for (const [index, id] of rundownIds.entries()) installHostedPackIdentities(id, incoming.hostedPackIdentities[index]!);
         return {counts, skipped: plan.preview.skipped, equipmentRepairs, ...(numberRemaps.length ? {numberRemaps} : {})};
     } catch (error) {
         // Identities this run installed whose work never appeared would block a retry (a pack name is one owner's); a work that did appear keeps its identity.
@@ -1192,7 +1206,7 @@ async function restoreWorks(
             const domain = key.slice(0, key.indexOf(':')) as keyof typeof has,
                 id = localId(key.slice(domain.length + 1));
             try {
-                if (id && !(await has[domain](id))) localStorage.removeItem(packIdentityStorageKey(key));
+                if (id && !(await has[domain](id))) identityStorage().removeItem(packIdentityStorageKey(key));
             } catch {
                 /* 清不掉就留着：多一条孤儿身份只会挡住重试，不会改动任何作品 */
             }

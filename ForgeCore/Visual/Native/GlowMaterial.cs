@@ -23,6 +23,9 @@ public static partial class Glow
     public static bool IsSurface(Material material)
         => material.shader != null && material.shader.name == SurfaceShader;
 
+    /// <summary>Whether <paramref name="material"/> declares a glow colour (either family), so <see cref="Write(Material, Color, Texture)"/> can light it.</summary>
+    internal static bool CanGlow(Material material) => material.HasProperty(EmissionColor) || material.HasProperty(EmissiveColor);
+
     /// <summary>Whether <paramref name="property"/> of <paramref name="material"/>'s shader is <c>[HDR]</c> (SetColor passes it on as it is) rather
     /// than a plain colour (SetColor converts it from sRGB to linear); read from the shader once per shader and property. A property the
     /// shader lacks is plain.</summary>

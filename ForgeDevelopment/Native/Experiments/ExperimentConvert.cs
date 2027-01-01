@@ -279,6 +279,8 @@ internal static class ExperimentConvert
     private static object? FromArray(JsonElement element, Type type, out string error)
     {
         error = "";
+        if (type.IsArray) return FromElements(element, type, type.GetElementType()!, out error);
+        if (type.IsGenericType && type.GetGenericArguments().Length == 1) return FromElements(element, type, type.GetGenericArguments()[0], out error);
         var values = new List<double>();
         var anyText = false;
         var text = "";
@@ -340,8 +342,58 @@ internal static class ExperimentConvert
         }
         // A string parameter takes the object as its JSON text (reads that accept a JSON request, such as an Engine author read).
         if (type == typeof(string)) return element.GetRawText();
+        return FromMembers(element, type, out error);
+    }
+
+    /// <summary>Any class or struct of the game with a parameterless constructor, member by member; members the object does not name keep the
+    /// constructor's value. A member that is unknown, read only or not convertible is an error naming it, never left out.</summary>
+    private static object? FromMembers(JsonElement element, Type type, out string error)
+    {
         error = "no conversion from a JSON object to " + type.Name;
-        return null;
+        if (type.IsPrimitive || type.IsEnum || type.IsAbstract || !type.IsValueType && type.GetConstructor(Type.EmptyTypes) == null) return null;
+        var made = Activator.CreateInstance(type)!;
+        foreach (var row in element.EnumerateObject())
+        {
+            if (!ExperimentValue.TryMember(made, row.Name, out var member, out error)) return null;
+            if (!TryConvert(row.Value, ExperimentValue.MemberType(member!), out var value, out error))
+            {
+                error = type.Name + "." + row.Name + ": " + error;
+                return null;
+            }
+            // The boxed value itself is written, so this serves structs as well.
+            if (member is PropertyInfo { CanWrite: true } property) property.SetValue(made, value);
+            else if (member is FieldInfo { IsInitOnly: false, IsLiteral: false } field) field.SetValue(made, value);
+            else
+            {
+                error = type.Name + "." + row.Name + " cannot be written";
+                return null;
+            }
+        }
+        error = "";
+        return made;
+    }
+
+    /// <summary>A managed array, or a managed or interop collection of one element type: built from an array of it, else by its Add.</summary>
+    private static object? FromElements(JsonElement element, Type type, Type item, out string error)
+    {
+        error = "";
+        var values = Array.CreateInstance(item, element.GetArrayLength());
+        var at = 0;
+        foreach (var row in element.EnumerateArray())
+        {
+            if (!TryConvert(row, item, out var value, out error)) { error = "#" + at + ": " + error; return null; }
+            values.SetValue(value, at++);
+        }
+        if (type.IsInstanceOfType(values)) return values;
+        if (type.GetConstructor(new[] { values.GetType() }) is { } wrap) return wrap.Invoke(new object[] { values });
+        if (type.GetConstructor(Type.EmptyTypes) == null || type.GetMethod("Add", new[] { item }) is not { } add)
+        {
+            error = "no conversion from a JSON array to " + type.Name;
+            return null;
+        }
+        var made = Activator.CreateInstance(type)!;
+        foreach (var value in values) add.Invoke(made, new[] { value });
+        return made;
     }
 
     private static object? FromNumbers(IReadOnlyList<double> values, Type type, out string error)

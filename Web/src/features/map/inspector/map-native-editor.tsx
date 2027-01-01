@@ -46,6 +46,7 @@ import type {MapProject, NativeMapProject, NativeRoomTemplate} from '../../../fo
 import {errorMessage, isRecord} from '../../../forge/json.ts';
 import type {JsonValue} from '../../../forge/contracts.ts';
 import type {ChainedObjectiveType} from '../../../forge/map/map-objective-zones.ts';
+import {sameEdition} from '../state/edition.ts';
 
 /** 原生关卡的读写外壳：`NativeEditorController` 装载原版数据、建出可编辑的原生视图、把改动写回工程。
  *  所有设置都在侧栏、属性面板和各自的弹窗里编辑，它们共用这一份视图和写入入口。 */
@@ -140,13 +141,14 @@ export class NativeEditorController implements MapNativeEditorApi {
     mutateProject(original: MapProject | null, edit: NativeEdit): boolean {
         try {
             // 上一笔之后的重建还排着：这一笔要在当前这一版上改，先把视图建好。
-            if (this.loaded && original && this.store.doc.project === original) void settled(this.rebuildRules()); // 建不出来：下面按视图缺失报错
+            const project = this.store.doc.project;
+            if (this.loaded && original && sameEdition(project, original)) void settled(this.rebuildRules()); // 建不出来：下面按视图缺失报错
             const current = this.currentView;
-            if (!original || this.store.doc.project !== original || this.viewProject !== original || !current) {
+            if (!original || !project || !sameEdition(project, original) || this.viewProject !== project || !current) {
                 throw Error(t('mapGameUi.theProjectChangedOpenThisActionAgain'));
             }
             // 库写入直接改传入的工程，所以在副本上改，提交失败就整份丢弃。
-            const next = clone(original),
+            const next = clone(project),
                 draft = clone(current);
             edit(draft, next);
             return this.replaceProject(submitNativeEdit(next, current, draft, this.data));
@@ -156,7 +158,7 @@ export class NativeEditorController implements MapNativeEditorApi {
         }
     }
     mutateAuthoring(original: NativeMapProject, edit: (draft: NativeMapProject) => void): boolean {
-        if (this.store.doc.project !== original) {
+        if (!sameEdition(this.store.doc.project, original)) {
             this.fail(Error(t('mapGameUi.theProjectChangedOpenThisActionAgain')));
             return false;
         }
@@ -323,7 +325,7 @@ export class NativeEditorController implements MapNativeEditorApi {
         const revision = this.compileRevision;
         // 物品目标的候选与检查读 `data`，它带着自定义任务品的物品行：先读好物品目录，目标页不依赖别的面板先打开过。
         await Promise.all([this.load(), this.store.doc.loadItemCatalog()]);
-        if (this.disposed || this.store.closed || this.store.doc.project !== original || revision !== this.compileRevision) return;
+        if (this.disposed || this.store.closed || !sameEdition(this.store.doc.project, original) || revision !== this.compileRevision) return;
         await this.rebuildRules();
     };
     /** 面板摘要与编辑器共用同一份授权视图与内容检查。 */
@@ -723,7 +725,7 @@ function NativeRepairDialog({controller, close}: {controller: NativeEditorContro
     };
     const save = () => {
         if (drafts && !drafts.commitAll().ok) return;
-        if (!original || controller.store.doc.project !== original) {
+        if (!original || !sameEdition(controller.store.doc.project, original)) {
             setError(t('mapGameUi.theProjectChangedReopenThisView'));
             return;
         }

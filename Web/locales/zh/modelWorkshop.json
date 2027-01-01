@@ -117,6 +117,7 @@
   "assistantStep.model_duplicatePart": "复制「{name}」",
   "assistantStep.model_removeParts": "删除{name}",
   "assistantStep.model_movePart": "摆放「{name}」",
+  "assistantStep.model_moveParts": "移动{name}",
   "assistantStep.model_resetPose": "还原「{name}」的摆放",
   "assistantStep.model_setLook": "改{name}的表面",
   "assistantStep.model_resetLook": "还原{name}的表面",

@@ -66,6 +66,8 @@ partial class WeaponLogCodes
     public const string OverrideRestored = "weapon.override-restored";
     /// <summary>[info] 背包没有来自所属领域的玩家引用，其物品不登记；每个背包只报一次</summary>
     public const string OwnerUnresolved = "weapon.owner-unresolved";
+    /// <summary>[error] 房主交给持有者执行的步骤带装备编号，但对照行发不出或对不上：房主手里没有这条装备记录(owner-mapping-not-held)、持有者那一格是空的(owner-mapping-slot-empty)、那一格是另一件东西(owner-mapping-item-mismatch)。这一步随后按编号失效拒绝；每个装备编号只报一次</summary>
+    public const string OwnerMappingSkipped = "weapon.owner-mapping-skipped";
     /// <summary>[error] 部署物匹配到该玩家多个有效装备槽位，无法唯一归属，明确拒绝关联</summary>
     public const string PlacementAmbiguous = "weapon.placement-ambiguous";
     /// <summary>[info] 世界实例到达时，所属玩家没有与之对应的已记录生命</summary>
@@ -80,11 +82,11 @@ partial class WeaponLogCodes
     public const string ProjectileFlight = "weapon.projectile-flight";
     /// <summary>[error] 本包持有的东西没能还回去；values.what 指明是什么</summary>
     public const string ReleaseFailed = "weapon.release-failed";
-    /// <summary>[info] 射击规则已应用、已结束或无法瞄准（values.phase）</summary>
+    /// <summary>[info] 射击规则已应用、已结束、无法瞄准、没能穿过墙或房主不认穿墙命中（values.phase；后两种带 reason 和挡路的门 blocked）</summary>
     public const string ShotRule = "weapon.shot-rule";
     /// <summary>[error] 射击规则的到达队列达到预算或钩子失败；values.phase 指明哪一种</summary>
     public const string ShotRuleFailed = "weapon.shot-rule-failed";
-    /// <summary>[trace] 一条射击规则让一发子弹穿过了墙</summary>
+    /// <summary>[info] 一条射击规则让一发子弹穿过了墙（每次生效记一次）</summary>
     public const string ShotRulePierced = "weapon.shot-rule-pierced";
     /// <summary>[info] 一把作者开了热成像镜的枪在本机第一人称掏出时，瞄具镜片换成了热成像画面（values：block、weapon 武器可读名、sight 瞄具模型、lenses 复制的镜片数，0 表示瞄具自带热成像只换色带、high、low）；同码警告写明为什么没换成</summary>
     public const string ThermalSight = "weapon.thermal-sight";

@@ -35,6 +35,7 @@ import {Toolbar, ToolbarButton, ToolbarGroup} from '../../shared/ui/toolbar.tsx'
 import {EditorShell, useEditor} from '../../shared/editor/shell.tsx';
 import {useAssistantLink} from '../../shared/editor/assistant/assistant-host.ts';
 import {useEditorShellInternals} from '../../shared/editor/use-editor.ts';
+import type {EditorProblem} from '../../shared/editor/problems.tsx';
 import {useEditorViewport} from '../../shared/editor/viewport.tsx';
 import type {EditorContext, EditorDefinition} from '../../shared/editor/definition.ts';
 import type {EditorCommand} from '../../shared/editor/commands.ts';
@@ -90,6 +91,7 @@ import {PulsesTable} from './enemy-appearance-panel.tsx';
 import {AttachmentIcon, attachmentName} from './enemy-model-attachments.tsx';
 import {RebaseDialog} from './enemy-rebase.tsx';
 import {enemyMode, type EnemyMode} from './enemy-modes.ts';
+import {RING_FIELDS} from './enemy-stage-rings.ts';
 import {createEnemyAssistant} from './enemy-assistant.ts';
 import type {EnemyWorkspace} from './enemy-workspace.ts';
 import {errorMessage, isRecord, isFiniteNumber} from '../../forge/json.ts';
@@ -176,6 +178,7 @@ export function EnemyEditor({workspace, documentKey, onOpen, onBack}: EnemyEdito
         if (!view) return Promise.reject(Error(t('enemy.previewUnavailable')));
         return view.initialAttachmentFit(source);
     }, []);
+    const currentPreview = React.useCallback(() => previewRef.current, []);
     const flyTo = React.useCallback((id: string) => {
         previewRef.current?.frameAttachment(id);
     }, []);
@@ -205,6 +208,7 @@ export function EnemyEditor({workspace, documentKey, onOpen, onBack}: EnemyEdito
         previewBuild,
         previewBuilt,
         initialAttachmentFit,
+        preview: currentPreview,
         flyTo,
         undo,
         hover,
@@ -312,11 +316,14 @@ export function EnemyEditor({workspace, documentKey, onOpen, onBack}: EnemyEdito
             document: source,
             check: draft => {
                 return [
-                    ...enemyProblems(
-                        sources,
-                        draft,
-                        birthLevels,
-                        workspace.rows.map(row => row.draft)
+                    ...withAttackReachFix(
+                        enemyProblems(
+                            sources,
+                            draft,
+                            birthLevels,
+                            workspace.rows.map(row => row.draft)
+                        ),
+                        uiRef.current
                     ),
                     ...enemyModelProblems(
                         draft.appearance?.attachments ?? [],
@@ -411,11 +418,14 @@ export function EnemyEditor({workspace, documentKey, onOpen, onBack}: EnemyEdito
                         check: async draft => {
                             const snapshot = structuredClone(draft);
                             return [
-                                ...enemyProblems(
-                                    sources,
-                                    snapshot,
-                                    birthLevels,
-                                    workspace.rows.map(row => row.draft)
+                                ...withAttackReachFix(
+                                    enemyProblems(
+                                        sources,
+                                        snapshot,
+                                        birthLevels,
+                                        workspace.rows.map(row => row.draft)
+                                    ),
+                                    uiRef.current
                                 ),
                                 ...(await checkEnemyModels(snapshot.appearance?.attachments ?? [])),
                                 ...removedHostProblems(EnemyEdit.reading(snapshot, uiRef.current))
@@ -557,6 +567,28 @@ function EnemyModelCheck({
     return null;
 }
 
+/** 「攻击距离是 0」这条问题的一键修法：填上来源敌人的原版距离，与命令同一个函数。 */
+function AttackReachFix({index, ui}: {index: number; ui: EnemyUi}) {
+    const context = useEditor<EnemyDraft>();
+    return (
+        <Button
+            size="sm"
+            variant="outline"
+            className="justify-self-start"
+            data-attack-reach-fix={index}
+            onClick={() => new EnemyEdit(context, ui).fillAttackReach(index)}
+        >
+            {t('enemy.attackReach.fix')}
+        </Button>
+    );
+}
+const withAttackReachFix = (problems: EditorProblem[], ui: EnemyUi): EditorProblem[] =>
+    problems.map(problem =>
+        problem.id.startsWith('attack-reach:')
+            ? {...problem, fixAction: {kind: 'content', content: <AttackReachFix index={Number(problem.id.slice('attack-reach:'.length))} ui={ui} />}}
+            : problem
+    );
+
 /** 外壳的撤销只在外壳内部拿得到：把它交给编辑器，「全部还原」后的提示条才能撤销。 */
 function UndoBridge({target}: {target: React.RefObject<() => void>}) {
     const {undo} = useEditorShellInternals();
@@ -593,7 +625,7 @@ function enemyCommands(ui: EnemyUi, context: EnemyContext): EditorCommand[] {
         },
         {
             id: 'enemy.duplicate',
-            label: t('enemy.composition.duplicate'),
+            label: t('editorShell.viewportRow.duplicate'),
             group: edit,
             shortcuts: ['Ctrl+D'],
             disabledReason: attachmentIds(context.selection).length ? undefined : t('editorShell.nothingSelected'),
@@ -1027,20 +1059,6 @@ function ModelPane({work}: {work: EnemyEdit}) {
 // ---- 视口叠加层：体型、距离环、发光 ----
 
 const SIZE_ID = 'enemyData.ModelDatas[0].SizeRange';
-/** 有空间意义的字段与它的环色：聚焦字段时画；攻击模式里选中的攻击画它自己的范围。 */
-const RING_FIELDS: Record<string, string> = {
-    'detection.weaponDetectionDistanceMin': '#f0b429',
-    'detection.weaponDetectionDistanceMax': '#f0b429',
-    'detection.movementDetectionDistance': '#4aa3ff',
-    'detection.detectionNodeDistanceMax': '#4aa3ff',
-    'balancing.EnemyCollisionRadius': '#9aa4b2',
-    'behavior.MeleeAttackDistance': '#ef5b5b',
-    'balancing.MeleeAttackDamageCheckRadius': '#ff8a5b',
-    'behavior.RangedAttackDistance': '#f0b429',
-    'behavior.ClosestTargetDistance': '#4aa3ff',
-    'behavior.RushTargetDistance': '#ef5b5b',
-    'behavior.StrafeDistance': '#9aa4b2'
-};
 const MELEE_RINGS = ['balancing.MeleeAttackDamageCheckRadius', 'behavior.MeleeAttackDistance'],
     RANGED_RINGS = ['behavior.RangedAttackDistance'];
 
@@ -1087,7 +1105,7 @@ function glowLook(work: EnemyEdit): NonNullable<ModelPartAppearance['glow']> | n
         sourceId = sourceEnemyId(work.currentPrototype(), work.draft.sourceVariant);
     const pick = (value: unknown) => (Array.isArray(value) && value.length >= 3 && value.every(item => typeof item === 'number') ? (value as number[]) : null);
     const stateValue = state
-        ? (pick(work.draft.forgeFields?.['eec.Model.Glow']?.[state]) ?? pick(vanillaEnemyField(sourceId, 'enemy.forge.eec.Model.Glow.' + state)?.value))
+        ? (pick(work.draft.forgeFields?.['forge.eec.Model.Glow']?.[state]) ?? pick(vanillaEnemyField(sourceId, 'enemy.forge.eec.Model.Glow.' + state)?.value))
         : null;
     const color = stateValue ?? pick(work.draft.appearance?.glowColor) ?? pick(vanillaEnemyField(sourceId, 'enemy.forge.eec.Model.Glow.DefaultColor')?.value);
     if (!color) return null;

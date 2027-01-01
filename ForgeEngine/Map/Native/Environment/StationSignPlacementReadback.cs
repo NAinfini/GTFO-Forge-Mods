@@ -15,7 +15,10 @@ internal static class StationSignPlacementReadback
     private const float GeometryTolerance = .0001f;
     private static readonly List<SeenSign> Seen = new();
     private static readonly Dictionary<(string Entity, string Reason, string? Detail), long> Counts = new();
+    [WorldBound("a log summary of one world")]
     private static long _seenWorld = long.MinValue;
+    private static readonly IDisposable Reused = WorldNumbers.Register(Retire);
+    private static void Retire(long world) { if (_seenWorld == world) _seenWorld = WorldNumbers.None; }
     private static bool _clearSummaryWritten;
 
     // A label is drawn again on every update of its text: the sign it already holds is refreshed in place, and the

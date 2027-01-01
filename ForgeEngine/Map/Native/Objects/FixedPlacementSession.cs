@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text.Json;
 using Agents;
 using AIGraph;
@@ -61,6 +62,7 @@ internal sealed partial class FixedPlacementSession : IDisposable
     private readonly Action<string> _report;
     private readonly FixedLandingPoints _landingPoints = new();
     private long _placedEpoch = -1;
+    private readonly IDisposable _followed;
     /// <summary>A host migration keeps the level and everything placed in it: every world stamp of this session moves to the new number.</summary>
     internal void FollowWorld(long from, long to)
     {
@@ -68,6 +70,13 @@ internal sealed partial class FixedPlacementSession : IDisposable
         if (_cargoEpoch == from) _cargoEpoch = to;
         if (_containersEpoch == from) _containersEpoch = to;
         if (_taskGraphEpoch == from) _taskGraphEpoch = to;
+        _landingPoints.Follow(from, to);
+        // A client can hear its host's number while the level is still being built: what the build left waiting goes on under it.
+        foreach (var (chain, supply) in _cargoSupply.ToArray())
+            if (supply.Build.Epoch == from) _cargoSupply[chain] = supply with { Build = supply.Build with { Epoch = to } };
+        if (to == WorldNumbers.None) _pendingTasks.RemoveAll(task => task.Epoch == from);
+        else for (var i = 0; i < _pendingTasks.Count; i++)
+            if (_pendingTasks[i].Epoch == from) _pendingTasks[i] = _pendingTasks[i] with { Epoch = to };
     }
     internal LG_ResourceContainer_Storage? InspectContainer(string id, long epoch)
         => !_disposed && !_disposing && _placedEpoch == epoch && _worldEpoch() == epoch
@@ -115,6 +124,7 @@ internal sealed partial class FixedPlacementSession : IDisposable
         _enemyReference = enemyReference;
         _report = report;
         WatchTaskGeneration();
+        _followed = WorldFollow.Register(FollowWorld);
     }
 
     /// <summary>Reads this install's fixed-placement documents and answers the session that places them. A
@@ -167,6 +177,7 @@ internal sealed partial class FixedPlacementSession : IDisposable
         _landingPoints.Clear();
         _claimedKeys.Clear();
         _fixedEnemies.Clear(); _enemyIdentityReadbacks.Clear();
+        _enemiesDue = false;
         _pickups.Clear();
         _placedEpoch = epoch;
         _placedLevel = level;
@@ -204,23 +215,37 @@ internal sealed partial class FixedPlacementSession : IDisposable
             if (HasTaskZone(key.Locator)) TaskRefused(key.Id, "fixed-key-outside-task-containers");
             else floorKeys.Add(key);
         BulkheadKeyPlacement.Place(epoch, floorKeys, _report);
-        // An enemy group is spawned by the host alone, so a client's own report says so instead of reading as a
-        // level whose every enemy was refused. A level that only shows a recording spawns none: its enemies come from the recording.
-        if (!Session.IsHost || ForgeCore.Puppets.Playback)
-        {
-            MapLog.Record(RuntimeLogLevel.Info, MapLogCodes.FixedPlacement, "level=" + level + " items=" + placedItems + "/" + items.Count
-                + " sacks=" + placedSacks + "/" + sacks.Count + " landings=" + landings.Count
-                + " controllers=" + controllers.Count + " keys=" + keys.Count + " enemies=host-only epoch=" + epoch,
-                RuntimeLogValue.Of("level", level.ToString()), RuntimeLogValue.Of("items", (long)placedItems), RuntimeLogValue.Of("host", false));
-            return;
-        }
-        var placedEnemies = PlaceEnemies(enemies, epoch);
+        // A level that only shows a recording spawns no enemy: its enemies come from the recording.
+        _enemiesDue = enemies.Count != 0 && !ForgeCore.Puppets.Playback;
         MapLog.Record(RuntimeLogLevel.Info, MapLogCodes.FixedPlacement, "level=" + level + " items=" + placedItems + "/" + items.Count
             + " sacks=" + placedSacks + "/" + sacks.Count + " landings=" + landings.Count
-            + " controllers=" + controllers.Count + " keys=" + keys.Count + " enemies=" + placedEnemies + "/" + enemies.Count
-            + " epoch=" + epoch,
+            + " controllers=" + controllers.Count + " keys=" + keys.Count + " enemies=" + (_enemiesDue ? "at-landing" : "none") + " epoch=" + epoch,
             RuntimeLogValue.Of("level", level.ToString()), RuntimeLogValue.Of("items", (long)placedItems),
-            RuntimeLogValue.Of("enemies", (long)placedEnemies), RuntimeLogValue.Of("host", true));
+            RuntimeLogValue.Of("host", Session.IsHost));
+        PlaceDueEnemies();
+    }
+
+    private bool _enemiesDue;
+
+    /// <summary>
+    /// Spawns this level's enemy rows once every player has built the level. The spawn reaches the other players at once, and one that is
+    /// still building has no course node for it yet: the game then drops the rest of that enemy's set-up
+    /// (<c>EnemyAllocator.OnEnemySpawned</c>, "Failed to find courseNode!") and the half-made enemy throws on every heartbeat. The host leaves
+    /// <c>ReadyToStopElevatorRide</c> only after everyone reported their build done, so the elevator's stop is the first moment that is safe.
+    /// Only the host spawns; another player's rows count as done here, so becoming host later spawns no second set.
+    /// </summary>
+    internal void PlaceDueEnemies()
+    {
+        if (_disposed || !_enemiesDue || GameStateManager.CurrentStateName is not (eGameStateName.StopElevatorRide
+            or eGameStateName.ReadyToStartLevel or eGameStateName.InLevel)) return;
+        _enemiesDue = false;
+        var epoch = _worldEpoch();
+        if (!Session.IsHost || epoch == 0 || _level() is not { } level || level != _placedLevel) return;
+        var enemies = FixedPlacement.EnemiesForLevel(_enemies, level);
+        var placed = 0;
+        foreach (var enemy in enemies) if (PlaceEnemy(enemy, epoch)) placed++;
+        MapLog.Record(RuntimeLogLevel.Info, MapLogCodes.FixedPlacement, "level=" + level + " enemies=" + placed + "/" + enemies.Count + " epoch=" + epoch,
+            RuntimeLogValue.Of("level", level.ToString()), RuntimeLogValue.Of("enemies", (long)placed), RuntimeLogValue.Of("host", true));
     }
 
     internal IReadOnlyList<FixedItem> GeneratorRows => _level() is { } level
@@ -433,16 +458,6 @@ internal sealed partial class FixedPlacementSession : IDisposable
             || !_pickups.TryGetValue(FixedItemIdentity.IdPrefix + parts[4], out var row)
             || row.Pickup == null || row.Pickup.WasCollected) return null;
         return row.Pickup.TryCast<iWardenObjectiveItem>();
-    }
-
-    /// <summary>One level's enemy rows. Only the host spawns them: the group's own spawn data is replicated to
-    /// every other machine, and a client's second call would stand a second group in the same room.</summary>
-    private int PlaceEnemies(IReadOnlyList<FixedEnemy> enemies, long epoch)
-    {
-        if (enemies.Count == 0 || !Session.IsHost) return 0;
-        var placed = 0;
-        foreach (var enemy in enemies) if (PlaceEnemy(enemy, epoch)) placed++;
-        return placed;
     }
 
     /// <summary>
@@ -876,6 +891,7 @@ internal sealed partial class FixedPlacementSession : IDisposable
     {
         if (_disposed) return;
         _disposing = true;
+        _followed.Dispose();
         StopTaskGeneration();
         try { _landingPoints.Clear(); }
         finally

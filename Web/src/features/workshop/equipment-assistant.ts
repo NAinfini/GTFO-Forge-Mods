@@ -1,5 +1,5 @@
 import {itemAppearanceComponent, itemProjectBase} from '../../forge/equipment/consumable-data.ts';
-import {gearPartChildrenFlat, gearPartTransformFor} from '../../forge/equipment/gear-part-transforms.ts';
+import {gearPartChildrenFlat, gearPartComponentName, gearPartTransformFor} from '../../forge/equipment/gear-part-transforms.ts';
 import {
     extraIdOf,
     extraPartLabel,
@@ -12,6 +12,11 @@ import {
 import {behaviorDocument} from '../../forge/behavior-library.ts';
 import {behaviorDisplayName} from '../../forge/behavior-name.ts';
 import {errorMessage} from '../../forge/json.ts';
+import {CommandFailure} from '../../forge/lib/page-commands.ts';
+import type {EditorProblem} from '../../shared/editor/problems.tsx';
+import type {AssistantView} from '../../shared/editor/assistant/assistant-view.ts';
+import {openMountedBehavior} from '../../shared/editor/assistant/open-behavior.ts';
+import {mountableBehaviors} from '../logic/behavior-sources.ts';
 import type {EditorContext} from '../../shared/editor/definition.ts';
 import {
     afterStepFrames,
@@ -20,8 +25,11 @@ import {
     summaryBytes,
     textOf,
     toolDone,
+    toolRefused,
     workshopRun,
-    type AssistantWorkshop
+    type AssistantToolResult,
+    type AssistantWorkshop,
+    type ProblemRemedy
 } from '../../shared/editor/assistant/assistant-workshop.ts';
 import {runPageBatch, runPageCommandAsync} from '../../shared/editor/page-command-run.ts';
 import {downloadBlob} from '../../shared/lib/download-blob.ts';
@@ -38,6 +46,10 @@ import type {EquipmentCommandEnv} from './commands/equipment-command-context.ts'
 import {equipmentCommands} from './commands/equipment-commands.ts';
 import {equipmentFields, type EquipmentField} from './commands/equipment-fields.ts';
 import {equipmentTypeLabel} from './equipment-copy.ts';
+import {matcher, page, type Page} from '../../shared/editor/assistant/assistant-lists.ts';
+import {usedIn} from '../where-used/used-in.ts';
+import {mountedBehaviors, partPieces, weaponPerformance} from './equipment-reads.ts';
+import {equipmentBehaviorTarget} from './hosted-triggers.tsx';
 import {templateOf, weaponChanges} from './weapon-editing.ts';
 import {partDisplayName, partFor, slotLabel, visualParts} from './workshop-parts.tsx';
 
@@ -55,6 +67,9 @@ export interface EquipmentAssistantHost {
     locate(field: string): void;
     /** Saves the item as a backup file on this computer. */
     backup(): Promise<void>;
+    /** "Download 3D model"; false on an item without one (a consumable). */
+    downloadModel(): Promise<boolean>;
+    view: AssistantView;
 }
 
 /** The export dialog's backup and site_backup: the item goes into the local library first, then downloads as name.weapon.forge (no online check). */
@@ -91,14 +106,24 @@ const fieldRow = (field: EquipmentField) => ({
     original: field.original,
     ...(field.changed ? {changed: true} : {}),
     ...(field.unit ? {unit: field.unit} : {}),
+    ...(field.range && Object.keys(field.range).length ? {range: field.range} : {}),
     ...(field.locked ? {locked: field.locked} : {}),
     ...(field.options
         ? {
               options: field.options.slice(0, 40).map(option => ({value: option.value, name: option.label})),
-              ...(field.options.length > 40 ? {moreOptions: field.options.length - 40} : {})
+              ...(field.options.length > 40 ? {moreOptions: `${field.options.length - 40} more: equipment_options`} : {})
           }
         : {})
 });
+
+const setterOf = {
+    number: 'equipment_setNumber',
+    switch: 'equipment_setSwitch',
+    choice: 'equipment_setChoice',
+    text: 'equipment_setText',
+    sounds: 'equipment_setSounds',
+    color: 'equipment_setColor'
+} as const;
 
 export function createEquipmentAssistant(host: EquipmentAssistantHost): AssistantWorkshop {
     const item = () => host.context().latest();
@@ -191,12 +216,23 @@ export function createEquipmentAssistant(host: EquipmentAssistantHost): Assistan
             case 'equipment_setWholeGun':
             case 'equipment_setTemplate':
             case 'equipment_removeBehaviors':
+            case 'equipment_mountBehavior':
                 return stepText(name);
+            case 'equipment_openBehavior': {
+                const document = behaviorDocument(state.behaviors, textOf(input.mount));
+                return stepText(name, {name: document ? behaviorDisplayName(document, undefined, state.name) : ''});
+            }
             case 'equipment_read':
             case 'equipment_fields':
+            case 'equipment_options':
             case 'equipment_parts':
+            case 'equipment_pieces':
             case 'equipment_models':
             case 'equipment_sounds':
+            case 'equipment_behaviors':
+            case 'equipment_performance':
+            case 'equipment_usedIn':
+            case 'equipment_downloadModel':
                 return stepText(name);
             default:
                 return stepText('unknown');
@@ -204,10 +240,17 @@ export function createEquipmentAssistant(host: EquipmentAssistantHost): Assistan
     }
 
     function models(state: EquipmentProject) {
+        const template = isConsumableProject(state) ? undefined : templateOf(catalog, state),
+            slots = template ? templateSlots(catalog, template) : [];
+        /** The slot key the commands take for a component name of the item. */
+        const slotKey = (part: string) => (part === 'BaseItem' ? 'root' : (slots.find(slot => gearPartComponentName(slot.component) === part)?.key ?? part));
         return (state.modelAttachments ?? []).map(row => ({
             id: row.id,
             name: modelAttachmentSourceName(row.source),
-            on: row.host.part === 'BaseItem' ? 'root' : row.host.part,
+            on: slotKey(row.host.part),
+            ...(row.host.childPath.length ? {childPath: row.host.childPath, ...(row.host.childIndices ? {childIndices: row.host.childIndices} : {})} : {}),
+            ...(row.replaces ? {replaces: slotKey(row.replaces)} : {}),
+            ...(!isConsumableProject(state) && state.gunFollowers?.includes(row.id) ? {followsNode: true} : {}),
             position: round(row.transform.position),
             rotation: rotationDegrees(row.transform.rotation),
             scale: round(row.transform.scale),
@@ -258,6 +301,8 @@ export function createEquipmentAssistant(host: EquipmentAssistantHost): Assistan
                 ...(state.surfaces?.parts?.[extraSlotKey(extra.id)] ? {surface: state.surfaces.parts[extraSlotKey(extra.id)]} : {})
             })),
             models: models(state),
+            ...(state.wholeGun ? {wholeGun: state.wholeGun} : {}),
+            ...(state.partPoints ? {partPoints: state.partPoints} : {}),
             ...(state.flashlightMount?.light ? {flashlightLight: state.flashlightMount.light} : {})
         };
     }
@@ -274,16 +319,18 @@ export function createEquipmentAssistant(host: EquipmentAssistantHost): Assistan
         }));
     }
     function overview(state: EquipmentProject) {
-        // The behaviours the author added, as the inspector lists them; the vanilla flow stages (nativeHook) belong to the weapon.
-        const behaviors = (state.behaviors?.references ?? []).flatMap(row => {
-            const document = behaviorDocument(state.behaviors, row.id);
-            return document && !document.nativeHook ? [{mount: row.id, name: behaviorDisplayName(document)}] : [];
-        });
+        const triggers = mountedBehaviors(state);
         if (isConsumableProject(state)) {
             const base = itemProjectBase(catalog, state.item);
-            return {name: state.name, kind: equipmentTypeLabel(state.equipmentType), from: base?.name ?? null, behaviors};
+            return {name: state.name, kind: equipmentTypeLabel(state.equipmentType), from: base?.name ?? null, blockId: state.blockId, ...triggers};
         }
-        return {name: state.name, kind: equipmentTypeLabel(state.equipmentType), from: templateOf(catalog, state)?.name ?? null, behaviors};
+        return {
+            name: state.name,
+            kind: equipmentTypeLabel(state.equipmentType),
+            from: templateOf(catalog, state)?.name ?? null,
+            blockId: state.blockId,
+            ...triggers
+        };
     }
 
     function summary(): string {
@@ -327,36 +374,103 @@ export function createEquipmentAssistant(host: EquipmentAssistantHost): Assistan
             limit = Math.max(1, Math.min(80, typeof input.limit === 'number' ? input.limit : 40));
         return {total: rows.length, offset, items: rows.slice(offset, offset + limit).map(fieldRow)};
     }
-    function readParts(input: Record<string, unknown>) {
+    /** The open item as a weapon; a consumable has none of what the caller reads. */
+    function weapon() {
         const state = item();
-        if (isConsumableProject(state)) return {error: 'Consumables have no slot parts'};
+        if (isConsumableProject(state)) throw new CommandFailure('INVALID', 'A consumable has no slot parts and deals no damage of its own');
+        return state;
+    }
+    function readParts(input: Record<string, unknown>) {
+        const state = weapon();
         const target = textOf(input.target),
             extra = extraIdOf(target),
             current = extra ? state.extraParts?.find(row => row.id === extra)?.part : state.parts[target];
+        if (extra && !current) throw new CommandFailure('NOT_FOUND', 'No such added part; equipment_read parts lists them');
         const slotKey = extra ? partFor(catalog, current)?.slot : target;
         const template = templateOf(catalog, state),
             slot = template && templateSlots(catalog, template).find(row => row.key === slotKey);
-        if (!slot) return {error: 'No such slot; equipment_read parts lists them'};
-        const query = textOf(input.query).trim().toLowerCase();
+        if (!slot) throw new CommandFailure('NOT_FOUND', 'No such slot; equipment_read parts lists them');
+        const matches = matcher(input.query);
         const items = visualParts(catalog, slot)
-            .filter(part => !query || partDisplayName(part).toLowerCase().includes(query) || part.key.toLowerCase().includes(query))
+            .filter(part => matches(partDisplayName(part), part.key))
             .map(part => ({key: part.key, name: partDisplayName(part), ...(part.key === current ? {installed: true} : {})}));
-        return {slot: slot.key, total: items.length, items: items.slice(0, 60)};
+        return {slot: slot.key, ...page(items, {limit: 60, ...(input as Page)})};
+    }
+    function readOptions(input: Record<string, unknown>) {
+        const field = fields(item()).find(row => row.id === input.field);
+        if (!field) throw new CommandFailure('NOT_FOUND', 'No such setting on this item; equipment_fields lists the ids it has');
+        if (!field.options) throw new CommandFailure('INVALID', 'That setting is a ' + field.kind + ', not a choice');
+        const matches = matcher(input.query);
+        return {
+            field: field.id,
+            value: field.value,
+            ...page(
+                field.options.filter(row => matches(row.label, row.value)).map(row => ({value: row.value, name: row.label})),
+                input as Page
+            )
+        };
     }
     async function readModels(input: Record<string, unknown>) {
-        const query = textOf(input.query).trim().toLowerCase(),
-            limit = Math.min(40, typeof input.limit === 'number' ? input.limit : 15);
+        const query = textOf(input.query).trim().toLowerCase();
         const items = await searchModelSources(await host.env.library(), host.env.works, {query, kind: input.kind}, 'canAttach');
-        return {total: items.length, items: items.slice(0, limit)};
+        return page(items, {limit: 15, ...(input as Page)});
     }
     async function readSounds(input: Record<string, unknown>) {
-        const words = textOf(input.query).trim().toLowerCase().split(/\s+/).filter(Boolean),
-            limit = Math.min(40, typeof input.limit === 'number' ? input.limit : 15);
-        const options = audioCatalog(await loadAudioCatalog()).filter(
-            option =>
-                option.kind === 'event' && words.every(word => option.name.toLowerCase().includes(word) || option.displayName.toLowerCase().includes(word))
+        const matches = matcher(input.query);
+        const options = audioCatalog(await loadAudioCatalog()).filter(option => option.kind === 'event' && matches(option.name, option.displayName));
+        return page(
+            options.map(option => ({name: option.name, label: option.displayName})),
+            {limit: 15, ...(input as Page)}
         );
-        return {total: options.length, items: options.slice(0, limit).map(option => ({name: option.name, label: option.displayName}))};
+    }
+    /** A read's answer, or its refusal in the shape a command's has. */
+    async function answered(name: string, value: () => unknown): Promise<AssistantToolResult> {
+        try {
+            return toolDone(await value(), stepText(name));
+        } catch (error) {
+            if (error instanceof CommandFailure) return toolRefused(error.code, error.message, stepText(name));
+            throw error;
+        }
+    }
+    /** What settles a problem of the check, by the setting or thing it names. */
+    function remedies({field: at}: EditorProblem): ProblemRemedy[] {
+        const state = item(),
+            field = at?.field ?? '',
+            own = fields(state).find(row => row.id === field);
+        if (own)
+            return [
+                {tool: setterOf[own.kind], args: {field}},
+                {tool: 'equipment_reset', args: {fields: [field]}}
+            ];
+        const mount = /^behavior:(.*):\d+$/.exec(field)?.[1];
+        if (mount) return [{tool: 'equipment_openBehavior', args: {mount}}];
+        const target = /^part:(.*)$/.exec(field)?.[1];
+        if (target)
+            return [
+                {tool: 'equipment_parts', args: {target}},
+                {tool: 'equipment_setPart', args: {target}}
+            ];
+        switch (field) {
+            case 'name':
+                return [{tool: 'equipment_rename'}];
+            case 'blockId':
+                return [{tool: 'equipment_setBlockId'}];
+            case 'template':
+                return [{tool: 'equipment_read', args: {section: 'templates'}}, {tool: 'equipment_setTemplate'}];
+            case 'modelAttachments':
+                return [{tool: 'equipment_read', args: {section: 'parts'}}, {tool: 'equipment_setHost'}, {tool: 'equipment_removeObjects'}];
+            case 'behaviors':
+                return [{tool: 'equipment_read', args: {section: 'overview'}}];
+            case 'recoil':
+            case 'profiles':
+            case 'tools':
+                return [{tool: 'equipment_fields', args: {section: field}}, {tool: 'equipment_setNumber'}];
+            case 'fireNoise':
+            case 'amount':
+                return [{tool: 'equipment_fields', args: {query: field}}, {tool: 'equipment_setNumber'}];
+            default:
+                return [];
+        }
     }
 
     /** What a command touched: objects to select, or a setting to show in the inspector. */
@@ -391,6 +505,9 @@ export function createEquipmentAssistant(host: EquipmentAssistantHost): Assistan
             case 'equipment.addProfile':
             case 'equipment.removeObjects':
                 return {select: []};
+            case 'equipment.mountBehavior':
+            case 'equipment.removeBehaviors':
+                return {locate: 'behaviors'};
             case 'equipment.reset': {
                 const ids = listOf(input.fields);
                 return ids.length === 1 && fields(item()).some(field => field.id === ids[0]) ? {locate: ids[0]!} : null;
@@ -410,6 +527,8 @@ export function createEquipmentAssistant(host: EquipmentAssistantHost): Assistan
         summary: async () => summary(),
         batch: (steps, group) => runPageBatch(equipmentCommands, host.context(), host.env, steps, {group}),
         backup: () => host.backup(),
+        view: host.view,
+        remedies,
         registry: equipmentAssistantTools.registry,
         run: workshopRun({
             spec: equipmentAssistantTools,
@@ -426,9 +545,50 @@ export function createEquipmentAssistant(host: EquipmentAssistantHost): Assistan
                         stepText('equipment_read')
                     ),
                 equipment_fields: input => toolDone(readFields(input), stepText('equipment_fields')),
-                equipment_parts: input => toolDone(readParts(input), stepText('equipment_parts')),
+                equipment_options: input => answered('equipment_options', () => readOptions(input)),
+                equipment_parts: input => answered('equipment_parts', () => readParts(input)),
+                equipment_pieces: input =>
+                    answered('equipment_pieces', () => partPieces(host.env, weapon(), textOf(input.slot), input.query, input as Page, host.signal)),
                 equipment_models: async input => toolDone(await readModels(input), stepText('equipment_models')),
-                equipment_sounds: async input => toolDone(await readSounds(input), stepText('equipment_sounds'))
+                equipment_sounds: async input => toolDone(await readSounds(input), stepText('equipment_sounds')),
+                equipment_behaviors: input =>
+                    answered('equipment_behaviors', () =>
+                        mountableBehaviors(
+                            equipmentBehaviorTarget(item(), host.documentKey),
+                            input as unknown as Parameters<typeof mountableBehaviors>[1],
+                            host.signal
+                        )
+                    ),
+                equipment_performance: input => answered('equipment_performance', () => weaponPerformance(host.env, weapon(), input, host.signal)),
+                equipment_usedIn: () => answered('equipment_usedIn', () => usedIn({kind: 'weapon', documentKey: host.documentKey})),
+                equipment_downloadModel: async () => {
+                    const line = stepText('equipment_downloadModel');
+                    try {
+                        return (await host.downloadModel())
+                            ? toolDone({downloaded: true}, line)
+                            : toolRefused('INVALID', 'Only a weapon has a model to download', line);
+                    } catch (error) {
+                        return toolRefused('FAILED', errorMessage(error), line);
+                    }
+                },
+                equipment_openBehavior: input => {
+                    const mount = textOf(input.mount),
+                        state = item(),
+                        document = behaviorDocument(state.behaviors, mount),
+                        line = stepLine('equipment_openBehavior', input, state);
+                    if (!document)
+                        return toolRefused(
+                            'NOT_FOUND',
+                            'No behavior ' + mount + ' on this item; behaviors and flow in equipment_read overview list the mounts',
+                            line
+                        );
+                    return openMountedBehavior(
+                        {mount, behavior: document.id, name: behaviorDisplayName(document, undefined, state.name)},
+                        host.context().openBehavior,
+                        line,
+                        host.signal
+                    );
+                }
             },
             line: (name, input) => stepLine(name, input, item()),
             unknown: () => stepText('unknown'),

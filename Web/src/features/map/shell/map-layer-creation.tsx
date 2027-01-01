@@ -7,6 +7,7 @@ import {exitDoorOptions, roomExitStates} from '../../../forge/map/map-room-layou
 import {freeBulkheadLayer} from '../../../forge/map/map-objective-layers.ts';
 import {roomTitle} from '../../../forge/map/map-room-title.ts';
 import type {MapState} from '../state/map-state.ts';
+import {sameEdition} from '../state/edition.ts';
 
 /** 建下一个还没建的目标层（先次要层、再附加层）：选一个能接隔离门的空门洞（次要层只从主要层接，附加层从主要层或次要层接，
  *  由门洞的隔离门选项判定），再走现有的接房路径接第一间房；接好后那条路径会接着让作者选这一层的任务。 */
@@ -36,7 +37,7 @@ export async function createObjectiveLayer(store: MapState): Promise<void> {
         {size: 'md'}
     );
     if (!from) return;
-    if (store.doc.project !== project) throw Error(t('map.changedProject'));
+    if (!sameEdition(store.doc.project, project)) throw Error(t('map.changedProject'));
     await store.addRoomFromLibrary({from, doorKind: 'bulkhead'});
 }
 

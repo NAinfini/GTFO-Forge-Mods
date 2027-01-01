@@ -183,7 +183,8 @@ internal static class ZoneEnteredReadback
 
 // Observe the actual execution of the portal's Setup-created Type 8 event, including its native delay.
 // IWarpableObject.OnWarp is broadcast to unrelated portals too and cannot establish the source.
-// On every machine, before the body reads it, a team warp's zone landing object is made (ZoneLandingObjects).
+// On every machine, before the body reads it, a team warp's zone landing object is made (ZoneLandingObjects),
+// and so is the object an enemy spawn at a position is found by (SpawnPointObjects).
 [HarmonyPatch(typeof(WorldEventManager._DoExcecuteEvent_d__41), nameof(WorldEventManager._DoExcecuteEvent_d__41.MoveNext))]
 internal static class PortalWarpedReadback
 {
@@ -192,6 +193,7 @@ internal static class PortalWarpedReadback
         out PortalWarpObservation.Reading? __state)
     {
         ZoneLandingObjects.Ensure(__instance.eData);
+        SpawnPointObjects.Ensure(__instance.eData);
         __state = Session.IsHost && MapHost.Session is { NativeLifecycleFactsObserved: true }
             ? PortalWarpObservation.Capture(__instance.eData) : null;
     }

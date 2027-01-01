@@ -1,3 +1,4 @@
+import {deepCopyForgeJson} from '../json.ts';
 import type {NativeBlock} from './map-types.ts';
 import {getLanguage, t} from '../../shared/i18n/i18n.ts';
 import {singleTextResource, textLanguageOf} from '../text-resource.ts';
@@ -149,7 +150,7 @@ export function fillVanillaStageTexts(objective: NativeBlock): void {
 export function newNativeObjective(type: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 = 4) {
     const d = (kind: number, field: 'name' | 'header' | 'main') => t(`mapNativeObjectiveUi.default.${kind}.${field}`);
     const fields: NativeBlock = {
-        ...structuredClone(defaults),
+        ...deepCopyForgeJson(defaults),
         Type: type,
         name: type === 4 ? 'Explore and extract' : type === 5 ? d(5, 'name') : d(9, 'name'),
         internalEnabled: true

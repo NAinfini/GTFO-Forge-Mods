@@ -5,8 +5,7 @@ import * as React from 'react';
 import type {ReactNode} from 'react';
 import {Box, Component, Plus, X} from 'lucide-react';
 import type {EnemyModelAttachment, EnemyModelHit, EnemyReplaceablePart} from '../../forge/model-assembly.ts';
-import {defaultEnemyModelHit, ENEMY_REPLACEABLE_PARTS, enemyAttachmentHittable, enemyAttachmentLimbs, maximumCrackStages} from '../../forge/model-assembly.ts';
-import {nativeEnemyLimbCount} from '../../forge/enemy/enemy-native-limbs.ts';
+import {defaultEnemyModelHit, ENEMY_REPLACEABLE_PARTS, enemyAttachmentHittable, maximumCrackStages} from '../../forge/model-assembly.ts';
 import {editorField} from '../../shared/editor/inspector.tsx';
 import {t} from '../../shared/i18n/i18n.ts';
 import {Button, IconButton} from '../../shared/ui/button.tsx';
@@ -437,13 +436,9 @@ export function AttachmentAppearance({work, row}: {work: EnemyEdit; row: EnemyMo
 
 /** 这个部件在行为里的部位编号：原版部位数加上它在作者命中部件里的顺位。 */
 function PartNumberRow({work, row}: {work: EnemyEdit; row: EnemyModelAttachment}) {
-    const base = nativeEnemyLimbCount(work.draft, work.currentPrototype()),
-        rows = work.attachments(),
-        at = rows.findIndex(value => value.id === row.id);
-    const count = enemyAttachmentLimbs(row);
-    if (base === null || at < 0 || !count) return null;
-    // 前面每个部件占它的受击块数（套在骨架上的模型每块一个编号）。
-    const first = base + rows.slice(0, at).reduce((sum, value) => sum + enemyAttachmentLimbs(value), 0);
+    const numbers = work.attachmentNumbers(row);
+    if (!numbers) return null;
+    const {first, count} = numbers;
     return (
         <PropertyRow label={t('enemy.modelAttachment.partNumber')} help={t('enemy.modelAttachment.partNumberHelp')} data-attachment-part-number="">
             <PropertyText>{count > 1 ? first + '–' + (first + count - 1) : first}</PropertyText>

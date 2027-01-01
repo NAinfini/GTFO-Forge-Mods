@@ -64,6 +64,17 @@ internal sealed class InteractionTextActions
     /// <summary>Whether any rule in force is the animated (glitch) mode; false means no prompt changes by itself.</summary>
     internal static bool AnyAnimated => _anyAnimated;
 
+    private static readonly IDisposable Reused = WorldNumbers.Register(Retire);
+    // A terminal of the new level can sit at the address of an old one and carry the same identity.
+    private static void Retire(long world)
+    {
+        lock (RulesGate)
+        {
+            foreach (var (key, entry) in Rules) if (entry.Target.WorldEpoch == world) Rules.Remove(key);
+            SyncMirrors();
+        }
+    }
+
     private static void SyncMirrors()
     {
         bool animated = false;

@@ -117,6 +117,7 @@
   "assistantStep.model_duplicatePart": "Copy \"{name}\"",
   "assistantStep.model_removeParts": "Remove {name}",
   "assistantStep.model_movePart": "Place \"{name}\"",
+  "assistantStep.model_moveParts": "Move {name}",
   "assistantStep.model_resetPose": "Put \"{name}\" back where it was",
   "assistantStep.model_setLook": "Change the surface of {name}",
   "assistantStep.model_resetLook": "Restore the surface of {name}",

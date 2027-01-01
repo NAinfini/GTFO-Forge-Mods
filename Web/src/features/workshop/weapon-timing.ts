@@ -4,6 +4,8 @@ export interface ReloadTrigger {
 }
 
 export function weaponTimeline(clip: number, delay: number, reload: number, mode: string, charge: number, cooldown: number, burstCount = 0, burstDelay = 0) {
+    // 半自动点射（BWA_SemiBurst）：一发一扣，打满一组才等一次冷却，冷却不看有没有蓄力。
+    if (mode === 'SemiBurst') return semiBurstTimeline(clip, delay, reload, charge, Math.max(delay, cooldown), burstCount);
     const recovery = charge > 0 ? cooldown : 0;
     const gate = mode === 'Auto' ? delay : Math.max(delay, recovery);
     const burstGate = Math.max(delay, burstDelay, recovery);
@@ -16,6 +18,19 @@ export function weaponTimeline(clip: number, delay: number, reload: number, mode
     return {
         cycle,
         interval,
+        shot: (shots: number) => {
+            const reloads = Math.floor((shots - 1) / clip);
+            return {reloads, ttk: charge + reloads * cycle + within(shots - reloads * clip)};
+        }
+    };
+}
+
+function semiBurstTimeline(clip: number, delay: number, reload: number, charge: number, pause: number, count: number) {
+    const within = (n: number) => (n - 1) * (charge + delay) + Math.floor((n - 1) / count) * (pause - delay);
+    const cycle = within(clip) + Math.max(reload, clip % count === 0 ? pause : delay) + charge;
+    return {
+        cycle,
+        interval: charge + ((count - 1) * delay + pause) / count,
         shot: (shots: number) => {
             const reloads = Math.floor((shots - 1) / clip);
             return {reloads, ttk: charge + reloads * cycle + within(shots - reloads * clip)};

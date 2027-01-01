@@ -1,9 +1,9 @@
 import {z} from 'zod';
 import {t} from '../../../shared/i18n/i18n.ts';
 import {CommandFailure} from '../../lib/page-commands.ts';
-import {errorMessage} from '../../json.ts';
+import {deepCopyForgeJson, errorMessage} from '../../json.ts';
 import {createNativeEditingView} from '../map-native-authoring.ts';
-import {submitWaveEdit} from '../map-wave-hosts.ts';
+import {removeMissingWaveHosts, submitWaveEdit} from '../map-wave-hosts.ts';
 import {
     createWave,
     defaultWavePopulationId,
@@ -29,7 +29,7 @@ import {confirmParam, focusObject, levelOf, levelParam, notFound, requireConfirm
 const gameData = async (_args: unknown, env: {gameData(): Promise<NativeGameData>}) => env.gameData();
 function waveEdit<T>(project: MapProject, data: NativeGameData, path: string, edit: (game: NativeEditingDocument) => T): T {
     const before = createNativeEditingView(project, data),
-        draft = structuredClone(before);
+        draft = deepCopyForgeJson(before);
     try {
         const result = edit(draft);
         Object.assign(project, submitWaveEdit(project, before, draft, data, project));
@@ -75,27 +75,27 @@ const waveAdd: MapCommand = {
     id: 'wave.add',
     workshop: 'map',
     summary:
-        "Add a wave to the level's wave list, as Wave list > New wave does: exact (a list of enemies and counts) or random (by budget from vanilla enemy tiers and a vanilla rhythm). Returns the wave id; level/waves lists the waves, event_setWaves and mechanism wave values use them.",
+        "Add a wave to the level's wave list, as Wave list > New wave does: exact (a list of enemies and counts) or random (by budget from vanilla enemy tiers and a vanilla rhythm). Returns the wave id; level/waves lists the waves; event_add, objective_setWaves, reactorWave_set and mechanism wave values use them. wave_row then sets how many come at once, how often, and whether it goes on until stopped.",
     params: z.strictObject({
         level: levelParam,
         name: nameParam.describe('Name shown in the wave list; omitted = the next free default name').optional(),
-        mode: z.enum(['exact', 'random']).describe('exact (default) or random'),
+        mode: z.enum(['exact', 'random']).describe('exact (default): your own list of enemies; random: vanilla enemy tiers and rhythm').optional(),
         roster: rosterParam.optional(),
         preset: presetParam.describe('Vanilla wave rhythm id for a random wave; omitted = the first vanilla alarm rhythm').optional(),
         population: populationParam.describe('Vanilla enemy tiers id for a random wave; omitted = Baseline').optional()
     }),
-    example: {mode: 'exact', name: 'Door alarm', roster: [{enemy: 13, count: 6}]},
+    example: {name: 'Door alarm', roster: [{enemy: 13, count: 6}]},
     prepare: gameData,
     run: (
         draft,
-        args: {level?: string; name?: string; mode: MapWave['mode']; roster?: RosterArg; preset?: number; population?: number},
+        {mode = 'exact', ...args}: {level?: string; name?: string; mode?: MapWave['mode']; roster?: RosterArg; preset?: number; population?: number},
         _env,
         data: NativeGameData
     ) => {
         const project = levelOf(draft, args.level),
             name = args.name ?? nextWaveName(project, t('mapWaves.list.defaultName'));
-        if (args.mode === 'exact') {
-            if (!args.roster) throw new CommandFailure('BAD_ARGS', 'An exact wave needs roster', 'roster');
+        if (mode === 'exact') {
+            if (!args.roster) throw new CommandFailure('BAD_ARGS', 'An exact wave needs roster: the enemies and how many of each', 'roster');
             if (args.preset !== undefined || args.population !== undefined)
                 throw new CommandFailure('BAD_ARGS', 'preset and population go with a random wave', args.preset !== undefined ? 'preset' : 'population');
         } else if (args.roster) throw new CommandFailure('BAD_ARGS', 'roster goes with an exact wave', 'roster');
@@ -104,7 +104,7 @@ const waveAdd: MapCommand = {
                 project,
                 game,
                 data,
-                args.mode === 'exact'
+                mode === 'exact'
                     ? {name, mode: 'exact', roster: roster(args.roster!)}
                     : {
                           name,
@@ -166,7 +166,11 @@ const waveSet: MapCommand = {
         roster: rosterParam.optional(),
         population: populationParam.optional(),
         preset: presetParam.describe('Take the timing of this vanilla rhythm (random waves)').optional(),
-        spawn: spawnParam.optional()
+        spawn: spawnParam.optional(),
+        removeMissing: z
+            .literal(true)
+            .describe('Take out the uses whose door, objective or device no longer exists (the check lists them); returns how many as removed')
+            .optional()
     }),
     example: {wave: '<wave id>', name: 'Second alarm'},
     prepare: gameData,
@@ -181,13 +185,15 @@ const waveSet: MapCommand = {
             population?: number;
             preset?: number;
             spawn?: SpawnArg;
+            removeMissing?: true;
         },
         _env,
         data: NativeGameData
     ) => {
         const project = levelOf(draft, args.level);
         if (!project.waves?.some(row => row.id === args.wave)) throw notFound('Wave ' + args.wave + ' (read level/waves)', 'wave');
-        waveEdit(project, data, 'wave', game => {
+        const removed = waveEdit(project, data, 'wave', game => {
+            const gone = args.removeMissing ? removeMissingWaveHosts(project, game, data, args.wave) : undefined;
             const patch: MapWavePatch = {
                 ...(args.name !== undefined ? {name: args.name} : {}),
                 ...(args.mode !== undefined ? {mode: args.mode} : {}),
@@ -202,11 +208,12 @@ const waveSet: MapCommand = {
                       }
                     : {})
             };
-            if (!Object.keys(patch).length) throw new CommandFailure('BAD_ARGS', 'Give at least one field to change', 'wave');
-            editWave(project, game, data, args.wave, patch);
+            if (Object.keys(patch).length) editWave(project, game, data, args.wave, patch);
+            else if (gone === undefined) throw new CommandFailure('BAD_ARGS', 'Give at least one field to change', 'wave');
+            return gone;
         });
         focusObject(draft, args.level, {category: 'wave', target: args.wave});
-        return {id: args.wave};
+        return {id: args.wave, ...(removed !== undefined ? {removed} : {})};
     }
 };
 

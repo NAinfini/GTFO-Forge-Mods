@@ -1,11 +1,12 @@
 {
   "title": "Forge mods and tools",
-  "help": "Download a mod and use “Import local mod” in r2modman, or put its folder in your BepInEx plugins. Install ForgeCore first, then anything that needs it. The two programs are Windows only and update themselves.",
-  "smartScreen": "The programs are unsigned: when Windows says “Windows protected your PC”, click More info, then Run anyway.",
-  "none": "No version to download yet. Check back later.",
-  "listFailed": "Couldn’t read the list of downloadable versions. Check your connection and refresh the page.",
+  "help": "After downloading, import it in r2modman with “Import local mod”, or put the folder in your BepInEx plugins. Install ForgeCore first, then the rest. The two programs are Windows only and update themselves. If the download here is slow or fails, use the GitHub link beside it.",
+  "smartScreen": "The programs are not signed. If Windows says “Windows protected your PC”, click More info, then Run anyway.",
+  "none": "Nothing to download right now. Check back later.",
+  "listFailed": "Couldn't read the version list. Check your connection and refresh.",
   "download": "Download",
   "thunderstore": "Thunderstore",
+  "github": "GitHub",
   "purpose.ForgeCore": "Shared core: in-game interface, sound and effects",
   "purpose.ForgeEngine": "Behaviors and content for players, maps, enemies and gear",
   "purpose.ForgeDevelopment": "Checks maps and weapons in the game and records what actually happens",
@@ -18,6 +19,6 @@
   "purpose.ForgePerformance": "Optional frame-rate cuts",
   "app.workshop": "Map Workshop",
   "app.skinEditor": "Skin Editor",
-  "appPurpose.workshop": "Build maps, rooms, enemies and gear without the website, and load them into the game in one click",
+  "appPurpose.workshop": "Make levels, rooms, enemies and gear, and put them in the game with one click",
   "appPurpose.skinEditor": "Make weapon skins and apply them straight to the game"
 }

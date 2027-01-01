@@ -4,8 +4,7 @@ using ForgeEngine.Framework;
 
 namespace ForgeMap;
 
-/// <summary>The `forge.action.map.terminal_content` row: the running terminal's own content, which the EOS
-/// security-door-terminal feature's stopped row folds into (`terminal_override_command`, rulings R1/R2). One
+/// <summary>The `forge.action.map.terminal_content` row: the running terminal's own content. One
 /// capability adds or removes a command on a terminal the level already built, and adds, removes or hides one of
 /// its local log files.
 ///
@@ -20,8 +19,7 @@ namespace ForgeMap;
 /// own `TERM_Command` member rather than a free string, because that enum is what the interpreter looks a command
 /// up by; a request naming a member the enum does not carry is refused before anything is written.
 ///
-/// The EOS feature's four access settings (`accessible_when_locked`, `accessible_when_unlocked`, `accessibility`
-/// and `on_puzzle_solved`) are deliberately **not** parameters here. Whether a terminal may be used at all is the
+/// Access settings are deliberately **not** parameters here. Whether a terminal may be used at all is the
 /// interaction-state row's business, and when a door's own puzzle grants the command is the door's own field: a
 /// request that wants "the override becomes available once the door is unlocked" writes those two rows, and the
 /// command row only decides what the command is.</summary>

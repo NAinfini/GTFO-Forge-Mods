@@ -36,7 +36,7 @@ interface FileState {
 }
 
 const BYTES = '$forgeBytes';
-const encode = (document: FileDocument) =>
+export const encodeDocument = (document: unknown) =>
     JSON.stringify(document, function (this: Record<string, unknown>, key: string, value: unknown) {
         const raw = this[key];
         if (raw instanceof Uint8Array) return {[BYTES]: bytesToBase64(raw)};
@@ -45,7 +45,7 @@ const encode = (document: FileDocument) =>
             throw TypeError('A work file cannot hold ' + Object.prototype.toString.call(raw));
         return value;
     });
-const decode = (text: string): unknown =>
+export const decodeDocument = (text: string): unknown =>
     JSON.parse(text, (_key, value: unknown) =>
         isRecord(value) && typeof value[BYTES] === 'string' && Object.keys(value).length === 1 ? base64ToBytes(value[BYTES]) : value
     );
@@ -162,7 +162,14 @@ export function openDesktopDatabase(works: WorkFiles, name: string, layout: Desk
                     const document = this.#files.get(key)!.document,
                         base = this.#reads.has(key) ? this.#reads.get(key) : undefined;
                     if (document)
-                        changes.push({kind, id, ...(base === undefined ? {} : {base}), name: nameOf(kind, document) ?? id, card: {}, text: encode(document)});
+                        changes.push({
+                            kind,
+                            id,
+                            ...(base === undefined ? {} : {base}),
+                            name: nameOf(kind, document) ?? id,
+                            card: {},
+                            text: encodeDocument(document)
+                        });
                     else if (base !== null) changes.push({kind, id, ...(base === undefined ? {} : {base}), remove: true, trash: trashOf(kind)});
                 }
                 if (this.mode === 'readwrite' && changes.length) {
@@ -189,7 +196,7 @@ export function openDesktopDatabase(works: WorkFiles, name: string, layout: Desk
                 return {document: null};
             }
             try {
-                const document = decode(found.text);
+                const document = decodeDocument(found.text);
                 if (isRecord(document) && 'key' in document && ('value' in document || isRecord(document.stores))) return {document: document as FileDocument};
             } catch {
                 /* reported below */

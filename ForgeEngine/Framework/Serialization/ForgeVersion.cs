@@ -29,13 +29,13 @@ internal static class ForgeVersion
     public static bool Meets(string? installed, int requiredMajor, int requiredMinor)
         => TryParse(installed, out var have) && Meets(have.Major, have.Minor, requiredMajor, requiredMinor);
 
-    /// <summary>Whether two installed versions are of the same major: two peers running together. A spelling that is not a version matches only itself.</summary>
-    public static bool SameMajor(string? a, string? b)
-        => TryParse(a, out var x) && TryParse(b, out var y) ? x.Major == y.Major : a == b;
+    /// <summary>Whether two players' versions may play together: the same major and minor. Stricter than <see cref="Meets(int, int, int, int)"/>,
+    /// because content only needs its own minimum while two machines have to behave alike. A spelling that is not a version matches only itself.</summary>
+    public static bool SamePlay(string? a, string? b) => PlayPart(a) == PlayPart(b);
 
-    /// <summary>The part of a version two peers must share: its major, or the whole text when it is not a version.</summary>
-    internal static string Major(string? text)
-        => TryParse(text, out var version) ? version.Major.ToString(CultureInfo.InvariantCulture) : text ?? "";
+    /// <summary>The part of a version two players must share: its major and minor, or the whole text when it is not a version.</summary>
+    internal static string PlayPart(string? text)
+        => TryParse(text, out var version) ? version.ToString(2) : text ?? "";
 
     /// <summary>The sentence a player reads when a requirement is not met: which version is needed against which is installed.</summary>
     internal static string Describe(string installed, int requiredMajor, int requiredMinor)

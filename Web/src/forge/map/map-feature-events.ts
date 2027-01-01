@@ -1,3 +1,4 @@
+import {deepCopyForgeJson} from '../json.ts';
 import {t} from '../../shared/i18n/i18n.ts';
 import type {JsonValue} from '../contracts.ts';
 import {authoredTextResource, mechanismEventHostCategory, textResourceWords, type MechanismEventPart} from '../mechanism-library.ts';
@@ -174,7 +175,7 @@ export function writeFeatureEvent(
     removeEffectEvents(project, effectId, true);
     const host = eventHost(project, event, object, inputs);
     const view = createNativeEditingView(project, data),
-        draft = structuredClone(view);
+        draft = deepCopyForgeJson(view);
     writeHostEvents(draft, data, host, hostOrigin(draft, data, host), {...eventOptions(event, inputs), effectId, project});
     Object.assign(project, submitNativeEdit(project, view, draft, data));
 }

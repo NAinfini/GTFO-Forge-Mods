@@ -56,9 +56,17 @@ export interface EnemyCommandEnv {
     attachmentSource(id: string): Promise<ModelAttachmentSource>;
     /** 挂件的第一个摆放与受击形状：按来源的真实几何，使可见中心落在挂点；受击形状是模型的可见包围盒（没有几何时是 null）。 */
     attachmentFit(source: ModelAttachmentSource): Promise<EnemyAttachmentFit>;
-    /** 能挂到这只敌人身上的行为：官方模板（template）或行为工坊里存的（saved）；挂不上时抛出原因。 */
-    behaviorToMount(draft: EnemyDraft, source: 'template' | 'saved', id: string): Promise<GraphDocument>;
+    /** 社区里公开的一段声音（id 来自 enemy_sounds 的社区列表），只带引用与快照；取不到时抛出原因。 */
+    communitySound(id: string): Promise<CustomSound>;
+    /** 社区里公开的一段动画，同上。 */
+    communityAnimation(id: string): Promise<CustomAnimation>;
+    /** 游戏里有没有这个编号的声音事件。 */
+    gameSound(id: number): Promise<boolean>;
+    /** 能挂到这只敌人身上的行为：官方模板（连同要填的值）、行为工坊里存的、社区公开的，或锁到这只敌人的空白行为；挂不上时抛出原因。 */
+    behaviorToMount(draft: EnemyDraft, choice: {from: EnemyBehaviorSource; id?: string; values?: Record<string, string>}): Promise<GraphDocument>;
 }
+export const enemyBehaviorSources = ['template', 'saved', 'community', 'blank'] as const;
+export type EnemyBehaviorSource = (typeof enemyBehaviorSources)[number];
 export type EnemyCommand = AnyPageCommand<EnemyCommandDraft, EnemyCommandEnv>;
 
 /** 把算出的新作品写回命令的草稿：新作品里没有的键（删掉的覆盖项）也要从草稿里去掉。 */

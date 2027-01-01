@@ -28,6 +28,10 @@ partial class MapLogCodes
     public const string ExteriorAlreadyDisabled = "map.exterior-already-disabled";
     /// <summary>[info] 随机规则按生成顺序记下一个实例；values.rule 为规则 id，values.kind 为 item / enemy / model，values.entity 为实例身份，values.position 为生成序号（从 0 起），values.attached 为 yes / no（该序号是否在由关卡种子选出的挂行为位置里）。同一世界同一规则的 attached=yes 总数不超过作者设的几只</summary>
     public const string SpawnRuleInstance = "map.spawn-rule-instance";
+    /// <summary>[info] 读档后原版把存档里的敌人重新生成成新的个体，随机规则按同一网络编号、类型和种子把它们认回原来的位置，不重新计数；values.count 为认回的只数</summary>
+    public const string SpawnRuleRebound = "map.spawn-rule-rebound";
+    /// <summary>[info] 读档后，存档点没有记着的改写放回第一次改写前的原值；values.table 为 state（门部件、互动点、显隐）/ terminal-command / terminal-log / extraction，values.count 为放回的件数</summary>
+    public const string OriginalsReturned = "map.originals-returned";
     /// <summary>[info] 直调分支（取回大件目标或指定物品编号）生成的大件不属于任何分布规则；values.item 为物品编号，values.zone 为维度/层/区域。不会被匹配到任何规则，也不会静默跳过</summary>
     public const string SpawnRuleOutside = "map.spawn-rule-outside";
     /// <summary>[error] 随机规则明确拒绝或数量与作者设的不符；values.rule、values.reason 为 instance-unreadable（实例读不到网络身份或区域）/ count-short（生成的实例比预期少，values.registered、values.expected）/ count-over（比预期多，多出的不挂行为）；不改挂到其他实例</summary>
@@ -166,4 +170,8 @@ partial class MapLogCodes
     public const string ZoneLanding = "map.zone-landing";
     /// <summary>[error] 指定区域的落点对象没有放成，原版传送照它自己的落点落地（values.filter、values.reason：filter-unreadable、zone-missing、area-missing 或 exception:类型）</summary>
     public const string ZoneLandingRefused = "map.zone-landing-refused";
+    /// <summary>[info] 事件在坐标上刷怪：在该坐标放好并登记了原生事件按名字找的刷怪点对象（values.filter 含坐标）；刷几只、刷在哪个节点仍由原版事件决定</summary>
+    public const string SpawnPoint = "map.spawn-point";
+    /// <summary>[error] 事件的刷怪坐标上没有放成刷怪点对象，原版事件不会刷出敌人（values.filter 含坐标、values.reason：no-course-node 表示坐标附近没有可走的地面，或 exception:类型）</summary>
+    public const string SpawnPointRefused = "map.spawn-point-refused";
 }

@@ -8,7 +8,7 @@ import {Boxes, HardDrive, MapPin, RefreshCw, Trash2} from 'lucide-react';
 import {Button} from '../../shared/ui/button.tsx';
 import {PublishedStart} from '../../shared/ui/published-project-picker.tsx';
 import {ToggleGroup, ToggleGroupItem} from '../../shared/ui/toggle-group.tsx';
-import {confirmDeleteUnreadable, deleteWork} from '../../shared/ui/recycle-bin.tsx';
+import {confirmDeleteUnreadable, deleteWork, type WorkRemoval} from '../../shared/ui/recycle-bin.tsx';
 import {PreviewImage, WorkPreviewImage, WorksHome} from '../../shared/ui/works-home.tsx';
 import {useWorkCaptureFailures, useWorkCaptureImages} from '../../shared/ui/work-capture-images.ts';
 import {InlineNotice} from '../../shared/ui/inline-notice.tsx';
@@ -27,11 +27,10 @@ import {localDocumentKey} from '../../shared/storage/equipment-heads.ts';
 import {showWhereUsed} from '../where-used/where-used-button.tsx';
 import {defaultEquipmentType, equipmentProjectSchema, isConsumableProject, validateState, type EquipmentProject} from '../../forge/equipment/workshop-data.ts';
 import {consumableBases, hackingToolBase, itemProjectBase} from '../../forge/equipment/consumable-data.ts';
-import {isRecord, errorMessage} from '../../forge/json.ts';
-import {equipmentNameSchema} from '../../forge/equipment/equipment-authoring.ts';
+import {errorMessage} from '../../forge/json.ts';
 import {TEMPLATE_TYPES, equipmentStarts, fetchCatalog} from './equipment-assistant-catalog.ts';
 import type {OpenedProject} from './workshop-editor.tsx';
-import {rowsFromList, workshopRow} from './workshop-rows.ts';
+import {brokenRecordName, rowsFromList, workshopRow} from './workshop-rows.ts';
 import {createProject, type NewProjectOptions} from './new-project.ts';
 import {equipmentText, equipmentTypeLabel, equipmentTypeShortLabel} from './equipment-copy.ts';
 import {
@@ -57,11 +56,6 @@ const loadConsumableEditor = async () => {
 const WorkshopEditor = React.lazy(() => loadWorkshopEditor().then(module => ({default: module.WorkshopEditor})));
 const ConsumableEditor = React.lazy(() => loadConsumableEditor().then(module => ({default: module.ConsumableEditor})));
 
-const equipmentDisplayName = (value: unknown) => {
-    const name = equipmentNameSchema.safeParse(value);
-    return name.success ? name.data : t('workshop.repair.unnamed');
-};
-const brokenRecordName = (row: BrokenEquipment) => equipmentDisplayName(isRecord(row.data) ? row.data.name : undefined);
 type Opened = {store: DocumentStore<EquipmentProject>; project?: OpenedProject; rows: WorkshopRow[]; skipped: BrokenEquipment[]};
 
 /** 开工坊时的读取失败进提示，不当成没有。 */
@@ -278,16 +272,25 @@ function WorkshopStart({catalog, opened, type, onTypeChange, onOpen, onRows, onS
         return removed;
     }
     // 读不成工程的记录：查不到用在哪，确认时照实说明；按存储键删那一行进回收区，不读它。
+    const brokenRemoval = (row: BrokenEquipment): WorkRemoval => ({
+        impact: async () => [{code: 'unreadable', text: brokenEquipmentText(row)}],
+        run: async () => {
+            const reload = () =>
+                void readEquipment()
+                    .then(data => onSkipped(data.broken))
+                    .catch(report);
+            const removed = await deleteWork({
+                name: brokenRecordName(row),
+                remove: () => opened.store.remove(localDocumentKey(row.id)),
+                source: opened.store,
+                onRestored: reload
+            });
+            if (removed) onSkipped(opened.skipped.filter(item => item.id !== row.id));
+            return removed;
+        }
+    });
     async function removeBroken(row: BrokenEquipment) {
-        if (busy) return;
-        const name = brokenRecordName(row);
-        if (!(await confirmDeleteUnreadable(name, t('workshop.start.deleteProject')))) return;
-        const reload = () =>
-            void readEquipment()
-                .then(data => onSkipped(data.broken))
-                .catch(report);
-        if (await deleteWork({name, remove: () => opened.store.remove(localDocumentKey(row.id)), source: opened.store, onRestored: reload}))
-            onSkipped(opened.skipped.filter(item => item.id !== row.id));
+        if (!busy && (await confirmDeleteUnreadable(brokenRecordName(row), t('workshop.start.deleteProject')))) await brokenRemoval(row).run();
     }
     async function renameProject(key: string, name: string) {
         if (busy) return;
@@ -408,6 +411,7 @@ function WorkshopStart({catalog, opened, type, onTypeChange, onOpen, onRows, onS
                     )}
                 </>
             }
+            broken={opened.skipped.map(row => ({key: localDocumentKey(row.id), name: brokenRecordName(row), removal: brokenRemoval(row)}))}
             works={opened.rows.map(row => ({
                 key: row.key,
                 name: row.name,

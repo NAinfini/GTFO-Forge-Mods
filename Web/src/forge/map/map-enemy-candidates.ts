@@ -71,7 +71,8 @@ export function officialEnemyName(typeId: unknown): (EnemyFamilyName & {version?
 const familyLabel = (family: string, fallback: string) => enemyFamilyNames()[family] ?? {zh: fallback, en: fallback};
 
 /** 地图里能添加的每一种原版敌人：放置面板与「在区域添加」读同一份。`fixed` 表示能定点放（有平衡与移动块），
- *  `random` 表示能写进区域随机规则；原版人口表里没有角色的敌人（大肉球、黑坦克……）也能，规则里由作者选角色。 */
+ *  `random` 表示能写进区域随机规则；原版人口表里没有角色的敌人（大肉球、黑坦克……）也能，规则里由作者选角色。
+ *  按原版用得多少排：人口表、波次和事件里提到得越多越靠前。 */
 interface MapEnemyFamilyChoice {
     family: string;
     name: {zh: string; en: string};
@@ -79,15 +80,16 @@ interface MapEnemyFamilyChoice {
     random: boolean;
 }
 export function mapEnemyFamilies(models: readonly {group?: string; familyId: string; name: string}[]): MapEnemyFamilyChoice[] {
-    const rows: MapEnemyFamilyChoice[] = [];
+    const rows: (MapEnemyFamilyChoice & {uses: number})[] = [];
     for (const model of models) {
         if (model.group !== 'enemies' || rows.some(row => row.family === model.familyId)) continue;
         const types = familyEnemyTypes(model.familyId),
             fixed = types.some(type => type.spawnable),
             random = !!familyPopulationType(model.familyId);
-        if (fixed || random) rows.push({family: model.familyId, name: familyLabel(model.familyId, model.name), fixed, random});
+        const uses = types.reduce((sum, type) => sum + type.populationRoles.length + type.wavePopulations + type.enemyIdEvents, 0);
+        if (fixed || random) rows.push({family: model.familyId, name: familyLabel(model.familyId, model.name), fixed, random, uses});
     }
-    return rows;
+    return rows.sort((a, b) => b.uses - a.uses);
 }
 
 /** 体型摘要：倍率不是文案，两种语言通用。`min === max` 时写成 `0.3×`，否则 `0.3–0.5×`。 */

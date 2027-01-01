@@ -9,7 +9,15 @@ export interface AssistantReadTool {
     name: string;
     description: string;
     params: ParamSchema;
+    /** It saves files on this computer: in the local workshop it takes `path` too, never opens a system window, and its answer names the files (`saved`). */
+    saves?: true;
 }
+const savePath = z
+    .string()
+    .describe(
+        'Local workshop only: where to save, a full path such as C:/Exports/level.zip, or an existing folder (the file keeps its own name). Left out: the exports folder of the workshop. A file already there is not replaced (in the exports folder it is). The answer lists the full paths as saved'
+    )
+    .optional();
 export interface AssistantToolSpec {
     workshop: CommandScope;
     /** The registry, loaded when the manifest is generated (kept lazy so pages that import only the names do not pull it in). A page that is
@@ -22,6 +30,8 @@ export interface AssistantToolSpec {
     reads: readonly AssistantReadTool[];
     /** Page tools that do something without changing a work (a download to this computer, a calculator's inputs). */
     actions?: readonly AssistantReadTool[];
+    /** A page that is not an editor but shows something in 3D: it takes the view tools too. */
+    view?: true;
 }
 
 /** Tool names may not contain a dot: `room.add` is `room_add`. Command ids have exactly one dot and no underscore before it. */
@@ -76,7 +86,7 @@ function toolSchema(params: ParamSchema, hide: readonly string[]): JsonSchema {
 const readToolDef = (read: AssistantReadTool, hide: readonly string[] = []): AssistantToolDef => ({
     name: read.name,
     description: read.description,
-    input_schema: toolSchema(read.params, hide)
+    input_schema: toolSchema(read.saves ? (read.params as z.ZodObject).extend({path: savePath}) : read.params, hide)
 });
 /** The site tools go last in every manifest, so a request keeps them whichever workshop is open. */
 export interface SiteToolSpec {

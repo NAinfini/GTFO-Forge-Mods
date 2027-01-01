@@ -1,7 +1,7 @@
 {
   "name": "forge-workshop",
   "productName": "ForgeWorkshop",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "description": "GTFO Forge 本地地图工坊",
   "author": "NAinfini",
   "private": true,

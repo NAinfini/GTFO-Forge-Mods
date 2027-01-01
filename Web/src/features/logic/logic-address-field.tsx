@@ -1,6 +1,6 @@
 import {createContext, useContext, useEffect, useMemo, useState} from 'react';
 import {mapObjectReferenceKey, parseMapObjectReference, type MapObjectCategory} from '../../forge/map-object-address.ts';
-import type {JsonValue} from '../../forge/contracts.ts';
+import type {GraphParameter, JsonValue} from '../../forge/contracts.ts';
 import type {MapProject} from '../../forge/map/map-types.ts';
 import type {MenuAction} from '../../shared/ui/menu.tsx';
 import {PanelWarning} from '../../shared/ui/panel-section.tsx';
@@ -24,6 +24,19 @@ const cardCategories: Readonly<Record<string, readonly MapObjectCategory[]>> = {
     'forge.trigger.map.item_pickup': ['item']
 };
 const allCategories: readonly MapObjectCategory[] = mapObjectSelectionCategories;
+/** What a trigger's source option can list. */
+export const sourceCategories = (capabilityId: string) => cardCategories[capabilityId] ?? allCategories;
+/** A stop-sound card can name the door whose alarm it silences. */
+export const alarmSoundCategories: readonly MapObjectCategory[] = ['door'];
+/** The kinds of map object a field of a card names, null when it does not name one. A zone resource is picked as the level zone it names. */
+export function mapObjectField(
+    capabilityId: string,
+    field: Pick<GraphParameter, 'id' | 'type' | 'resourceKind'>
+): {categories: readonly MapObjectCategory[]; scanDoorsOnly?: boolean} | null {
+    if (capabilityId === 'forge.action.presentation.audio_stop' && field.id === 'filter') return {categories: alarmSoundCategories, scanDoorsOnly: true};
+    if (field.type === 'resource' && field.resourceKind === 'zone') return {categories: ['zone']};
+    return field.type === 'object-address' ? {categories: sourceCategories(capabilityId)} : null;
+}
 
 /** One level a behaviour can take its objects from. */
 interface LevelSource {

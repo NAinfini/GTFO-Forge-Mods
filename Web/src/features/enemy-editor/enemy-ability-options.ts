@@ -9,8 +9,9 @@ import {
     attackCardOf,
     attackForm,
     attackPrefabBase,
+    attackSlotVanilla,
     attackStartingRow,
-    enemyAttackCards,
+    enemyAttackCardsFor,
     enemyUsesAttack,
     krakenAttackLabel,
     ENEMY_ATTACK_FORMS,
@@ -70,6 +71,12 @@ export function attackName(ability: Pick<NativeEnemyAbility, 'AbilityPrefab' | '
     return attackForm(ability.AbilityPrefab) ? t('enemy.attackName.' + base) : abilitySlotLabel(ability.AbilityType);
 }
 
+/** 槽位下拉里一项的字：普通敌人只用近处和远处两个攻击槽，巡逻兵另用侦测槽，其余槽位谁都不会用。 */
+export function attackSlotOption(prefab: string, slot: number): string {
+    const label = abilitySlotLabel(slot);
+    return slot === 1 || slot === 2 || attackSlotVanilla(prefab, slot) ? label : label + ' · ' + t('enemy.attackSlotUnused');
+}
+
 // ---- 选择框 ----
 
 export interface AttackFace {
@@ -84,14 +91,14 @@ interface AttackPickerInput {
     face: (enemyId: string) => AttackFace;
 }
 
-/** 左边的分类：每种攻击形式一类，任何底座都能选全部形式。 */
-export function attackPickerCategories(): PickerCategory[] {
+/** 左边的分类：这只敌人做得了的每种攻击形式一类。 */
+export function attackPickerCategories(ownId: string): PickerCategory[] {
     const tiers = [
         {id: 'own', label: t('enemy.attackPick.tierOwn')},
         {id: 'other', label: t('enemy.attackPick.tierOther')},
         {id: 'unused', label: t('enemy.attackPick.tierUnused')}
     ];
-    return ENEMY_ATTACK_FORMS.filter(form => enemyAttackCards().some(card => card.form === form)).map(form => ({
+    return ENEMY_ATTACK_FORMS.filter(form => enemyAttackCardsFor(ownId).some(card => card.form === form)).map(form => ({
         id: form,
         label: attackFormLabel(form),
         ...FORM_LOOK[form],
@@ -125,14 +132,11 @@ function cardItem(card: EnemyAttackCard, input: AttackPickerInput): PickerItem {
             ...(card.slots.length > 1 ? [{label: t('enemy.attackPick.factSlots'), value: listJoin(card.slots.map(abilitySlotLabel))}] : []),
             {label: t('enemy.attackPick.factUsers'), value: unused ? t('enemy.attackPick.noUsers') : shown}
         ],
-        badges: [
-            ...(own ? [] : [{label: t('enemy.attackPick.needsTest'), tone: 'warn' as Tone}]),
-            ...(have ? [{label: t('enemy.attackPick.has'), tone: 'ok' as Tone}] : [])
-        ]
+        badges: have ? [{label: t('enemy.attackPick.has'), tone: 'ok' as Tone}] : []
     };
 }
 export function attackPickerItems(input: AttackPickerInput): PickerItem[] {
-    return enemyAttackCards().map(card => cardItem(card, input));
+    return enemyAttackCardsFor(input.ownId).map(card => cardItem(card, input));
 }
 /** 选中的那张卡加上时照搬的原版写法。 */
 export const attackPickedRow = (base: string, ownId: string) => {

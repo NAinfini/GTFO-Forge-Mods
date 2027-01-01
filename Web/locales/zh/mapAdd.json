@@ -20,9 +20,9 @@
   "chooseAppearance": "选择外形",
   "chooseModel": "从模型库选择",
   "method": "放法",
-  "fixed": "在房间摆放",
-  "random": "区域随机生成",
-  "fixedOnly": "只能在房间摆放",
+  "fixed": "定点摆放",
+  "random": "区域随机",
+  "fixedOnly": "只能定点摆放",
   "fixedOnlyEnemy": "游戏的区域随机刷怪不收这种敌人，原版关卡也只在固定位置或警报、事件里放它，所以只能在房间里定点摆放。",
   "room": "所在房间",
   "zone": "目标区域",
@@ -87,5 +87,9 @@
   "carryGrip.left": "左手握点",
   "carryGrip.right": "右手握点",
   "carryDelete": "删除任务物品",
-  "carryInUse": "还有关卡在用它，先从关卡里移除"
+  "carryInUse": "还有关卡在用它，先从关卡里移除",
+  "openHelp": "往选中的房间或区域里加东西",
+  "titleTo": "添加到「{where}」",
+  "titleFixed": "定点放进「{where}」",
+  "titleRandom": "随机放进「{where}」"
 }

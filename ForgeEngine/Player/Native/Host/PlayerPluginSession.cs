@@ -114,7 +114,7 @@ internal sealed partial class PlayerPluginSession : IDisposable
             session._actionLock = PlayerActionLockWrites.Attach(registration, () => session.Module, report);
             // The one adapter both sourced-modifier rows write through, and the row the movement preset writes
             // through beside them: one write path onto the native synced-modifier table, never two.
-            session._agentModifiers = new AgentModifierAdapter(registration, () => session.Module, report);
+            session._agentModifiers = new AgentModifierAdapter(kernel, registration, () => session.Module, report);
             session.Module = new PlayerIdentityModule(registration, kernel, () => !session.Down, log, report);
             session.Module.LifeEnded += session._agentModifiers.OnEntityLost;
             PlayerHost.Directory.Attach(session.Module);

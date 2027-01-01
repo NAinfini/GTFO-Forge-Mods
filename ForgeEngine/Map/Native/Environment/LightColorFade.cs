@@ -257,6 +257,7 @@ internal static class LightColorFades
     private static readonly List<Entry> Active = new();
     private static readonly List<LightColorFade.ZoneOwnership> Owned = new();
     private static long _world;
+    private static readonly IDisposable Followed = WorldFollow.Register(FollowWorld);
 
     internal static LightColorFade.ZoneOwnership Own(LG_Light light)
     {

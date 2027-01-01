@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using ForgeEngine.Framework;
 using ForgeEngine.GameBindings;
 
@@ -89,6 +90,51 @@ internal sealed partial class EnemyModule
         return new(Status.Succeeded, Commit.Confirmed, ResultCode.Committed, reported);
     }
 
+    /// <summary>The bonuses every client writes on its own machine and the next host has to be able to end.</summary>
+    internal IEnumerable<CarriedModifier> CarriedAttributes()
+    {
+        CheckThread();
+        foreach (var held in _enemyAttributes)
+            if (held.Observed is { } amount)
+                yield return new CarriedModifier(held.Id, held.Entry.Reference, (int)held.Modifier, amount,
+                    held.Handle is { IsCast: true } handle ? handle.ToJson() : null);
+    }
+
+    /// <summary>Takes over one bonus the previous host wrote. The previous host's reference names the enemy by the id the
+    /// game replicates; this machine tracks it under a life of its own. <paramref name="id"/> is this machine's own copy of the
+    /// modification, 0 when it has none. False when the bonus still stands on a living
+    /// enemy and cannot be followed.</summary>
+    internal bool AdoptEnemyAttribute(EntityReference named, AgentModifier modifier, double amount, uint id, RuntimeHandle handle)
+    {
+        CheckThread();
+        // A dead or despawned enemy keeps no bonus.
+        if (Replicated(named) is not { } entry) return true;
+        if (id == 0 || !ForgeCore.AgentModifiers.TryRead(entry.Enemy, id, modifier, out _))
+            id = ForgeCore.AgentModifiers.Add(entry.Enemy, modifier, (float)amount);
+        if (id == 0) return false;
+        var applied = new EnemyAttributeContribution
+        { Id = id, Entry = entry, Modifier = modifier, Handle = handle.IsCast ? handle : null };
+        _enemyAttributes.Add(applied);
+        if (!TryReadEnemyAttribute(applied, out var actual)) return false;
+        applied.Observed = actual;
+        return true;
+    }
+
+    /// <summary>The living enemy another machine's reference names on this one, or null.</summary>
+    internal Enemies.EnemyAgent? ReplicatedEnemy(EntityReference named)
+    {
+        CheckThread();
+        return Replicated(named)?.Enemy;
+    }
+
+    private Entry? Replicated(EntityReference named)
+    {
+        const string prefix = EntityKinds.Enemy + ":";
+        return named.Id.StartsWith(prefix, StringComparison.Ordinal)
+            && ushort.TryParse(named.Id.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var globalId)
+            && _entities.TryGetValue(globalId, out var entry) && IsLive(entry) && entry.Enemy.Alive ? entry : null;
+    }
+
     private static bool TryReadEnemyAttribute(EnemyAttributeContribution contribution, out float actual)
     {
         actual = 0;
@@ -105,11 +151,11 @@ internal sealed partial class EnemyModule
         try
         {
             // Read before clearing to refuse an id whose native modifier no longer matches our ownership.
-            // Still send the native clear for a locally absent id: its synchronized peers may retain it.
             TryReadEnemyAttribute(contribution, out _);
             ForgeCore.AgentModifiers.Clear(contribution.Id);
             if (TryReadEnemyAttribute(contribution, out _)) return false;
             _enemyAttributes.Remove(contribution);
+            ForgePlayer.Native.AgentModifierAdapter.Current?.LedgerChanged();
             return true;
         }
         catch (Exception caught) { EnemyLog.Contained(caught); return false; }

@@ -83,50 +83,69 @@ internal sealed partial class EquipmentNativeAdapter
         SyncWorld();
         var requested = inputs.EnumerateObject().Where(field => field.Value.ValueKind == System.Text.Json.JsonValueKind.Object
             && field.Value.TryGetProperty("worldEpoch", out _) && field.Value.TryGetProperty("lifeEpoch", out _))
-            .Select(field => RuntimeJson.Entity(field.Value)).ToHashSet();
-        return RuntimeJson.From(_byEntity.Values.Where(handle => requested.Contains(handle.Entity)).Select(handle => new
+            .Select(field => RuntimeJson.Entity(field.Value))
+            .Where(reference => EquipmentIdentityId.ShapeOf(reference.Id) == EquipmentEntityShape.Life).Distinct();
+        return RuntimeJson.From(requested.Select(reference =>
         {
-            reference = handle.Entity,
-            owner = handle.Owner,
-            slot = handle.SlotIndex,
-            resource = handle.ResourceId,
-            replica = handle.Backpack.Slots![handle.SlotIndex]?.Instance?.pItemData.replicatorRef.keyPlusOne ?? 0
-        }).Where(row => row.replica != 0).ToArray());
+            if (!_byEntity.TryGetValue(reference.Id, out var handle) || handle.Entity != reference
+                || !TryCurrentBackpack(handle, out var backpack) || !Matches(handle, backpack))
+            {
+                SkipOwnerMapping(reference, "owner-mapping-not-held");
+                return null;
+            }
+            return new
+            {
+                reference,
+                owner = handle.Owner,
+                slot = handle.SlotIndex,
+                resource = handle.ResourceId,
+                replica = backpack.Slots![handle.SlotIndex]!.Instance.pItemData.replicatorRef.keyPlusOne
+            };
+        }).Where(row => row != null).ToArray());
     }
 
-    // A mapping this machine cannot place yet is skipped, not refused; it is said once per equipment life so a holder whose
-    // slot never fills does not look like a silent drop.
+    // A row that cannot be sent or placed is skipped, and the step that needed it is refused by its own handler. The reason is
+    // written once per equipment life, at the one level a default log keeps.
     private void SkipOwnerMapping(EntityReference reference, string reason)
     {
-        if (_skippedOwnerMappings.Add(reference)) _log.Reason(RuntimeLogLevel.Info, WeaponLogCodes.OwnerUnresolved, reason, reference.Id);
+        if (_skippedOwnerMappings.Add(reference)) _log.Reason(RuntimeLogLevel.Error, WeaponLogCodes.OwnerMappingSkipped, reason, reference.Id);
     }
 
     internal void ImportOwnerMappings(System.Text.Json.JsonElement rows)
     {
         SyncWorld();
-        if (_ownerMappingWorld != _world) { _ownerMappingWorld = _world; _retiredOwnerMappings.Clear(); _skippedOwnerMappings.Clear(); }
         foreach (var row in rows.EnumerateArray())
         {
-            var reference = RuntimeJson.Entity(row.GetProperty("reference"));
-            var owner = RuntimeJson.Entity(row.GetProperty("owner"));
+            var mapping = new EquipmentOwnerMapping(RuntimeJson.Entity(row.GetProperty("reference")),
+                RuntimeJson.Entity(row.GetProperty("owner")), row.GetProperty("slot").GetInt32(),
+                row.GetProperty("resource").GetString()!, row.GetProperty("replica").GetUInt16());
+            var (reference, owner, slot) = (mapping.Reference, mapping.Owner, mapping.Slot);
             if (reference.WorldEpoch != _world || owner.WorldEpoch != _world) throw new RuntimeContractException("stale-world", "Equipment mapping world changed.");
-            if (_retiredOwnerMappings.Contains(reference)) throw new RuntimeContractException("stale-entity", "Equipment mapping ended.");
             var player = _players.PlayerOf(owner);
             if (player == null || !PlayerBackpackManager.TryGetBackpack(player, out var backpack))
                 throw new RuntimeContractException(RuntimeKernel.OwnerHolderCode, "Equipment holder is gone.");
-            var slot = row.GetProperty("slot").GetInt32();
-            var key = row.GetProperty("replica").GetUInt16();
-            if (key == 0) throw new RuntimeContractException(RuntimeKernel.OwnerUnsupportedCode, "Equipment has no native replica identity.");
             if (backpack.Slots == null || slot < 0 || slot >= backpack.Slots.Length || backpack.Slots[slot] is not { Instance: { } instance } item)
             { SkipOwnerMapping(reference, "owner-mapping-slot-empty"); continue; }
-            var resource = row.GetProperty("resource").GetString()!;
-            if (instance.pItemData.replicatorRef.keyPlusOne != key || Resource(item) != resource)
-            { SkipOwnerMapping(reference, "owner-mapping-replica-mismatch"); continue; }
-            if (_byEntity.TryGetValue(reference.Id, out var previous) && (previous.Entity != reference || !Matches(previous, backpack)))
-            { _retiredOwnerMappings.Add(reference); throw new RuntimeContractException("stale-entity", "Native equipment instance changed."); }
-            if (_byInstance.TryGetValue(instance.Pointer, out var old) && old.Entity != reference)
-            { _retiredOwnerMappings.Add(old.Entity); Retire(old, "owner-mapping-replaced"); }
-            var handle = previous ?? new Handle(reference, backpack, backpack.Pointer, item.Pointer, instance.Pointer, slot, resource, owner, backpack.IsDeployed((InventorySlot)slot));
+            var resource = Resource(item);
+            if (!mapping.Names(resource, instance.pItemData.replicatorRef.keyPlusOne))
+            { SkipOwnerMapping(reference, "owner-mapping-item-mismatch"); continue; }
+            foreach (var replaced in _byEntity.Values.Where(held => mapping.Replaces(held.Entity, held.Owner, held.SlotIndex,
+                         held.InstancePointer == instance.Pointer)).ToArray())
+                Retire(replaced, "owner-mapping-replaced");
+            if (_byEntity.TryGetValue(reference.Id, out var handle)
+                && !(TryCurrentBackpack(handle, out var current) && Matches(handle, current)))
+            {
+                // The same life on an item the game has since rebuilt on this machine: its record stays, the writes made
+                // on the old object end, and the new object is bound below.
+                EndLife(handle);
+                handle.Life.Active = false;
+                UntrackHolder(handle);
+                _byInstance.Remove(handle.InstancePointer);
+                handle = null;
+            }
+            var deployed = backpack.IsDeployed((InventorySlot)slot);
+            handle = handle == null ? new Handle(reference, backpack, backpack.Pointer, item.Pointer, instance.Pointer, slot, resource, owner, deployed)
+                : handle.Deployed == deployed ? handle : handle with { Deployed = deployed };
             _byEntity[reference.Id] = handle; _byInstance[instance.Pointer] = handle;
             _identity!.ImportOwnerObservation(new EquipmentObservation(reference, resource, ResourceRevision, owner,
                 handle.Deployed ? null : ((InventorySlot)slot).ToString(), handle.Deployed ? EquipmentLocation.Deployed : EquipmentLocation.Inventory,

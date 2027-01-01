@@ -14,7 +14,7 @@ import {validateRundownPlayer} from './rundown-player.ts';
 import {projectRundownRooms, persistRundownDocument, persistRundownRooms, assertStoredRoomDocument} from './map-room-references.ts';
 import {withDecodedRoomLibrary} from '../room/room-library-model.ts';
 import {emptyRoomArchive} from '../room/room-library-model.ts';
-import {assertForgeJson, isRecord} from '../json.ts';
+import {assertForgeJson, isRecord, deepCopyForgeJson} from '../json.ts';
 import {parseTerminalObjectTarget, type MapLevelObject} from './map-level-objects.ts';
 import {mountedDocument, mountDefinition} from './map-mounts.ts';
 
@@ -29,7 +29,7 @@ import {textLanguages, validNameText, type TextLanguage} from '../text-resource.
 import {readCarryItems} from './map-carry-items.ts';
 import {contentIdInRange} from '../content-ids.ts';
 
-const clone = <T>(value: T): T => structuredClone(value);
+const clone = <T>(value: T): T => deepCopyForgeJson(value);
 const keys = (value: unknown, allowed: readonly string[]): value is Record<string, unknown> =>
     isRecord(value) && Object.keys(value).every(key => allowed.includes(key));
 const topFields = [

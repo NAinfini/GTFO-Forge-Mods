@@ -7,6 +7,7 @@ import {copyFixedEnemyInto, copyFixedItemInto} from '../../forge/map/map-object-
 import type {FixedItemCatalogEntry} from '../../forge/map/map-fixed-placement.ts';
 import {bulkheadKeyRowPrefix, randomItemRows, setRandomItem, setRandomSupply} from '../../forge/map/map-spawn-lists.ts';
 import {deepCopyForgeJson, isRecord} from '../../forge/json.ts';
+import {moveZoneEnemies} from '../../forge/map/map-spawn-rules.ts';
 import {startDragPreview} from './canvas/map-drag-preview.ts';
 import {t} from '../../shared/i18n/i18n.ts';
 
@@ -121,11 +122,7 @@ export function transferMapObject(
             else zone.enemies.push(clone);
             return {type: 'enemy-budget', id: clone.id, zoneId};
         }
-        if (source.id === zone.id) return {type: 'enemy-budget', id: budget.id, zoneId};
-        // A cross-zone move carries the row itself: exact delete from the source, same id in the
-        // target. The source keeps no ghost row and the target gets no second rule for the type.
-        source.enemies.splice(index, 1);
-        zone.enemies.push(budget);
+        moveZoneEnemies(project, budget.id, zone.id);
         return {type: 'enemy-budget', id: budget.id, zoneId};
     }
 

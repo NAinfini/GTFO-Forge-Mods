@@ -8,6 +8,9 @@ export const assetAssemblyPath = '/api/v1/assets/assembly';
 /** The byte-length field of a segment whose name the server does not publish. */
 export const assetAssemblyMissing = 0xffffffff;
 
+/** Set on the local map workshop's own answer when nobody was asked for the missing names: it is offline and its packs lack them. */
+export const assetAssemblyOffline = 'x-forge-offline';
+
 export const assetStreamType = 'application/vnd.forge.asset-stream';
 
 /** A published Low model `<folder>@<revision>` (the revision is the start of the file's SHA-256) or a texture `<sha256>`. */

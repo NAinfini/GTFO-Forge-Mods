@@ -31,12 +31,15 @@ import {mapCheckRundown, type MapProblemReader} from '../review/map-native-wave-
 import {readMapSentryToolLibrary, useMapSentryToolLibrary} from '../review/map-sentry-tools.ts';
 import {RundownOverview, RundownBalanceStep} from './map-package-review.tsx';
 import {MapPackageOptions, createMapPackageDraft, type MapPackageUi} from './map-package-dialog.tsx';
-import {MapPackageSummary} from './map-package-summary.tsx';
+import {MapPackageSummary, menuPlaceText} from './map-package-summary.tsx';
 import {ReloadProfileField} from '../../../shared/editor/export-reload.tsx';
-import {inWorkshop} from '../../../shared/desktop-host.ts';
+import {desktopHost, inWorkshop} from '../../../shared/desktop-host.ts';
 import {registerMapExport} from '../assistant/map-export-commands.ts';
 import {presentExportProblems, packageProblems} from './map-export-navigation.tsx';
-import {rundownPackageInfo} from '../../../forge/map/rundown-package.ts';
+import {rundownPackageInfo, trialPackageIdentity} from '../../../forge/map/rundown-package.ts';
+import {confirmTrialReplaced, TrialPackageNotice} from './trial-package-notice.tsx';
+import {documentKeyId} from '../../../shared/storage/document-store.ts';
+import {InlineNotice} from '../../../shared/ui/inline-notice.tsx';
 import {MapPublicationFields, createMapPublicationDraft, publishMap} from './map-publication.tsx';
 import type {EnemyMapLibraryReader, EnemyMapLibraryState} from '../../enemy-editor/enemy-map-library.ts';
 import {assertEnemiesNotDependencies, assertEnemyExportReview} from '../review/map-enemy-version.ts';
@@ -763,13 +766,18 @@ export function useMapExportDefinition(
         const key = draftKey(scope);
         let value = packageUi.get(key);
         if (!value) {
-            value = {saveAs: false, profile: null, ask: true};
+            value = {saveAs: false};
             packageUi.set(key, value);
         }
         return value;
     };
     const packageDraft = (rundown: MapRundown, scope: string | null, reload = false) =>
-        createMapPackageDraft(selected(rundown, scope), scope === 'level' ? 'map' : 'rundown', packageUiFor(scope), reload);
+        createMapPackageDraft(
+            selected(rundown, scope),
+            scope === 'level' ? 'map' : 'rundown',
+            packageUiFor(scope),
+            reload ? documentKeyId(documentKey) : undefined
+        );
     const packageIdentity = (rundown: MapRundown, scope: string | null) => {
         const identity = rundownPackageInfo(selected(rundown, scope)).identity;
         return identity ? identity.team + '-' + identity.name : undefined;
@@ -1007,7 +1015,7 @@ export function useMapExportDefinition(
             },
         [scope, expeditionId, selected, state, documentKey, documentRevision, native, nativeTemplates, waveLanguage]
     );
-    /** The game package and the direct reload: one check, one build; `reload` installs into the chosen profile instead of saving a file. */
+    /** The game package and 「装进游戏」: one check, one build; `reload` installs into the chosen profile instead of saving a file. */
     async function runPackage(
         rundown: MapRundown,
         scope: string | null,
@@ -1020,6 +1028,13 @@ export function useMapExportDefinition(
         setExportFailure(undefined);
         try {
             progress('check');
+            // 试装不经过导出窗口里的「选择内容」一页，敌人作品在这里读一次。
+            if (reload) {
+                const profile = await desktopHost()!.chosenProfile();
+                if (!profile) throw Error(t('mapPackageUi.reloadNoProfile'));
+                await read();
+                await confirmTrialReplaced(profile, selected(rundown, scope), trialPackageIdentity(selected(rundown, scope), documentKeyId(documentKey)));
+            }
             await verifyBeforeWrite(rundown, scope);
             assertExportCurrent();
             await state.exportPackage(levelId(scope), packageDraft(rundown, scope, reload), progress);
@@ -1035,7 +1050,7 @@ export function useMapExportDefinition(
         () => ({
             // 备份总是整份 Rundown（`.rundown.forge`），连同它用到的本机房间与装备；单关不另出备份。
             backup: {
-                run: async (_rundown, given) => {
+                run: async () => {
                     state.signal.throwIfAborted();
                     if (state.closed || state.doc.documentId !== documentKey) throw Error(t('mapExport.projectMissing'));
                     if (!state.doc.drafts.commitAll().ok) throw Error(t('mapExport.saveFailed'));
@@ -1043,40 +1058,32 @@ export function useMapExportDefinition(
                     const revision = state.doc.revision,
                         snapshot = structuredClone(state.doc.rundown);
                     const {downloadRundownBackup} = await import('../assistant/map-assistant.ts');
-                    await downloadRundownBackup(
-                        snapshot,
-                        () => {
-                            state.signal.throwIfAborted();
-                            if (state.closed || state.doc.documentId !== documentKey || state.doc.revision !== revision)
-                                throw Error(t('mapPublication.changed'));
-                        },
-                        !packageUiFor(given ?? scope).ask
-                    );
+                    await downloadRundownBackup(snapshot, () => {
+                        state.signal.throwIfAborted();
+                        if (state.closed || state.doc.documentId !== documentKey || state.doc.revision !== revision) throw Error(t('mapPublication.changed'));
+                    });
                 }
             },
-            // 「直接热加载」只在本地工坊：与游戏包同一份检查与打包，装进所选档案、开着的游戏换代；不占版本号。
+            // 「装进游戏」只在本地工坊：与游戏包同一份检查与打包，装进所选档案，开着的游戏马上换上；不要团队名，不占版本号。
             ...(inWorkshop()
                 ? {
                       reload: {
+                          effect: menuPlaceText,
+                          ready: async () => (await desktopHost()!.chosenProfile()) !== null,
                           check: checkMod,
                           loading: resourcesReady ? undefined : t('mapExport.exportLoading'),
                           details: (rundown: MapRundown) =>
                               nothingToExport(rundown, scope) ? null : (
                                   <>
                                       {failureDetails()}
+                                      {menuPlaceText(rundown) && (
+                                          <p className="m-0 text-ui text-fg-1">{t('mapPackageUi.reloadPlace', {place: menuPlaceText(rundown)!})}</p>
+                                      )}
                                       <ReloadProfileField
-                                          ui={packageUiFor(scope)}
                                           nativeOnly={rundown.packageSettings?.menuMode === 'mtfo'}
-                                          version={rundownPackageInfo(selected(rundown, scope)).reloadIdentity?.version ?? null}
+                                          version={trialPackageIdentity(selected(rundown, scope), documentKeyId(documentKey)).version}
                                           exported={!!rundownPackageInfo(selected(rundown, scope)).exportedVersion}
                                       />
-                                      <MapPackageSummary
-                                          state={state}
-                                          rundown={selected(rundown, scope)}
-                                          kind={scope === 'level' ? 'map' : 'rundown'}
-                                          version={false}
-                                      />
-                                      <MapPackageOptions ui={packageUiFor(scope)} />
                                   </>
                               ),
                           run: (rundown: MapRundown, given: string | null, onProgress?: (progress: {steps: readonly string[]; step: number}) => void) =>
@@ -1091,6 +1098,7 @@ export function useMapExportDefinition(
                     nothingToExport(rundown, scope) ? null : (
                         <>
                             {failureDetails()}
+                            {inWorkshop() && <TrialPackageNotice rundown={selected(rundown, scope)} />}
                             <MapPackageSummary state={state} rundown={selected(rundown, scope)} kind={scope === 'level' ? 'map' : 'rundown'} />
                             <MapPackageOptions ui={packageUiFor(scope)} />
                         </>
@@ -1154,7 +1162,6 @@ export function useMapExportDefinition(
     useEffect(() =>
         registerMapExport(state, {
             definition,
-            ui: packageUiFor,
             levelScoped: !!expeditionId,
             check: async (rundown, given) => {
                 const scope = given ?? currentScope;

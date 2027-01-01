@@ -25,6 +25,7 @@ import {mapConsumables, mapDataWithConsumables, mapRundownEquipmentReferences, t
 import {mapDataWithCarryItems} from '../../../forge/map/map-carry-items.ts';
 import {evictOnFailure, settled} from '../../../forge/storage/transaction-settle.ts';
 import {workStorage} from '../../../shared/host-ports.ts';
+import {keepEdition} from './edition.ts';
 
 /** 地图页的文档片：本机作品库（Rundown 列表与文档库）、打开着的那份 Rundown 与当前这一关、房间库与部件展开、
  *  目录（模型、原版房间、定点物品）、字段草稿。改作品只经根 state 的 `change` / `editRundown`，
@@ -199,9 +200,9 @@ export class MapDocumentSlice extends MapSlice {
             if (index < 0) return entry;
             const rooms = [...entry.project.rooms];
             rooms[index] = expanded;
-            return {...entry, project: freezeForgeJson(cloneForgeSnapshot({...entry.project, rooms}))};
+            return {...entry, project: keepEdition(entry.project, freezeForgeJson(cloneForgeSnapshot({...entry.project, rooms})))};
         });
-        this.rundown = {...rundown, expeditions};
+        this.rundown = keepEdition(rundown, {...rundown, expeditions});
         if (this.expeditionId) this.project = this.rundown.expeditions.find(entry => entry.id === this.expeditionId)?.project ?? this.project;
     }
     /** 房间部件显式展开：进入某间房编辑、渲染、导出、计数时才解码，同一版只做一次。返回是否真的展开了新的。 */
@@ -245,7 +246,7 @@ export class MapDocumentSlice extends MapSlice {
     bindRoomArchive(): void {
         if (!this.roomResolver || !this.rundown?.roomLibrary) return;
         this.roomResolver.adopt(this.rundown.roomLibrary);
-        this.rundown = {...this.rundown, roomLibrary: this.roomResolver.library};
+        this.rundown = keepEdition(this.rundown, {...this.rundown, roomLibrary: this.roomResolver.library});
         this.onRundownReplaced?.(this.rundown);
     }
 

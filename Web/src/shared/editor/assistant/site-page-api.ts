@@ -5,9 +5,12 @@ import {sha256Bytes} from '../../../forge/lib/hash.ts';
 import {boundedResult, commandLimits, mountPageApi, readJson, type CommandError, type CommandResult} from '../../../forge/lib/page-commands.ts';
 import {currentScope, dispatchCall, scopeSummary} from './assistant-dispatch.ts';
 import {currentLink, currentPage, type AssistantLink} from './assistant-host.ts';
-import type {AssistantToolResult} from './assistant-workshop.ts';
+import {problemRow, type AssistantToolResult} from './assistant-workshop.ts';
 import {errorMessage, isRecord} from '../../../forge/json.ts';
 import {pageApiGuide} from './page-api-guide.ts';
+import saveTools from '../../../forge/assistant/manifests/save-tools.generated.json';
+import {inWorkshop} from '../../desktop-host.ts';
+import {savingForCommand} from '../../lib/command-saves.ts';
 
 // `window.forge` on every page of the site, for a script or the player's own AI in the browser. It runs the open workshop's registry or the open
 // page's tools through one dispatch, on the work or page that is open. It sends nothing anywhere by itself: site_publish and
@@ -20,7 +23,7 @@ const usage = {
     read: 'forge.read(path, {depth, offset, limit}) — read the open work\'s file as stored (or what the page shows) as JSON by path; arrays page by offset/limit. The paths tool descriptions name ("read catalog/behaviors", "level/rooms") belong to the workshop\'s read tool: forge.run("map_read", {path})',
     run: 'forge.run(command, args) — one tool or command, e.g. forge.run("model_movePart", {...}) or forge.run("site_go", {page:"library"}); an edit is its own undo step and the call returns once the work is saved on this computer (a save that failed returns ok:false). It runs the listed tools and every command help() lists under moreCommands. A command returns {ok, value, warnings} with its own result as value; an edit with no result of its own returns what it stored, value {changed: [{path, value} or {path, removed}]} with paths as forge.read takes them; a refusal returns {ok:false, error} with the impact a confirm needs',
     batch: "forge.batch([{command, args}]) — edits on one draft of the open work, named as in forge.run: all succeed and commit as one undo step (value lists each step's result), or nothing changes and error.index names the failed step",
-    check: 'forge.check() — the problems of the open work, as the editor lists them; `waiting` lists checks still reading their data (not counted as blocking)',
+    check: 'forge.check() — the problems of the open work, as the editor lists them: {blocking: <number of blockers>, problems: [{id, severity, message, where, object, field, fix}]}, object being the id of the object at fault (null: the whole work) and fix the tools that settle it with the arguments already known; `waiting` lists checks still reading their data (not counted as blocking)',
     undo: 'forge.undo() / forge.redo() — one step of the editor history',
     export: 'forge.export() — the open work as JSON text with its sha256 (nothing is downloaded or sent)',
     open: "forge.open({page, item}) / forge.open({workshop, work}) — go to a page, or open one of the player's works",
@@ -54,7 +57,8 @@ function fromTool(result: AssistantToolResult): CommandResult<unknown> {
             code: (error.code as CommandError['code']) ?? 'FAILED',
             message: error.message ?? 'The call was refused',
             ...(error.path ? {path: error.path} : {}),
-            ...(error.impact ? {impact: error.impact} : {})
+            ...(error.impact ? {impact: error.impact} : {}),
+            ...(error.problems ? {problems: error.problems} : {})
         }
     };
 }
@@ -73,10 +77,20 @@ async function persisted<T>(link: AssistantLink | null, result: CommandResult<T>
         `The edit is in the editor but was not saved on this computer (${state.status}${state.message ? ': ' + state.message : ''}); the editor's save state says why. Retry the save there before leaving the page`
     );
 }
-const run = async (name: string, input: unknown) => {
-    if (!input || typeof input !== 'object' || Array.isArray(input)) return fail('BAD_ARGS', 'args must be an object', 'args');
+const saves: ReadonlySet<string> = new Set(saveTools);
+const run = async (name: string, input: unknown): Promise<CommandResult<unknown>> => {
+    if (!isRecord(input)) return fail('BAD_ARGS', 'args must be an object', 'args');
+    if (!saves.has(name)) return runTool(name, input);
+    const {path, ...args} = input;
+    if (path !== undefined && !inWorkshop()) return fail('BAD_ARGS', 'path works in the local map workshop only; here the browser downloads the file', 'path');
+    if (path !== undefined && (typeof path !== 'string' || !/^[a-z]:[\\/]/i.test(path)))
+        return fail('BAD_ARGS', 'path must be a full path such as C:/Exports/level.zip', 'path');
+    const {result, saved} = await savingForCommand(path, () => runTool(name, args));
+    return result.ok && saved.length && isRecord(result.value) ? {...result, value: {...result.value, saved}} : result;
+};
+const runTool = async (name: string, input: Record<string, unknown>): Promise<CommandResult<unknown>> => {
     const link = currentLink(),
-        result = await dispatchCall(name, input as Record<string, unknown>, {
+        result = await dispatchCall(name, input, {
             link,
             group: group(),
             signal: new AbortController().signal,
@@ -153,7 +167,11 @@ export function mountSitePageApi(): () => void {
                 return readJson(link ? link.shell.document() : page!.data(), path, record(options) as {depth?: number; offset?: number; limit?: number});
             }),
         run: (command: unknown, args: unknown = {}) =>
-            call(() => (typeof command === 'string' ? run(toolName(command), args) : fail('BAD_ARGS', 'run(command:string, args)', 'args.command'))),
+            call(
+                () => (typeof command === 'string' ? run(toolName(command), args) : fail('BAD_ARGS', 'run(command:string, args)', 'args.command')),
+                // A picture's size is bounded by its pixels, not by the limit on JSON results.
+                command !== 'view_capture'
+            ),
         batch: (steps: unknown) =>
             call(async () => {
                 const link = work();
@@ -172,9 +190,7 @@ export function mountSitePageApi(): () => void {
                 // A check still reading its data is waiting, not a blocker: it is listed apart and not counted.
                 const rows = link.shell.problems(),
                     waiting = rows.filter(row => row.readState === 'loading').map(row => row.message);
-                const problems = rows
-                    .filter(row => row.readState !== 'loading')
-                    .map(row => ({id: row.id, severity: row.severity, message: row.message, ...(row.where ? {where: row.where} : {})}));
+                const problems = rows.filter(row => row.readState !== 'loading').map(row => problemRow(row, link.workshop.remedies?.(row)));
                 return ok({blocking: problems.filter(row => row.severity === 'blocker').length, problems, ...(waiting.length ? {waiting} : {})});
             }),
         undo: () => call(() => step('undo')),

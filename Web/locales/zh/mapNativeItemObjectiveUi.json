@@ -6,7 +6,6 @@
   "maximumPerZone": "每区生成上限",
   "orderedItemIDsOnePerLineDuplicates": "有序物品 ID（每行一个）",
   "requiredCount": "所需数量",
-  "sameSlotRequiresGameValidation": "同槽位，需游戏验证",
   "slotMismatchVerify": "槽位不匹配，需核实",
   "unknownItemID": "未知物品ID：",
   "usedByThisObjectiveTypeInNative": "原版同类目标已用",
@@ -25,5 +24,6 @@
   "pendingItems": "物品改动尚未应用，保存作品时也会应用此列表。",
   "repairAllItems": "请替换或移除全部缺失物品后再应用。当前改动仍保留。",
   "listChanged": "编辑期间，这个作品或目标已发生变化。请放弃当前物品改动后重试。",
-  "applyFailed": "未能应用物品列表，当前改动仍保留。"
+  "applyFailed": "未能应用物品列表，当前改动仍保留。",
+  "sameSlot": "同槽位"
 }

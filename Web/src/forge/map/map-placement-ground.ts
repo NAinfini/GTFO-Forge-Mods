@@ -42,7 +42,7 @@ export function placementGround(room: MapRoom): PlacementGround | null {
 }
 
 /** Vertical intersection with the actual triangle; bounding boxes never supply a floor height. */
-function groundHeight(triangle: GroundTriangle, x: number, z: number): number | null {
+export function groundHeight(triangle: GroundTriangle, x: number, z: number): number | null {
     const [ax, ay, az, bx, by, bz, cx, cy, cz] = triangle;
     const determinant = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
     if (Math.abs(determinant) < 1e-8) return null;
@@ -59,7 +59,7 @@ function groundWallAt(ground: PlacementGround, p: readonly number[]): boolean {
 }
 /** A uniform plan grid over a room's floor triangles, so a point query reads the few triangles near it instead of the whole floor.
  *  Cell lists keep ascending triangle order, so results match a full scan. */
-const gridCell = 4,
+const gridCell = 1,
     gridPad = 1e-3;
 interface TriangleGrid {
     minX: number;
@@ -188,16 +188,27 @@ export function freeFloorPoints(
         kept = key === null ? undefined : wholeFloorLists.get(ground)?.get(key);
     if (kept) return kept.map(point => [...point]);
     const away = (p: readonly number[]) => (p[0]! - near[0]!) ** 2 + (p[2]! - near[2]!) ** 2 + Math.abs(p[1]! - near[1]!);
-    const candidates = ground.triangles
-        .map(
-            t => [(t[0] + t[3] + t[6]) / 3, (t[1] + t[4] + t[7]) / 3, (t[2] + t[5] + t[8]) / 3].map(n => Math.round(n * 1e6) / 1e6) as [number, number, number]
-        )
-        .filter(p => p.some(n => Math.abs(n) > 1e-6) && inRoom(ground, p) && !groundWallAt(ground, p) && (!below || p[1] <= near[1]! + groundTolerance))
-        .sort((a, b) => away(a) - away(b));
-    const picked: [number, number, number][] = [];
-    for (const p of candidates) {
-        if (covered(ground, p) || picked.some(q => (q[0] - p[0]) ** 2 + (q[2] - p[2]) ** 2 < gap ** 2)) continue;
+    const centre = (t: GroundTriangle) =>
+        [(t[0] + t[3] + t[6]) / 3, (t[1] + t[4] + t[7]) / 3, (t[2] + t[5] + t[8]) / 3].map(n => Math.round(n * 1e6) / 1e6) as [number, number, number];
+    // A garden room has two million triangles: only the distances are sorted, and a point is tested against walls and covers when its turn comes.
+    const distances = Float64Array.from(ground.triangles, triangle => away(centre(triangle))),
+        order = Uint32Array.from(distances, (_, index) => index).sort((a, b) => distances[a]! - distances[b]! || a - b);
+    const picked: [number, number, number][] = [],
+        taken = new Map<string, (readonly [number, number, number])[]>(),
+        cell = (n: number) => Math.floor(n / gap);
+    const crowded = (p: readonly number[]) => {
+        for (let x = cell(p[0]!) - 1; x <= cell(p[0]!) + 1; x++)
+            for (let z = cell(p[2]!) - 1; z <= cell(p[2]!) + 1; z++)
+                if (taken.get(x + ',' + z)?.some(q => (q[0] - p[0]!) ** 2 + (q[2] - p[2]!) ** 2 < gap ** 2)) return true;
+        return false;
+    };
+    for (const index of order) {
+        const p = centre(ground.triangles[index]!);
+        if (!p.some(n => Math.abs(n) > 1e-6) || (below && p[1] > near[1]! + groundTolerance) || crowded(p)) continue;
+        if (!inRoom(ground, p) || groundWallAt(ground, p) || covered(ground, p)) continue;
         picked.push(p);
+        const key = cell(p[0]) + ',' + cell(p[2]);
+        taken.set(key, [...(taken.get(key) ?? []), p]);
         if (picked.length >= limit) break;
     }
     if (key !== null) {
@@ -233,7 +244,7 @@ export function spreadGroundPoint(ground: PlacementGround, taken: readonly (read
 /** 依次默认放下的几件之间的平面间距（米）。 */
 const spacing = 1.5;
 /** 站人要的头顶空间（米）：点上方这么高以内还有一层朝上的面（机器、台面、楼梯），这个点就被盖住了。 */
-const headroom = 2;
+export const headroom = 2;
 function covered(ground: PlacementGround, p: readonly number[]): boolean {
     return groundHeightsAt(ground, p[0]!, p[2]!).some(y => y > p[1]! + groundTolerance && y < p[1]! + headroom);
 }

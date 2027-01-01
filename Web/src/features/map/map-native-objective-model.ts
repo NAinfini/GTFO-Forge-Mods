@@ -219,7 +219,7 @@ export function itemObjectiveModel(game: NativeGameDocument, data: NativeGameDat
         const id = Number(token),
             item = catalog.get(id);
         return item
-            ? `${fixedItemName({itemId: id, publicName: nativeString(item.publicName), name: nativeString(item.name)})} · ${!eligible.has(id) ? t('mapNativeItemObjectiveUi.slotMismatchVerify') : sourceIds.has(id) ? t('mapNativeItemObjectiveUi.usedByThisObjectiveTypeInNative') : t('mapNativeItemObjectiveUi.sameSlotRequiresGameValidation')}`
+            ? `${fixedItemName({itemId: id, publicName: nativeString(item.publicName), name: nativeString(item.name)})} · ${!eligible.has(id) ? t('mapNativeItemObjectiveUi.slotMismatchVerify') : sourceIds.has(id) ? t('mapNativeItemObjectiveUi.usedByThisObjectiveTypeInNative') : t('mapNativeItemObjectiveUi.sameSlot')}`
             : t('mapNativeItemObjectiveUi.unknownItemID') + id;
     };
     const choices = (): Choice[] => [

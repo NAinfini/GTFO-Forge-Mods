@@ -3,11 +3,16 @@ import {blankStart, type AssistantCatalog} from '../../shared/editor/assistant/a
 import {listComposedModels} from '../../shared/storage/composed-models.ts';
 
 export const catalog: AssistantCatalog = {
-    works: async () =>
-        (await listComposedModels()).models.map(({model}) => ({
-            id: model.reference.id,
-            name: model.name,
-            detail: t('modelWorkshop.cardMeta', {count: model.parts.length})
-        })),
+    works: async () => {
+        const {models, unreadable} = await listComposedModels();
+        return [
+            ...models.map(({model}) => ({
+                id: model.reference.id,
+                name: model.name,
+                detail: t('modelWorkshop.cardMeta', {count: model.parts.length})
+            })),
+            ...unreadable.map(({id, name, unreadable}) => ({id, name, unreadable}))
+        ];
+    },
     starts: async () => [{id: blankStart, name: t('site.worksStart.blankTitle')}]
 };

@@ -35,6 +35,10 @@ export const mapReadPaths = [
         "free floor points of a room as [x,y,z], 2 m apart, nearest the room centre first: positions to place enemies, items and devices on (read from the room's floor geometry, not the game's navigation mesh)"
     ],
     [
+        'slots/<room id>',
+        "the room's own placement slots, the spots the game puts things on: id, category (what goes there), position [x,y,z] in the room and yaw; item_move, model_set and the other placement tools take them"
+    ],
+    [
         'catalog/rooms',
         "the player's saved rooms with source mine, then the room templates that can be added, each with its facts (shape, exits, door sizes, environment, size, area count, placements, role, measured floor), fact tags (env:, shape:, exits:N, door:, region:, place:, role:, has:ladder, size:) and note; filter with tags"
     ],
@@ -42,6 +46,11 @@ export const mapReadPaths = [
     ['catalog/enemies', "the player's enemy works with source mine, then the vanilla enemy families"],
     ['catalog/items', 'pickups item_add can place: id, name, kind, uses'],
     ['problems', 'what the check panel lists for the open level: severity, text, where'],
+    [
+        'balance',
+        'the ammo estimate of the balance page, per zone and for the level: verdict (ok, tight, short), demand and supply of each ammo pool, packs, enemies, where it first runs short, how many more packs would fix it. cheap = the weapons that spend least, costly = the ones that spend most, worst = costly with the largest number of enemies; assumptions are what balance_set changes. Takes some seconds'
+    ],
+    ['recycledLevels', 'levels of this rundown the player deleted and can get back: level_restore takes their trash id'],
     ['catalog/models', 'room-part model ids'],
     ['catalog/modelSources', 'library and saved models: model_place, model_set and interaction_add take them as source'],
     ['catalog/behaviors', 'the level behavior library and where each is mounted: behavior_mount, behavior_unmount, behavior_remove'],
@@ -55,11 +64,25 @@ export const mapReadPaths = [
         'catalog/objects',
         'the objects of the level a slot or row takes: category and id; then rooms, zones and waves, each with author tags and derived roles the query matches'
     ],
+    [
+        'events',
+        'every effect of the level that runs when something happens: its id (event, what event_set and event_remove take), when and where it runs, the effect and its settings'
+    ],
+    [
+        'catalog/events',
+        'what event_add takes: effects (each with the settings it uses and needs, and the room objects vanilla names with it), settings (what each means), timings (each with what it needs), terminalCommands, achievements, sources; read one list, e.g. catalog/events/effects'
+    ],
+    [
+        'objectiveRounds',
+        'the waves of a reactor startup, the rounds of an uplink and of a timed terminal sequence, with the values reactorWave_set and objective_setRound change'
+    ],
+    ['catalog/dialogues', 'character lines an event plays: id, name'],
+    ['catalog/ownSounds', "the player's own sounds an event plays (setting audio): id, name"],
     ['level/features', 'the placed mechanisms'],
     ['catalog/waves', 'the waves of this level a mechanism value can take: id and revision'],
     [
         'level/waves',
-        'the wave list: wave_set, wave_remove and event_setWaves take these ids; each with mode, endless, how it spawns, where it is used (hosts) and unused'
+        'the wave list: wave_set, wave_remove and event_add take these ids; each with mode, endless, how it spawns, where it is used (hosts) and unused'
     ],
     ['catalog/interactions', 'looks for interaction_add and placed models that can become one'],
     ['catalog/containers'],
@@ -67,14 +90,12 @@ export const mapReadPaths = [
     ['catalog/scans', 'scan presets for scan_add'],
     ['catalog/sentries', 'guns for sentry_add: vanilla ids as gear, the own sentry tools of the player as tool'],
     ['catalog/images', 'uploaded pictures for imageBoard_add and model_set image'],
-    [
-        'catalog/equipment',
-        "the player's equipment works by key and kind (consumable, sentry, gear): rundown_setLoadout, item_setSource and level_useWork take them"
-    ],
+    ['catalog/equipment', "the player's equipment works by key and kind (consumable, sentry, gear): rundown_setLoadout and item_setSource take them"],
     [
         'scans',
         "scans placed in the level; scan is the scan's own data block, whose steps are the list setting ChainedPuzzle.ChainedPuzzle that native_listAdd / native_listSet / native_listRemove change with that block"
     ],
+    ['level/scanCoverage', 'what the scans changed with scan_setCoverage cover, row by row'],
     ['level/placedModels'],
     ['level/triggerZones'],
     ['level/interactionPoints'],

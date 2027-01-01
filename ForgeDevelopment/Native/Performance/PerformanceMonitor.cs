@@ -29,7 +29,9 @@ public sealed class PerformanceMonitor : MonoBehaviour
         try { PerformanceDiagnostics.Start(gameObject.scene); }
         catch (Exception error) { enabled = false; Plugin.PluginLog.LogError("Performance collection failed: " + error); }
     }
-    public void Update() => RuntimeDiagnostics.Budgeted(PerformanceDiagnostics.Tick);
+    // Charged to the shared diagnostic allowance but never skipped for it: a skipped frame's time would land on the next
+    // sample as a hitch the game did not have.
+    public void Update() => RuntimeDiagnostics.Safe(PerformanceDiagnostics.Tick);
     public void OnApplicationQuit() => PerformanceDiagnostics.Stop();
     public void OnDestroy() => PerformanceDiagnostics.Stop();
 }

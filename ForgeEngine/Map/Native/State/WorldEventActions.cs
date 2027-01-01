@@ -60,6 +60,7 @@ internal sealed class WorldEventFacts
     private long _transition;
     /// <summary>The world <see cref="_states"/> was filled in: component pointers are reused by the next level.</summary>
     private long _statesWorld = -1;
+    private readonly IDisposable _followed;
 
     private WorldEventFacts(IForgeEngine kernel, RuntimeModuleHandle registration, Func<bool> authority,
         Action<string> report)
@@ -71,6 +72,7 @@ internal sealed class WorldEventFacts
         _lookat = new Row(gates, WorldEventContract.WorldEventLookatFact);
         _authority = authority ?? throw new ArgumentNullException(nameof(authority));
         _once = new OnceReporter(report ?? throw new ArgumentNullException(nameof(report)));
+        _followed = WorldFollow.Register(Follow);
     }
 
     /// <summary>One of the two trigger rows: its fact, its binding and its subscription gate, resolved once at
@@ -288,6 +290,7 @@ internal sealed class WorldEventFacts
     {
         if (_disposed) return;
         _disposed = true;
+        _followed.Dispose();
         _states.Clear();
     }
 }

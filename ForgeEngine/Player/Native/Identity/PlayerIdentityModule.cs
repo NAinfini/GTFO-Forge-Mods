@@ -179,14 +179,22 @@ internal sealed class PlayerIdentityModule : IDisposable
         _lifecycle.Dispose(); ClearWorld(); _identityState?.Dispose(); _identityState = null; _disposed = true;
     }
 
+    // Reused by every pass; a life that ends never starts another pass from inside this one.
+    private readonly Dictionary<ulong, Observed> _observed = new();
+    private readonly HashSet<ulong> _conflicts = new();
+    private readonly List<Entry> _ending = new();
+
     /// <summary>Reads the in-level agent list after a native spawn or despawn body and reconciles lives.
     /// A changed agent or player pointer for a player key is a new life under the same per-world number.</summary>
     public void Reconcile()
     {
         CheckThread();
         if (!CanObserve) return;
-        var observed = new Dictionary<ulong, Observed>();
-        var conflicts = new HashSet<ulong>();
+        // A machine taking over still holds the lives the old host named. The world that follows drops them and reads the
+        // agent list afresh, so what the recall despawns and spawns in between is no life of this host's.
+        if (_kernel.HostMigrationPaused) return;
+        var observed = _observed; var conflicts = _conflicts;
+        observed.Clear(); conflicts.Clear(); _ending.Clear();
         int count = Players.Count;
         for (int i = 0; i < count; i++)
         {
@@ -207,7 +215,8 @@ internal sealed class PlayerIdentityModule : IDisposable
             }
             observed.Add(key, new Observed(player, agent));
         }
-        foreach (var entry in new List<Entry>(_players.Values))
+        _ending.AddRange(_players.Values);
+        foreach (var entry in _ending)
         {
             string? reason = !observed.TryGetValue(entry.Key, out var now) ? "despawned"
                 : conflicts.Contains(entry.Key) ? "key-conflict"

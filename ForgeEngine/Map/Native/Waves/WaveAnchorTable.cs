@@ -82,6 +82,8 @@ internal sealed class WaveAnchorTable
     internal const string RefusedLogCode = "map.wave-anchor-refused";
 
     private static WaveAnchorTable? Cached;
+    private static readonly IDisposable Reused = WorldNumbers.Register(Retire);
+    private static void Retire(long world) { if (Cached?._epoch == world) Cached = null; }
 
     private readonly long _epoch;
     private readonly MapLevelReference? _level;

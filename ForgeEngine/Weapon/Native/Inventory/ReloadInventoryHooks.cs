@@ -49,7 +49,7 @@ internal static partial class ReloadInventoryHooks
     internal static IReadOnlyList<Type> Types { get; } = Array.AsReadOnly(new[]
     {
         typeof(ReloadRequested), typeof(ReloadCommitted),
-        typeof(MagazineRefilled), typeof(PoolBulletsUpdated), typeof(PoolDataArrived), typeof(UseSequenceStarted), typeof(SyringeApplied),
+        typeof(MagazineRefilled), typeof(PoolBulletsUpdated), typeof(PoolDataArrived), typeof(UseSequenceStarted),
         typeof(ResourceUseChecked)
     });
 
@@ -482,28 +482,27 @@ internal static class UseSequenceStarted
 }
 
 // A syringe never reaches the sequence helper above: it runs its own `ApplySyringe` coroutine, whose first resume is the
-// application starting. The factory call that builds the coroutine is not hooked because the build can inline it into
-// its caller; the state machine's own body is the entry (evidence/w1-native-world-paths.json lists it as the syringe
-// consumption path). State 0 is the coroutine's first resume. The use is closed at once because the coroutine's end says
-// nothing this row reports (it publishes refusals, not outcomes) and the syringe is retired by the application itself.
-[HarmonyPatch(typeof(SyringeFirstPerson._ApplySyringe_d__18), nameof(SyringeFirstPerson._ApplySyringe_d__18.MoveNext))]
+// application starting. The factory call that builds the coroutine is inlined into its caller, so the state machine's own
+// body is the entry (evidence/w1-native-world-paths.json lists it as the syringe consumption path); ForgeCore patches it
+// once (`GameHooks.SyringeApplied`). The use is closed at once because the coroutine's end says nothing this row reports
+// (it publishes refusals, not outcomes) and the syringe is retired by the application itself.
 internal static class SyringeApplied
 {
-    [HarmonyPrefix, HarmonyPriority(Priority.Last)]
-    private static void Prefix(SyringeFirstPerson._ApplySyringe_d__18 __instance)
+    internal static void Subscribe() => ForgeCore.GameHooks.SyringeApplied.Before(Applied);
+
+    private static void Applied(SyringeFirstPerson syringe)
     {
-        if (__instance.__1__state != 0) return;
         if (!ReloadInventoryHooks.Observed) return;
         ReloadInventoryHooks.GuardInventory(WeaponFeature.Equipment, static (inventory, item) =>
         {
             if (ClientWeaponReport.Current is { } report && report.UseStarted(item)) { report.UseEnded(item); return; }
             inventory.UseStarted(item); inventory.UseEnded(item);
-        }, __instance.__4__this);
+        }, syringe);
         // The application starting is also the use taking effect.
         ReloadInventoryHooks.GuardInventory(WeaponFeature.Equipment, static (inventory, item) =>
         {
             if (ClientWeaponReport.Current?.UseCompleted(item) != true) inventory.UseCompleted(item);
-        }, __instance.__4__this);
+        }, syringe);
     }
 }
 

@@ -1,5 +1,5 @@
 import {formatVersion} from '../forge-version.ts';
-import {jsonFileText} from '../json.ts';
+import {jsonFileText, deepCopyForgeJson} from '../json.ts';
 import {interiorDoorObjectId, parseInteriorDoorObjectId} from '../map-object-address.ts';
 import type {BlankRoomDesign} from '../room/blank-room-design.ts';
 import {roomIdentity, type RoomConnector, type RoomDefinitionRecord} from '../room/room-library-model.ts';
@@ -93,7 +93,7 @@ function interiorDoorDocument(levels: readonly MapInteriorDoorLevel[]): MapInter
             entries.push({
                 level: level.reference,
                 id: door.objectId,
-                room: structuredClone(placed.locator),
+                room: deepCopyForgeJson(placed.locator),
                 doorway: {id: door.connector.id, position: [position[0] + center[0], position[1], position[2] + center[2]], forward: [...outward]}
             });
         }

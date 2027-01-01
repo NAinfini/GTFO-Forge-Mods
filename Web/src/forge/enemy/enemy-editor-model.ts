@@ -30,7 +30,7 @@ import type {ResourceTransform} from '../resource-contracts.ts';
 import {readModelAttachments, type EnemyModelAttachment} from '../model-assembly.ts';
 import {validateModelPartAppearance, type ModelPartAppearance} from '../composed-model.ts';
 import type {JsonValue} from '../contracts.ts';
-import {isRecord, canonicalResourceJson, errorMessage, isFiniteNumber} from '../json.ts';
+import {deepCopyForgeJson, isRecord, canonicalResourceJson, errorMessage, isFiniteNumber} from '../json.ts';
 import {t} from '../../shared/i18n/i18n.ts';
 import type {ForgeContentCatalog} from '../model-library-catalog.ts';
 import {validateResourceTransform} from '../resource-schema.ts';
@@ -179,12 +179,12 @@ export function withEnemyLook(appearance: EnemyAppearance, target: EnemyLookTarg
     const next = {...appearance},
         rows = (appearance.looks ?? []).filter(row => row.target !== target);
     const index = (appearance.looks ?? []).findIndex(row => row.target === target);
-    if (look && Object.keys(look).length) rows.splice(index < 0 ? rows.length : index, 0, {target, ...structuredClone(look)});
+    if (look && Object.keys(look).length) rows.splice(index < 0 ? rows.length : index, 0, {target, ...deepCopyForgeJson(look)});
     if (rows.length) next.looks = rows;
     else delete next.looks;
     return next;
 }
-/** 脉冲在哪些状态里播：模组 `EnemyModeTargets` 认的五个名字（`All` 就是五个都选）。 */
+/** 脉冲在哪些状态里播：模组 `EnemyPulseModes` 认的五个名字（`All` 就是五个都选）。 */
 type EnemyPulseMode = 'Off' | 'Hibernate' | 'Agressive' | 'Scout' | 'Patrolling';
 export const ENEMY_PULSE_MODES = () =>
     enemyField('enemy.forge.eec.Model.Glow.PulseEffects.Target').editor.options!.map(option => option.value as EnemyPulseMode);
@@ -208,37 +208,12 @@ export const GLOW_TRANSITION_RULE = () => enemyNumberRule(enemyField('enemy.forg
 export const PULSE_DURATION_RULE = () => enemyNumberRule(enemyField('enemy.forge.eec.Model.Glow.PulseEffects.Duration'));
 const MAX_MATERIAL_NAME = () => enemyField('enemy.forge.eec.Model.Material.MaterialSets.FloatProperties.Name').editor.maxLength!;
 
-/** 脉冲图案的问题（与模组 `EnemyGlowPattern.TryParse` 同一套规则），合法时是 null。 */
+/** 脉冲图案的问题，合法时是 null。与模组 `EnemyGlowPattern.TryParse` 同一套规则，两边都用 `enemy-glow-patterns.json` 的样例测。 */
 export function glowPatternProblem(pattern: string): 'empty' | 'character' | 'leading-hold' | 'one-step' | null {
     if (!pattern) return 'empty';
-    let steps = 0,
-        length = 0,
-        delay = false;
-    for (const character of pattern) {
-        if (character === '-') {
-            if (length > 0 && !delay) {
-                steps++;
-                length = 0;
-            }
-            if (length > 0 && delay) length++;
-            else {
-                length = 1;
-                delay = true;
-            }
-            continue;
-        }
-        if (character === '+') {
-            if (length === 0) return 'leading-hold';
-            length++;
-            continue;
-        }
-        if (!/^[0-9f]$/.test(character)) return 'character';
-        if (length > 0) steps++;
-        length = 1;
-        delay = false;
-    }
-    if (length > 0) steps++;
-    return steps < 2 ? 'one-step' : null;
+    if (pattern.startsWith('+')) return 'leading-hold';
+    if (/[^0-9f+-]/.test(pattern)) return 'character';
+    return pattern.replaceAll('+', '').length < 2 ? 'one-step' : null;
 }
 
 export interface NativeBlockRef {
@@ -575,7 +550,7 @@ export function createDraft(options: CreateDraftOptions): EnemyDraft {
     for (const parameter of editableParameters(prototype)) {
         if (!allowed.has(parameter.id)) continue;
         const own = variant && Object.hasOwn(variant.values, parameter.id) ? variant.values[parameter.id] : parameter.value;
-        baseValues[parameter.id] = structuredClone(Object.hasOwn(opened, parameter.id) ? opened[parameter.id] : own);
+        baseValues[parameter.id] = deepCopyForgeJson(Object.hasOwn(opened, parameter.id) ? opened[parameter.id] : own);
     }
     return {
         format: DRAFT_FORMAT,
@@ -724,11 +699,11 @@ export function enemySoleBodyPart(partIds: readonly string[]): boolean {
  * 逐项合并，两条都写了的项用「躯干」的（部位表里列出、作者在面板和预览里改的是它），「躯干」没写的项用「核心」的，哪一项都不丢。
  */
 export function enemyBodyLooks(looks: readonly EnemyLook[], partIds: readonly string[]): EnemyLook[] {
-    if (!enemySoleBodyPart(partIds)) return structuredClone([...looks]);
+    if (!enemySoleBodyPart(partIds)) return deepCopyForgeJson([...looks]);
     const core = looks.find(look => look.target === 'core'),
         torso = looks.find(look => look.target === 'torso');
-    const rest = structuredClone(looks.filter(look => look !== core && look !== torso));
-    return core || torso ? [...rest, structuredClone({...core, ...torso, target: 'core' as const})] : rest;
+    const rest = deepCopyForgeJson(looks.filter(look => look !== core && look !== torso));
+    return core || torso ? [...rest, deepCopyForgeJson({...core, ...torso, target: 'core' as const})] : rest;
 }
 /** 一个部位在 `enemyBodyLooks` 里的那一条（没有是 undefined）：单身体部位的敌人问「躯干」，拿到的是合并后的整只身体。 */
 export function enemyBodyLook(looks: readonly EnemyLook[], partIds: readonly string[], part: EnemyLookTarget): ModelPartAppearance | undefined {
@@ -821,7 +796,7 @@ export function setPartValue<K extends EnemyPartValue>(
     value: EnemyPartProfile[K] | undefined,
     now?: number
 ): EnemyDraft {
-    const partOverrides: EnemyPartOverrides = structuredClone(draft.partOverrides || {});
+    const partOverrides: EnemyPartOverrides = deepCopyForgeJson(draft.partOverrides || {});
     const values = {...(partOverrides[partId] || {})};
     const baseline =
         field === 'maxDamage'
@@ -933,7 +908,7 @@ export function enemyPresetFromDraft(
 
 export function resetPart(draft: EnemyDraft, partId: EnemyPartId, now?: number): EnemyDraft {
     if (!draft.partOverrides?.[partId]) return draft;
-    const partOverrides = structuredClone(draft.partOverrides);
+    const partOverrides = deepCopyForgeJson(draft.partOverrides);
     delete partOverrides[partId];
     const next: EnemyDraft = {...draft, updatedAt: now ?? Date.now()};
     if (Object.keys(partOverrides).length) next.partOverrides = partOverrides;
@@ -952,7 +927,7 @@ export function setDraftValue(draft: EnemyDraft, parameterId: string, value: Jso
 /** Replace the authored look through the same validation boundary used by save/export. Generation tools use this
  * instead of constructing the Forge profile blocks themselves. */
 export function setDraftAppearance(draft: EnemyDraft, appearance: EnemyAppearance, ownModel: string, now?: number): EnemyDraft {
-    const value = structuredClone(appearance),
+    const value = deepCopyForgeJson(appearance),
         issues = appearanceIssues(
             value,
             ownModel,
@@ -975,7 +950,7 @@ export function setDraftAction(draft: EnemyDraft, slot: EnemyActionSlot, action:
     const problems = action ? enemyActionProblems({[slot]: action}) : [];
     if (problems.length) throw Error('DRAFT_ACTION:' + problems.join('; '));
     const {[slot]: _cleared, ...rest} = draft.actions ?? {},
-        actions = action ? {...rest, [slot]: structuredClone(action)} : rest;
+        actions = action ? {...rest, [slot]: deepCopyForgeJson(action)} : rest;
     const next: EnemyDraft = {...draft, updatedAt: now, actions};
     if (!Object.keys(actions).length) delete next.actions;
     return next;
@@ -1476,7 +1451,8 @@ export function validateDraft(draft: EnemyDraft, profile: EnemyProfile): {valid:
             continue;
         }
         if (kind === 'abilities') {
-            for (const detail of abilityListIssues(value)) issues.push({parameterId: parameter.id, code: 'DRAFT_ABILITY', detail});
+            for (const detail of abilityListIssues(value, sourceEnemyId(prototype, draft.sourceVariant)))
+                issues.push({parameterId: parameter.id, code: 'DRAFT_ABILITY', detail});
             continue;
         }
         if (kind === 'controllers') {

@@ -6,7 +6,7 @@ import {
     type RundownEquipmentReference,
     type WorkshopEquipmentItem
 } from '../rundown-equipment-reference.ts';
-import {isRecord} from '../json.ts';
+import {isRecord, deepCopyForgeJson} from '../json.ts';
 import {t} from '../../shared/i18n/i18n.ts';
 import type {MapRundown} from './map-document.ts';
 import {catalogSummary, type CatalogEntry} from '../lib/catalog-entry.ts';
@@ -55,7 +55,7 @@ export function isSentryTool(state: unknown, catalog: WorkshopCatalog): state is
 export async function lockSentryTool(item: WorkshopEquipmentItem, catalog: WorkshopCatalog): Promise<SentryToolLock> {
     const state = resolveRundownEquipment({weapons: [item.reference]}, [item])[0];
     if (!isSentryTool(state, catalog)) throw Error(t('mapShell.systemObjects.problem.sentry_tool_kind', {name: item.name}));
-    const lock: SentryToolLock = {reference: structuredClone(item.reference), name: state.name};
+    const lock: SentryToolLock = {reference: deepCopyForgeJson(item.reference), name: state.name};
     if (!sentryToolLockValid(lock)) throw Error(t('mapShell.systemObjects.problem.sentry_tool_lock'));
     return lock;
 }
@@ -88,7 +88,7 @@ export async function resolveSentryTools(
             if (!catalog || !isSentryTool(state, catalog)) throw Error(t('mapShell.systemObjects.problem.sentry_tool_kind', {name: lock.name}));
             if (gearIds.has(state.blockId)) throw Error(t('mapShell.systemObjects.problem.sentry_tool_collision', {name: lock.name}));
             gearIds.add(state.blockId);
-            tools.set(key, {lock: structuredClone(lock), state, objects: [object.id]});
+            tools.set(key, {lock: deepCopyForgeJson(lock), state, objects: [object.id]});
         }
     return [...tools.values()];
 }

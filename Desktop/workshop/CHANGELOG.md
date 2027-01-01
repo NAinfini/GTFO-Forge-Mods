@@ -2,6 +2,44 @@
 
 Each `## <version>` section is the text of that version's release on the public mirror (Tools/Deployment/release-workshop.ps1), with an English and a Chinese `###` part. The owner writes it before a release.
 
+## 1.0.10
+
+### English
+
+New: rooms, enemies and objects are added from one window (Shift+A), and connecting a room picks its doorway for you, so several rooms can be placed in a row. The level check lists waves nothing uses and offers a fix next to most problems.
+
+New: a command line, `forge`, gives an AI assistant on this computer the tools of all six editors, with guides and worked examples. It is off until you allow it under Settings → Local AI control.
+
+New: a part added to a gun can have its own colour, glow and opacity. Copying an attack onto another enemy also brings its attack distance, so the enemy really uses it.
+
+There is one settings page and one selected game profile, instead of several copies.
+
+Fixed: after looking at several rooms, models could stop loading until a restart. The spawn positions of an exact-list wave were lost on export. An extraction point in a secondary layer was reported as unreachable. An alarm terminal, a timed sequence and a corrupted uplink no longer carry a “not tested” note, because the game's own rules settle them.
+
+New: offline resource packs. Under Workshop Settings → Offline resources, one button downloads everything (about 1 GB): data and pictures (195 MB), models, textures and animations (534 MB), and game audio (301 MB). Each can also be downloaded on its own, and an update downloads only the packs that changed. A download can be paused, resumed after closing the workshop, or dropped, and a pack copied from another computer can be imported. With all three installed, turn on Offline mode and the editors, previews, sounds and exports work without the website.
+
+When the website cannot be reached and there is no pack on this computer, the page now says so and has a button that opens the pack download. Exporting while the connection drops falls back to local numbers instead of failing. Moving the data folder on the same drive is instant, and works saved during a move are kept. A saved work is written safely against power cuts. When another level pack blocks an install, the message names the folder to move. The workshop now installs ForgeCore 1.2.3, ForgeEngine 1.1.0 and ForgeDevelopment 1.0.5. Everyone in a lobby needs these versions. In multiplayer, players who are not the host now see fog spheres and enemy marks, and shots through walls and changes to guns work for them too. The level keeps running after the host leaves, reopening a lobby no longer carries things over, and “when a player leaves” rules now run.
+
+Many “not tested in game” notes are gone, because those features have now been checked in game. A card setting the game would reject is pointed out on the card before export. The pounce is offered only to enemies that can do it.
+
+### 中文
+
+新增统一的添加窗口（Shift+A），房间、敌人、物件都从这里放；接房间时门洞自动选好，可以一间接一间往下接。关卡检查会列出没用上的波次，多数问题旁边直接给修法。
+
+新增命令行 `forge`：让这台电脑上的 AI 助手使用六个编辑器的全部工具，附说明和完整示例。默认关闭，在「设置 → 本机 AI 控制」里允许后才能用。
+
+新加的枪部件可以单独设颜色、发光和透明度。把攻击换到别的敌人身上时，会连出手距离一起带过去，敌人才真的会用。
+
+设置页只剩一个，选中的游戏档案也只有一处，不再各存一份。
+
+修复：连着看过几间房后，模型可能再也读不出来，要重启才好；精确名单波次的出怪位置导出后丢失；撤离点放在副层时误报走不到。警报终端、限时序列和损坏上行按游戏自身规则已能确定，去掉了“未测试”提示。
+
+新增离线资源包：在「设置 → 离线资源」里点「全部下载」，就能把全部资源（约 1 GB）下到本机，分三份：基础数据与图片（195 MB）、模型贴图与动画（534 MB）、游戏音频（301 MB）。也可以单独下，更新时只下变了的那份。下载可以暂停，关掉工坊后还能接着下，也可以放弃；从别的电脑拷来的包能直接导入。三份装好后打开「离线模式」，做图、预览、试听和导出都不用再连网站。
+
+连不上网站、本机又没有资源包时，页面会直接说明，并给出「去下载资源包」按钮。导出途中断网会改用本机编号，不再失败。在同一个盘里移动数据文件夹是一瞬间的事，移动时保存的作品也不会丢。保存作品时突然断电，不会再留下空文件。档案里已有别的关卡包挡着装不进去时，会写明要移走哪个文件夹。工坊现在装的是 ForgeCore 1.2.3、ForgeEngine 1.1.0、ForgeDevelopment 1.0.5，联机时每个人都要用这一版。联机时，不是房主的玩家现在也能看到雾球和敌人标记，子弹穿墙和改枪效果对他们同样生效；房主离开后关卡继续进行，重新开房不再带进上一局的东西，“有玩家离开时”的规则现在会生效。
+
+很多“未在游戏里测过”的提示去掉了，因为这些功能已经进游戏确认过。游戏里一定会拒绝的卡片设置，导出前就在那张卡上指出来。“扑击”只给做得出这个动作的敌人。
+
 ## 1.0.9
 
 ### English

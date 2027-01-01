@@ -99,9 +99,7 @@ export function ExtractionPointFields({store}: {store: MapState}) {
                     {t('mapExtraction.useElevator')}
                 </Button>
             </div>
-            <p className="m-0 pt-1 text-ui-sm text-fg-3">
-                {room ? t('mapExtraction.inRoom', {room: roomTitle(project, room, store.doc.nativeTemplates)}) : null} {t('mapExtraction.mainLayerOnly')}
-            </p>
+            {room && <p className="m-0 pt-1 text-ui-sm text-fg-3">{t('mapExtraction.inRoom', {room: roomTitle(project, room, store.doc.nativeTemplates)})}</p>}
         </div>
     );
 }

@@ -94,13 +94,14 @@ internal static class ShotRuleContract
     private static readonly string[] WallsMembers = ShotParameters.Members(Row, "walls");
     private static readonly string[] AimPartMembers = ShotParameters.Members(Row, "aim_part");
 
+    public const string EquipmentPort = "equipment", DurationPort = "duration";
     public static readonly HandlerShape Shape = new HandlerShape()
-        .Inputs("equipment", "aim_at", "duration")
+        .Inputs(EquipmentPort, "aim_at", DurationPort)
         .Outputs("result")
         .Parameters("walls", "aim_part", "suppress");
-    public static readonly HandlerSlot EquipmentSlot = Shape.InputSlot("equipment");
+    public static readonly HandlerSlot EquipmentSlot = Shape.InputSlot(EquipmentPort);
     public static readonly HandlerSlot AimAtSlot = Shape.InputSlot("aim_at");
-    public static readonly HandlerSlot DurationSlot = Shape.InputSlot("duration");
+    public static readonly HandlerSlot DurationSlot = Shape.InputSlot(DurationPort);
     public static readonly HandlerSlot WallsSlot = Shape.ParameterSlot("walls");
     public static readonly HandlerSlot AimPartSlot = Shape.ParameterSlot("aim_part");
     public static readonly HandlerSlot SuppressSlot = Shape.ParameterSlot("suppress");

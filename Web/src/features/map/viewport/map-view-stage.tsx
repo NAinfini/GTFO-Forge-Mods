@@ -26,6 +26,7 @@ import {mirrorRoomEuler, unityLocalToPublished, type RoomPoseVector} from '../..
 import {MapGraphView} from '../graph/map-graph-view.tsx';
 import {MapPointMenu, roomMenu, zoneMenu} from '../canvas/map-canvas-menus.tsx';
 import type {MenuDefinition} from '../../../shared/ui/menu.tsx';
+import {MapAddButton} from '../place/map-add-button.tsx';
 import {openAdd} from '../place/map-add-context.ts';
 import {MapPreviewThumbnail} from './map-preview-thumbnail.tsx';
 import {withConsumableModels} from './map-preview-models.ts';
@@ -48,7 +49,7 @@ import type {MapViewGround} from '../../../shared/render/map-view.ts';
 import {authoringFields, useMapStore, type MapState, type MapSelection} from '../state/map-state.ts';
 import type {MapProject} from '../../../forge/map/map-types.ts';
 import {extractionPoint} from '../../../forge/map/map-extraction.ts';
-import {mapGenerationPreviewRooms} from '../../../forge/map/map-preview-rooms.ts';
+import {mapGenerationPreviewRooms, type ExpandedRooms} from '../../../forge/map/map-preview-rooms.ts';
 import {generationPreviewProject, generationPreviewProfile, generationPreviewExitId} from '../../../forge/map/map-generation-display.ts';
 import {nativeRoomCenters} from '../../../forge/map/map-room-locators.ts';
 import {roomWorldPlacements} from '../../../forge/map/map-room-layout.ts';
@@ -58,6 +59,7 @@ import {doorSelectionAt, focusTargetOf} from './map-selection-focus.ts';
 import {isFixedTaskObject} from '../../../forge/map/map-fixed-task-objects.ts';
 import {frameMapSelection} from './map-locate-frame.ts';
 import {frameWholeLevel} from './map-first-camera.ts';
+import {sameEdition} from '../state/edition.ts';
 import './map-placement.css';
 
 // 画布区：零模型的真实几何蓝图与可自由飞入的 3D 视口两套舞台。
@@ -352,7 +354,8 @@ function LivePoseBox({
 function LoadedViewStage({store, project}: {store: MapState; project: MapProject}) {
     const mediaLanguage = useLanguage(),
         signLanguage = useSyncExternalStore(onSignPreviewLanguage, signPreviewLanguage, signPreviewLanguage);
-    const nativeVersion = useSyncExternalStore(
+    // 原生视图每次重建、检查每次回来都会通知；这里只等它换生成预览（`generationBundle`），别的通知不重新同步整关。
+    useSyncExternalStore(
         listener => store.doc.native?.subscribe(listener) ?? (() => {}),
         () => store.doc.native?.getSnapshot() ?? 0
     );
@@ -486,7 +489,12 @@ function LoadedViewStage({store, project}: {store: MapState; project: MapProject
     );
     // 视图桥只供漫游定位；雾参考由只读视口组件持有。
     useEffect(() => {
-        store.view.viewBridge = {currentRoomId: () => view.current?.currentRoomId() ?? null, teleport: targets => view.current?.teleport(targets)};
+        store.view.viewBridge = {
+            currentRoomId: () => view.current?.currentRoomId() ?? null,
+            teleport: targets => view.current?.teleport(targets),
+            scene: () => (synced.current ? view.current : null),
+            focusTarget: selection => store.doc.project && focusTargetOf(selection, store.doc.project, store.sel.zoneId, boundaries.current)
+        };
         return () => {
             store.view.viewBridge = null;
         };
@@ -536,7 +544,7 @@ function LoadedViewStage({store, project}: {store: MapState; project: MapProject
                         return;
                     }
                     if (next.key === 'loadError' || next.key === 'catalogError') {
-                        store.message(next.key === 'loadError' ? 'loadError' : 'fetchError', {detail: detailText(next.detail)});
+                        store.message(next.key === 'loadError' ? 'objectLoadError' : 'fetchError', {detail: detailText(next.detail)});
                         return;
                     }
                     if (next.key === 'roomBlocked') {
@@ -593,7 +601,7 @@ function LoadedViewStage({store, project}: {store: MapState; project: MapProject
         const source = project,
             selection = store.sel.selection;
         withView(current => {
-            if (store.doc.project !== source || generation !== store.view.viewGeneration || store.sel.selection !== selection) return;
+            if (!sameEdition(store.doc.project, source) || generation !== store.view.viewGeneration || store.sel.selection !== selection) return;
             run(current, source);
         });
     };
@@ -605,6 +613,7 @@ function LoadedViewStage({store, project}: {store: MapState; project: MapProject
         dimensionId = store.dimensionId;
     const scopeRoom = scope === 'room' ? store.sel.roomId : null,
         scopeZone = scope === 'zone' ? store.sel.zoneId : null;
+    const expandedRooms = useRef<ExpandedRooms>(new Map());
     useEffect(() => {
         if (!wanted) {
             // Hiding an unfinished viewport is a cancellation, not a background load.
@@ -649,7 +658,8 @@ function LoadedViewStage({store, project}: {store: MapState; project: MapProject
                             generationBundle,
                             store.doc.roomResolver ?? undefined,
                             store.doc.roomSources,
-                            owner.current!.signal
+                            owner.current!.signal,
+                            expandedRooms.current
                         ),
                     owner.current!.signal
                 );
@@ -727,7 +737,7 @@ function LoadedViewStage({store, project}: {store: MapState; project: MapProject
         return () => {
             cancelled = true;
         };
-    }, [wanted, generation, project, revision, scope, scopeRoom, scopeZone, dimensionId, mediaLanguage, signLanguage, nativeVersion, generationBundle]);
+    }, [wanted, generation, project, revision, scope, scopeRoom, scopeZone, dimensionId, mediaLanguage, signLanguage, generationBundle]);
     // Selection is not scene loading. Re-selecting during a download must not reset
     // its progress or abandon the only continuation that can mark it ready.
     useEffect(() => {
@@ -895,7 +905,7 @@ function LoadedViewStage({store, project}: {store: MapState; project: MapProject
         withView(
             current =>
                 void import('../../../shared/render/map-room-viewer.ts').then(({roomDoorways, roomPreviewEntry}) => {
-                    if (cancelled || view.current !== current || store.doc.project !== project) return;
+                    if (cancelled || view.current !== current || !sameEdition(store.doc.project, project)) return;
                     const source = store.doc.nativeTemplates.find(row => row.sourcePrefab === room.sourcePrefab);
                     const previewRoom = source?.room ?? room;
                     const entry = roomPreviewEntry(previewRoom, roomDoorways(previewRoom).length ? [] : previewPoses(source));
@@ -922,7 +932,13 @@ function LoadedViewStage({store, project}: {store: MapState; project: MapProject
     return (
         <div id="map-3d-stage" className={'relative min-h-0 flex-1 flex-col ' + (shown ? 'flex' : 'hidden')}>
             {shown ? (
-                <CanvasToolbar canvas="3d" frameLabel={t('map.frame')} onFrame={() => command('frame')} pinned={<MapLayoutSwitch store={store} />}>
+                <CanvasToolbar
+                    canvas="3d"
+                    frameLabel={t('map.frame')}
+                    onFrame={() => command('frame')}
+                    start={store.view.shown === '3d' && !store.sel.pointPlacement ? <MapAddButton store={store} /> : undefined}
+                    pinned={<MapLayoutSwitch store={store} />}
+                >
                     <ViewTools tool={tool} setTool={setTool} snap={snap} setSnap={setSnap} command={command} teleport={store.teleportSelected} />
                 </CanvasToolbar>
             ) : null}
@@ -938,7 +954,7 @@ function LoadedViewStage({store, project}: {store: MapState; project: MapProject
                     if (!event.dataTransfer.types.includes(PALETTE_DRAG)) return;
                     event.preventDefault();
                     const hit = view.current?.floorAt(event.clientX, event.clientY),
-                        at = hit?.kind === 'ground' && paletteDropValid(paletteDrag(), placeable, {roomId: hit.roomId}) ? hit : null;
+                        at = hit?.kind === 'ground' && paletteDropValid(paletteDrag(), '3d', placeable, hit.roomId) ? hit : null;
                     event.currentTarget.setAttribute('data-drop-valid', String(!!at));
                     const mark = dropPoint.current;
                     if (mark) {
@@ -981,12 +997,13 @@ function LoadedViewStage({store, project}: {store: MapState; project: MapProject
                         return;
                     }
                     const hit = current.floorAt(event.clientX, event.clientY),
-                        at = hit.kind === 'ground' && paletteDropValid(drag, placeable, {roomId: hit.roomId}) ? hit : null;
+                        at = hit.kind === 'ground' && paletteDropValid(drag, '3d', placeable, hit.roomId) ? hit : null;
                     if (!at) {
                         notify(t('mapPlacement.groundMissing'), {id: 'map-drop-floor'});
                         return;
                     }
-                    void dropPaletteEntry(store, drag, at);
+                    const {zoneId} = project.rooms.find(room => room.id === at.roomId)!;
+                    void dropPaletteEntry(store, drag, '3d', {roomId: at.roomId, zoneId, position: at.position}).catch(store.report);
                 }}
             >
                 <div className="map-placement-drop-target" aria-hidden="true" />

@@ -1,4 +1,5 @@
 using System;
+using System.Text.Json;
 
 namespace ForgeEngine.Framework;
 
@@ -11,6 +12,13 @@ public readonly record struct IncomingDamagePolicy(int Policy, float Floor, floa
     public const int Immune = 0, HealthFloor = 1, Scale = 2, Clear = 3;
     public static readonly HandlerShape Shape = new HandlerShape()
         .Inputs("targets", "floor", "factor", "source", "damage_kind", "flat").Outputs("result", "rejected").Parameters("policy");
+
+    /// <summary>The policy a state document carries, as <c>RuntimeJson.From</c> wrote it.</summary>
+    internal static IncomingDamagePolicy Read(JsonElement row)
+        => new(row.GetProperty("policy").GetInt32(), row.GetProperty("floor").GetSingle(), row.GetProperty("factor").GetSingle(),
+            row.GetProperty("source") is { ValueKind: not JsonValueKind.Null } source ? RuntimeJson.Entity(source) : null,
+            row.GetProperty("damageKind") is { ValueKind: not JsonValueKind.Null } kind ? kind.GetInt32() : null,
+            row.GetProperty("flat").GetSingle());
 
     public static IncomingDamagePolicy Read(CommandContext context)
     {

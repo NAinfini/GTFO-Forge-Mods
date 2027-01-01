@@ -36,7 +36,7 @@ export function equipmentObjectCommands<T extends EquipmentProject>(options: {
         },
         {
             id: 'workshop.duplicate',
-            label: t('workshop.commands.duplicateSelected'),
+            label: t('editorShell.viewportRow.duplicate'),
             group: edit,
             shortcuts: ['Ctrl+D'],
             disabledReason: why(duplicable),

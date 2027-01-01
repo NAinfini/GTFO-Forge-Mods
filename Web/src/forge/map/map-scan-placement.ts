@@ -1,3 +1,4 @@
+import {deepCopyForgeJson} from '../json.ts';
 import {formatVersion} from '../forge-version.ts';
 import {t} from '../../shared/i18n/i18n.ts';
 import {fixedGroundProblem, placementGround} from './map-placement-ground.ts';
@@ -81,7 +82,7 @@ export function fixedScanPlacements(
 /** Move a placed scan to a floor point of a room in the same zone. */
 export function moveSceneScan(project: MapProject, data: NativeGameData, placementId: string, roomId: string, position: readonly number[]): void {
     const view = createNativeEditingView(project, data),
-        draft = structuredClone(view);
+        draft = deepCopyForgeJson(view);
     const {layoutId, zoneIndex, placement} = sceneScan(draft, data, placementId);
     const room = project.rooms.find(row => row.id === roomId),
         binding = room && draft.bindings.zones[room.zoneId];
@@ -100,7 +101,7 @@ export function moveSceneScan(project: MapProject, data: NativeGameData, placeme
 /** Delete a placed scan together with the custom scan block it owns. */
 export function deleteSceneScan(project: MapProject, data: NativeGameData, placementId: string): void {
     const view = createNativeEditingView(project, data),
-        draft = structuredClone(view);
+        draft = deepCopyForgeJson(view);
     removeSceneScan(project, draft, data, placementId);
     Object.assign(project, submitNativeEdit(project, view, draft, data));
 }

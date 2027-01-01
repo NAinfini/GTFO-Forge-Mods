@@ -53,6 +53,7 @@ import {NativeAuthoring, type NativeAuthoringView, type NativeEditorController} 
 import {ObjectiveStartingWavesChange} from './map-reinforcements.tsx';
 import type {MapState} from '../state/map-state.ts';
 import {objectiveBulkheadEntry, openObjectiveBulkheadEntry} from '../map-creation-entry-targets.ts';
+import {sameEdition} from '../state/edition.ts';
 
 type Layer = 0 | 1 | 2;
 const ui = (key: string, params?: Record<string, unknown>) => t('mapNativeObjectiveUi.' + key, params);
@@ -362,7 +363,7 @@ function ObjectiveTypeDialog({
         controller.run(() => {
             const project = opened.project;
             if (choice === undefined) return;
-            if (!project || !hasNative(project) || store.doc.project !== project || !opened.game)
+            if (!project || !hasNative(project) || !sameEdition(store.doc.project, project) || !opened.game)
                 throw Error(t('mapGameUi.theProjectChangedChooseTheObjectiveAgain'));
             if (request.mode === 'replace') {
                 const next = structuredClone(project);

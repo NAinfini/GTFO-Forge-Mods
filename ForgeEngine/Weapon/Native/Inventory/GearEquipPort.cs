@@ -30,7 +30,7 @@ internal sealed class GearEquipPort : IGearEquipPort
     // The gear each (player, slot) held before this action first replaced it, kept for the world it was taken in.
     private readonly Dictionary<(string Session, GearSlot Slot), Departure> _departures = new();
 
-    private readonly record struct Departure(long World, GearIDRange Gear, long? GearId);
+    private readonly record struct Departure(long World, long Begun, GearIDRange Gear, long? GearId);
 
     internal GearEquipPort(IForgeEngine kernel, IPlayerDirectory players, Func<bool> canExecuteOwner)
     {
@@ -104,7 +104,7 @@ internal sealed class GearEquipPort : IGearEquipPort
     {
         target = default;
         if (!TryPlayer(recipient, out _, out var session, out _)) return false;
-        if (!_departures.TryGetValue((session, slot), out var kept) || kept.World != _kernel.WorldEpoch) return false;
+        if (!_departures.TryGetValue((session, slot), out var kept) || kept.World != _kernel.WorldEpoch || kept.Begun != WorldNumbers.Begun) return false;
         target = new GearTarget(slot, kept.GearId, kept.Gear);
         return true;
     }
@@ -165,7 +165,7 @@ internal sealed class GearEquipPort : IGearEquipPort
     {
         if (!TryPlayer(recipient, out var backpack, out var session, out _)) return;
         var world = _kernel.WorldEpoch;
-        if (_departures.TryGetValue((session, slot), out var kept) && kept.World == world) return;
+        if (_departures.TryGetValue((session, slot), out var kept) && kept.World == world && kept.Begun == WorldNumbers.Begun) return;
         try
         {
             var item = backpack!.Slots[(int)InventoryOf(slot)];
@@ -174,7 +174,7 @@ internal sealed class GearEquipPort : IGearEquipPort
             // The row is confirmed by the slot showing this gear's id, so a gear with no readable id could never be
             // confirmed and is not kept as a departure gear.
             if (gear == null) return;
-            _departures[(session, slot)] = new Departure(world, item.GearIDRange, gear);
+            _departures[(session, slot)] = new Departure(world, WorldNumbers.Begun, item.GearIDRange, gear);
         }
         catch (Exception failure) { NativeCallFailure.Note("GearEquipPort.KeepDeparture", failure); /* a slot whose gear cannot be read keeps no departure gear; the departure source then refuses by name */ }
     }

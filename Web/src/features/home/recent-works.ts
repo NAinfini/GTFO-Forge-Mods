@@ -1,7 +1,7 @@
-import {recentWorkLocation} from '../../shared/storage/recent-work-location.ts';
+import {continueRundownLocation, recentWorkLocation} from '../../shared/storage/recent-work-location.ts';
 import {listLocalWorks, type LocalWorkHead} from '../../shared/storage/local-works.ts';
 import type {RecentKind} from '../../shared/storage/work-kinds.ts';
-import {mapLocationUrl, pageRoutes} from '../../forge/page-routes.ts';
+import {pageRoutes} from '../../forge/page-routes.ts';
 
 export interface RecentWork extends LocalWorkHead {
     /** 跨类别唯一，作为列表的 key。 */
@@ -11,7 +11,7 @@ export interface RecentWork extends LocalWorkHead {
 }
 
 const editorHref: Record<RecentKind, (id: string) => string> = {
-    rundown: id => mapLocationUrl('rundown', id),
+    rundown: continueRundownLocation,
     weapon: id => '/workshop?project=' + encodeURIComponent(id),
     behavior: id => '/logic?document=' + encodeURIComponent(id),
     enemy: id => '/enemy-editor?project=' + encodeURIComponent(id),

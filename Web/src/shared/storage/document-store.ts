@@ -1186,7 +1186,7 @@ export async function openDocumentStore<T>(kind: DocumentKind, local: LocalDocum
             assertOpen();
             const row = await (await bin()).get(trashId);
             if (row && row.kind !== kind) return;
-            await (await bin()).remove(trashId);
+            await (await bin()).purge(trashId);
         },
         setCapture(key: string, capture: WorkCapture | null) {
             if (capture) capturers.set(key, capture);

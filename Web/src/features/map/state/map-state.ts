@@ -4,7 +4,6 @@ import {mapEditorPanelDataResources} from '../../../forge/lib/data-resource-path
 import {doorwayLabel} from '../canvas/map-doorway-chooser.tsx';
 import {attachCandidateProfile, roomExitStates} from '../../../forge/map/map-room-layout.ts';
 import {useRef, useSyncExternalStore} from 'react';
-import {replaceEqualDeep} from '@tanstack/react-query';
 import type {Draft} from 'immer';
 import {documentDrafts} from '../../../shared/editor/document-drafts.ts';
 import {impactCodes, impactText, uniqueImpact} from '../../../forge/map/map-object-delete.ts';
@@ -17,7 +16,7 @@ import {workCaptures} from '../../../forge/storage/work-captures.ts';
 import {persistMapProject, persistRundownDocument, roomPartsLoaded} from '../../../forge/map/map-room-references.ts';
 import {dimensionProject, dimensionZones} from '../../../forge/map/map-dimensions.ts';
 import {followJourneyFlash} from '../../../forge/map/map-dimension-countdown.ts';
-import {createRundown, serializeRundown, toRundownDocument, toPersistedRundown, validateRundown, captureTemplate} from '../../../forge/map/map-rundown.ts';
+import {serializeRundown, toRundownDocument, toPersistedRundown, validateRundown, captureTemplate} from '../../../forge/map/map-rundown.ts';
 import type {MapViewTransform} from '../../../shared/render/map-view.ts';
 import type {MapSystemObject, MapSystemObjectKind} from '../../../forge/map/map-system-objects.ts';
 import type {LevelObjectSpec} from '../../../forge/map/map-level-objects.ts';
@@ -75,6 +74,7 @@ import {
 import {MapViewSlice, rememberLayout, type MapLayout, type MapGoalTab, type MapLevelRow, type MapLibraryPanel, type MapZoneSection} from './map-view.ts';
 import {evictOnFailure} from '../../../forge/storage/transaction-settle.ts';
 import {workStorage} from '../../../shared/host-ports.ts';
+import {sameEdition} from './edition.ts';
 
 /** 地图页的 state：文档（`doc`）、选中（`sel`）、视图（`view`）三片，加上改它们的命令。面板只经这里读写，
  *  彼此之间不 import：一个面板要让另一块显示什么，就改 state（例如 `openZoneSection` 改视图片，放置面板读它）。
@@ -322,14 +322,6 @@ export class MapState {
         // 外壳和导出读作品本身（next），编辑器读换上已收房间档案的那一份（房间档案对象不同、关卡对象相同）：两份登记成同一处。
         this.editorCommands.registerLevelResourceScopes(rundown, this, next, this.readLevelWaves);
         this.doc.project = this.doc.expeditionId ? (rundown.expeditions.find(entry => entry.id === this.doc.expeditionId)?.project ?? null) : null;
-        if (this.doc.project?.interactionPoints?.some(point => point.appearance)) {
-            // Keep the adopted object when every bound point already sits at its model, so derived checks survive re-adoption.
-            const project = this.doc.project;
-            this.doc.project = replaceEqualDeep(project, {
-                ...project,
-                interactionPoints: project.interactionPoints!.map(point => this.editorCommands.interactionPointAtModelPose(point, project.placedModels ?? []))
-            });
-        }
         if (!this.doc.project) this.doc.expeditionId = null;
         this.doc.revision++;
         this.clearError();
@@ -856,6 +848,7 @@ export class MapState {
                       )),
         enemyFamilies: this.doc.catalog.filter(model => model.group === 'enemies').map(model => model.familyId),
         mechanisms: mechanismCatalog,
+        audioClip: async id => (await import('../../../shared/storage/audio-library.ts')).getAudioClip(id),
         sentryGear: async () => {
             const [{loadSentryGear}, {lockSentryTool}, {equipmentReferenceKey}] = await Promise.all([
                 import('../inspector/map-system-objects.tsx'),
@@ -942,9 +935,9 @@ export class MapState {
     }
     /** 一批命令改好的草稿：每一关改过的才校验、落盘校验，整份 Rundown 一次交给撤销历史。执行期间作品换过就不提交。 */
     private settleCommandDraft(start: MapRundown | null, draft: MapCommandDraft): CommandError | {next: MapRundown | null} {
-        const previous = this.doc.rundown;
-        if (this.closed || !previous) return {code: 'NO_DOCUMENT', message: tr('projectMissing')};
-        if (previous !== start) return {code: 'STALE', message: tr('changedProject')};
+        if (this.closed || !this.doc.rundown) return {code: 'NO_DOCUMENT', message: tr('projectMissing')};
+        if (!start || !sameEdition(this.doc.rundown, start)) return {code: 'STALE', message: tr('changedProject')};
+        const previous = start;
         const edited: MapRundown = documentDrafts.finishDraft(draft.rundown as Draft<MapRundown>);
         if (edited === previous) return {next: null};
         // The levels the commands touched settle in a second short draft, so the untouched branches stay shared.
@@ -1686,13 +1679,7 @@ export class MapState {
         else this.openRundown(id);
         return id;
     };
-    /** 新建 Rundown 对话框提交：名字必填，空 Rundown 没有关卡。 */
-    createNamedRundown = async (name: string): Promise<void> => {
-        const next = createRundown();
-        next.name = name;
-        await this.createStoredProject(next);
-    };
-    /** 复制一份 Rundown：读出存着的作品，名字加「副本」、去掉社区来源与安装包身份（包名、版本、块号重新来），存成一份新作品（预览图一起复制）；留在作品库并提示。 */
+    /** 复制一份 Rundown：读出存着的作品，名字加「副本」、去掉社区来源与安装包身份（包名、版本、块号重新来），主菜单位置另选一个（与新建同一份规则），存成一份新作品（预览图一起复制）；留在作品库并提示。 */
     duplicateRundown = async (key: string): Promise<void> => {
         const store = this.doc.projectStore;
         if (!store) return;
@@ -1704,7 +1691,12 @@ export class MapState {
             const next = structuredClone(stored);
             next.name = tr('rundownCopyName', {name: record.name});
             delete next.community;
-            (await import('../../../forge/map/rundown-package.ts')).detachRundownPackage(next);
+            const [{detachRundownPackage}, {assignMenuSlot}] = await Promise.all([
+                import('../../../forge/map/rundown-package.ts'),
+                import('../library/menu-slot-grid.tsx')
+            ]);
+            detachRundownPackage(next);
+            const announceSlot = next.packageSettings?.menuMode ? null : assignMenuSlot(next, await store.list()); // 不占原版位置的菜单模式不用选
             serializeRundown(next);
             const opened = await openMapRoomLibrary(next, await this.doc.roomSources());
             const created = await store.create(persistRundownDocument(opened.value));
@@ -1717,6 +1709,7 @@ export class MapState {
                 image = (await workCaptures.list('rundown')).get(record.id);
             if (copy && image) await workCaptures.put('rundown', copy.id, image).catch(error => console.error('Cannot copy Rundown preview:', error));
             notify(tr('rundownDuplicated', {name: next.name}), {type: 'success', id: 'map-rundown-duplicated'});
+            announceSlot?.();
         } catch (error) {
             this.message('unsupported', {detail: errorMessage(error)});
         }
@@ -2024,7 +2017,7 @@ export class MapState {
         const {chooseNativeRoom} = await import('../canvas/map-room-picker.tsx');
         this.check();
         const options = args[3];
-        if (options?.expansion && this.doc.project !== options.expansion.project) throw Error(tr('changedProject'));
+        if (options?.expansion && !sameEdition(this.doc.project, options.expansion.project)) throw Error(tr('changedProject'));
         return chooseNativeRoom(...args);
     };
     /** 本机房间库与这份 Rundown 里作者自建的房间：都能当起始房间，和原版房间并列列在起始房选择器里。每间带一份只含它自己的工程，
@@ -2164,7 +2157,7 @@ export class MapState {
             zoneId = this.sel.zoneId ?? original.zones[0]?.id;
         if (!zoneId) throw Error(tr('changedProject'));
         const native = await this.editorCommands.customEntryRoom({id: template.id, project: template.project!}, zoneId, await this.doc.roomSources());
-        if (this.doc.project !== original) throw Error(tr('changedProject'));
+        if (!sameEdition(this.doc.project, original)) throw Error(tr('changedProject'));
         const room = native.room;
         this.change(
             project => {
@@ -2185,13 +2178,13 @@ export class MapState {
             return;
         }
         const loaded = await loadNativeRoom(template);
-        if (this.doc.project !== original) throw Error(tr('changedProject'));
+        if (!sameEdition(this.doc.project, original)) throw Error(tr('changedProject'));
         const oldEntry = original.rooms.find(room => room.id === original.entryRoomId),
             targetZoneId = asEntry && oldEntry ? oldEntry.zoneId : this.sel.zoneId;
         if (!targetZoneId) throw Error(tr('changedProject'));
         const native = await nativeMapRoom(loaded, targetZoneId, await this.doc.roomSources()),
             room: MapRoom = native.room;
-        if (this.doc.project !== original) throw Error(tr('changedProject'));
+        if (!sameEdition(this.doc.project, original)) throw Error(tr('changedProject'));
         const zoneId = this.sel.zoneId!;
         this.change(
             project => {
@@ -2877,10 +2870,9 @@ export class MapState {
         const placed = placement.project.rooms.find((room: MapRoom) => room.id === placement.roomId);
         if (!placed?.reference) throw Error('The placement preview has no room reference, so it cannot be saved.');
         const nextSelection: MapSelection = {id: '', type: 'room', roomId: ''};
-        // 预览与提交共用同一份候选：提交的正是作者确认的那次放置。
+        // 预览与提交共用同一份候选：提交的正是作者确认的那次放置；作品是否变过由调用处先核对。
         const added = this.change(
             project => {
-                if (JSON.stringify(project) !== placement.base) throw Error(tr('changedProject'));
                 if (from && doorKind === 'bulkhead') {
                     // 隔离门不接在这一层的网格上：新目标层和它的根区域一起建出来，模板并进那个根区域。
                     this.editorCommands.placeMissingRooms(project, this.doc.roomProfile);
@@ -2912,7 +2904,8 @@ export class MapState {
         from = null,
         newZone = false,
         role = '',
-        doorKind = null
+        doorKind = null,
+        after = null
     }: {
         zoneId?: string | null;
         copy?: {id: string; name: string; project: MapProject} | null;
@@ -2920,6 +2913,8 @@ export class MapState {
         newZone?: boolean;
         role?: RoomRole;
         doorKind?: MapRoomConnection['kind'] | null;
+        /** 「添加并继续接」：上一间用的门型、模板和门洞，这一间先按同样的来。 */
+        after?: {doorKind: MapRoomConnection['kind'] | null; templateId: string; doorwayId: string | null} | null;
     } = {}): Promise<void> => {
         if (this.view.roomTool || !this.doc.drafts.commitAll().ok) return;
         try {
@@ -2958,7 +2953,7 @@ export class MapState {
             const rundownLibrary = this.doc.rundown?.roomLibrary;
             if (!rundownLibrary) throw Error(tr('projectMissing'));
             const archive = rundownLibrary;
-            if (this.doc.project !== original) throw Error(tr('changedProject'));
+            if (!sameEdition(this.doc.project, original)) throw Error(tr('changedProject'));
             // 选择器卡片上的「能不能连上」与提交读同一条网格判定。
             const grid = this.doc.grid() ?? original,
                 verdicts = new Map<string, AttachVerdict | null>();
@@ -3001,9 +2996,25 @@ export class MapState {
                     for (const {fit} of fits) {
                         if (!fitDoorways.has(fit.doorwayId)) fitDoorways.set(fit.doorwayId, fit.doorSize);
                     }
+                    const left = new Map<string, number>();
+                    const exitsLeft = (doorwayId: string) => {
+                        if (!left.has(doorwayId))
+                            left.set(
+                                doorwayId,
+                                this.editorCommands.exitsLeftAfter(
+                                    grid,
+                                    profile,
+                                    candidate,
+                                    fits.find(row => row.fit.doorwayId === doorwayId)!,
+                                    this.doc.roomProfile
+                                )
+                            );
+                        return left.get(doorwayId)!;
+                    };
                     verdict = {
                         reason,
                         fitDoorways,
+                        exitsLeft,
                         doorways: exits.length,
                         total: profile.doors.length || (exits.length ? null : 0),
                         exitSizes,
@@ -3015,12 +3026,13 @@ export class MapState {
                 return verdict;
             };
             let createdLayer: 1 | 2 | null = null,
+                next: {roomId: string; templateId: string; doorKind: MapRoomConnection['kind'] | null; doorwayId: string | null} | null = null,
                 chosenDoorKind = doorKind;
             const rootOnly = this.editorCommands.dimensionRootPending(original, placementZone),
                 siteOnly = rootOnly && this.editorCommands.staticDimensionZone(original, placementZone);
             const picked = await this.roomPickerCandidates(copy, archive);
             try {
-                if (this.doc.project !== original) throw Error(tr('changedProject'));
+                if (!sameEdition(this.doc.project, original)) throw Error(tr('changedProject'));
                 const prepareTemplate = this.roomPreparer(archive, sources, picked);
                 await this.chooseNativeRoom(
                     this.signal,
@@ -3031,8 +3043,8 @@ export class MapState {
                                   ? this.editorCommands.dimensionSitePrefab(template)
                                   : roomExpansionCandidate(template) && (!rootOnly || this.editorCommands.dimensionRootPrefab(template.sourcePrefab))
                           ),
-                    async (_template, options: NativeRoomChoice) => {
-                        if (this.doc.project !== original) throw Error(tr('changedProject'));
+                    async (template, options: NativeRoomChoice) => {
+                        if (!sameEdition(this.doc.project, original)) throw Error(tr('changedProject'));
                         const preparedRoom = options.prepared,
                             placement = options.placement;
                         if (!preparedRoom?.closure || !placement) throw Error('The room picker did not prepare a placement for this room.');
@@ -3040,6 +3052,13 @@ export class MapState {
                         if (rootOnly && placement.project.rooms.find(room => room.id === placement.roomId)?.sourceArea) throw Error(tr('dimensionRootArea'));
                         chosenDoorKind = options.doorKind ?? chosenDoorKind;
                         const attached = this.placePickedRoom(preparedRoom.source, preparedRoom.closure, placement, options.doorKind, from, defaults);
+                        if (attached && options.continueFrom)
+                            next = {
+                                roomId: attached.id,
+                                templateId: template.id,
+                                doorKind: options.doorKind ?? null,
+                                doorwayId: attached.connection?.doorwayId ?? null
+                            };
                         if (attached && this.doc.project && chosenDoorKind === 'bulkhead') {
                             const layer = this.doc.project.native?.layouts.find(
                                 row => row.id === this.doc.project!.zones.find(zone => zone.id === attached.zoneId)?.layoutId
@@ -3078,6 +3097,10 @@ export class MapState {
                                 : null
                         },
                         role,
+                        canContinue: !!from && !copy,
+                        initialDoorKind: after?.doorKind,
+                        selectedId: after?.templateId,
+                        initialDoorway: after?.doorwayId,
                         prepareTemplate,
                         attachVerdict,
                         browsePublished: copy ? undefined : this.browsePublishedRoom
@@ -3086,6 +3109,7 @@ export class MapState {
             } finally {
                 for (const url of picked.captureUrls) URL.revokeObjectURL(url);
             }
+            if (next) this.continueFromRoom(next);
             if (createdLayer && this.doc.native) {
                 const [{openObjectiveTypeDialog}, {NativeEditorController, openObjective}] = await Promise.all([
                     import('../level/map-objective-layers.tsx'),
@@ -3100,6 +3124,27 @@ export class MapState {
             this.report(error);
         }
     };
+    /** 从刚接上的房间的第一个空出口再开一次选房。 */
+    private continueFromRoom({
+        roomId,
+        ...after
+    }: {
+        roomId: string;
+        templateId: string;
+        doorKind: MapRoomConnection['kind'] | null;
+        doorwayId: string | null;
+    }): void {
+        const grid = this.doc.grid(),
+            room = grid?.rooms.find(row => row.id === roomId);
+        const exit =
+            grid &&
+            room &&
+            this.editorCommands
+                .roomExitStates(grid, room, this.doc.roomProfile)
+                .exits.find(row => row.state === 'free' && this.editorCommands.doorwayUse(this.doc.roomProfile(room), row.exit.doorway.id).leadOn);
+        if (exit) void this.addRoomFromLibrary({from: {roomId, doorwayId: exit.exit.doorway.id}, after});
+        else this.report(Error(t('mapCanvas.menu.noFreeExit')));
+    }
     duplicateRoom = (): void => {
         const room = this.currentRoom();
         if (!room || !this.doc.project) return;
@@ -3826,7 +3871,8 @@ export class MapState {
             this.inspect();
             this.beginPointPlacement({created: true});
         }
-        if (added && scope === 'zone') notify(t('mapPlacement.addedToZone', {name: object.name, zone: zoneTitle(project, zoneId)}), {id: 'map-place-result'});
+        if (added && scope === 'zone')
+            notify(t('mapPlacement.addedToZone', {name: object.name, zone: zoneTitle(project, zoneId)}), {type: 'success', id: 'map-place-result'});
         return added;
     };
     /** 改一个系统对象：回调拿到的是这次编辑里的那一份；字段不合法由 `setSystemValue` 抛出，编辑整体不落。 */
@@ -3917,17 +3963,16 @@ export class MapState {
     };
     /** One author action: a trigger-zone entry starts the finite Striker wave used by original R7B3. */
     quickTriggerWave = async (spec: LevelObjectSpec): Promise<void> => {
-        const project = this.doc.project,
-            revision = this.doc.revision;
+        const project = this.doc.project;
         if (!project || !this.doc.native || spec.category !== 'trigger_zone') return;
         try {
             const {data} = await this.doc.native.context();
-            if (this.closed || this.doc.project !== project || this.doc.revision !== revision) throw Error(t('map.changedProject'));
+            if (this.closed || !sameEdition(this.doc.project, project)) throw Error(t('map.changedProject'));
             const located = this.editorCommands.objectAddress(project, spec);
             if ('reason' in located) throw Error(located.reason);
             const {hostedDocument} = await import('../../logic/logic-host.ts');
             const wave = await this.editorCommands.vanillaTriggerWave(data);
-            if (this.closed || this.doc.project !== project || this.doc.revision !== revision) throw Error(t('map.changedProject'));
+            if (this.closed || !sameEdition(this.doc.project, project)) throw Error(t('map.changedProject'));
             const document = this.editorCommands.withTriggerWave(
                 hostedDocument(this.editorCommands.hostRequest(spec, located.address), crypto.randomUUID()),
                 wave

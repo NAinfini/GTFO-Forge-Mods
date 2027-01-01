@@ -1,6 +1,6 @@
 import {graphEnumSets} from '../generated/wire.ts';
 import {formatVersion} from '../forge-version.ts';
-import {rowListProblems} from '../json.ts';
+import {rowListProblems, deepCopyForgeJson} from '../json.ts';
 import {mapPluginFolder} from './map-plugin-folder.ts';
 import type {MapProject} from './map-types.ts';
 import {t} from '../../shared/i18n/i18n.ts';
@@ -35,7 +35,7 @@ export function carryOnBackProblemText(problem: string): string {
 
 /** 编辑器和教程生成器写同一行完整设置。 */
 export function setMapCarryOnBack(project: MapProject, setting: MapCarryOnBackItem): void {
-    const rows = [...(project.carryOnBack ?? []).filter(row => row.itemId !== setting.itemId), structuredClone(setting)];
+    const rows = [...(project.carryOnBack ?? []).filter(row => row.itemId !== setting.itemId), deepCopyForgeJson(setting)];
     const problems = carryOnBackProblems(rows);
     if (problems.length) throw Error(problems.map(carryOnBackProblemText).join('\n'));
     project.carryOnBack = rows;
@@ -52,7 +52,7 @@ export function collectCarryOnBackDocuments(levels: readonly {project: MapProjec
         .map(({project, reference}) => {
             const problems = carryOnBackProblems(project.carryOnBack);
             if (problems.length) throw Error(problems.map(carryOnBackProblemText).join('\n'));
-            return {level: reference, items: structuredClone(project.carryOnBack!)};
+            return {level: reference, items: deepCopyForgeJson(project.carryOnBack!)};
         });
     return rows.length ? {[documentPath]: JSON.stringify({schemaVersion: formatVersion, levels: rows}) + '\n'} : {};
 }

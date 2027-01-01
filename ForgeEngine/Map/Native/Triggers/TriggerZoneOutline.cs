@@ -17,6 +17,7 @@ internal sealed class TriggerZoneVisuals : IDisposable
     private IReadOnlyList<TriggerZone>? _source;
     private Visual?[] _byIndex = Array.Empty<Visual?>();
     private MapLevelReference? _level;
+    [WorldBound("a new number draws the same outlines again")]
     private long _epoch = -1;
     private bool _disposed;
     private double _frameTime = double.NaN;

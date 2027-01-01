@@ -3,7 +3,7 @@ import {GenerationRefusal} from './map-generation-plan.ts';
 import {generationRefusalIssue} from './map-generation-checks.ts';
 import {compileMapGeneration} from './map-generation-compile.ts';
 import {applyGenerationNativeOptions} from './map-generation-native.ts';
-import {bulkheadKeyTotal, projectBulkheadTopology, zoneLayer, type ObjectiveLayer} from './map-objective-layers.ts';
+import {bulkheadKeyTotal, projectBulkheadTopology, type ObjectiveLayer} from './map-objective-layers.ts';
 import {bulkheadTopologyIssues} from './map-bulkhead-topology.ts';
 import {landingZoneAllowed} from './map-entry-landing.ts';
 import {entryShaftLayout, withEntryShaft} from './map-entry-shaft.ts';
@@ -107,7 +107,7 @@ const startExpansion: Record<RoomSide, number> = {forward: 1, backward: 2, right
 const zoneExpansion: Record<RoomSide, number> = {forward: 3, backward: 4, right: 5, left: 6};
 /** 原版 `eZoneBuildFromType`：前驱是父区域第一间用 From_Start，最后一间用 From_Furthest，中间用 From_BetweenStartAndFurthest。 */
 const startPosition = (growth: ZoneGrowth) => (growth.fromIndex <= 0 ? 1 : growth.fromIndex === growth.fromCount - 1 ? 3 : 4);
-/** 撤离点与房间自带撤离只核验房间身份与定位；放在次要层或附加层只提示（游戏里还没验证过），不拦，房间自带撤离还要求这间房真带原版出口组件；
+/** 撤离点与房间自带撤离只核验房间身份与定位，哪一层都能放；房间自带撤离还要求这间房真带原版出口组件；
  *  摆放高度由作者决定，走不走得到要等门的开法编出来再算（`extractionReachDiagnostic`）。 */
 function extractionExitIssues(
     project: MapProject,
@@ -126,7 +126,6 @@ function extractionExitIssues(
         report('extraction-room-no-native-exit', room.id, 'extraction.roomId', t('mapExtraction.roomNoNativeExit', params, language));
     if (!extractionRoomLocatable(placementRoomFacts(project), exit.roomId))
         report('extraction-room-unlocatable', room.id, 'extraction.roomId', text('extractionUnlocatable', params));
-    if (zoneLayer(project, room.zoneId) !== 0) report('extraction-layer', room.id, 'extraction.roomId', text('extractionLayer', params), 'warning');
 }
 /** 撤离点所在区域从出生区走不走得到：沿区域树，封死的门只有从门外打不开时才挡路（`blockedSealedDoors`，与锁死门卡死检查同一份开法：
  *  原版事件、行为图与多条件门锁、DC）。门经别的卡片转手的开门卡定不了开哪扇门：撤离房只被封死的门挡着、关卡里又有这种卡时，
@@ -959,7 +958,7 @@ export async function compileNativeRules(
             throw Error(t('authoringMessages.mapNativeRules.missing_vanilla_fog_preset_93ba50'));
         levelExpedition.FogSettings = fogState.preset;
     } else levelExpedition.FogSettings = makeFog(fogState, project.name + ' fog', 'initial').persistentID;
-    for (const geometryKey of roomGeometryNoteKeys(project)) warn(geometryKey, t(geometryKey, {}, language), null, geometryKey === 'mapRules.geometryPreview');
+    for (const geometryKey of roomGeometryNoteKeys(project)) warn(geometryKey, t(geometryKey, {}, language), null, true);
     warn('mapRules.enemyBudget', t('mapRules.enemyBudget', {}, language), null, true);
     // The room archive is content-addressed by the references the rooms carry; hashing it again for every level only costs time.
     game.rules = {

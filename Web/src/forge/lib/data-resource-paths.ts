@@ -199,7 +199,7 @@ export const publishedDataResources = [
 ].sort();
 
 // Each collection has its own verified identity index, fetched only when one of its members is read, so a page
-// pays only for the shard it uses: room layouts, plans, room details and pieces and level guides are separate shards.
+// pays only for the shard it uses: room layouts, room details and pieces and level guides are separate shards.
 // The core list pins everything else, including the few dozen native game tables, audio browser files and model
 // catalog chunks, which pages read by name or through a core document, so no index round trip precedes them.
 export const publishedDataCollections = [
@@ -207,7 +207,6 @@ export const publishedDataCollections = [
     'data/catalogs/room-component-pieces',
     'data/level-guides',
     'data/maps/layouts',
-    'data/maps/plans',
     'data/maps/rooms'
 ] as const;
 /** Published directories of loose files the core list pins one by one. */
@@ -223,7 +222,7 @@ export function dataResourcesForPage(pathname: string, search = ''): readonly st
     if (pathname === '/enemy-editor') return params.get('project') || params.get('share') ? enemyEditorDataResources : coreDataResources;
     if (pathname === '/workshop') return params.get('project') || params.get('share') ? workshopEditorDataResources : coreDataResources;
     if (pathname === '/logic') return params.get('document') || params.get('share') ? logicEditorDataResources : logicHomeDataResources;
-    if (['/community', '/docs', '/tools', '/settings'].includes(pathname)) return coreDataResources;
+    if (['/community', '/tools'].includes(pathname)) return coreDataResources;
     // The guide home lists levels with their module pictures; the level data is read when a level opens.
     if (pathname === '/level-guides' && !['level', 'module', 'reference'].some(key => params.get(key)))
         return [...coreDataResources, 'data/catalogs/guide-module-previews.json'];

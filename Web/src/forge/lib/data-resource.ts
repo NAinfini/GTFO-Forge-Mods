@@ -29,7 +29,8 @@ export interface DataResourceCollection {
 }
 export const dataResourceCollectionPath = (prefix: string) => prefix + '/forge-resources.json';
 export const dataResourceBundleFormat = 'forge.web-resource-bundle';
-type ResourceProblem = 'unavailable' | 'identity' | 'format' | 'not-ready';
+/** `no-pack`: only in the local map workshop, when neither the site nor an offline pack on this computer can give the file. */
+type ResourceProblem = 'unavailable' | 'no-pack' | 'identity' | 'format' | 'not-ready';
 
 /** The message is safe to show on a player-facing loading or export screen. */
 export class DataResourceError extends Error {
@@ -38,7 +39,7 @@ export class DataResourceError extends Error {
         readonly resource: string,
         cause?: unknown
     ) {
-        super(t('loading.dataResourceFailed'), {cause});
+        super(t(code === 'no-pack' ? 'loading.workshopNoPack' : 'loading.dataResourceFailed'), {cause});
         this.name = 'DataResourceError';
     }
 }
@@ -121,11 +122,18 @@ export function readDataResourceCollection(value: unknown, prefix: string): Data
 
 // /data is served from the same assetsRoot as every other published resource, both in dev and production. The version in the
 // query is the content hash the manifest pins, so the server sends these with an immutable cache header; the manifest itself is revalidated.
+/** No site and no offline pack: a page that cannot start without the file leaves it to the recovery page, which offers the pack. */
+export const isMissingPack = (error: unknown) => error instanceof DataResourceError && error.code === 'no-pack';
+
 async function fetchBytes(path: string, version: string): Promise<Uint8Array<ArrayBuffer>> {
     const response = await fetchWithRetry('/' + path + '?v=' + encodeURIComponent(version), {
         cache: path === dataResourceManifestPath ? 'no-cache' : 'default'
     });
-    if (!response.ok) throw new DataResourceError('unavailable', path);
+    if (!response.ok) {
+        const body: unknown = await response.json().catch(() => null);
+        const noPack = isRecord(body) && isRecord(body.error) && body.error.code === 'WORKSHOP_NO_PACK';
+        throw new DataResourceError(noPack ? 'no-pack' : 'unavailable', path);
+    }
     return new Uint8Array(await response.arrayBuffer());
 }
 /** Cancelling a page's wait must not cancel a shared request used by another page or export. */

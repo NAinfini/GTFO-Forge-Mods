@@ -1,3 +1,4 @@
+import {deepCopyForgeJson} from '../json.ts';
 import {
     emptyRoomArchive,
     roomCatalog,
@@ -89,14 +90,14 @@ export async function materializeResolvedRoom(room: MapRoom, resolver: RoomResol
         id: room.id,
         name: room.name,
         zoneId: room.zoneId,
-        tags: structuredClone(room.tags),
-        enemySpawns: structuredClone(room.enemySpawns),
-        reference: structuredClone(reference),
-        ...(bindings ? {bindings: structuredClone(bindings)} : {}),
-        overrides: room.overrides ? structuredClone(room.overrides) : {},
-        ...(room.fixedItems ? {fixedItems: structuredClone(room.fixedItems)} : {}),
-        ...(room.tile ? {tile: structuredClone(room.tile)} : {}),
-        ...(room.origin ? {origin: structuredClone(room.origin)} : {})
+        tags: deepCopyForgeJson(room.tags),
+        enemySpawns: deepCopyForgeJson(room.enemySpawns),
+        reference: deepCopyForgeJson(reference),
+        ...(bindings ? {bindings: deepCopyForgeJson(bindings)} : {}),
+        overrides: room.overrides ? deepCopyForgeJson(room.overrides) : {},
+        ...(room.fixedItems ? {fixedItems: deepCopyForgeJson(room.fixedItems)} : {}),
+        ...(room.tile ? {tile: deepCopyForgeJson(room.tile)} : {}),
+        ...(room.origin ? {origin: deepCopyForgeJson(room.origin)} : {})
     };
     if (!resolver.definitionFor(reference)) await resolver.expand(reference, room);
     const resolved = materializeMapRoom(stored, resolver.library);

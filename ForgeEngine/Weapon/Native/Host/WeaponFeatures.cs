@@ -39,9 +39,9 @@ internal static class WeaponFeatures
         (WeaponFeature.Hit, new[] { "BulletProjectileStep" }),
         (WeaponFeature.Automatic, new[] { "AttackAutoStarted", "AttackAutoEnded", "AttackBurstStarted", "AttackBurstEnded" }),
         // The reload flag is stored in four unique game bodies (the reload entry's own animation start, its completion
-        // callback, the wield and the unwield bodies), so each one reports the flag it leaves. The wield body's one
-        // patch is shared with Equipment.
-        (WeaponFeature.ReloadState, new[] { "EquipmentWielded" }),
+        // callback, the wield and the unwield bodies), so each one reports the flag it leaves. All four are ForgeCore's
+        // GameHooks, subscribed, not declared here.
+        (WeaponFeature.ReloadState, Array.Empty<string>()),
         (WeaponFeature.ReloadSpeed, new[] { "ReloadSequenceBounded" }),
         (WeaponFeature.Reload, new[] { "ReloadCommitted", "ReloadRequested" }),
         (WeaponFeature.Ammunition, new[] { "MagazineRefilled", "PoolBulletsUpdated", "PoolDataArrived", "ResourceUseChecked" }),
@@ -54,8 +54,8 @@ internal static class WeaponFeatures
         (WeaponFeature.Damage, Array.Empty<string>()),
         (WeaponFeature.Equipment, new[]
         {
-            "LocalItemWielded", "LocalItemUnwielded", "SyncedItemEquipped", "SyncedItemUnwielded", "EquipmentWielded",
-            "EquipmentFieldsDestroyed", "ItemEquippableSetup", "ItemThrown", "UseSequenceStarted", "SyringeApplied", "ThrowUseChecked",
+            "LocalItemWielded", "LocalItemUnwielded", "SyncedItemEquipped", "SyncedItemUnwielded",
+            "EquipmentFieldsDestroyed", "ItemEquippableSetup", "ItemThrown", "UseSequenceStarted", "ThrowUseChecked",
             "InteractTimedSelected", "BiotrackerWieldHold",
         }),
         (WeaponFeature.FixedTool, new[] { "HackingToolSlotSpawn" }),

@@ -21,6 +21,7 @@ import {behaviorDisplayName} from '../../forge/behavior-name.ts';
 import {logicErrorMessage, logicErrorTarget, type LogicErrorTarget} from '../logic/logic-errors.ts';
 import type {LogicHostRequest} from '../../forge/graph-host-lock.ts';
 import {behaviorOverlayHost} from '../logic/behavior-overlay-host.tsx';
+import type {BehaviorTarget} from '../logic/behavior-fit.ts';
 import {hostRequest} from '../glance/hosted-behaviors.ts';
 
 // 作品上的「触发」（武器、消耗品、敌人共用）：挂在这件作品上的行为。挂上、编辑、卸下都是宿主作品的一笔编辑，
@@ -160,6 +161,12 @@ export function equipmentDocumentSource<D extends EquipmentProject>(
     } as unknown as EditorDocumentSource<D>;
 }
 
+/** 这件装备作为挂载对象：模板与自己的行为按它判断能不能挂、锁到它身上。 */
+export const equipmentBehaviorTarget = (state: EquipmentProject, documentKey: string): BehaviorTarget => ({
+    host: {kind: equipmentDomain(state)},
+    name: state.name,
+    lock: equipmentTriggerHost(documentKey).request(state)
+});
 /** 装备作为行为宿主：宿主是这件装备的装备块 id，武器锁「伤害生效」，工具与消耗品锁「开始使用」。块 id 不合格时没有宿主。 */
 export function equipmentTriggerHost<D extends EquipmentProject>(documentKey: string): TriggerHost<D> {
     return {

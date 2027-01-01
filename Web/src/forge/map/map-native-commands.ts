@@ -1,4 +1,4 @@
-import {canonicalProjectionJson, jsonEqual} from '../json.ts';
+import {canonicalProjectionJson, jsonEqual, deepCopyForgeJson} from '../json.ts';
 import type {AudioSource} from '../resource-contracts.ts';
 import {t as authoringText} from '../../shared/i18n/i18n.ts';
 import {t} from '../../shared/i18n/i18n.ts';
@@ -9,6 +9,7 @@ import {editNativeBlock} from './map-native-document.ts';
 import {isNativeBlock, nativeNumber, nativeObject, nativeObjects, nativeString} from './map-native-values.ts';
 import type {NativeDataBlock, NativeEditingDocument, NativeGameData, NativeGameDocument} from './map-native-types.ts';
 import {terminalCommandLimit} from './map-terminal-layout.ts';
+import {eventWaveGroups} from './map-wave-data.ts';
 import {requireWave, waveForSettingsId, waveNativeRows} from './map-waves.ts';
 import {createAudioEvent, doorTriggers, zoneTriggers} from './map-native-audio.ts';
 import type {MapProject, NativeBlock, NativeMapProject} from './map-types.ts';
@@ -82,6 +83,8 @@ export const effectActionGroups: readonly (readonly [string, readonly string[]])
 ];
 /** 要指名场景物体（原版 `WorldEventObjectFilter`）的效果；维度的两种只在要指定落点时才填。 */
 const objectActions = new Set(['spawn-on-point', 'animation', 'nav-marker', 'light-object', 'terminal-command']);
+/** 事件的 `Layer` 写的是目标所在的层，不是宿主的层：门效果和强制完成目标。 */
+const layerActions = (action: string) => action.endsWith('-door') || action === 'complete-objective';
 export const dimensionActions = new Set(['dimension-flash', 'dimension-warp', 'clear-dimension']);
 /** 关卡开关（原版 `WorldEventConditionPair`）的槽数，和循环效果（`SustainedEvent*`）的槽数。 */
 const switchCount = 16;
@@ -150,7 +153,8 @@ export interface ControlEventOptions {
     newSceneScan?: CreateSceneScanOptions;
     staticPoints?: boolean;
     /** 门效果（打开 / 解锁 / 锁上安全门）的门所在层：门在别层时写，缺省是宿主的 `layer`。次要 / 附加层的隔离门是那一层
-     *  根区域（区域 0）的入口门，所以 `doorLayer` 为 1、2 时 `targetZone` 可以是 0；原版 R8C1 主要层终端开附加层就是这样写的。 */
+     *  根区域（区域 0）的入口门，所以 `doorLayer` 为 1、2 时 `targetZone` 可以是 0；原版 R8C1 主要层终端开附加层就是这样写的。
+     *  「强制完成目标」要完成的是哪一层的目标也写在这里：`layer` 始终是宿主所在的层。 */
     doorLayer?: number;
     zoneIndex: number;
     action: string;
@@ -429,7 +433,7 @@ export function controlEffectGroups(events: readonly NativeBlock[], game: Native
             terminalRule: nativeNumber(first.TerminalCommandRule),
             source: textField(first.WorldEventTriggerObjectFilter),
             // 门效果记住门所在的层：宿主保存时会把 `layer` 换回宿主自己的层，门在别层（例如附加层的隔离门）时靠它保留。
-            ...(action.endsWith('-door') ? {doorLayer: nativeNumber(first.Layer) ?? 0} : {})
+            ...(layerActions(action) ? {doorLayer: nativeNumber(first.Layer) ?? 0} : {})
         };
         const condition = nativeObject(first.Condition),
             state = {index: nativeNumber(condition?.ConditionIndex) ?? -1, on: condition?.IsTrue === true};
@@ -463,15 +467,14 @@ export function controlEffectGroups(events: readonly NativeBlock[], game: Native
                     ? {WorldEventObjectFilterSpawnPoint: nativeWave.WorldEventObjectFilterSpawnPoint}
                     : {})
             };
-            // 有序列表按事件顺序读回：每条库波次占一行。settings 不在库里的增援
+            // 有序列表按事件顺序读回：精确名单的每种敌人各占一行，同一条波次的几行算一条。settings 不在库里的增援
             // 没有可复用的波次身份，交详细事件编辑器，简单表单不因为一次读取就往工程里建波次。
             const waveIds: string[] = [];
-            for (let at = 0; at < indices.length; ) {
-                const settingsId = nativeNumber(nativeObject(events[indices[at]].EnemyWaveData)?.WaveSettings),
+            for (const rows of eventWaveGroups(indices.map(index => events[index]))) {
+                const settingsId = nativeNumber(nativeObject(rows[0].EnemyWaveData)?.WaveSettings),
                     wave = settingsId === undefined ? undefined : waveForSettingsId(game, project, settingsId);
                 if (!wave) return {id, indices, options: null};
                 waveIds.push(wave.id);
-                at++;
             }
             options.waveIds = waveIds;
         }
@@ -534,7 +537,7 @@ function primaryLayout(game: NativeGameDocument, data: NativeGameData, layer: nu
     return enabled && id !== undefined ? blockFor(game, data, 'LevelLayout', id) : undefined;
 }
 /** 区域 0 有入口门只在次要 / 附加层主布局：那扇门是这一层的隔离门。 */
-const hasBulkheadRoot = (game: NativeGameDocument, data: NativeGameData, layer: number, layoutId: number): boolean =>
+export const hasBulkheadRoot = (game: NativeGameDocument, data: NativeGameData, layer: number, layoutId: number): boolean =>
     (layer === 1 || layer === 2) && primaryLayout(game, data, layer)?.persistentID === layoutId;
 function encodeEvents(
     game: NativeGameDocument,
@@ -605,7 +608,9 @@ function encodeEvents(
     if (action === 'achievement' && (!achievementKey || !nativeAchievementKeys(data).includes(achievementKey)))
         throw Error(t('mapNativeCommandUi.achievementRequired'));
     const filter = object.trim();
-    if (objectActions.has(action) && !filter) throw Error(t('mapNativeCommands.sceneObjectRequired'));
+    // The engine puts the object a spawn event needs at its position, so a position alone is enough.
+    if (objectActions.has(action) && !filter && !(action === 'spawn-on-point' && position.some(axis => axis !== 0)))
+        throw Error(t(action === 'spawn-on-point' ? 'mapNativeCommands.spawnPlaceRequired' : 'mapNativeCommands.sceneObjectRequired'));
     if (dimensionActions.has(action) && !(Number.isInteger(dimension) && dimension >= 0 && dimension <= 20))
         throw Error(t('mapNativeCommands.dimensionRequired'));
     if ((action === 'spawn-on-point' || action === 'step-objective') && !(Number.isInteger(count) && count >= 1 && count <= 2147483647))
@@ -641,7 +646,7 @@ function encodeEvents(
     };
     const fogAction = action === 'fog' || action === 'fog-cycle';
     if (fogAction && fog) {
-        const fields = structuredClone(fog);
+        const fields = deepCopyForgeJson(fog);
         delete fields.persistentID;
         delete fields.authorId;
         const existing = game.blocks.FogSettings?.find(row => Object.entries(fields).every(([key, value]) => key === 'name' || jsonEqual(row[key], value)));
@@ -679,7 +684,9 @@ function encodeEvents(
     const audioAction = action === 'sound' || action === 'dialogue' ? action : null;
     const audio = audioAction ? createAudioEvent(game, data, {action: audioAction, soundId, subtitleId, dialogueId, delay, zoneIndex, layer}) : null;
     const doorAction = action.endsWith('-door'),
-        eventLayer = doorAction && doorLayer !== undefined ? doorLayer : layer;
+        eventLayer = layerActions(action) && doorLayer !== undefined ? doorLayer : layer,
+        // 完成别层的目标：目标不属于任何区域，写那一层现实布局的起始区域。
+        objectiveElsewhere = action === 'complete-objective' && eventLayer !== layer;
     if (doorAction && !doorTargetExists(game, data, layout, layer, eventLayer, targetZone))
         throw Error(authoringText('authoringMessages.mapNativeCommands.choose_a_target_zone_with_1314cb', {}));
     // 维度效果的落点区域是作者选的区域号，不沿用宿主区域号。原版传送不读区域号，只认落点物体：作者选了区域且没指名物体时，
@@ -700,7 +707,7 @@ function encodeEvents(
         UseStaticBioscanPoints: action === 'scan' && staticPoints,
         Layer: eventLayer,
         DimensionIndex: 0,
-        LocalIndex: dimensional ? (landingZone ?? 0) : targetZone,
+        LocalIndex: dimensional ? (landingZone ?? 0) : objectiveElsewhere ? 0 : targetZone,
         Delay: delay,
         Duration: timed ? seconds : 0,
         ClearDimension: (action === 'dimension-flash' || action === 'dimension-warp') && clearDimension,
@@ -736,9 +743,12 @@ function encodeEvents(
     const events: NativeBlock[] = audio
         ? [audio]
         : action === 'lights-cycle'
-          ? [event, {...structuredClone(event), Type: 4, Delay: delay + blackoutDuration}]
+          ? [event, {...deepCopyForgeJson(event), Type: 4, Delay: delay + blackoutDuration}]
           : filled(backIntel)
-            ? [event, {...structuredClone(event), Type: 0, Delay: delay + seconds, Duration: 0, ClearDimension: false, LocalIndex: 0, WardenIntel: backIntel!}]
+            ? [
+                  event,
+                  {...deepCopyForgeJson(event), Type: 0, Delay: delay + seconds, Duration: 0, ClearDimension: false, LocalIndex: 0, WardenIntel: backIntel!}
+              ]
             : [event];
     if (action === 'enemy-wave') {
         if (!enemy) throw Error(authoringText('authoringMessages.mapNativeCommands.choose_an_enemy_89df8f', {}));
@@ -763,8 +773,8 @@ function encodeEvents(
     const binding = Object.values(game.bindings?.layouts ?? {}).find(row => row.id === layoutId);
     return events.map((event, index) => ({
         ...event,
-        Layer: doorAction ? eventLayer : (binding?.layer ?? layer),
-        DimensionIndex: dimensional ? dimension : (binding?.dimension ?? 0),
+        Layer: layerActions(action) ? eventLayer : (binding?.layer ?? layer),
+        DimensionIndex: dimensional ? dimension : objectiveElsewhere ? 0 : (binding?.dimension ?? 0),
         ...(gate ? {Condition: {ConditionIndex: gate.index, IsTrue: gate.on}} : {}),
         ...(index === 0 && intel ? {WardenIntel: intel} : {}),
         ...(effectId ? {authorId: `fx/${effectId}/${action}/0/${index}`} : {})

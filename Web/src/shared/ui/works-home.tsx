@@ -57,6 +57,8 @@ interface WorkItem {
     media: React.ReactNode;
     data?: DataAttributes;
     onOpen?: () => void;
+    /** 「继续上次」的去处（地图：上次编辑的那一关）；不给就同 `onOpen`。 */
+    onContinue?: () => void;
     /** 给了就在卡片菜单里出现「重命名」，原地改。 */
     onRename?: (name: string) => void;
     /** Saves this work as a backup file on this computer (the same file as the work menu's download); the page commands' site_export calls it.
@@ -103,6 +105,8 @@ interface WorksHomeProps {
     onNewNamed?: (name?: string) => void;
     /** A page command starts from a choice this page may not be showing now (filtered, paged, another kind). True when it took the choice. */
     commandStart?: (key: string, name?: string) => boolean;
+    /** 读不出来、不在卡片里的作品（页面另有一条提示列着它们）：页面命令的删除也认得。 */
+    broken?: readonly {key: string; name: string; removal: WorkRemoval}[];
     /** 工坊自己的几种空白起点（房间的空房间与预制件）：给了就替代「空白」页里的单张卡。 */
     blank?: React.ReactNode;
     onImport: () => void;
@@ -608,7 +612,7 @@ function WorksHome(props: WorksHomeProps) {
                       return true;
                   },
                   removal: key => {
-                      const item = works.find(row => row.key === key);
+                      const item = works.find(row => row.key === key) ?? props.broken?.find(row => row.key === key);
                       return item?.removal && !busy ? {name: item.name, ...item.removal} : null;
                   },
                   importFile: file => {
@@ -701,7 +705,7 @@ function WorksHome(props: WorksHomeProps) {
                             media={latest.media}
                             updatedAt={latest.updatedAt}
                             unreadable={latest.unreadable}
-                            onOpen={latest.onOpen}
+                            onOpen={latest.onContinue ?? latest.onOpen}
                             actions={<WorkMenu item={latest} busy={busy} size="icon-lg" />}
                         />
                     </section>

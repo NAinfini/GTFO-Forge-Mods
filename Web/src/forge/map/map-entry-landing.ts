@@ -18,7 +18,7 @@ import type {PlacementRoom} from './map-room-locators.ts';
 import type {MapProject, NativeRoomTemplate} from './map-types.ts';
 import {dimensionLandingRows, landingDimensionId, landingFloor, mainLandingDimension} from './map-dimension-landings.ts';
 import {t} from '../../shared/i18n/i18n.ts';
-import {isRecord} from '../json.ts';
+import {isRecord, deepCopyForgeJson} from '../json.ts';
 
 export interface MapEntryLanding {
     /** 降落所在的房间（主维度里任意一间）；position 是游戏坐标（房间预制体根的 Unity 局部，米）。 */
@@ -153,7 +153,7 @@ function packageRow(level: EntryLandingLevel, roomId: string, position: [number,
     if (yawU === null) throw Error(t('mapProject.entry_landing_yaw'));
     const [x, y, z] = position;
     if (![x, y, z].every(finiteSingle)) throw Error(t('mapProject.entry_landing_position'));
-    return {level: level.reference, room: structuredClone(room.locator), p_u: [x, y, z], yaw_u: yawU};
+    return {level: level.reference, room: deepCopyForgeJson(room.locator), p_u: [x, y, z], yaw_u: yawU};
 }
 
 /** 降落位置文档：每关至多一行队伍降落位置，加上主维度房间里每位玩家自己的落点（维度落点同一份数据，

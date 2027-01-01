@@ -30,8 +30,7 @@ internal static class NetworkBinding
     private static bool _started, _suspended, _attached;
     private static (ulong Local, bool Host, ulong Master) _session;
     // Keep the converted IL2CPP delegate: converting the managed Action again creates a new native target.
-    private static Il2CppSystem.Action? _sessionHandler, _authorityHandler;
-    private static Il2CppSystem.Action<SNet_Player, SNet_PlayerEvent, SNet_PlayerEventReason>? _playerHandler;
+    private static Il2CppSystem.Action? _sessionHandler;
     private static NetWorld? _receivedWorld;
     private static long? _receivedStep;
     private static readonly Queue<(bool Complete, long Epoch, ArraySegment<byte> Body)> ReceivedState = new();
@@ -80,7 +79,11 @@ internal static class NetworkBinding
                 },
                 PresentationSettled = static (request, result) => GameRuntimeBridge.Guard(() => GameRuntimeBridge.Kernel?.ReceivePresentationResult(request, result)),
                 StateReceived = static (complete, epoch, body) => Receive(() => ReceivedState.Enqueue((complete, epoch, body))),
-                StepReceived = static epoch => Receive(() => _receivedStep = epoch)
+                StepReceived = static epoch => Receive(() => _receivedStep = epoch),
+                FogReceived = static enemy =>
+                {
+                    if (_started) ForgeEnemy.Native.EnemyHost.Session?.Guard(module => module.FogSphereAnnounced(enemy));
+                }
             };
             _channel.Refused += PeerRefused;
             _channel.PeerSynced += PeerSynced;
@@ -102,11 +105,7 @@ internal static class NetworkBinding
         SNet_Events.OnPlayerJoin += _sessionHandler;
         SNet_Events.OnPlayerLeave += _sessionHandler;
         // The host's role is sampled by the bridge only when one of these says the session may have changed.
-        _authorityHandler = (Action)GameRuntimeBridge.AuthorityChanged;
-        SNet_Events.OnMasterChanged += _authorityHandler;
-        SNet_Events.OnResetSessionEvent += _authorityHandler;
-        _playerHandler = (Action<SNet_Player, SNet_PlayerEvent, SNet_PlayerEventReason>)PlayerChanged;
-        SNet_Events.OnPlayerEvent += _playerHandler;
+        global::ForgeCore.GameEvents.MasterChanged += GameRuntimeBridge.AuthorityChanged;
         global::ForgeCore.GameEvents.ExpeditionSelected += FollowRundown;
         // The generations of this kernel (the host resets them before this start): a new one re-announces this side's content.
         _generations = GameRuntimeBridge.Generations;
@@ -125,17 +124,7 @@ internal static class NetworkBinding
             SNet_Events.OnPlayerLeave -= _sessionHandler;
             _sessionHandler = null;
         }
-        if (_authorityHandler != null)
-        {
-            SNet_Events.OnMasterChanged -= _authorityHandler;
-            SNet_Events.OnResetSessionEvent -= _authorityHandler;
-            _authorityHandler = null;
-        }
-        if (_playerHandler != null)
-        {
-            SNet_Events.OnPlayerEvent -= _playerHandler;
-            _playerHandler = null;
-        }
+        global::ForgeCore.GameEvents.MasterChanged -= GameRuntimeBridge.AuthorityChanged;
         global::ForgeCore.GameEvents.ExpeditionSelected -= FollowRundown;
         if (_generations != null) _generations.Changed -= ContentGenerationChanged;
         _generations = null;
@@ -452,20 +441,18 @@ internal static class NetworkBinding
     /// <summary>The host stepped its kernel inside the current world number (it suspended itself): its clients follow.</summary>
     internal static void AnnounceStep(long epoch) => _net?.AnnounceStep(epoch);
 
-    /// <summary>Keeps Forge's half of one native Migration_A/B buffer where every player holds it.</summary>
-    internal static void PublishMigration(byte buffer, string runtime, string? checkpoint)
+    /// <summary>Keeps Forge's half of one native Migration_A/B buffer, under that buffer's own ID, where every player holds it.</summary>
+    internal static void PublishMigration(byte buffer, ushort id, string runtime, string? checkpoint)
     {
-        if (_attached && _net!.IsHost) _net.PublishMigration(buffer, runtime, checkpoint);
+        if (_attached && _net!.IsHost) _net.PublishMigration(buffer, id, runtime, checkpoint);
     }
 
     internal static void DropMigration(byte buffer) => _net?.DropMigration(buffer);
 
-    internal static bool HoldsMigration => _net is { HoldsMigration: true };
-
     /// <summary>Forge's half of one native migration buffer as this machine holds it.</summary>
-    internal static bool TryReadMigration(byte buffer, out string runtime, out string? checkpoint)
+    internal static bool TryReadMigration(byte buffer, ushort id, out string runtime, out string? checkpoint)
     {
-        if (_net != null) return _net.TryReadMigration(buffer, out runtime, out checkpoint);
+        if (_net != null) return _net.TryReadMigration(buffer, id, out runtime, out checkpoint);
         runtime = "";
         checkpoint = null;
         return false;
@@ -476,15 +463,6 @@ internal static class NetworkBinding
         GameRuntimeBridge.AuthorityChanged();
         RefreshSession();
     });
-
-    private static void PlayerChanged(SNet_Player player, SNet_PlayerEvent playerEvent, SNet_PlayerEventReason reason)
-    {
-        // A joining client is told it is in the session (PlayerInSession, right after the master assigned its slot) only
-        // after the membership events above fired, while it had no slot and so no address. Without this reading it stays
-        // unattached until its own level entry.
-        if (player != null && player.IsLocal && playerEvent is SNet_PlayerEvent.PlayerInSession or SNet_PlayerEvent.PlayerIsSynced)
-            SessionChanged();
-    }
 
     /// <summary>An owner message addressed to this machine: the host's step to apply here, or (on the host) a holder's result
     /// or its notice that the step's effect ended.</summary>

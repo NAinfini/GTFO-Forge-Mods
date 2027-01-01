@@ -1,3 +1,4 @@
+using System;
 using BepInEx.Configuration;
 using UnityEngine;
 
@@ -15,6 +16,7 @@ internal static partial class Settings
     internal static ConfigEntry<int> RecorderBudgetGiB = null!;
     internal static ConfigEntry<int> RecorderKeepSessions = null!;
     internal static ConfigEntry<int> RecorderReportsMaxGiB = null!;
+    internal static long PartBudgetBytes => Math.Min(RecorderBudgetGiB.Value, RecorderReportsMaxGiB.Value) * 1024L * 1024 * 1024;
     internal static ConfigEntry<int> RecorderSegmentMiB = null!;
     internal static ConfigEntry<int> RecorderRecordKiB = null!;
     internal static ConfigEntry<int> RecorderQueue = null!;
@@ -33,11 +35,11 @@ internal static partial class Settings
         WorldCaptureEnabled = Plugin.Configuration.Bind("Recorder", "WorldCaptureEnabled", false,
             "Scan the live level for world snapshots and per-frame change records while recording. Off (the default) keeps the recording, commands and traces but runs no world capture, which removes its per-frame and periodic scene-scan cost for drive and performance sessions. Restart required.");
         RecorderBudgetGiB = Plugin.Configuration.Bind("Recorder", "BudgetGiB", 2,
-            new ConfigDescription("Total bytes one session may write. The session stops writing at this size, counts every record it dropped, and says so on the session channel and in the screen corner.", new AcceptableValueRange<int>(1, 64)));
+            new ConfigDescription("Bytes one part of a recording may write before it continues in a new one. A part is never larger than ReportsMaxGiB.", new AcceptableValueRange<int>(1, 64)));
         RecorderKeepSessions = Plugin.Configuration.Bind("Recorder", "KeepSessions", 5,
             new ConfigDescription("Recording runs kept in BepInEx/ForgeReports (rec-* folders and the per-process diagnostic .forge files, each counted separately). Older ones are deleted when a recording starts; the current run is never deleted. A session renewed at its byte budget counts with the run it continues.", new AcceptableValueRange<int>(1, 1000)));
         RecorderReportsMaxGiB = Plugin.Configuration.Bind("Recorder", "ReportsMaxGiB", 10,
-            new ConfigDescription("Total size of the recognized recording output in BepInEx/ForgeReports. Over this size the oldest runs are deleted when a recording starts, whatever KeepSessions says; the current run and runs written in the last hour are kept. Capture, probe and pack-test folders and unknown files are never touched or counted.", new AcceptableValueRange<int>(1, 4096)));
+            new ConfigDescription("Hard cap on the recording output in BepInEx/ForgeReports, checked when a run starts and every minute while recording. Over it the oldest runs are deleted, whatever KeepSessions says; when only the running recording is left, its own oldest finished parts go. The part being written is never deleted and recording does not stop (a part is at most BudgetGiB or this size, whichever is smaller). Capture, probe and pack-test folders and unknown files are never touched or counted.", new AcceptableValueRange<int>(1, 4096)));
         RecorderSegmentMiB = Plugin.Configuration.Bind("Recorder", "SegmentMiB", 8,
             new ConfigDescription("Bytes per JSONL segment before the writer opens the next one. A closed segment is packed to .jsonl.gz; the open one stays plain for live reading.", new AcceptableValueRange<int>(1, 256)));
         RecorderRecordKiB = Plugin.Configuration.Bind("Recorder", "RecordKiB", 64,

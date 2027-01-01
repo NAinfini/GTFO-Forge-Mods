@@ -3,7 +3,7 @@
   "schemaVersion": "1.0.0",
   "library": "ForgeCore",
   "packageName": "NAinfini-ForgeCore",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "parts": [
     {
       "id": "core",
@@ -94,6 +94,11 @@
                   "module": "GameEvents.Landing",
                   "type": "GS_StopElevatorRide",
                   "method": "OnMasterCommand"
+                },
+                {
+                  "module": "GameEvents.HostTimeout",
+                  "type": "SNetwork.SNet_SessionHub",
+                  "method": "TimeoutPlayer"
                 }
               ]
             },
@@ -168,14 +173,7 @@
             },
             {
               "id": "PlayerNoise",
-              "summary": "Makes sleeping enemies hear a player's movement noise as a multiple of its distance; leases end with the level.",
-              "patches": [
-                {
-                  "module": "PlayerNoise",
-                  "type": "Enemies.EnemyDetection",
-                  "method": "UpdateDirectionDistanceToTarget_Hibernate"
-                }
-              ]
+              "summary": "Makes sleeping enemies hear a player's movement noise as a multiple of its distance; leases end with the level."
             },
             {
               "id": "Combat",
@@ -278,7 +276,7 @@
             },
             {
               "id": "GameHooks",
-              "summary": "The game methods that more than one package reads, each patched here once and handed to every subscriber around the game's own body: door, reactor, scan, container, generator, pickup and terminal state callbacks, noise, scout and wave events, a player's damage receive entries, a revive, the four firing bodies and the weapon ray casts, push, sentry placement and every sentry lifecycle step, mine placement, item spawn, level cleanup, marker and prefab placement, survival waves, the end and the failure check of an expedition, enemy setup, death, despawn, destruction, mode change, spawn sync, limb break, received damage and the bullet and melee receive entries, the local player's death, the bullet hit entry, weapon wield and item unwield, dry fire, gear assembly (also a synced gun's), reload start and end, the attached flashlight switch, the C-foam burst, a throwable's throw, the deployed marker, sentry spawn, the objective panel and intel messages, host migration, and the game event log; no package patches these methods itself.",
+              "summary": "The game methods that more than one package reads, each patched here once and handed to every subscriber around the game's own body: door, reactor, scan, container, generator, pickup and terminal state callbacks, noise, a sleeper's noise check, scout and wave events, a player's damage receive entries, a revive, the four firing bodies and the weapon ray casts, push, sentry placement and every sentry lifecycle step, mine placement, item spawn, level cleanup, marker and prefab placement, survival waves, the end and the failure check of an expedition, enemy setup, death, despawn, destruction, mode change, spawn sync, limb break, received damage and the bullet and melee receive entries, the local player's death, the bullet hit entry, weapon wield and item unwield, dry fire, gear assembly (also a synced gun's), reload start and end, the attached flashlight switch, the C-foam burst, a throwable's throw, the deployed marker, sentry spawn, the objective panel and intel messages, host migration, and the game event log; no package patches these methods itself.",
               "patches": [
                 {
                   "module": "GameHooks.EnemyBulletReceived",
@@ -381,6 +379,11 @@
                   "method": "DoStartAttack"
                 },
                 {
+                  "module": "GameHooks.EnemyAttackStarted",
+                  "type": "Enemies.ES_TankMultiTargetAttack",
+                  "method": "DoStartAttack"
+                },
+                {
                   "module": "GameHooks.EnemyHitreacted",
                   "type": "ES_Hitreact",
                   "method": "DoHitReact"
@@ -414,6 +417,11 @@
                   "module": "GameHooks.HibernatingNoiseHeard",
                   "type": "Enemies.EB_Hibernating",
                   "method": "OnNoiseDetected"
+                },
+                {
+                  "module": "GameHooks.HibernationNoiseCheck",
+                  "type": "Enemies.EnemyDetection",
+                  "method": "DetectOnNoiseDistance_Conditional_AnimatedWindow"
                 },
                 {
                   "module": "GameHooks.EnemyTargetInjected",
@@ -498,6 +506,11 @@
                 {
                   "module": "GameHooks.HealthSetReceived",
                   "type": "Dam_PlayerDamageBase",
+                  "method": "ReceiveSetHealth"
+                },
+                {
+                  "module": "GameHooks.HealthSetReceived",
+                  "type": "Dam_PlayerDamageLocal",
                   "method": "ReceiveSetHealth"
                 },
                 {
@@ -706,6 +719,16 @@
                   "method": "OnUnWield"
                 },
                 {
+                  "module": "GameHooks.ItemWielded",
+                  "type": "ItemEquippable",
+                  "method": "OnWield"
+                },
+                {
+                  "module": "GameHooks.SyringeApplied",
+                  "type": "SyringeFirstPerson+_ApplySyringe_d__18",
+                  "method": "MoveNext"
+                },
+                {
                   "module": "GameHooks.MagazineVisibility",
                   "type": "Gear.BulletWeapon",
                   "method": "SetMagazineVisibile"
@@ -819,6 +842,11 @@
                   "module": "GameHooks.MasterFound",
                   "type": "SNetwork.SNet_SyncManager",
                   "method": "OnFoundMaster"
+                },
+                {
+                  "module": "GameHooks.SessionPlayerEvent",
+                  "type": "SNet_GlobalManager",
+                  "method": "OnPlayerEvent"
                 },
                 {
                   "module": "GameHooks.GameEventPosted",

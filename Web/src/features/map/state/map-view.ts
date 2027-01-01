@@ -6,7 +6,7 @@ import type {MapSelection} from './map-selection.ts';
 import type {MapFixedTaskObject, MapProject} from '../../../forge/map/map-types.ts';
 import type {ObjectiveContext} from '../../../forge/map/map-native-objective-context.ts';
 import type {MapConnectorIssue} from '../../../shared/render/map-view-connectors.ts';
-import type {MapViewTeleport} from '../../../shared/render/map-view.ts';
+import type {MapView, MapViewFocusTarget, MapViewTeleport} from '../../../shared/render/map-view.ts';
 import {mapPanels, type MapPanelId} from '../../../forge/page-routes.ts';
 
 /** 地图页的视图片：画面、画布模式、3D 预览、图层、左栏停在哪一页与各种「带到眼前」的请求。视图不进撤销历史，
@@ -103,10 +103,13 @@ export type MapZoneSection = 'enemies' | 'resources' | 'objects' | 'models' | 't
 /** 画布下方抽屉的三页：整关的波次清单、随机敌人规则（刷怪表）、连接图。 */
 export type MapDrawerTab = 'waves' | 'spawns' | 'connections';
 
-/** 3D 视图桥：按相机位置读取当前漫游房间；视图本身由舞台组件持有。 */
+/** 3D 视图桥：按相机位置读取当前漫游房间，给看图工具读场景；视图本身由舞台组件持有。 */
 export interface MapViewBridge {
     currentRoomId?(): string | null;
     teleport?(targets: readonly {id: string; type: string}[]): MapViewTeleport | undefined;
+    /** 已同步完这份工程的 3D 视图；还没建好或正在重画时为 null。 */
+    scene?(): MapView | null;
+    focusTarget?(selection: MapSelection): MapViewFocusTarget | null;
 }
 
 export class MapViewSlice extends MapSlice {

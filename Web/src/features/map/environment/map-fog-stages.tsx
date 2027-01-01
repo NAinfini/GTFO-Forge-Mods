@@ -6,7 +6,6 @@ import {ChevronRight, Cloudy, LocateFixed} from 'lucide-react';
 import {t} from '../../../shared/i18n/i18n.ts';
 import {useLanguage} from '../../../shared/i18n/use-language.ts';
 import {Button} from '../../../shared/ui/button.tsx';
-import {GameSupportMark} from '../../../shared/ui/game-support-mark.tsx';
 import {SimpleTooltip} from '../../../shared/ui/tooltip.tsx';
 import {cn} from '../../../shared/lib/utils.ts';
 import {mapFogPreview, type FogPreviewStage} from '../../../forge/map/map-fog-preview.ts';
@@ -149,7 +148,7 @@ export function FogStagesCard({
         return setInitial({...rest, ...patch});
     };
     return (
-        <PanelCard icon={Cloudy} tone="info" title={ts('title')} meta={<GameSupportMark level="unverified" />} data-fog-stages="">
+        <PanelCard icon={Cloudy} tone="info" title={ts('title')} data-fog-stages="">
             {!preview ? (
                 <p className="m-0 px-1 text-ui-sm text-fg-3" role="status">
                     {tf('loading')}

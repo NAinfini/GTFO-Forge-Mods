@@ -54,7 +54,7 @@ internal sealed class WeaponMeleeHitFacts : IDisposable
     private readonly MeleeHitLedger _ledger = new();
     // WHY: P5 — the melee-hit row's gate, taken once at attach instead of a string lookup per hit.
     private readonly RuntimeSubscriptionGate _gate;
-    private long _world = -1, _sequence;
+    private long _world = -1, _begun, _sequence;
     private bool _disposed;
 
     internal WeaponMeleeHitFacts(EquipmentNativeAdapter adapter, IForgeEngine kernel, WeaponLog log)
@@ -251,7 +251,7 @@ internal sealed class WeaponMeleeHitFacts : IDisposable
     private void SyncWorld()
     {
         var world = _kernel.WorldEpoch;
-        if (world != _world) { _world = world; _sequence = 0; }
+        if (world != _world || _begun != WorldNumbers.Begun) { _world = world; _begun = WorldNumbers.Begun; _sequence = 0; }
     }
 
     /// <summary>A swing this row could not name: a refusal of this package's own, so it is an error-level record.</summary>

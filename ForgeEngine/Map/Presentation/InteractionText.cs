@@ -10,7 +10,7 @@ namespace ForgeMap;
 internal enum InteractionTextMode { Replace, Prefix, Suffix, Glitch, Clear }
 
 /// <summary>The two glitch presentations, in the generic spelling of what they draw: hexadecimal noise, and a
-/// decryption reading that never settles. The EOS feature's `Style1`/`Style2` are these two.</summary>
+/// decryption reading that never settles.</summary>
 internal enum InteractionTextStyle { Hex, Decrypt }
 
 /// <summary>
@@ -44,9 +44,8 @@ internal sealed record InteractionTextRule(InteractionTextMode Mode, Interaction
 /// The text half of the interaction-prompt row, as a pure function of the rule, the game's own prompt and the
 /// clock. Nothing here touches the game, so the transform the player sees is the one this file can be tested on.
 ///
-/// The glitch is a function of a time bucket rather than of a frame count: the feature this replaces refreshes its
-/// hexadecimal noise about every 0.05 s and its decryption reading about every 0.075 s, and the prompt is rebuilt
-/// by the game's own interaction layer. Reading the clock keeps the animation reproducible from a test without
+/// The glitch is a function of a time bucket rather than of a frame count, and the prompt is rebuilt by the game's own
+/// interaction layer. Reading the clock keeps the animation reproducible from a test without
 /// this layer owning an update loop — the one thing it does not do is repaint the prompt by itself, which is
 /// listed for in-game verification.
 ///
@@ -57,11 +56,11 @@ internal static class InteractionText
 {
     public const int MaximumTextLength = 256;
 
-    /// <summary>The two cadences the feature this row replaces used, kept as the defaults a request that names no
-    /// interval gets. The row's `refresh_interval` is declared in ticks and these are the seconds the glitch
-    /// arithmetic below runs in, so the request is converted at the world's own rate at the read.</summary>
-    public const double HexRefreshSeconds = 0.05;
-    public const double DecryptRefreshSeconds = 0.075;
+    /// <summary>The cadence of each presentation when a request names no interval: the noise visibly crawls without
+    /// strobing, and a percentage stands long enough to be read before it jumps. The row's
+    /// `refresh_interval` is declared in ticks and these are the seconds the glitch arithmetic below runs in, so the request is converted at the world's own rate at the read.</summary>
+    public const double HexRefreshSeconds = 0.12;
+    public const double DecryptRefreshSeconds = 0.3;
 
     /// <summary>The rule a request asks for, or the one code that names why it was refused. The text is the row's
     /// own `text` input; the mode, the style and the interval are its structural parameters. `ticksPerSecond` is
@@ -103,8 +102,8 @@ internal static class InteractionText
         }
     }
 
-    /// <summary>The glitch presentation. A missing member reads as the hexadecimal noise, which is the one the
-    /// feature this row replaces showed by default.</summary>
+    /// <summary>The glitch presentation. A missing member reads as the hexadecimal noise, the default
+    /// presentation.</summary>
     public static bool TryReadStyle(string? name, out InteractionTextStyle style)
     {
         style = InteractionTextStyle.Hex;

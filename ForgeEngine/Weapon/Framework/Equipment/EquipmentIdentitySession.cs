@@ -156,6 +156,7 @@ internal sealed class EquipmentIdentitySession : IDisposable
     /// <summary>The world the recorded lives belong to. It only moves when the index observes a world change, so a
     /// caller comparing it with the kernel's epoch can tell that everything it held belongs to a gone world.</summary>
     public long WorldEpoch => index.WorldEpoch;
+    internal long Worlds => index.Worlds;
     public int IdentityHistoryCount { get { _ = kernel.Lifecycle; return index.HistoryCount; } }
     private RuntimeLifecycleSnapshot Ready(bool requireHost = false)
     {

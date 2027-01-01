@@ -31,6 +31,7 @@ import {
     paletteRoomIds,
     placePaletteEntry,
     placeRandomEntry,
+    placesDirectly,
     type PaletteEntry,
     type PlaceMode,
     type TaskRolePick
@@ -38,9 +39,11 @@ import {
 import {showMapMediaDialog} from './map-media-dialog.tsx';
 import {addRequestCurrent, closeAdd, type MapAddRequest} from './map-add-context.ts';
 
+import type {MapProject} from '../../../forge/map/map-types.ts';
 import {taskRoles} from '../../../forge/map/map-task-roles.ts';
 import {requestTaskSetup} from '../map-task-context.ts';
 import {errorMessage} from '../../../forge/json.ts';
+import {sameEdition} from '../state/edition.ts';
 const tr = (key: string) => t('mapAdd.' + key);
 /** Mounted beside the viewport, so changing drawers or viewport width does not discard a creation draft. */
 export function MapAddDialog({store}: {store: MapState}) {
@@ -76,6 +79,8 @@ function AddSession({store, request}: {store: MapState; request: MapAddRequest})
     const [sourcePicker, setSourcePicker] = useState<'model' | 'interaction' | 'carry' | null>(
         entry?.kind === 'model-picker' ? 'model' : entry?.kind === 'carry-item-new' ? 'carry' : null
     );
+    // 入口已经定了怎么放、放哪里（区域面板的「＋」、底栏的「加敌人」）：选了东西就直接放，不把同样的问题再问一次。
+    const wantedMode = request.mode ?? (request.position ? 'fixed' : undefined);
     const [carry, setCarry] = useState<{name: string; base: CarryItemBase; source?: ModelAttachmentSource}>({name: '', base: 'cargo'});
     const carryPicked = useRef(false),
         [carryEdit, setCarryEdit] = useState(false);
@@ -146,6 +151,7 @@ function AddSession({store, request}: {store: MapState; request: MapAddRequest})
             return;
         }
         setEntry(next);
+        if (direct(next)) void submit(next, wantedMode!);
     };
     if (mediaToPick) return null;
     if (entry?.kind === 'mechanism')
@@ -255,8 +261,21 @@ function AddSession({store, request}: {store: MapState; request: MapAddRequest})
         if (target) setZoneId(target.zoneId);
     };
     const ready = !!entry && (usingExisting ? !!existing : fixed ? !!room && placeable.has(room.id) : !!zone);
-    const submit = async () => {
-        if (!entry || !ready || busy || !addRequestCurrent(store, request)) return;
+    /** 选了就能放：放法入口已定而且这件东西支持，地方只有一个，也没有外形、数量等要填的。 */
+    function direct(next: PaletteEntry): boolean {
+        const project = store.doc.project;
+        if (!project || !wantedMode || !paletteEntryModes(store, next).includes(wantedMode)) return false;
+        return placesDirectly(project, next, wantedMode, {roomId, zoneId}) && (wantedMode === 'random' || roomSettled(project));
+    }
+    /** 房间是作者点来的，或者这个区域只有这一间能放：不是替作者先填的一间。 */
+    function roomSettled(project: MapProject): boolean {
+        const placeable = paletteRoomIds(project);
+        return !!request.roomId || project.rooms.filter(row => row.zoneId === zoneId && placeable.has(row.id)).length === 1;
+    }
+    async function submit(entry: PaletteEntry, mode: PlaceMode) {
+        const project = store.doc.project,
+            fixed = mode === 'fixed';
+        if (!project || busy || !addRequestCurrent(store, request)) return;
         setBusy(true);
         setError('');
         let next: PaletteEntry = entry;
@@ -277,7 +296,7 @@ function AddSession({store, request}: {store: MapState; request: MapAddRequest})
                 else setBusy(false);
                 return;
             }
-            if (store.doc.project !== project) {
+            if (!sameEdition(store.doc.project, project)) {
                 setBusy(false);
                 setError(t('map.changedProject'));
                 return;
@@ -287,7 +306,7 @@ function AddSession({store, request}: {store: MapState; request: MapAddRequest})
         // Retire this window before point-based creation can open its purpose picker.
         flushSync(close);
         const done =
-            effectiveMode === 'random'
+            mode === 'random'
                 ? await placeRandomEntry(store, next, zoneId)
                 : await placePaletteEntry(store, next, {
                       roomId: usingExisting ? existing!.roomId : roomId,
@@ -296,14 +315,21 @@ function AddSession({store, request}: {store: MapState; request: MapAddRequest})
                       taskRole
                   });
         if (done === false && !store.signal.aborted) store.report(Error(tr('notAdded')));
-    };
+    }
+    // 标题写明加到哪；入口定了放法时连放法一起写。
+    const where = [
+        zone ? zoneTitle(project, zone.id) : '',
+        room && wantedMode !== 'random' && roomSettled(project) ? roomTitle(project, room, store.doc.nativeTemplates) : ''
+    ].filter(Boolean);
+    const titleKey = wantedMode === 'random' ? 'titleRandom' : wantedMode ? 'titleFixed' : 'titleTo';
+    const listTitle = where.length ? t('mapAdd.' + titleKey, {where: where.join(' · ')}) : tr('title');
     return (
         <DialogShell
             open
             onOpenChange={open => {
                 if (!open) close();
             }}
-            title={entry ? entry.title : tr('title')}
+            title={entry ? entry.title : listTitle}
             size={entry ? 'md' : 'lg'}
             back={
                 entry
@@ -318,7 +344,7 @@ function AddSession({store, request}: {store: MapState; request: MapAddRequest})
                     ? {
                           label: usingExisting || !fixed || request.position ? tr('confirm') : tr('pickPoint'),
                           disabled: !ready || busy,
-                          onClick: () => void submit(),
+                          onClick: () => entry && ready && void submit(entry, effectiveMode),
                           data: {'data-map-add-confirm': ''}
                       }
                     : undefined
@@ -445,7 +471,7 @@ function AddSession({store, request}: {store: MapState; request: MapAddRequest})
                     ) : null}
                     {request.position && fixed ? (
                         <p className="m-0 text-ui-sm text-fg-2">
-                            {tr('position')} · {request.position.join(', ')} m
+                            {tr('position')} · {request.position.map(value => value.toFixed(2)).join(', ')} m
                         </p>
                     ) : null}
                     {error ? (

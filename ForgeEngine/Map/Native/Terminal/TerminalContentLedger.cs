@@ -44,6 +44,14 @@ internal sealed class TerminalContentLedger : IDisposable
     // new record and so is not in here; a language change empties it so every text is rendered again.
     private readonly HashSet<object> _applied = new(ReferenceEqualityComparer.Instance);
 
+    // What this machine's terminals held before the first write. The game rebuilds neither table on a reload (it recalls the
+    // used and hidden commands and clears the screen), so an entry a restored record dropped is taken back here.
+    private readonly NativeOriginals<(string Terminal, int Slot), bool> _commandOriginals = new("terminal-command");
+    private readonly NativeOriginals<(string Terminal, string Name), LogOriginal> _logOriginals = new("terminal-log");
+
+    /// <summary>A log before Forge wrote it: null data is a log the terminal did not have.</summary>
+    private readonly record struct LogOriginal(TerminalLogFileData? Data, LocalizedText? Content, uint Sound, bool Visible);
+
     private readonly MapTextLanguage _language;
     private readonly Func<string, LG_ComputerTerminal?> _resolve;
     private readonly Action<string> _report;
@@ -99,6 +107,65 @@ internal sealed class TerminalContentLedger : IDisposable
         return entry != null;
     }
     internal bool HasRoomForLine() => EntryCount < MaximumEntries;
+
+    /// <summary>Keeps what a command slot held; called ahead of every native write, by the host's action and by the replay.</summary>
+    internal void KeepCommand(string terminal, int slot, LG_ComputerTerminalCommandInterpreter interpreter)
+    {
+        if (_commandOriginals.Missing((terminal, slot)))
+            _commandOriginals.Take((terminal, slot), TerminalContentActions.SlotOccupied(interpreter, (TERM_Command)slot));
+    }
+
+    /// <summary>Keeps one log's original; called ahead of every native write, by the host's action and by the replay.</summary>
+    internal void KeepLog(string key, LG_ComputerTerminal terminal, string name)
+    {
+        var id = (key, name.ToUpperInvariant());
+        if (!_logOriginals.Missing(id)) return;
+        var data = TerminalContentActions.FindLog(terminal, name);
+        _logOriginals.Take(id, data == null ? default
+            : new LogOriginal(data, data.FileContent, data.AttachedAudioFile, terminal.IsLogVisible(name)));
+    }
+
+    private bool PutBack((string Terminal, int Slot) key, bool present)
+    {
+        if (present) return true;
+        try
+        {
+            if (_resolve(key.Terminal)?.m_command is not { WasCollected: false } interpreter) return false;
+            var command = (TERM_Command)key.Slot;
+            if (TerminalContentActions.SlotOccupied(interpreter, command))
+            {
+                // The five tables `AddCommand` writes; the game has no entry that takes a command out again.
+                interpreter.TryGetCommandName(command, out var name);
+                interpreter.m_commandsPerString.Remove(name.ToLower());
+                interpreter.m_commandsPerEnum.Remove(command);
+                interpreter.m_commandHelpStrings.Remove(command);
+                interpreter.m_commandEventMap.Remove(command);
+                interpreter.m_commandPostOutputMap.Remove(command);
+            }
+            return !TerminalContentActions.SlotOccupied(interpreter, command);
+        }
+        catch (Exception error) { Report("terminal-ledger-command-exception", error.GetType().Name); return false; }
+    }
+
+    private bool PutBack((string Terminal, string Name) key, LogOriginal original)
+    {
+        try
+        {
+            if (_resolve(key.Terminal) is not { } terminal) return false;
+            bool present = TerminalContentActions.FindLog(terminal, key.Name) != null;
+            if (original.Data is not { } data)
+            {
+                if (present) terminal.RemoveLocalLog(key.Name);
+                return TerminalContentActions.FindLog(terminal, key.Name) == null;
+            }
+            data.FileContent = original.Content!;
+            data.AttachedAudioFile = original.Sound;
+            if (!present) terminal.AddLocalLog(data, original.Visible);
+            if (terminal.IsLogVisible(key.Name) != original.Visible) terminal.SetLogVisible(key.Name, original.Visible);
+            return TerminalContentActions.FindLog(terminal, key.Name) != null && terminal.IsLogVisible(key.Name) == original.Visible;
+        }
+        catch (Exception error) { Report("terminal-ledger-log-exception", error.GetType().Name); return false; }
+    }
 
     internal void RecordCommand(string terminal, int slot, string name, string text, string rule)
     {
@@ -255,7 +322,8 @@ internal sealed class TerminalContentLedger : IDisposable
         if (!Pending && !languageChanged) return;
         if (languageChanged) { _applied.Clear(); _retryIn = 0; }
         else if (_retryIn > 0) { _retryIn--; return; }
-        bool complete = true;
+        bool complete = _commandOriginals.Return(key => HoldsCommand(key.Terminal, key.Slot), PutBack)
+            & _logOriginals.Return(key => HoldsLog(key.Terminal, key.Name), PutBack);
         for (int index = 0; index < _commands.Count; index++)
         {
             var entry = _commands[index];
@@ -288,6 +356,7 @@ internal sealed class TerminalContentLedger : IDisposable
             if (interpreter == null || interpreter.WasCollected) return false;
             if (!TryRender(entry.Text, language, out var rendered, out _)) return false;
             var command = (TERM_Command)entry.Slot;
+            KeepCommand(entry.Terminal, entry.Slot, interpreter);
             if (interpreter.TryGetCommand(entry.Name, out var parsed, out var first, out var second))
             {
                 if (parsed != command || !string.IsNullOrEmpty(first) || !string.IsNullOrEmpty(second)
@@ -317,6 +386,7 @@ internal sealed class TerminalContentLedger : IDisposable
         try
         {
             if (_resolve(entry.Terminal) is not { } terminal) return false;
+            KeepLog(entry.Terminal, terminal, entry.Name);
             var existing = TerminalContentActions.FindLog(terminal, entry.Name);
             if (entry.Removed)
             {
@@ -366,6 +436,7 @@ internal sealed class TerminalContentLedger : IDisposable
     internal void Clear()
     {
         _commands.Clear(); _logs.Clear(); _lines.Clear(); _printed.Clear(); _applied.Clear(); _retryIn = 0;
+        _commandOriginals.Clear(); _logOriginals.Clear();
         _nextSequence = 1; Pending = false; _unresolvedReported = false; _hasLocalizedContent = false; _languageKnown = false;
     }
 

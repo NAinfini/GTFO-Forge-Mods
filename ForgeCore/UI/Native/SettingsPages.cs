@@ -289,14 +289,16 @@ public static class SettingsPages
         private static bool Prefix(CM_SettingsItem __instance) => !Copies.Contains(__instance.Pointer);
     }
 
-    /// <summary>The game's reset of a page also resets what the groups on it hold.</summary>
+    /// <summary>The game's reset of a page also resets what the groups on it hold. The hook is the reset button's own handler:
+    /// <c>ResetPageSettings</c> is inlined into it, so that method is never called.</summary>
     [PatchGroup(PatchGroup.Settings)]
-    [HarmonyPatch(typeof(CM_PageSettings), nameof(CM_PageSettings.ResetPageSettings))]
+    [HarmonyPatch(typeof(CM_PageSettings), nameof(CM_PageSettings._SetupResetButton_b__53_0))]
     private static class PageReset
     {
         [HarmonyPostfix]
-        private static void Postfix(eSettingsSubMenuId settingsMenuId)
+        private static void Postfix(CM_PageSettings __instance)
         {
+            var settingsMenuId = __instance.m_currentSubMenuId;
             foreach (var group in Groups)
             {
                 if (group.Page != settingsMenuId) continue;

@@ -1,14 +1,14 @@
 import {formatVersion} from '../forge-version.ts';
 import {mtfoRowAt} from '../mtfo.ts';
 import {t} from '../../shared/i18n/i18n.ts';
-import {assertForgeJson, isRecord} from '../json.ts';
+import {assertForgeJson, isRecord, deepCopyForgeJson} from '../json.ts';
 import {isNativeBlock, startingAmmoFields} from './map-native-values.ts';
 import {gameTypes} from './map-native-references.ts';
 import {blockFor, nativeDataBlock} from './map-native-lookup.ts';
 import {validateNativeMapFieldValues} from './map-native-field-validation.ts';
 import type {JsonValue} from '../contracts.ts';
 import type {NativeDataBlock, NativeDataFile, NativeGameData, NativeGameCatalog, NativeGameDocument, NativeExpeditionPreset} from './map-native-types.ts';
-const clone = <T>(value: T): T => structuredClone(value);
+const clone = <T>(value: T): T => deepCopyForgeJson(value);
 
 const isNativeDataBlockValue = (value: JsonValue): value is NativeDataBlock => {
     if (

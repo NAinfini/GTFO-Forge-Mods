@@ -29,10 +29,10 @@ internal sealed class EnemyPluginSession : IDisposable
     /// remove afterwards except the work lease, which <paramref name="releaseNativeWork"/> ends. A
     /// <paramref name="report"/> of null writes cleanup failures as <c>enemy.cleanup-failed</c> under the module's
     /// registration.</summary>
-    internal static EnemyPluginSession Start(IForgeEngine kernel, RuntimeLogLevel level, Func<bool> canExecute,
+    internal static EnemyPluginSession Start(IForgeEngine kernel, RuntimeLogLevel level, Func<bool> canExecute, Func<bool> canPresent,
         Action<string>? report, Func<EnemyHookAvailability> declareNative, Action releaseNativeWork)
     {
-        ArgumentNullException.ThrowIfNull(kernel); ArgumentNullException.ThrowIfNull(canExecute);
+        ArgumentNullException.ThrowIfNull(kernel); ArgumentNullException.ThrowIfNull(canExecute); ArgumentNullException.ThrowIfNull(canPresent);
         ArgumentNullException.ThrowIfNull(declareNative); ArgumentNullException.ThrowIfNull(releaseNativeWork);
         if (!kernel.IsRegistrationOpen)
             throw new InvalidOperationException("Enemy must register during dependent plugin Load, before Runtime startup.");
@@ -43,7 +43,7 @@ internal sealed class EnemyPluginSession : IDisposable
         {
             declarationsAttempted = true;
             session.Hooks = declareNative();
-            session.Module = new EnemyModule(kernel, level, () => !session.Disabled() && canExecute(),
+            session.Module = new EnemyModule(kernel, level, () => !session.Disabled() && canExecute(), () => !session.Disabled() && canPresent(),
                 EnemyEntityObserver.Read, EnemyTypeReader.ReadSpawned, session.Hooks, EnemyEntityObserver.ReadPose);
             return session;
         }
@@ -93,7 +93,7 @@ internal sealed class EnemyPluginSession : IDisposable
         using var frameCost = ForgeCore.HookCounters.Measure(ForgeCore.HookSection.EnemyFrame);
         DomainSession.CheckThread(_threadId, "Enemy");
         if (_disposed || Disabled()) return;
-        try { Module.ObserveNativePhasesInFrame(); Module.ObserveHoldersInFrame(); }
+        try { Module.ObserveNativePhasesInFrame(); Module.ObserveHoldersInFrame(); Module.ReleaseWaitingFogInFrame(); }
         catch (Exception error) { Fault(error); }
     }
 

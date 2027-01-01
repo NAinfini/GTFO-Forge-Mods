@@ -70,8 +70,12 @@ function hostSpec(project: MapProject, kind: string, target: string | undefined)
 const hostParams = {
     category: z
         .enum(mapMountHostCategories)
-        .describe('What kind of object: model, trigger_zone, interaction_point, door, terminal, generator, sentry, zone, level, player, ...'),
-    target: z.string().describe('The object id as map_read shows it; "level" for the whole level, "player" for all players')
+        .describe('What kind of object; map_read catalog/objects lists the objects of the level with the category and id to give here'),
+    target: z
+        .string()
+        .describe(
+            'The object id: id of catalog/objects (door: the door id, not the zone; terminal: its placement id, as terminal_add returns it); a random row: the rule id zone_setEnemyRuleAttached, zone_setItemRuleAttached or modelRule_add returns; "level" for the whole level, "player" for all players'
+        )
 };
 
 /** 给玩家看的字以编辑器当前语言存成文字资源，和行为编辑器里 behavior.setInput 敲进这种格子的写法相同。 */
@@ -284,7 +288,9 @@ const behaviorCreate: MapCommand = {
         else
             throw new CommandFailure(
                 'FAILED',
-                'A new behavior on ' + spec.name + ' starts from a template here; give template, or start it on the object in the editor',
+                'A new behavior on ' +
+                    spec.name +
+                    ' starts from a template; give template, or create a blank one on the level, write its cards with behavior_replace and put it on the object with behavior_mount',
                 'template'
             );
         if (spec.category !== 'level' && mapHostLockable(spec.category)) {

@@ -197,6 +197,7 @@
   "noSavedProjects": "Create your first rundown to get started.",
   "noTransferTargets": "No destination rundown is available. Create another rundown first.",
   "objectiveSummary": "Current objective",
+  "objectLoadError": "An object could not be shown: {detail}",
   "objects": "Room assets",
   "off": "Off",
   "open": "No lock",
@@ -677,7 +678,7 @@
   "rundownOverview.coverage": "{done} of {total} texts written",
   "rundownOverview.defaultMark": "default",
   "rundownOverview.noTexts": "No texts to translate yet.",
-  "rundownOverview.menuSlotTitle": "Rundown loading mode",
+  "rundownOverview.menuSlotTitle": "Main menu position",
   "rundownOverview.unlockTitle": "Tier unlock and storyboard",
   "rundownOverview.unlockHelp": "Sectors the players must clear before reaching tier B, C, D or E; leave all at 0 for no requirement. Below is the storyboard text on the select screen; empty keeps the vanilla one.",
   "rundownOverview.unlock.MainSectors": "Main sectors",
@@ -904,5 +905,7 @@
   "rundownOverview.levelUnlock.hidden": "Hide while locked",
   "rundownOverview.levelUnlock.tierOverride": "While tier requirements are on, a tier opens as a whole once its requirement is met (tier A has none, so it is always met), and levels in it set to Locked or After a level open too. To lock single levels, set every requirement below back to 0.",
   "rundownOverview.levelUnlock.noLevels": "No levels yet.",
-  "expeditionMovePending": "Moving “{name}” is not finished yet: the next time you open the map workshop it is completed automatically, and you are told which Rundown holds the level"
+  "expeditionMovePending": "Moving “{name}” is not finished yet: the next time you open the map workshop it is completed automatically, and you are told which Rundown holds the level",
+  "rundownOverview.menuSlotAuto": "Main menu position picked for you: {place}. Change it any time on the overview.",
+  "rundownOverview.menuSlotAutoShared": "Your works use all eight main menu positions. This one takes {place}, shared with “{name}”, the work you edited longest ago; if both are installed in one game profile, only one loads. Change it on the overview."
 }

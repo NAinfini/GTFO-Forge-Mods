@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useState, useSyncExternalStore} from 'react';
+import {useEffect, useMemo, useState, useSyncExternalStore, type ReactNode} from 'react';
 import {Wrench} from 'lucide-react';
 import {t} from '../../../../shared/i18n/i18n.ts';
 import {Button} from '../../../../shared/ui/button.tsx';
@@ -29,7 +29,7 @@ import type {NativeWaveProblemReader} from '../../review/map-native-wave-check.t
 
 const ts = (key: string, params?: Record<string, unknown>) => t('mapShell.' + key, params as never);
 
-/** 底部栏「问题」页：阻断与建议，每条可定位、能直接改的带「去改」。点问题选中对象、翻到那一页并聚焦字段。 */
+/** 「问题」页（顶栏「检查」的第一页与底部栏是同一份）：阻断与建议，每条可定位、能直接改的带「去改」。点问题选中对象、翻到那一页并聚焦字段。 */
 export function MapProblemsPage({
     state,
     context,
@@ -80,26 +80,31 @@ export function MapProblemsPage({
     );
 }
 
-/** 顶栏「检查」打开的右侧大面板：「路线 / 平衡 / 改动」三页，页签贴在面板顶上。问题不在这里，只在底部栏「问题」页。 */
-export function MapCheckPanel({state, context}: {state: MapState; context: EditorContext<MapRundown>}) {
+/** 顶栏「检查」打开的右侧大面板：「问题 / 路线 / 平衡 / 改动」四页，页签贴在面板顶上，每次打开先看问题。 */
+export function MapCheckPanel({state, context, problems}: {state: MapState; context: EditorContext<MapRundown>; problems: ReactNode}) {
     useMapStore(state, s => [s.view.problemsTab, s.doc.project, s.doc.rundown] as const);
     const project = state.doc.project,
         rundown = state.doc.rundown;
+    // 别处点名的一页（开局卡的「平衡」）只认一次：翻过去后还原，下次打开仍先看问题。
+    const asked = state.view.problemsTab;
+    const [tab, setTab] = useState<MapProblemsTab | 'problems'>('problems');
+    useEffect(() => {
+        if (asked === 'route') return;
+        setTab(asked);
+        state.view.setProblemsTab('route');
+    }, [asked, state]);
     if (!project || !rundown) return null;
-    const tab = state.view.problemsTab;
     // 在平衡表里勾了几个区域：在检查器里多选它们，一起改共有的设置。
     const editZones = (ids: readonly string[]) => {
         context.select(ids.map(id => encodeSelection({id, type: 'zone'})));
         context.reveal('inspector');
     };
     return (
-        <Tabs
-            value={tab}
-            onValueChange={value => state.view.setProblemsTab(value as MapProblemsTab)}
-            className="grid min-w-0 content-start gap-0"
-            data-panel="check"
-        >
+        <Tabs value={tab} onValueChange={value => setTab(value as MapProblemsTab | 'problems')} className="grid min-w-0 content-start gap-0" data-panel="check">
             <TabsList className="sticky top-0 z-10 w-full justify-start border-b border-line bg-panel px-2">
+                <TabsTrigger value="problems" data-check-tab="problems">
+                    {ts('problems.list')}
+                </TabsTrigger>
                 <TabsTrigger value="route" data-check-tab="route">
                     {ts('problems.route')}
                 </TabsTrigger>
@@ -111,11 +116,13 @@ export function MapCheckPanel({state, context}: {state: MapState; context: Edito
                 </TabsTrigger>
             </TabsList>
             <div className="min-w-0 p-3">
-                {tab === 'route' ? (
+                {tab === 'problems' ? (
                     <div className="grid min-w-0 gap-3">
                         <MapCheckQuickFixes state={state} />
-                        <RouteReview state={state} />
+                        {problems}
                     </div>
+                ) : tab === 'route' ? (
+                    <RouteReview state={state} />
                 ) : tab === 'changes' ? (
                     <ChangesPage state={state} />
                 ) : (

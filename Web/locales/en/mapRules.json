@@ -50,7 +50,6 @@
   "bulkheadSourceNoDoorway": "The {layer} layer is built from the zone containing room “{room}”, but every doorway in that zone is already used: {rooms}. The game cannot start that layer. Add a door to one of these rooms, or build the layer from another zone.",
   "extractionRoomMissing": "The room holding the extraction point does not exist.",
   "extractionUnlocatable": "{room}: the game cannot find this room after level generation, so the extraction point cannot go here.",
-  "extractionLayer": "{room}: extraction in the secondary or overload layer has not been verified in the game yet.",
   "extractionFloor": "{room}: the extraction point is not on real floor ({reason}). Click the room floor again.",
   "extractionFloorOutside": "the point is outside the room",
   "extractionFloorWall": "the point is inside a wall or in the air",
